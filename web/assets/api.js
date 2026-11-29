@@ -327,6 +327,16 @@ async function send() { return sendFrom(null); }
 // own words, answering the thread's first message, with no target and none
 // of the composer's staged files.
 async function sendFrom(box) {
+  if (!box) {
+    window.cancelVoiceInput?.();
+    const draftBeforeRecipientCheck = $("msg").value;
+    window.locaVoiceRecipients?.refresh();
+    const recipientsNeedReview = window.locaVoiceRecipients?.takeReview();
+    if ($("msg").value !== draftBeforeRecipientCheck || recipientsNeedReview) {
+      addSys("Recipients changed. Review the draft, then send again.");
+      return;
+    }
+  }
   const input = box?.input || $("msg"); const text = input.value.trim();
   const hasAttachments = !box && state.pendingAttachments.length > 0;
   if ((!text && !hasAttachments) || !state.room || sendInFlight) return;
@@ -353,6 +363,7 @@ async function sendFrom(box) {
       // The composer may be the next person's by the time this answers.
       if (await setLead(leadCommand.lead) && !buildingStale(gen)) {
         input.value = "";
+        if (!box) window.locaVoiceRecipients?.reset();
         autoGrow();
       }
     } catch (e) {
@@ -377,6 +388,7 @@ async function sendFrom(box) {
     try {
       if (await applyGoalCommand(goalCommand.outcome) && !buildingStale(gen)) {
         input.value = "";
+        if (!box) window.locaVoiceRecipients?.reset();
         autoGrow();
       }
     } catch (e) {
@@ -416,7 +428,7 @@ async function sendFrom(box) {
   // one authorized retry idempotent at the server.
   input.value = "";
   autoGrow();
-  if (!box) clearReply();
+  if (!box) { window.locaVoiceRecipients?.reset(); clearReply(); }
   setSendInFlight(true);
   // This message is its writer's. Once that person has signed out, nothing
   // here goes on for whoever sits down next: it is not sent again under their

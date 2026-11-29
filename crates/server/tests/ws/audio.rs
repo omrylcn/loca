@@ -1,0 +1,373 @@
+//! Private audio signaling is a personal, session-bound channel, not chat.
+use super::*;
+
+const ROOT: &str = "audio-test-master";
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn person(base: &str, name: &str, kind: &str) -> (String, String) {
+    let client = reqwest::Client::new();
+    let member: Value = client
+        .post(format!("{base}/members"))
+        .header("x-admin-token", ROOT)
+        .json(&serde_json::json!({"name":name,"kind":kind}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let session: Value = client
+        .post(format!("{base}/sessions"))
+        .header("x-room-token", member["token"].as_str().unwrap())
+        .json(&serde_json::json!({"name":name,"kind":"user"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    (
+        session["session_token"].as_str().unwrap().into(),
+        member["id"].as_str().unwrap_or("").into(),
+    )
+}
+async fn socket(port: u16, session: &str) -> Socket {
+    let mut ws = connect_ws_protocols(
+        format!("ws://127.0.0.1:{port}/audio/ws"),
+        &["loca.v1".into(), format!("loca.session.{session}")],
+    )
+    .await;
+    let ready = next(&mut ws, "ready").await;
+    assert_eq!(ready["ice_servers"], serde_json::json!([]));
+    assert_eq!(ready["connectivity"], "direct-only");
+    ws
+}
+async fn next(ws: &mut Socket, t: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match ws.next().await.expect("audio socket closed").unwrap() {
+                WsMessage::Text(text) => {
+                    let v: Value = serde_json::from_str(&text).unwrap();
+                    if v["t"] == t {
+                        return v;
+                    }
+                }
+                WsMessage::Ping(data) => ws.send(WsMessage::Pong(data)).await.unwrap(),
+                other => panic!("unexpected audio frame {other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("audio frame timeout")
+}
+async fn send(ws: &mut Socket, v: Value) {
+    ws.send(WsMessage::Text(v.to_string().into()))
+        .await
+        .unwrap();
+}
+async fn dm(base: &str, port: u16, a: &str, b: &str, session: &str) -> String {
+    let _ = port;
+    let client = reqwest::Client::new();
+    let created = client
+        .post(format!("{base}/rooms"))
+        .header("x-admin-token", ROOT)
+        .json(&serde_json::json!({"name":"audio-table"}))
+        .send()
+        .await
+        .unwrap();
+    assert!(created.status().is_success() || created.status().as_u16() == 409);
+    for name in [a, b] {
+        let response = client
+            .post(format!("{base}/rooms/audio-table/invites"))
+            .header("x-admin-token", ROOT)
+            .json(&serde_json::json!({"name":name}))
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success() || response.status().as_u16() == 409);
+    }
+    let dm: Value = client
+        .post(format!("{base}/birebirs"))
+        .header("x-session-token", session)
+        .json(&serde_json::json!({"name":b}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    dm["birebir"]["room"].as_str().unwrap().into()
+}
+
+#[tokio::test]
+async fn audio_human_session_has_a_personal_channel_and_agents_cannot_spoof_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, _guard) = spawn_server_env(
+        ROOT,
+        &[
+            (
+                "DB_PATH",
+                dir.path().join("audio.db").to_string_lossy().into_owned(),
+            ),
+            ("REQUIRE_SESSIONS", "1".into()),
+        ],
+    )
+    .await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (human, _) = person(&base, "audio-human", "user").await;
+    let (agent, _) = person(&base, "audio-agent", "agent").await;
+    let mut ws = socket(port, &human).await;
+    send(&mut ws, serde_json::json!({"t":"invite","room":"lobby"})).await;
+    assert_eq!(next(&mut ws, "error").await["code"], "unavailable");
+    for (query, secret) in [
+        ("", agent.as_str()),
+        ("?session=forbidden", human.as_str()),
+        ("", "invalid-test-session"),
+    ] {
+        let url = format!("ws://127.0.0.1:{port}/audio/ws{query}");
+        let mut request = url.into_client_request().unwrap();
+        request.headers_mut().insert(
+            "Sec-WebSocket-Protocol",
+            HeaderValue::from_str(&format!("loca.v1, loca.session.{secret}")).unwrap(),
+        );
+        assert!(tokio_tungstenite::connect_async(request).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn audio_is_private_explicit_and_first_accepting_device_owns_the_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, _guard) = spawn_server_env(
+        ROOT,
+        &[
+            (
+                "DB_PATH",
+                dir.path().join("audio.db").to_string_lossy().into_owned(),
+            ),
+            ("REQUIRE_SESSIONS", "1".into()),
+        ],
+    )
+    .await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (a, _) = person(&base, "audio-alice", "user").await;
+    let (b, _) = person(&base, "audio-bob", "user").await;
+    let (outsider, _) = person(&base, "audio-outsider", "user").await;
+    let room = dm(&base, port, "audio-alice", "audio-bob", &a).await;
+    let mut alice = socket(port, &a).await;
+    let mut bob = socket(port, &b).await;
+    let mut bob_phone = socket(port, &b).await;
+    let mut outsider = socket(port, &outsider).await;
+    send(&mut outsider, serde_json::json!({"t":"invite","room":room})).await;
+    assert_eq!(next(&mut outsider, "error").await["code"], "unavailable");
+    send(&mut alice, serde_json::json!({"t":"invite","room":room})).await;
+    let outgoing = next(&mut alice, "ringing").await;
+    let id = outgoing["call_id"].as_str().unwrap();
+    assert_eq!(outgoing["incoming"], false);
+    assert_eq!(outgoing["callee"]["name"], "audio-bob");
+    assert_eq!(next(&mut bob, "ringing").await["call_id"], id);
+    assert_eq!(next(&mut bob_phone, "ringing").await["call_id"], id);
+    let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+    send(
+        &mut alice,
+        serde_json::json!({"t":"offer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    assert_eq!(next(&mut alice, "error").await["code"], "invalid_state");
+    send(
+        &mut outsider,
+        serde_json::json!({"t":"accept","call_id":id}),
+    )
+    .await;
+    assert_eq!(next(&mut outsider, "error").await["code"], "forbidden_call");
+    send(&mut bob, serde_json::json!({"t":"accept","call_id":id})).await;
+    assert_eq!(next(&mut alice, "accepted").await["initiator"], true);
+    assert_eq!(next(&mut bob, "accepted").await["initiator"], false);
+    assert_eq!(
+        next(&mut bob_phone, "ended").await["reason"],
+        "answered_elsewhere"
+    );
+    send(&mut bob_phone, serde_json::json!({"t":"end","call_id":id})).await;
+    assert_eq!(
+        next(&mut bob_phone, "error").await["code"],
+        "forbidden_call"
+    );
+    send(&mut bob, serde_json::json!({"t":"invite","room":room})).await;
+    assert_eq!(next(&mut bob, "error").await["code"], "busy");
+    send(
+        &mut alice,
+        serde_json::json!({"t":"offer","call_id":id,"sdp":"m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"}),
+    )
+    .await;
+    assert_eq!(next(&mut alice, "error").await["code"], "invalid_signal");
+    send(
+        &mut alice,
+        serde_json::json!({"t":"offer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    assert_eq!(next(&mut bob, "offer").await["sdp"], sdp);
+    send(
+        &mut bob,
+        serde_json::json!({"t":"answer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    assert_eq!(next(&mut alice, "answer").await["sdp"], sdp);
+    send(
+        &mut alice,
+        serde_json::json!({"t":"ice","call_id":id,"candidate":null}),
+    )
+    .await;
+    assert!(next(&mut bob, "ice").await["candidate"].is_null());
+    send(&mut bob,serde_json::json!({"t":"ice","call_id":id,"candidate":{"candidate":"candidate:1 1 UDP 1 127.0.0.1 1234 typ host","sdpMid":"0","sdpMLineIndex":0,"usernameFragment":"test"}})).await;
+    assert_eq!(next(&mut alice, "ice").await["candidate"]["sdpMid"], "0");
+    send(&mut alice, serde_json::json!({"t":"end","call_id":id})).await;
+    assert_eq!(next(&mut bob, "ended").await["reason"], "ended");
+    assert_eq!(next(&mut alice, "ended").await["reason"], "ended");
+    send(
+        &mut bob,
+        serde_json::json!({"t":"answer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    assert_eq!(next(&mut bob, "error").await["code"], "forbidden_call");
+    let messages: Value = reqwest::Client::new()
+        .get(format!("{base}/rooms/{room}/messages"))
+        .header("x-session-token", &a)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        texts_for_audio(&messages).is_empty(),
+        "signaling must create no chat history"
+    );
+}
+
+fn texts_for_audio(value: &Value) -> Vec<Value> {
+    value
+        .as_array()
+        .or_else(|| value["messages"].as_array())
+        .expect("messages response")
+        .clone()
+}
+
+#[tokio::test]
+async fn audio_revoked_session_or_closed_dm_ends_both_sides_without_reconnection() {
+    for close_dm in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (port, _guard) = spawn_server_env(
+            ROOT,
+            &[
+                (
+                    "DB_PATH",
+                    dir.path().join("audio.db").to_string_lossy().into_owned(),
+                ),
+                ("REQUIRE_SESSIONS", "1".into()),
+            ],
+        )
+        .await;
+        let base = format!("http://127.0.0.1:{port}");
+        let (a, _) = person(&base, "audio-life-a", "user").await;
+        let (b, _) = person(&base, "audio-life-b", "user").await;
+        let room = dm(&base, port, "audio-life-a", "audio-life-b", &a).await;
+        let mut alice = socket(port, &a).await;
+        let mut bob = socket(port, &b).await;
+        send(&mut alice, serde_json::json!({"t":"invite","room":room})).await;
+        let ringing = next(&mut bob, "ringing").await;
+        let id = ringing["call_id"].as_str().unwrap();
+        let _ = next(&mut alice, "ringing").await;
+        send(&mut bob, serde_json::json!({"t":"accept","call_id":id})).await;
+        let _ = next(&mut bob, "accepted").await;
+        let _ = next(&mut alice, "accepted").await;
+        let client = reqwest::Client::new();
+        if close_dm {
+            client
+                .post(format!("{base}/building/birebirs/{room}/close"))
+                .header("x-admin-token", ROOT)
+                .json(&serde_json::json!({"archived":true}))
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap();
+        } else {
+            client
+                .delete(format!("{base}/sessions"))
+                .header("x-session-token", &b)
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap();
+        }
+        assert_eq!(
+            next(&mut alice, "ended").await["reason"],
+            "eligibility_changed"
+        );
+        if close_dm {
+            assert_eq!(
+                next(&mut bob, "ended").await["reason"],
+                "eligibility_changed"
+            );
+        }
+        send(&mut alice,serde_json::json!({"t":"offer","call_id":id,"sdp":"m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"})).await;
+        assert_eq!(next(&mut alice, "error").await["code"], "forbidden_call");
+    }
+}
+
+#[tokio::test]
+async fn audio_decline_disconnect_and_agent_dm_are_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, _guard) = spawn_server_env(
+        ROOT,
+        &[
+            (
+                "DB_PATH",
+                dir.path().join("audio.db").to_string_lossy().into_owned(),
+            ),
+            ("REQUIRE_SESSIONS", "1".into()),
+        ],
+    )
+    .await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (a, _) = person(&base, "audio-end-a", "user").await;
+    let (b, _) = person(&base, "audio-end-b", "user").await;
+    let (_, _) = person(&base, "audio-end-agent", "agent").await;
+    let room = dm(&base, port, "audio-end-a", "audio-end-b", &a).await;
+    let agent_dm = dm(&base, port, "audio-end-a", "audio-end-agent", &a).await;
+    let mut alice = socket(port, &a).await;
+    let mut bob = socket(port, &b).await;
+    send(
+        &mut alice,
+        serde_json::json!({"t":"invite","room":agent_dm}),
+    )
+    .await;
+    assert_eq!(next(&mut alice, "error").await["code"], "unavailable");
+    send(&mut alice, serde_json::json!({"t":"invite","room":room})).await;
+    let ring = next(&mut bob, "ringing").await;
+    let _ = next(&mut alice, "ringing").await;
+    send(
+        &mut bob,
+        serde_json::json!({"t":"decline","call_id":ring["call_id"]}),
+    )
+    .await;
+    assert_eq!(next(&mut alice, "ended").await["reason"], "declined");
+    let _ = next(&mut bob, "ended").await;
+    send(&mut alice, serde_json::json!({"t":"invite","room":room})).await;
+    assert_eq!(next(&mut alice, "error").await["code"], "rate_limited");
+    // The callee can initiate a new call without inheriting the old one.
+    send(&mut bob, serde_json::json!({"t":"invite","room":room})).await;
+    let _ = next(&mut alice, "ringing").await;
+    let _ = next(&mut bob, "ringing").await;
+    alice.close(None).await.unwrap();
+    assert_eq!(next(&mut bob, "ended").await["reason"], "disconnected");
+}

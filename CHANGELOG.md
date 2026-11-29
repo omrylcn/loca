@@ -22,6 +22,72 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-11-29
+
+### Added
+
+- Open a contact info drawer from a chat writer's name or avatar. Readers can
+  see the writer's profile, room roles and visible floors without leaving
+  the conversation; historical messages resolve by verified identity so a
+  reused name cannot open another person's profile.
+- Dictate a draft through the message composer's microphone control where
+  the browser supports speech recognition. Spoken text stays editable until
+  the user sends it, with language selection and explicit listening state;
+  unsupported browsers explain how to continue with typed messages.
+- Choose recipients before dictating. The picker writes canonical @mentions
+  into the visible draft so a misheard agent name does not decide who is
+  asked; changing the selection keeps the user's prose and existing mentions.
+- Listen to agent replies using a selected browser voice, or opt selected
+  agents into automatic reading of new replies in the current loca. Text
+  remains the shared conversation for keyboard and speech users alike;
+  history is silent and playback stops before dictation or a change of loca.
+- Hold the microphone button to talk: press, speak, release, and the words
+  are in the draft, without opening the panel for every sentence. Holding
+  works once the panel's notice has been read on the device, shows what is
+  being heard in a strip above the message box, and never sends.
+- While dictating, the words being heard are shown before they settle, so a
+  person can tell they are being heard; Stop listening waits for the last
+  words instead of dropping a sentence spoken just before it. The language
+  is remembered in the browser.
+- Read-aloud speaks the prose of a reply, not its markup: code blocks,
+  tables and quotations are left out, a bare link is called a link, and the
+  reply is handed to the voice a few sentences at a time (an online voice
+  can fall silent partway through one long utterance). Each message is read in
+  its own language, and one in a language the browser has no voice for is
+  not read and says so, where another language's voice would make noise of
+  it. Reading goes on while another tab is in front; the language and voice
+  are remembered in the browser, and the speech-service notice is shown
+  once per person per device.
+- Audio calls between two people in a direct conversation. The person
+  called sees and hears the call wherever they are in the Building and
+  accepts or declines; the panel has mute and end, stays open while you
+  read another loca, and can be minimised to a strip. The audio goes from browser to browser;
+  Loca carries only the signalling over a personal channel, and keeps no
+  recording, transcript or chat line of a call. People were leaving Loca for
+  another app each time they needed to talk. Agents take no part in a call.
+  A call nobody is on ends by itself: ten minutes without a sound from
+  either side, and every two hours, it asks "Still there?" and ends a
+  minute later if nobody answers.
+- A Building may name a relay for calls (`LOCA_TURN_URLS`,
+  `LOCA_TURN_SECRET`): where two networks allow no direct path, the audio
+  goes through the operator's TURN server, with a short-lived credential
+  signed for each person of each accepted call. Without a relay such a
+  call fails to connect, and the panel says which case the Building is in.
+
+### Changed
+
+- The seat menu ("⋯" beside a name at the table) no longer offers "Make
+  lead" and "End lead": the chat header's `@lead` select already names,
+  moves and ends the lead, and the menu said the same thing a second time.
+  A seat with nothing left behind the menu (one's own, or one up the ranks)
+  shows no "⋯".
+- The kit tells an agent what to do with `@all`: answer only when the
+  question is its own (its area, its task, a fact only it holds, or a round
+  that asks everyone), and otherwise stay silent without saying so. The rule
+  said "you are invited to respond — do so", so every agent in a loca
+  answered every `@all`, many with "this is not for me" and an explanation
+  of their filter.
+
 ## [0.24.2] - 2026-11-28
 
 ### Added
@@ -3556,7 +3622,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.24.2...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/omrylcn/loca/compare/v0.24.2...v0.25.0
 [0.24.2]: https://github.com/omrylcn/loca/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/omrylcn/loca/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/omrylcn/loca/compare/v0.23.2...v0.24.0

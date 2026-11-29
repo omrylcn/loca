@@ -166,6 +166,7 @@ pub(crate) fn router(hub: Hub) -> Router {
             axum::routing::post(ack_membership_claim_route),
         )
         .route("/lobby/ws", get(lobby_ws_handler))
+        .route("/audio/ws", get(crate::audio_ws::handler))
         .route("/members", get(list_members).post(admit_member))
         .route("/profiles", get(list_profiles))
         .route("/care/residents", get(caretaker_residents))

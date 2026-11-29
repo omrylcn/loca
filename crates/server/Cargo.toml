@@ -22,6 +22,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rusqlite = { version = "0.42", features = ["bundled", "functions", "fallible_uint"] }
 rand = "0.9"
 sha2 = "0.11"
+# HMAC-SHA1 only, for the credentials a TURN relay checks (src/relay.rs).
+sha1 = "0.10"
 # The archive of a loca's records a Master may take before deleting it.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 

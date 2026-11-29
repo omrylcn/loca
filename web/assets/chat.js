@@ -367,7 +367,7 @@ function togglePin(id) {
   renderPinned();
 }
 
-function addMsg(m) {
+function addMsg(m, { live = false } = {}) {
   if (m.kind !== "reminder") maybeDayChip(m.ts);
   if (m.id) {
     if (state.seen.has(m.id)) return;
@@ -414,17 +414,19 @@ function addMsg(m) {
         ${mine ? "" : `<button type="button" data-reactpick="${m.id}" aria-label="React to ${esc(m.sender)}">♡ react</button>`}
         <button type="button" data-reply="${m.id}" aria-label="Reply to ${esc(m.sender)}">↩ reply</button>
         <button type="button" data-pin="${m.id}" aria-label="Pin ${esc(m.sender)}'s message for yourself">⌖ pin</button>
+        ${typeof speechActionHtml === "function" ? speechActionHtml(m) : ""}
       </div>`
     : "";
   row.innerHTML = `
-    <span class="face" data-writer="${esc(m.sender_principal || "")}" data-sender="${esc(m.sender)}" data-kind="${esc(m.sender_type || "")}" aria-hidden="true">${faceHtml(m.sender, m.sender_type, m.sender_principal)}</span>
+    <span class="face" data-writer="${esc(m.sender_principal || "")}" data-sender="${esc(m.sender)}" data-kind="${esc(m.sender_type || "")}" ${chatProfileAttrs(m.sender_principal, m.sender)}>${faceHtml(m.sender, m.sender_type, m.sender_principal)}</span>
     <div class="bubble${mentionsMe && !mine ? " mentioned" : ""}">
       <div class="line">
         <span class="glyph ${m.sender_type}">${glyph}</span>
-        <span class="sendercard" data-writer="${esc(m.sender_principal || "")}">${senderCardHtml(m.sender_principal)}</span><span class="sender ${m.sender_type}">${esc(m.sender)}</span><span class="roletags" data-sender="${esc(m.sender)}" data-writer="${esc(m.sender_principal || "")}">${roleTagsFor(m.sender, m.sender_principal)}</span>
+        <span class="senderidentity" ${chatProfileAttrs(m.sender_principal, m.sender)}><span class="sendercard" data-writer="${esc(m.sender_principal || "")}">${senderCardHtml(m.sender_principal)}</span><span class="sender ${m.sender_type}">${esc(m.sender)}</span></span><span class="roletags" data-sender="${esc(m.sender)}" data-writer="${esc(m.sender_principal || "")}">${roleTagsFor(m.sender, m.sender_principal)}</span>
         <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>
       </div>${quote}
       <div class="body markdown chatmarkdown">${txt}</div>
+      ${typeof speechNoteHtml === "function" ? speechNoteHtml(m) : ""}
       ${m.attachments?.length ? `<div class="attachments" data-attfor></div>` : ""}
       ${m.id ? reactionHtml(m.id) : ""}
     </div>${acts}
@@ -458,6 +460,8 @@ function addMsg(m) {
 
   // A reply counts under the message it answers, and joins its open thread.
   if (m.id && typeof threadsNoteMessage === "function") threadsNoteMessage(m);
+
+  if (live && typeof speechMessageArrived === "function") speechMessageArrived(m);
 
   // @mention notification: flash the tab title if not focused.
   if (mentionsMe && !mine && document.hidden) flashTitle(m.sender);
@@ -688,6 +692,7 @@ function refreshSenderCards() {
   for (const el of document.querySelectorAll("#feed .face[data-sender]")) {
     el.innerHTML = faceHtml(el.dataset.sender, el.dataset.kind, el.dataset.writer);
   }
+  refreshChatProfileControls();
 }
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

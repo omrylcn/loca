@@ -2,6 +2,7 @@
 //! frames that the server, the web client, and the skill helper all speak.
 
 use serde::{Deserialize, Serialize};
+pub mod audio;
 
 /// Who sent a message. `agent` = a Claude Code instance (via the skill),
 /// `user` = a human (the operator or any other person in the room).

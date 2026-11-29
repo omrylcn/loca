@@ -1,0 +1,687 @@
+//! Human-to-human Birebir audio. No room bus, durable record, agent turn or
+//! notification is involved. A call owns two particular personal sockets.
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::{Duration, Instant};
+
+use protocol::audio::{
+    AudioClientFrame, AudioPeer, AudioServerFrame, IceCandidate, NEGOTIATION_TIMEOUT_MS,
+    RING_TIMEOUT_MS,
+};
+use tokio::sync::mpsc;
+
+use super::{Hub, PrincipalIdentity, RecoverMutex, SenderType, SessionIdentity};
+
+const MAX_SOCKETS: usize = 512;
+const MAX_DEVICES: usize = 4;
+const MAX_CALLS: usize = 128;
+const MAX_ICE: usize = 128;
+/// How often every idle socket's session is re-read (a call's two sockets
+/// are re-read every second with the call).
+const SOCKET_SWEEP: Duration = Duration::from_secs(5);
+
+// Deliberately not Debug: the session is a bearer kept only in live memory.
+struct AudioSocket {
+    principal: String,
+    session: String,
+    tx: mpsc::Sender<AudioServerFrame>,
+    frames: VecDeque<Instant>,
+}
+struct AudioCall {
+    room: String,
+    caller: AudioPeer,
+    callee: AudioPeer,
+    caller_socket: u64,
+    callee_socket: Option<u64>,
+    ringing: HashSet<u64>,
+    deadline: Option<Instant>,
+    offered: bool,
+    answered: bool,
+    ice: HashMap<u64, usize>,
+}
+
+#[derive(Default)]
+pub(crate) struct AudioBook {
+    sockets: HashMap<u64, AudioSocket>,
+    calls: HashMap<String, AudioCall>,
+    busy: HashMap<String, String>,
+    invites: HashMap<String, VecDeque<Instant>>,
+    last_sweep: Option<Instant>,
+    last_socket_sweep: Option<Instant>,
+    relay: crate::relay::CallRelay,
+}
+
+impl AudioBook {
+    fn deliver(&self, socket: u64, frame: AudioServerFrame) -> bool {
+        self.sockets
+            .get(&socket)
+            .is_some_and(|s| s.tx.try_send(frame).is_ok())
+    }
+    fn finish(&mut self, id: &str, reason: &'static str) {
+        let Some(call) = self.calls.remove(id) else {
+            return;
+        };
+        self.busy.remove(&call.caller.principal_id);
+        self.busy.remove(&call.callee.principal_id);
+        let mut endpoints = call.ringing;
+        endpoints.insert(call.caller_socket);
+        endpoints.extend(call.callee_socket);
+        for socket in endpoints {
+            self.deliver(
+                socket,
+                AudioServerFrame::Ended {
+                    call_id: id.into(),
+                    reason,
+                },
+            );
+        }
+    }
+    fn disconnect(&mut self, socket: u64, reason: &'static str) {
+        self.sockets.remove(&socket);
+        let mut ended = Vec::new();
+        for (id, call) in &mut self.calls {
+            call.ringing.remove(&socket);
+            if call.caller_socket == socket
+                || call.callee_socket == Some(socket)
+                || (call.callee_socket.is_none() && call.ringing.is_empty())
+            {
+                ended.push(id.clone());
+            }
+        }
+        for id in ended {
+            self.finish(&id, reason);
+        }
+    }
+}
+
+impl Hub {
+    /// The principal's stored kind is authoritative; even an admin session
+    /// or spoofed user query cannot turn an agent into a human.
+    pub(crate) fn audio_human(&self, token: &str) -> Option<(SessionIdentity, PrincipalIdentity)> {
+        let session = self.session_identity(Some(token))?;
+        let principal = self
+            .store
+            .active_principal(session.principal_id.as_deref()?)?;
+        (principal.kind == SenderType::User && session.kind == SenderType::User)
+            .then_some((session, principal))
+    }
+    fn audio_pair(&self, token: &str, room: &str) -> Option<(AudioPeer, AudioPeer)> {
+        let (session, actor) = self.audio_human(token)?;
+        if session.loca.as_deref().is_some_and(|only| only != room) || !self.is_writable(room) {
+            return None;
+        }
+        let dm = self.dm(room)?;
+        let peer = self.store.active_principal(dm.other(&actor.id)?)?;
+        if peer.kind != SenderType::User
+            || self.dm_read_only(&dm)
+            || !matches!(
+                self.enter_decision(room, None, None, Some(&session), Some(&actor.display_name)),
+                super::EnterDecision::Allowed
+            )
+        {
+            return None;
+        }
+        Some((
+            AudioPeer {
+                principal_id: actor.id,
+                name: actor.display_name,
+            },
+            AudioPeer {
+                principal_id: peer.id,
+                name: peer.display_name,
+            },
+        ))
+    }
+    pub(crate) fn audio_register(
+        &self,
+        token: String,
+        tx: mpsc::Sender<AudioServerFrame>,
+    ) -> Result<(u64, String), &'static str> {
+        let (_, actor) = self.audio_human(&token).ok_or("unavailable")?;
+        let mut book = self.audio.lock_or_recover();
+        if book.sockets.len() >= MAX_SOCKETS
+            || book
+                .sockets
+                .values()
+                .filter(|s| s.principal == actor.id)
+                .count()
+                >= MAX_DEVICES
+        {
+            return Err("capacity");
+        }
+        let id = self.next_session_id();
+        book.sockets.insert(
+            id,
+            AudioSocket {
+                principal: actor.id.clone(),
+                session: token,
+                tx,
+                frames: VecDeque::new(),
+            },
+        );
+        Ok((id, actor.id))
+    }
+    /// The Building's STUN/TURN services, read once at start-up.
+    pub(crate) fn audio_set_relay(&self, relay: crate::relay::CallRelay) {
+        self.audio.lock_or_recover().relay = relay;
+    }
+    pub(crate) fn audio_connectivity(&self) -> &'static str {
+        self.audio.lock_or_recover().relay.connectivity()
+    }
+    pub(crate) fn audio_disconnect(&self, socket: u64) {
+        self.audio
+            .lock_or_recover()
+            .disconnect(socket, "disconnected");
+    }
+    pub(crate) fn audio_sweep(&self) {
+        let mut book = self.audio.lock_or_recover();
+        let now = Instant::now();
+        if book
+            .last_sweep
+            .is_some_and(|then| now.duration_since(then) < Duration::from_secs(1))
+        {
+            return;
+        }
+        book.last_sweep = Some(now);
+        self.audio_sweep_locked(&mut book);
+    }
+    /// The one place eligibility is re-read for everybody, and it reads the
+    /// store: each open call every pass, each idle socket every few seconds.
+    /// It runs from the sockets' one-second ticks behind `audio_sweep`'s
+    /// gate, never per frame: a frame re-checks only its own sender and call.
+    fn audio_sweep_locked(&self, book: &mut AudioBook) {
+        let now = Instant::now();
+        if book
+            .last_socket_sweep
+            .is_none_or(|then| now.duration_since(then) >= SOCKET_SWEEP)
+        {
+            book.last_socket_sweep = Some(now);
+            let dead: Vec<_> = book
+                .sockets
+                .iter()
+                .filter(|(_, s)| self.audio_human(&s.session).is_none())
+                .map(|(id, _)| *id)
+                .collect();
+            for id in dead {
+                book.disconnect(id, "eligibility_changed");
+            }
+        }
+        let ended: Vec<_> = book
+            .calls
+            .iter()
+            .filter_map(|(id, call)| {
+                if call.deadline.is_some_and(|deadline| deadline <= now) {
+                    return Some((id.clone(), "timeout"));
+                }
+                let caller_ok = book
+                    .sockets
+                    .get(&call.caller_socket)
+                    .and_then(|s| self.audio_pair(&s.session, &call.room))
+                    .is_some_and(|(a, b)| {
+                        a.principal_id == call.caller.principal_id
+                            && b.principal_id == call.callee.principal_id
+                    });
+                let peer_ok = match call.callee_socket {
+                    Some(id) => book
+                        .sockets
+                        .get(&id)
+                        .and_then(|s| self.audio_pair(&s.session, &call.room))
+                        .is_some(),
+                    None => call.ringing.iter().any(|id| {
+                        book.sockets
+                            .get(id)
+                            .and_then(|s| self.audio_pair(&s.session, &call.room))
+                            .is_some()
+                    }),
+                };
+                (!caller_ok || !peer_ok).then(|| (id.clone(), "eligibility_changed"))
+            })
+            .collect();
+        for (id, reason) in ended {
+            book.finish(&id, reason);
+        }
+        book.invites.retain(|_, times| {
+            times.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+            !times.is_empty()
+        });
+    }
+    /// Re-check immediately before bytes leave a personal socket. Queued
+    /// descriptions from a call that ended or lost eligibility are dropped.
+    pub(crate) fn audio_delivery_allowed(&self, socket: u64, frame: &AudioServerFrame) -> bool {
+        let book = self.audio.lock_or_recover();
+        let Some(endpoint) = book.sockets.get(&socket) else {
+            return false;
+        };
+        if self.audio_human(&endpoint.session).is_none() {
+            return false;
+        }
+        match frame {
+            AudioServerFrame::Ended { .. }
+            | AudioServerFrame::Error { .. }
+            | AudioServerFrame::Ready { .. } => true,
+            _ => frame
+                .call_id()
+                .and_then(|id| book.calls.get(id))
+                .is_some_and(|call| {
+                    call.caller_socket == socket
+                        || call.callee_socket == Some(socket)
+                        || call.ringing.contains(&socket)
+                }),
+        }
+    }
+    /// Still registered. The sweep removes a socket whose session ended;
+    /// this is asked per frame and reads no store.
+    pub(crate) fn audio_connected(&self, socket: u64) -> bool {
+        self.audio.lock_or_recover().sockets.contains_key(&socket)
+    }
+    pub(crate) fn audio_invalid(&self, socket: u64) {
+        self.audio
+            .lock_or_recover()
+            .deliver(socket, AudioServerFrame::error("invalid_request", None));
+    }
+    pub(crate) fn audio_frame(&self, socket: u64, frame: AudioClientFrame) {
+        let mut book = self.audio.lock_or_recover();
+        let Some(endpoint) = book.sockets.get_mut(&socket) else {
+            return;
+        };
+        let now = Instant::now();
+        endpoint
+            .frames
+            .retain(|t| now.duration_since(*t) < Duration::from_secs(10));
+        if endpoint.frames.len() >= 160 {
+            book.disconnect(socket, "rate_limited");
+            return;
+        }
+        endpoint.frames.push_back(now);
+        let token = endpoint.session.clone();
+        let principal = endpoint.principal.clone();
+        if let AudioClientFrame::Invite { room } = frame {
+            if room.len() > 128 {
+                book.deliver(socket, AudioServerFrame::error("unavailable", None));
+                return;
+            }
+            let Some((caller, callee)) = self.audio_pair(&token, &room) else {
+                book.deliver(socket, AudioServerFrame::error("unavailable", None));
+                return;
+            };
+            if book.calls.len() >= MAX_CALLS || book.invites.len() >= MAX_SOCKETS {
+                book.deliver(socket, AudioServerFrame::error("capacity", None));
+                return;
+            }
+            // Every attempt counts, the refused ones too: "busy" must not be
+            // a free way to ask, over and over, whether someone is in a call.
+            let times = book.invites.entry(principal).or_default();
+            times.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+            if times.len() >= 4
+                || times
+                    .back()
+                    .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(2))
+            {
+                book.deliver(socket, AudioServerFrame::error("rate_limited", None));
+                return;
+            }
+            times.push_back(now);
+            if book.busy.contains_key(&caller.principal_id)
+                || book.busy.contains_key(&callee.principal_id)
+            {
+                book.deliver(socket, AudioServerFrame::error("busy", None));
+                return;
+            }
+            let ringing: HashSet<_> = book
+                .sockets
+                .iter()
+                .filter(|(_, s)| {
+                    s.principal == callee.principal_id
+                        && self.audio_pair(&s.session, &room).is_some()
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            if ringing.is_empty() {
+                book.deliver(socket, AudioServerFrame::error("offline", None));
+                return;
+            }
+            // Non-secret opaque identifier. Possessing it grants no authority.
+            let id = format!("ac_{:032x}", rand::random::<u128>());
+            let ring_frame = |incoming| AudioServerFrame::Ringing {
+                call_id: id.clone(),
+                room: room.clone(),
+                caller: caller.clone(),
+                callee: callee.clone(),
+                incoming,
+            };
+            let mut delivered = HashSet::new();
+            for target in ringing {
+                if book.deliver(target, ring_frame(true)) {
+                    delivered.insert(target);
+                }
+            }
+            if delivered.is_empty() {
+                book.deliver(socket, AudioServerFrame::error("offline", None));
+                return;
+            }
+            book.deliver(socket, ring_frame(false));
+            book.busy.insert(caller.principal_id.clone(), id.clone());
+            book.busy.insert(callee.principal_id.clone(), id.clone());
+            book.calls.insert(
+                id,
+                AudioCall {
+                    room,
+                    caller,
+                    callee,
+                    caller_socket: socket,
+                    callee_socket: None,
+                    ringing: delivered,
+                    deadline: Some(now + Duration::from_millis(RING_TIMEOUT_MS)),
+                    offered: false,
+                    answered: false,
+                    ice: HashMap::new(),
+                },
+            );
+            return;
+        }
+        let id = match &frame {
+            AudioClientFrame::Accept { call_id }
+            | AudioClientFrame::Decline { call_id }
+            | AudioClientFrame::End { call_id }
+            | AudioClientFrame::Offer { call_id, .. }
+            | AudioClientFrame::Answer { call_id, .. }
+            | AudioClientFrame::Ice { call_id, .. } => call_id,
+            AudioClientFrame::Invite { .. } => unreachable!(),
+        }
+        .clone();
+        if id.len() > 80 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+            book.deliver(socket, AudioServerFrame::error("forbidden_call", None));
+            return;
+        }
+        let Some(call) = book.calls.get_mut(&id) else {
+            book.deliver(socket, AudioServerFrame::error("forbidden_call", Some(id)));
+            return;
+        };
+        let caller = call.caller_socket == socket;
+        let callee = call.callee_socket == Some(socket);
+        let ringing = call.callee_socket.is_none() && call.ringing.contains(&socket);
+        if !caller && !callee && !ringing {
+            book.deliver(socket, AudioServerFrame::error("forbidden_call", Some(id)));
+            return;
+        }
+        if self.audio_pair(&token, &call.room).is_none() {
+            book.finish(&id, "eligibility_changed");
+            return;
+        }
+        match frame {
+            AudioClientFrame::Accept { .. } if ringing => {
+                call.callee_socket = Some(socket);
+                call.deadline = Some(now + Duration::from_millis(NEGOTIATION_TIMEOUT_MS));
+                let others: Vec<_> = call
+                    .ringing
+                    .drain()
+                    .filter(|other| *other != socket)
+                    .collect();
+                let room = call.room.clone();
+                let caller_socket = call.caller_socket;
+                let (caller_id, callee_id) = (
+                    call.caller.principal_id.clone(),
+                    call.callee.principal_id.clone(),
+                );
+                let now_secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                for other in others {
+                    book.deliver(
+                        other,
+                        AudioServerFrame::Ended {
+                            call_id: id.clone(),
+                            reason: "answered_elsewhere",
+                        },
+                    );
+                }
+                let a = book.deliver(
+                    caller_socket,
+                    AudioServerFrame::Accepted {
+                        call_id: id.clone(),
+                        room: room.clone(),
+                        initiator: true,
+                        ice_servers: book.relay.ice_servers(&caller_id, now_secs),
+                    },
+                );
+                let b = book.deliver(
+                    socket,
+                    AudioServerFrame::Accepted {
+                        call_id: id.clone(),
+                        room,
+                        initiator: false,
+                        ice_servers: book.relay.ice_servers(&callee_id, now_secs),
+                    },
+                );
+                if !a || !b {
+                    book.finish(&id, "disconnected");
+                }
+            }
+            AudioClientFrame::Decline { .. } if ringing => book.finish(&id, "declined"),
+            AudioClientFrame::End { .. } => {
+                let reason = if call.callee_socket.is_none() {
+                    if caller {
+                        "cancelled"
+                    } else {
+                        "declined"
+                    }
+                } else {
+                    "ended"
+                };
+                book.finish(&id, reason);
+            }
+            AudioClientFrame::Offer { sdp, .. } if caller && !call.offered => {
+                // Nobody has accepted yet: there is no device to offer to.
+                let Some(target) = call.callee_socket else {
+                    book.deliver(socket, AudioServerFrame::error("invalid_state", Some(id)));
+                    return;
+                };
+                if !valid_sdp(&sdp) {
+                    book.deliver(socket, AudioServerFrame::error("invalid_signal", Some(id)));
+                    return;
+                }
+                call.offered = true;
+                if !book.deliver(
+                    target,
+                    AudioServerFrame::Offer {
+                        call_id: id.clone(),
+                        sdp,
+                    },
+                ) {
+                    book.finish(&id, "disconnected");
+                }
+            }
+            AudioClientFrame::Answer { sdp, .. } if callee && call.offered && !call.answered => {
+                if !valid_sdp(&sdp) {
+                    book.deliver(socket, AudioServerFrame::error("invalid_signal", Some(id)));
+                    return;
+                }
+                call.answered = true;
+                call.deadline = None;
+                let target = call.caller_socket;
+                if !book.deliver(
+                    target,
+                    AudioServerFrame::Answer {
+                        call_id: id.clone(),
+                        sdp,
+                    },
+                ) {
+                    book.finish(&id, "disconnected");
+                }
+            }
+            AudioClientFrame::Ice { candidate, .. } if (caller || callee) && call.offered => {
+                let count = call.ice.entry(socket).or_default();
+                if *count >= MAX_ICE || !valid_ice(candidate.as_ref()) {
+                    book.deliver(socket, AudioServerFrame::error("invalid_signal", Some(id)));
+                    return;
+                }
+                *count += 1;
+                let target = if caller {
+                    call.callee_socket
+                } else {
+                    Some(call.caller_socket)
+                };
+                let Some(target) = target else {
+                    book.deliver(socket, AudioServerFrame::error("invalid_state", Some(id)));
+                    return;
+                };
+                if !book.deliver(
+                    target,
+                    AudioServerFrame::Ice {
+                        call_id: id.clone(),
+                        candidate,
+                    },
+                ) {
+                    book.finish(&id, "disconnected");
+                }
+            }
+            _ => {
+                book.deliver(socket, AudioServerFrame::error("invalid_state", Some(id)));
+            }
+        }
+    }
+}
+
+fn valid_sdp(sdp: &str) -> bool {
+    sdp.len() <= 32 * 1024
+        && !sdp.contains('\0')
+        && sdp.lines().filter(|line| line.starts_with("m=")).count() == 1
+        && sdp.lines().any(|line| line.starts_with("m=audio "))
+}
+fn valid_ice(candidate: Option<&IceCandidate>) -> bool {
+    candidate.is_none_or(|c| {
+        c.candidate.len() <= 4096
+            && !c.candidate.chars().any(char::is_control)
+            && c.sdp_mid
+                .as_ref()
+                .is_none_or(|s| s.len() <= 64 && !s.chars().any(char::is_control))
+            && c.sdp_m_line_index.is_none_or(|n| n <= 16)
+            && c.username_fragment
+                .as_ref()
+                .is_none_or(|s| s.len() <= 256 && !s.chars().any(char::is_control))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::HubConfig;
+    use crate::store::Store;
+    use std::sync::Arc;
+
+    fn session(hub: &Hub, key: &str) -> String {
+        hub.create_session_scoped(
+            protocol::CreateSession {
+                name: "untrusted-test-name".into(),
+                kind: Some(SenderType::User),
+                runtime: None,
+                capabilities: vec![],
+            },
+            None,
+            hub.admin_session_grant(Some(key), Hub::ADMIN_SESSION_TTL_MS),
+            false,
+            None,
+        )
+        .unwrap()
+        .unwrap()
+        .session_token
+    }
+
+    #[test]
+    fn ringing_and_negotiation_deadlines_release_busy_and_notify_both_sides() {
+        for accepted in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("audio-unit.db");
+            let hub = Hub::build(
+                HubConfig {
+                    admin_token: "audio-unit-root".into(),
+                    room_token: String::new(),
+                    require_sessions: true,
+                    require_invite: true,
+                    home_room: "iye".into(),
+                    reserved_room: "iye".into(),
+                    caretakers: HashSet::new(),
+                },
+                Arc::new(Store::open(Some(path.to_str().unwrap())).unwrap()),
+                protocol::RoomSettings::default(),
+                1,
+            );
+            let (_, key) = hub
+                .admit_member_once("audio-unit-person", "user", "master")
+                .unwrap();
+            let a = session(&hub, "audio-unit-root");
+            let b = session(&hub, &key.unwrap());
+            let (room, _) = hub
+                .open_dm(
+                    &hub.session_identity(Some(&a)).unwrap(),
+                    "audio-unit-person",
+                )
+                .unwrap();
+            let (tx_a, mut rx_a) = mpsc::channel(64);
+            let (tx_b, mut rx_b) = mpsc::channel(64);
+            let (a, _) = hub.audio_register(a, tx_a).unwrap();
+            let (b, _) = hub.audio_register(b, tx_b).unwrap();
+            hub.audio_frame(a, AudioClientFrame::Invite { room: room.room });
+            let ring = rx_a.try_recv().unwrap();
+            let id = ring.call_id().unwrap().to_string();
+            let _ = rx_b.try_recv().unwrap();
+            if accepted {
+                hub.audio_frame(
+                    b,
+                    AudioClientFrame::Accept {
+                        call_id: id.clone(),
+                    },
+                );
+                assert!(matches!(
+                    rx_a.try_recv().unwrap(),
+                    AudioServerFrame::Accepted { .. }
+                ));
+                assert!(matches!(
+                    rx_b.try_recv().unwrap(),
+                    AudioServerFrame::Accepted { .. }
+                ));
+            }
+            hub.audio
+                .lock_or_recover()
+                .calls
+                .get_mut(&id)
+                .unwrap()
+                .deadline = Some(Instant::now() - Duration::from_secs(1));
+            hub.audio_sweep();
+            assert!(matches!(
+                rx_a.try_recv().unwrap(),
+                AudioServerFrame::Ended {
+                    reason: "timeout",
+                    ..
+                }
+            ));
+            assert!(matches!(
+                rx_b.try_recv().unwrap(),
+                AudioServerFrame::Ended {
+                    reason: "timeout",
+                    ..
+                }
+            ));
+            let book = hub.audio.lock_or_recover();
+            assert!(book.calls.is_empty() && book.busy.is_empty());
+        }
+    }
+
+    #[test]
+    fn signals_have_audio_only_and_candidate_bounds() {
+        assert!(valid_sdp("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"));
+        assert!(!valid_sdp("m=audio 9 RTP/AVP 0\r\nm=video 9 RTP/AVP 0\r\n"));
+        assert!(!valid_sdp(&format!("m=audio {}", "x".repeat(32 * 1024))));
+        assert!(valid_ice(None));
+        let mut candidate = IceCandidate {
+            candidate: "candidate:local".into(),
+            sdp_mid: Some("0".into()),
+            sdp_m_line_index: Some(0),
+            username_fragment: None,
+        };
+        assert!(valid_ice(Some(&candidate)));
+        candidate.candidate = "x".repeat(4097);
+        assert!(!valid_ice(Some(&candidate)));
+        candidate.candidate = "candidate:local\r\n".into();
+        assert!(!valid_ice(Some(&candidate)));
+    }
+}

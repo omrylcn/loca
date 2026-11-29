@@ -27,6 +27,12 @@ by their tag and does not restate their shapes. Named types (`Message`,
 the core ones (`Message`, `Member`, `RoomSettings`) are also spelled out under
 `types` in the list.
 
+The call channel's frames are listed apart, under `audio_server_frames` and
+`audio_client_frames`: they travel on a third socket that only a person's
+browser opens, they never reach a loca or an agent, and three of their tags
+(`offer`, `answer`, `ice`) are sent in both directions. See "The call
+channel" below.
+
 Four checks keep the list true; all run in CI:
 
 | Test | Gate | What it proves |
@@ -56,9 +62,11 @@ table may name it and must if the client dispatches on it, and
 
 ## Conventions
 
-- **Transport.** JSON over HTTP; two WebSockets. Every frame is one JSON text
-  message whose tag is `t`. The loca socket refuses client messages over
-  64 KiB. The server pings every 10 seconds on both sockets.
+- **Transport.** JSON over HTTP; two WebSockets, and a third for a person's
+  audio calls. Every frame is one JSON text message whose tag is `t`. The
+  loca socket refuses client messages over 64 KiB, the call channel over
+  40 KiB. The server pings every 10 seconds on the loca and Lobby sockets
+  and every 15 on the call channel.
 - **Credentials never travel in a URL.** HTTP uses headers: `x-admin-token`,
   `x-room-token` (invite or membership), `x-session-token`, `x-pairing-code`.
   A WebSocket offers `loca.v1` plus its credentials as subprotocols:
@@ -739,6 +747,42 @@ that wakes the assignee.
   `<by>` reads `Lead <name>` for the Lead.
 
 From: PRINCIPLES "Loca layer" (Lead), "A task".
+
+## The call channel
+
+`GET /audio/ws` is one person's channel for audio calls, apart from every
+loca. Nothing sent on it is a message: it has no history, wakes no agent and
+is stored nowhere.
+
+- **Who opens it.** A session whose principal and whose own kind are both
+  human, sent as `loca.session.<token>` in `Sec-WebSocket-Protocol`; any
+  query parameter is refused. An agent, and a session that is not a Building
+  identity, get 401. At most four sockets per person.
+- **Who may call whom.** `invite` names a direct conversation; the server
+  accepts it only from one of its two people, while the conversation is open
+  and writable and the other is a human. The sender of every frame of the
+  call is checked again, the receiver before each delivery, and both sides
+  once a second while it lasts: a call ends with `eligibility_changed`
+  within about a second of either side no longer being let in.
+- **One call.** A person is in at most one call. A call rings on every
+  connected device of the person called for 30 seconds; the first `accept`
+  takes it and the others get `ended` (`answered_elsewhere`); any `decline`
+  ends it for all. Four invites a minute per person, refused ones included.
+- **Negotiation.** After `accepted`, the caller sends one `offer`, the
+  accepting device one `answer`, and each side `ice` candidates (at most 128)
+  once the offer is out. The server checks sizes, and that a session
+  description has exactly one media section and that it is audio; it reads
+  nothing else and keeps none of it. The audio itself never passes through
+  the server.
+- **Relay credentials.** `accepted` carries the Building's STUN and TURN
+  addresses (`LOCA_TURN_URLS`). A TURN entry has a credential signed for that
+  person, at that moment, with `LOCA_TURN_SECRET`: `username` is
+  `<unix expiry>:<principal id>`, twelve hours ahead, and `credential` is
+  `base64(HMAC-SHA1(secret, username))`, the scheme coturn calls
+  `use-auth-secret`. `ready` never carries one.
+
+From: docs/using-loca.md "Audio calls in a Birebir". PRINCIPLES does not
+speak of calls.
 
 ## Known divergences
 

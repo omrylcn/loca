@@ -1,0 +1,25 @@
+/* Browser read-aloud: personal, deliberate controls in the chat. */
+.speechpanel { width: min(460px, 100%); }
+.speechpanel .speechhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.speechpanel .speechhead h2 { margin: 0; }
+.speechpanel .speechclose { width: 36px; height: 36px; padding: 0; font-size: 22px; justify-content: center; }
+.speechpanel p { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.speechpanel .speechfield { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; font-size: 13px; }
+.speechpanel select { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--txt); font: inherit; }
+.speechpanel .speechauto, .speechpanel .speechagent { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.5; }
+.speechpanel input { accent-color: var(--accent); flex: 0 0 auto; }
+.speechpanel fieldset { margin: 16px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.speechpanel legend { font-size: 13px; color: var(--txt); padding: 0 4px; }
+.speechpanel .speechagents { display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto; }
+.speechpanel .speechagent bdi { overflow-wrap: anywhere; }
+.speechpanel .speechhint { margin: 4px 0; font-size: 12px; }
+.speechpanel #speechStatus { color: var(--txt); }
+.speechpanel button:focus-visible, .speechpanel select:focus-visible, .speechpanel input:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px; }
+#feed .speechnote { margin-top: 6px; max-width: 52ch; color: var(--muted); font-size: 12px; line-height: 1.4; }
+#feed [data-speech-id][aria-pressed="true"] { color: var(--accent2); }
+#feed .row:has([data-speech-id][aria-pressed="true"]) > .lineacts { opacity: 1; pointer-events: auto; }
+@media (max-width: 520px) {
+  .speechpanel { max-height: calc(100dvh - 32px); }
+}

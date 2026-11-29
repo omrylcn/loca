@@ -220,6 +220,7 @@ test("a line nobody verified keeps its plain name when the real person arrives; 
     await expect(old.locator(".sender")).toHaveText(name);
     await expect(old.locator(".sendercard")).toBeHidden();
     await expect(old.locator(".sendercard svg, .sendercard bdi")).toHaveCount(0);
+    await expect(old.locator('[data-profile-writer][role="button"]')).toHaveCount(0);
     expect(await old.locator(".sender").evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
   };
   await check();
@@ -260,9 +261,104 @@ test("a writer who was revoked shows the plain name; two writers with one full n
   await page.reload();
   await expect(header(bo).locator(".sender")).toHaveText(bo.name);
   await expect(header(bo).locator(".sendercard")).toBeHidden();
+  await expect(header(bo).locator('[data-profile-writer][role="button"]')).toHaveCount(0);
   await expect(header(ada).locator(".sendercard bdi.fullname")).toHaveText("Ada Lovelace");
   ada.socket.close();
   bo.socket.close();
+  await context.close();
+});
+
+test("chat names and avatars open the verified person's contact drawer with keyboard and focus return", async ({ browser, request }) => {
+  const name = `contact-${Date.now().toString(36)}`;
+  const who = await seatMember(request, name);
+  await setCard(request, who, { full_name: "Deniz Yılmaz", icon: "leaf", avatar_color: "teal" });
+  const posted = await request.post(`/rooms/${ROOM}/messages`, {
+    headers: { "x-session-token": who.session },
+    data: { sender: name, sender_type: "agent", text: `contact drawer ${name}` },
+  });
+  expect(posted.ok()).toBeTruthy();
+  const message = await posted.json();
+  const { context, page } = await newPage(browser);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInAsMaster(page, request);
+  const row = page.locator(`#feed .row[data-id="${message.id}"]`);
+  const avatar = row.locator('.face[role="button"]');
+  const label = row.locator('.senderidentity[role="button"]');
+  const drawer = page.locator("#personCard");
+
+  await avatar.click();
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator("#personCardHero")).toContainText("Deniz Yılmaz");
+  await expect(drawer.locator("#personCardHero")).toContainText(`@${name}`);
+  await expect(drawer.locator("#personCardHero")).toContainText("Agent");
+  await expect(drawer.locator("#personCardHero")).toContainText("At the table");
+  const bounds = await drawer.locator(".personcard").boundingBox();
+  expect(bounds.x).toBeGreaterThan(800);
+  expect(bounds.x + bounds.width).toBeCloseTo(1280, 0);
+  await page.screenshot({ path: test.info().outputPath("chat-contact-desktop.png") });
+  await expect(page.locator("#personCardClose")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(avatar).toBeFocused();
+
+  await label.focus();
+  await label.press("Enter");
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Shift+Tab");
+  expect(await drawer.evaluate(el => el.contains(document.activeElement))).toBe(true);
+  await page.locator("#personCardClose").click();
+  await expect(label).toBeFocused();
+  await label.press("Space");
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // A full name is part of the same name control, including after a live edit.
+  await setCard(request, who, { full_name: "Deniz Kaya", icon: "moon" });
+  await expect(row.locator(".sendercard .fullname")).toHaveText("Deniz Kaya");
+  await row.locator(".sendercard .fullname").click();
+  await expect(drawer.locator("#personCardHero")).toContainText("Deniz Kaya");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const small = await drawer.locator(".personcard").boundingBox();
+  expect(small.width).toBeLessThanOrEqual(390);
+  expect(small.x).toBeGreaterThanOrEqual(0);
+  await page.screenshot({ path: test.info().outputPath("chat-contact-mobile.png") });
+  await page.locator("#personCardClose").click();
+  who.socket.close();
+  await context.close();
+});
+
+test("closing a contact during a slow floor fetch never reopens it or crosses a room switch", async ({ browser, request }) => {
+  const name = `slow-card-${Date.now().toString(36)}`;
+  const who = await seatMember(request, name);
+  const posted = await request.post(`/rooms/${ROOM}/messages`, {
+    headers: { "x-session-token": who.session },
+    data: { sender: name, sender_type: "agent", text: `slow contact ${name}` },
+  });
+  expect(posted.ok()).toBeTruthy();
+  const message = await posted.json();
+  const { context, page } = await newPage(browser);
+  await signInAsMaster(page, request);
+  const label = page.locator(`#feed .row[data-id="${message.id}"] .senderidentity[role="button"]`);
+  await expect(label).toBeVisible();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/groups", async route => {
+    await pending;
+    await route.fulfill({ json: [] });
+  });
+  await page.evaluate(() => { state.groupsLoaded = false; });
+  await label.click();
+  await expect(page.locator("#personCard")).toBeVisible();
+  await page.locator("#personCardClose").click();
+  release();
+  await page.evaluate(async () => { await fetchGroups(false); });
+  await expect(page.locator("#personCard")).toBeHidden();
+  await label.click();
+  await expect(page.locator("#personCard")).toBeVisible();
+  await page.evaluate(() => joinRoom("lobby"));
+  await expect(page.locator("#personCard")).toBeHidden();
+  await expect(page.locator("#personCardHero")).toBeEmpty();
+  who.socket.close();
   await context.close();
 });
 

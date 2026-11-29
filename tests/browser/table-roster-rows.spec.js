@@ -173,7 +173,7 @@ test("no emoji in the roster's buttons: mute is one SVG toggle, the rest sit beh
   const glyphs = await page.evaluate(re => [...document.querySelectorAll("#onlineList button, #onlineList .mflag, #seatMenu button")]
     .map(b => b.textContent.trim()).filter(t => new RegExp(re, "u").test(t)), EMOJI.source);
   expect(glyphs).toEqual([]);
-  await expect(page.locator("#seatMenu [role='menuitem'] svg")).toHaveCount(3);
+  await expect(page.locator("#seatMenu [role='menuitem'] svg")).toHaveCount(2);
   await page.close();
 });
 
@@ -182,17 +182,18 @@ test("the ⋯ menu holds what this viewer may do: the Master's, and nothing for 
   const master = await masterPage(browser, request, { width: 1280, height: 900 });
   await expect(seat(master, LONG)).toHaveCount(1);
   await seat(master, LONG).locator("[data-seat-menu]").click();
-  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Make lead", "Kick…", "Ban…"]);
+  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Kick…", "Ban…"]);
   await master.keyboard.press("Escape");
   await expect(master.locator("#seatMenu")).toBeHidden();
-  // The lead's own menu ends the title instead of giving it.
+  // The lead title is not given or ended here: the header's @lead select
+  // does that, and it names the current lead.
   await seat(master, "rr-helper").locator("[data-seat-menu]").click();
-  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["End lead", "Kick…", "Ban…"]);
+  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Kick…", "Ban…"]);
   await master.keyboard.press("Escape");
-  // On one's own seat only the lead title is offered.
-  await master.locator("#onlineList .omem.self [data-seat-menu]").click();
-  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Make lead"]);
-  await master.keyboard.press("Escape");
+  await expect(master.locator("#leadSelect")).toBeVisible();
+  await expect(master.locator("#leadSelect")).toHaveValue("rr-helper");
+  // One's own seat has nothing behind a menu, so it has no menu.
+  await expect(master.locator("#onlineList .omem.self [data-seat-menu]")).toHaveCount(0);
 
   const member = await memberPage(browser, request, "rr-plain", { width: 1280, height: 900 });
   await expect(seat(member, LONG)).toHaveCount(0); // a member sees who is connected

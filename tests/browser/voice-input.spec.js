@@ -1,0 +1,502 @@
+const { test, expect } = require("@playwright/test");
+const { provisionRooms } = require("./support/building");
+
+const MASTER = { "x-admin-token": "MASTER" };
+let ROOM;
+
+// This is a deterministic speech-service stub, not a microphone/device test.
+// `graceful` adds the real engines' stop(): it settles what was being heard
+// (`pending`) as a last result and then ends, where abort() discards it.
+async function installSpeech(page, { unsupported = false, prefixed = false, graceful = false } = {}) {
+  await page.addInitScript(({ unsupported, prefixed, graceful }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    window.speechRuns = [];
+    class SpeechStub {
+      constructor() { this.aborted = false; window.speechRuns.push(this); }
+      start() { this.started = true; this.onstart?.(); }
+      abort() { this.aborted = true; this.onend?.(); }
+      // `index` is the phrase's place in the session: a later phrase has a later one.
+      result(text, final = true, index = 0) {
+        const result = [{ transcript: text }];
+        result.isFinal = final;
+        const results = [];
+        results[index] = result;
+        this.onresult?.({ resultIndex: index, results });
+      }
+      fail(error) { this.onerror?.({ error }); }
+    }
+    if (graceful) {
+      SpeechStub.prototype.stop = function () {
+        this.stopped = true;
+        if (this.pending) this.result(this.pending, true, this.pendingIndex || 0);
+        if (!this.hangs) this.onend?.();
+      };
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: unsupported || prefixed ? undefined : SpeechStub });
+    Object.defineProperty(window, "webkitSpeechRecognition", { configurable: true, value: unsupported ? undefined : SpeechStub });
+  }, { unsupported, prefixed, graceful });
+}
+
+async function seated(page, request) {
+  const name = `voice-${Date.now().toString(36)}`;
+  await request.post("/members", { headers: MASTER, data: { name, kind: "user" } });
+  const { token } = await (await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name, kind: "user" } })).json();
+  await page.goto("/");
+  await page.locator("#name").fill(name);
+  await page.locator("#roomToken").fill(token);
+  await page.evaluate(room => window.doConnect(room), ROOM);
+  await expect(page.locator("#curRoom")).toHaveText(ROOM);
+  await expect(page.locator("#composer")).toBeVisible();
+}
+
+async function listen(page) {
+  await page.locator("#voiceBtn").click();
+  await page.locator("#voiceStart").click();
+  await expect(page.locator("#voiceStatus")).toContainText("Listening…");
+}
+
+async function recipient(request, prefix) {
+  const name = `${prefix}-${Date.now().toString(36)}`;
+  const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } });
+  expect(admitted.ok()).toBeTruthy();
+  const { token } = await admitted.json();
+  const invited = await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name } });
+  expect(invited.ok(), await invited.text()).toBeTruthy();
+  const session = await (await request.post("/sessions", {
+    headers: { "x-room-token": token }, data: { name, kind: "agent" },
+  })).json();
+  const headers = { "x-session-token": session.session_token };
+  const profile = await (await request.get("/profile", { headers })).json();
+  expect((await request.put("/profile/card", { headers, data: { full_name: "Ömer Yılmaz" } })).ok()).toBeTruthy();
+  const base = new URL(test.info().project.use.baseURL);
+  const socket = new WebSocket(`ws://${base.host}/ws?room=${ROOM}&name=${name}&type=agent`,
+    ["loca.v1", `loca.session.${session.session_token}`]);
+  const frames = [];
+  socket.addEventListener("message", event => frames.push(JSON.parse(event.data).t));
+  await expect.poll(() => frames.includes("history")).toBe(true);
+  return { name, id: profile.principal.id, socket };
+}
+
+test.beforeEach(async ({ request }) => {
+  // Seats survive browser closure: each case needs its own room rather than
+  // exhausting the seven seats while unrelated speech cases run.
+  ROOM = `voice-input-${Date.now().toString(36)}`;
+  await provisionRooms(request, [ROOM]);
+});
+
+test("dictation is explicit, inserts final Turkish text at the caret, and never sends commands", async ({ page, request }) => {
+  await installSpeech(page);
+  await seated(page, request);
+  let posts = 0;
+  page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
+  await page.locator("#msg").fill("Before after");
+  await page.locator("#msg").evaluate(input => input.setSelectionRange(7, 7));
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voiceDisclosure")).toBeVisible();
+  await expect(page.locator("#voiceDisclosure")).toContainText("may send audio");
+  expect(await page.evaluate(() => speechRuns.length)).toBe(0);
+  await page.locator("#voiceLanguage").selectOption("tr-TR");
+  await page.locator("#voiceStart").click();
+  expect(await page.evaluate(() => speechRuns[0].lang)).toBe("tr-TR");
+  await page.evaluate(() => speechRuns[0].result("çalışıyorum", false));
+  await expect(page.locator("#msg")).toHaveValue("Before after");
+  await page.evaluate(() => speechRuns[0].result("çalışıyorum /stop"));
+  await expect(page.locator("#msg")).toHaveValue("Before çalışıyorum /stop after");
+  // Repeated cumulative result events must not duplicate final text.
+  await page.evaluate(() => speechRuns[0].result("çalışıyorum /stop"));
+  await expect(page.locator("#msg")).toHaveValue("Before çalışıyorum /stop after");
+  expect(posts).toBe(0);
+  await page.locator("#voiceStart").click();
+  expect(await page.evaluate(() => speechRuns[0].aborted)).toBe(true);
+  await page.evaluate(() => speechRuns[0].result("late words"));
+  await expect(page.locator("#msg")).toHaveValue("Before çalışıyorum /stop after");
+});
+
+test("prefixed browser API works and uses the browser language by default", async ({ page, request }) => {
+  await installSpeech(page, { prefixed: true });
+  await seated(page, request);
+  await page.locator("#msg").fill("replace this");
+  await page.locator("#msg").evaluate(input => input.setSelectionRange(8, 12));
+  await listen(page);
+  expect(await page.evaluate(() => speechRuns[0].lang === navigator.language)).toBe(true);
+  await page.evaluate(() => speechRuns[0].result("that"));
+  await expect(page.locator("#msg")).toHaveValue("replace that");
+  await page.evaluate(() => speechRuns[0].onend());
+  await expect(page.locator("#voiceStart")).toHaveText("Start listening");
+  await expect(page.locator("#voiceStatus")).toContainText("Listening ended");
+});
+
+test("unsupported browsers explain the limitation and retain ordinary text entry", async ({ page, request }) => {
+  await installSpeech(page, { unsupported: true });
+  await seated(page, request);
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voiceStatus")).toContainText("does not support voice typing");
+  await expect(page.locator("#voiceStart")).toBeDisabled();
+  await page.locator("#msg").fill("Typed without speech");
+  await page.locator("#sendBtn").click();
+  await expect(page.locator("#feed .row[data-id]", { hasText: "Typed without speech" })).toBeVisible();
+});
+
+test("permission and network failures stop recording and allow a deliberate retry", async ({ page, request }) => {
+  await installSpeech(page);
+  await seated(page, request);
+  await page.locator("#msg").fill("my draft");
+  await listen(page);
+  await page.evaluate(() => speechRuns[0].fail("not-allowed"));
+  await expect(page.locator("#voiceStatus")).toContainText("permission was denied");
+  await expect(page.locator("#voiceStart")).toHaveText("Start listening");
+  expect(await page.evaluate(() => speechRuns[0].aborted)).toBe(true);
+  await page.locator("#voiceStart").click();
+  await page.evaluate(() => speechRuns[1].fail("network"));
+  await expect(page.locator("#voiceStatus")).toContainText("could not connect");
+  await expect(page.locator("#msg")).toHaveValue("my draft");
+});
+
+test("editing, sending, clearing and Escape discard late recognition", async ({ page, request }) => {
+  await installSpeech(page);
+  await seated(page, request);
+  for (const action of ["edit", "send", "clear", "escape"]) {
+    await page.locator("#msg").fill(`draft ${action}`);
+    // A panel left open after a manual edit is closed before reopening.
+    await page.evaluate(() => window.cancelVoiceInput());
+    await listen(page);
+    const i = await page.evaluate(() => speechRuns.length - 1);
+    if (action === "edit") await page.locator("#msg").fill("manual replacement");
+    if (action === "send") {
+      await page.locator("#sendBtn").click();
+      await expect(page.locator("#msg")).toHaveValue("");
+    }
+    if (action === "clear") await page.locator("#clearBtn").click();
+    if (action === "escape") await page.keyboard.press("Escape");
+    const draft = await page.locator("#msg").inputValue();
+    expect(await page.evaluate(i => speechRuns[i].aborted, i)).toBe(true);
+    await page.evaluate(i => speechRuns[i].result("late command /stop"), i);
+    await expect(page.locator("#msg")).toHaveValue(draft);
+  }
+});
+
+test("room, Building generation, hidden chat and sign-out stop the microphone", async ({ page, request }) => {
+  await installSpeech(page);
+  await seated(page, request);
+  await listen(page);
+  await page.evaluate(room => joinRoom(room), ROOM);
+  expect(await page.evaluate(() => speechRuns[0].aborted)).toBe(true);
+  await page.evaluate(() => speechRuns[0].result("old loca words"));
+  await expect(page.locator("#msg")).toHaveValue("");
+  await listen(page);
+  await page.evaluate(() => moveBuildingOn());
+  expect(await page.evaluate(() => speechRuns[1].aborted)).toBe(true);
+  await page.evaluate(() => speechRuns[1].result("old identity words"));
+  await expect(page.locator("#msg")).toHaveValue("");
+  await listen(page);
+  await page.evaluate(() => switchTab("people"));
+  await expect.poll(() => page.evaluate(() => speechRuns[2].aborted)).toBe(true);
+  await page.evaluate(() => speechRuns[2].result("hidden words"));
+  await page.evaluate(() => switchTab("chat"));
+  await expect(page.locator("#msg")).toHaveValue("");
+  await listen(page);
+  await page.evaluate(() => signOutHere());
+  expect(await page.evaluate(() => speechRuns[3].aborted)).toBe(true);
+  await page.evaluate(() => speechRuns[3].result("signed out words"));
+  await expect(page.locator("#msg")).toHaveValue("");
+});
+
+test("chosen recipients become visible canonical mentions and route as text only on Send", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-one");
+  const two = await recipient(request, "voice-two");
+  try {
+    await seated(page, request);
+    let posts = 0;
+    page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
+    await page.locator("#msg").fill("önce notlar");
+    await page.locator("#voiceBtn").click();
+    await expect(page.locator("#voiceRecipientList")).toContainText("Ömer Yılmaz");
+    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    await page.evaluate(() => { document.getElementById("target").value = "all"; });
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
+    await page.locator(`#voiceRecipientList input[value="${two.id}"]`).check();
+    await expect(page.locator("#msg")).toHaveValue(`@${one.name} @${two.name} önce notlar`);
+    await expect(page.locator("#target")).toHaveValue("");
+    await expect(page.locator("#addressLine")).toContainText(`@${one.name}`);
+    await expect(page.locator("#addressLine")).toContainText(`@${two.name}`);
+    await page.screenshot({ path: test.info().outputPath("voice-recipient-picker.png") });
+    await page.locator("#voiceStart").click();
+    await page.evaluate(() => speechRuns[0].result("çalışıyorum"));
+    const draft = `@${one.name} @${two.name} önce notlar çalışıyorum`;
+    await expect(page.locator("#msg")).toHaveValue(draft);
+    expect(posts).toBe(0);
+    const response = page.waitForResponse(r => r.request().method() === "POST" && /\/messages$/.test(r.url()));
+    await page.locator("#sendBtn").click();
+    const posted = await response;
+    expect(posted.ok(), await posted.text()).toBeTruthy();
+    expect((await posted.json()).text).toBe(draft);
+    await page.locator("#voiceBtn").click();
+    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    await expect(page.locator("#msg")).toHaveValue("");
+  } finally { one.socket.close(); two.socket.close(); }
+});
+
+test("reselection edits only the generated prefix, keeps prose and existing mentions, and all is explicit", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-reselect");
+  try {
+    await seated(page, request);
+    await page.locator("#msg").fill("keep @manual and these words");
+    await page.locator("#voiceBtn").click();
+    const pick = page.locator(`#voiceRecipientList input[value="${one.id}"]`);
+    await pick.check();
+    await expect(page.locator("#msg")).toHaveValue(`@${one.name} keep @manual and these words`);
+    await page.locator("#voiceAll").check();
+    await expect(pick).not.toBeChecked();
+    await expect(page.locator("#msg")).toHaveValue("@all keep @manual and these words");
+    await page.locator("#voiceAll").uncheck();
+    await expect(page.locator("#msg")).toHaveValue("keep @manual and these words");
+    await pick.check();
+    // Once the user has rewritten the prefix, it belongs to them.
+    await page.evaluate(name => {
+      const input = document.getElementById("msg");
+      input.value = `my own @${name} prose`;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, one.name);
+    await pick.uncheck();
+    await expect(page.locator("#msg")).toHaveValue(`my own @${one.name} prose`);
+    await pick.check();
+    await expect(page.locator("#msg")).toHaveValue(`my own @${one.name} prose`);
+  } finally { one.socket.close(); }
+});
+
+test("a replacement with the same name cannot inherit voice selection or late recognition", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-replaced");
+  try {
+    await seated(page, request);
+    await page.locator("#voiceBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
+    await page.locator("#voiceStart").click();
+    await page.evaluate(({ id, name }) => {
+      state.members = state.members.filter(m => m.principal_id !== id);
+      state.members.push({ name, type: "agent", principal_id: "pr_replacement" });
+      renderMembers();
+    }, { id: one.id, name: one.name });
+    await expect.poll(() => page.evaluate(() => speechRuns[0].aborted)).toBe(true);
+    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    await expect(page.locator("#msg")).toHaveValue("");
+    await page.evaluate(() => speechRuns[0].result("late words"));
+    await expect(page.locator("#msg")).toHaveValue("");
+    await page.locator('#voiceRecipientList input[value="pr_replacement"]').check();
+    await page.evaluate(() => joinRoom("lobby"));
+    await expect(page.locator("#voicePanel")).toBeHidden();
+    await expect(page.locator("#composer")).toBeVisible();
+    await page.locator("#voiceBtn").click();
+    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    await expect(page.locator("#voiceAll")).toBeDisabled();
+  } finally { one.socket.close(); }
+});
+
+test("closing the picker does not let an old recipient reach a namesake on Send", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-before-send");
+  try {
+    await seated(page, request);
+    await page.locator("#msg").fill("keep this draft");
+    await page.locator("#voiceBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
+    await page.locator("#voiceClose").click();
+    await page.evaluate(({ id, name }) => {
+      state.members = state.members.filter(m => m.principal_id !== id);
+      state.members.push({ name, type: "agent", principal_id: "pr_later_namesake" });
+      renderMembers();
+    }, { id: one.id, name: one.name });
+    let posts = 0;
+    page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#feed")).toContainText("Recipients changed. Review the draft");
+    await expect(page.locator("#msg")).toHaveValue("keep this draft");
+    expect(posts).toBe(0);
+    const response = page.waitForResponse(r => r.request().method() === "POST" && /\/messages$/.test(r.url()));
+    await page.locator("#sendBtn").click();
+    const posted = await response;
+    expect(posted.ok(), await posted.text()).toBeTruthy();
+    expect((await posted.json()).text).toBe("keep this draft");
+  } finally { one.socket.close(); }
+});
+
+test("a recipient removed while the picker is open still stops the next Send for review", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-open-review");
+  try {
+    await seated(page, request);
+    await page.locator("#msg").fill("keep this draft");
+    await page.locator("#voiceBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
+    await expect(page.locator("#msg")).toHaveValue(`@${one.name} keep this draft`);
+    one.socket.close();
+    // Wait for the open panel's observer to clean the mention BEFORE Send.
+    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    await expect(page.locator("#msg")).toHaveValue("keep this draft");
+    let posts = 0;
+    page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#feed")).toContainText("Recipients changed. Review the draft");
+    await expect(page.locator("#msg")).toHaveValue("keep this draft");
+    expect(posts).toBe(0);
+    const response = page.waitForResponse(r => r.request().method() === "POST" && /\/messages$/.test(r.url()));
+    await page.locator("#sendBtn").click();
+    const posted = await response;
+    expect(posted.ok(), await posted.text()).toBeTruthy();
+    expect((await posted.json()).text).toBe("keep this draft");
+  } finally { one.socket.close(); }
+});
+
+test("a room change removes the generated addresses while keeping the user's prose", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-room-reset");
+  try {
+    await seated(page, request);
+    await page.locator("#msg").fill("keep @manual and this prose");
+    await page.locator("#voiceBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
+    await expect(page.locator("#msg")).toHaveValue(`@${one.name} keep @manual and this prose`);
+    await page.evaluate(() => joinRoom("lobby"));
+    await expect(page.locator("#msg")).toHaveValue("keep @manual and this prose");
+  } finally { one.socket.close(); }
+});
+
+test("the person's own Stop keeps the words still being recognised; a browser that never answers is ended", async ({ page, request }) => {
+  await installSpeech(page, { graceful: true });
+  await seated(page, request);
+  await listen(page);
+  await page.evaluate(() => speechRuns[0].result("ilk cümle"));
+  // Heard but not settled: shown beside the status, never written.
+  await page.evaluate(() => {
+    speechRuns[0].result("son söz", false, 1);
+    Object.assign(speechRuns[0], { pending: "son sözlerim", pendingIndex: 1 });
+  });
+  await expect(page.locator("#voiceHeard")).toHaveText("son söz");
+  await expect(page.locator("#msg")).toHaveValue("ilk cümle");
+  await page.locator("#voiceStart").click();
+  expect(await page.evaluate(() => [speechRuns[0].stopped, speechRuns[0].aborted])).toEqual([true, false]);
+  await expect(page.locator("#msg")).toHaveValue("ilk cümle son sözlerim");
+  await expect(page.locator("#voiceStatus")).toContainText("Listening ended");
+  await expect(page.locator("#voiceHeard")).toHaveText("");
+  // An engine that takes the stop and never ends: a second Stop ends it.
+  await page.locator("#voiceStart").click();
+  await expect(page.locator("#voiceStatus")).toContainText("Listening…");
+  await page.evaluate(() => { speechRuns[1].hangs = true; });
+  await page.locator("#voiceStart").click();
+  await expect(page.locator("#voiceStatus")).toContainText("Finishing");
+  await page.locator("#voiceStart").click();
+  expect(await page.evaluate(() => speechRuns[1].aborted)).toBe(true);
+  await expect(page.locator("#voiceBtn")).not.toHaveClass(/listening/);
+});
+
+test("hold to talk: press, speak, release; before the notice a hold only opens the panel", async ({ page, request }) => {
+  await installSpeech(page, { graceful: true });
+  await seated(page, request);
+  let posts = 0;
+  page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
+  const hold = async (during) => {
+    const box = await page.locator("#voiceBtn").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(450);
+    if (during) await during();
+    await page.mouse.up();
+  };
+  // The notice counts for the person who read it: another person's mark on
+  // this device does not let this one talk past it. Nothing listens, and the
+  // press is the ordinary click that opens the panel with the notice.
+  await page.evaluate(() => localStorage.setItem("loca-voice-notice", "pr_someone_else"));
+  await hold();
+  expect(await page.evaluate(() => speechRuns.length)).toBe(0);
+  await expect(page.locator("#voicePanel")).toBeVisible();
+  await expect(page.locator("#voiceDisclosure")).toContainText("may send audio");
+  await page.locator("#voiceLanguage").selectOption("tr-TR");
+  await page.locator("#voiceStart").click();
+  await page.evaluate(() => speechRuns[0].result("panelden"));
+  await page.locator("#voiceClose").click();
+  await expect(page.locator("#msg")).toHaveValue("panelden");
+  await expect(page.locator("#voiceLive")).toBeHidden();
+
+  await hold(async () => {
+    await expect(page.locator("#voicePanel")).toBeHidden();
+    await expect(page.locator("#voiceBtn")).toHaveClass(/listening/);
+    expect(await page.evaluate(() => speechRuns[1].lang)).toBe("tr-TR");
+    await expect(page.locator("#voiceLive")).toContainText("Listening…");
+    await page.evaluate(() => { speechRuns[1].result("bas konuş", false); speechRuns[1].pending = "bas konuş çalışıyor"; });
+    await expect(page.locator("#voiceLiveHeard")).toHaveText("bas konuş");
+    await expect(page.locator("#msg")).toHaveValue("panelden");
+  });
+  expect(await page.evaluate(() => [speechRuns[1].stopped, speechRuns[1].aborted])).toEqual([true, false]);
+  await expect(page.locator("#msg")).toHaveValue("panelden bas konuş çalışıyor");
+  await expect(page.locator("#voiceBtn")).not.toHaveClass(/listening/);
+  // The release is not a click: the panel stays closed, and nothing is sent.
+  await expect(page.locator("#voicePanel")).toBeHidden();
+  await expect(page.locator("#voiceLive")).toContainText("Review your text");
+  expect(posts).toBe(0);
+  // A click within a moment of the release belongs to the hold (a touch
+  // delivers it late); after that a short press opens the panel as before.
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voicePanel")).toBeHidden();
+  await page.waitForTimeout(800);
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voicePanel")).toBeVisible();
+  await expect(page.locator("#voiceLive")).toBeHidden();
+  expect(await page.evaluate(() => speechRuns.length)).toBe(2);
+});
+
+test("the dictation language is remembered in this browser", async ({ page, request }) => {
+  await installSpeech(page);
+  await seated(page, request);
+  await page.locator("#voiceBtn").click();
+  await page.locator("#voiceLanguage").selectOption("tr-TR");
+  await page.reload();
+  await expect(page.locator("#voiceLanguage")).toHaveValue("tr-TR");
+});
+
+test("holding Space survives the focus moving to the draft: no spaces are typed and the release still ends it", async ({ page, request }) => {
+  await installSpeech(page, { graceful: true });
+  await seated(page, request);
+  await listen(page);
+  await page.locator("#voiceClose").click();
+  await page.locator("#voiceBtn").focus();
+  await page.keyboard.down("Space");
+  await page.waitForTimeout(450);
+  await expect(page.locator("#voiceBtn")).toHaveClass(/listening/);
+  // A settled phrase is written at once, which moves the focus to the box.
+  await page.evaluate(() => speechRuns[1].result("ilk cümle"));
+  await expect(page.locator("#msg")).toHaveValue("ilk cümle");
+  await expect(page.locator("#msg")).toBeFocused();
+  // The key is still down: its repeats land on the box and type nothing.
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await expect(page.locator("#msg")).toHaveValue("ilk cümle");
+  await expect(page.locator("#voiceBtn")).toHaveClass(/listening/);
+  await page.evaluate(() => { Object.assign(speechRuns[1], { pending: "son söz", pendingIndex: 1 }); });
+  await page.keyboard.up("Space");
+  expect(await page.evaluate(() => [speechRuns[1].stopped, speechRuns[1].aborted])).toEqual([true, false]);
+  await expect(page.locator("#msg")).toHaveValue("ilk cümle son söz");
+  await expect(page.locator("#voiceBtn")).not.toHaveClass(/listening/);
+  await expect(page.locator("#voicePanel")).toBeHidden();
+});
+
+test("while the last words are being written, a change of context still discards them; a click elsewhere does not", async ({ page, request }) => {
+  await installSpeech(page, { graceful: true });
+  await seated(page, request);
+  await listen(page);
+  await page.evaluate(() => { speechRuns[0].hangs = true; });
+  await page.locator("#voiceStart").click();
+  await expect(page.locator("#voiceStatus")).toContainText("Finishing");
+  // Going to read the draft is not a change of it.
+  await page.locator("#feed").click({ position: { x: 5, y: 5 } });
+  expect(await page.evaluate(() => speechRuns[0].aborted)).toBe(false);
+  await page.evaluate(() => speechRuns[0].result("geç gelen söz"));
+  await expect(page.locator("#msg")).toHaveValue("geç gelen söz");
+  // Typing is: what the recogniser settles after it never reaches the draft.
+  await page.locator("#msg").pressSequentially("!");
+  expect(await page.evaluate(() => speechRuns[0].aborted)).toBe(true);
+  await page.evaluate(() => speechRuns[0].result("çok geç", true, 1));
+  await expect(page.locator("#msg")).toHaveValue("geç gelen söz!");
+  await expect(page.locator("#voiceBtn")).not.toHaveClass(/listening/);
+});

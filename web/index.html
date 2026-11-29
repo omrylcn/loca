@@ -21,6 +21,9 @@
 <link rel="stylesheet" href="/assets/ranks.css" />
 <link rel="stylesheet" href="/assets/caretaker.css" />
 <link rel="stylesheet" href="/assets/composer.css" />
+<link rel="stylesheet" href="/assets/voice.css" />
+<link rel="stylesheet" href="/assets/speech.css" />
+<link rel="stylesheet" href="/assets/audiocall.css" />
 <link rel="stylesheet" href="/assets/floors.css" />
 <link rel="stylesheet" href="/assets/boardlist.css" />
 <link rel="stylesheet" href="/assets/boardmove.css" />
@@ -173,6 +176,7 @@
   <button class="sidebackdrop" id="sideBackdrop" aria-label="Close navigation"></button>
 
   <main class="main">
+    <div class="hidden" id="audioCallBarHost"></div>
     <div class="top">
       <button class="mobiletoggle" id="sideToggle" aria-controls="sidebar"
         aria-expanded="false" aria-label="Open navigation"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
@@ -220,6 +224,8 @@
         <button class="iconbtn seattoggle hidden" id="seatToggle" type="button"></button>
         <button class="iconbtn admintoggle hidden" id="adminToggle" type="button" aria-expanded="false"
           aria-controls="adminbar" aria-label="Properties" data-tip="Properties" data-tip-detail="Lifecycle, speaking mode, operators, reminders."><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--panel)"/><circle cx="15" cy="12" r="2" fill="var(--panel)"/><circle cx="7" cy="18" r="2" fill="var(--panel)"/></svg></button>
+        <button class="btn hidden" id="audioCallBtn" type="button" aria-controls="audioCallPanel">Audio call</button>
+        <button class="iconbtn hidden" id="speechBtn" type="button" title="Read-aloud settings" aria-label="Read-aloud settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="speechPanel"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5 6 9H2v6h4l5 4zM15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></svg></button>
         <!-- This Loca: the right panel on a wide screen, the sidebar's second tab otherwise (sidebar.js). -->
         <button class="infobtn hidden" id="locaInfoBtn" type="button" aria-controls="sideLocaView" aria-pressed="false"
           data-tip="Loca info" data-tip-detail="Who runs this loca, who is at the table, its identity and pages.">Info</button>
@@ -373,7 +379,25 @@
       <span class="composertools">
         <button type="button" class="ctl tool" id="emojiBtn" title="emoji" aria-label="Emoji" aria-haspopup="true" aria-expanded="false" aria-controls="emojiPop"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
         <button type="button" class="ctl tool" id="formatBtn" title="formatting (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+K)" aria-label="Formatting" aria-haspopup="true" aria-expanded="false" aria-controls="formatPop">Aa</button>
+        <button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
       </span>
+      <section class="composerpop voicepanel hidden" id="voicePanel" role="dialog" aria-labelledby="voiceTitle">
+        <div class="voicehead"><strong id="voiceTitle">Voice typing</strong><button type="button" id="voiceClose" aria-label="Close voice typing">✕</button></div>
+        <p id="voiceDisclosure">Your browser may send audio to its speech service. Text stays a draft: review it, then send.</p>
+        <fieldset id="voiceRecipients"><legend>Add @mentions</legend>
+          <div id="voiceRecipientList"></div>
+          <label><input type="checkbox" id="voiceAll" /> Ask every agent (@all)</label>
+          <p id="voiceRecipientNote"></p>
+        </fieldset>
+        <label for="voiceLanguage">Speech language</label>
+        <select id="voiceLanguage"><option value="">Browser language</option><option value="tr-TR">Türkçe</option><option value="en-US">English</option></select>
+        <p id="voiceStatus" role="status" aria-live="polite">Ready. Start when you want to dictate.</p>
+        <p id="voiceHeard" aria-hidden="true"></p>
+        <button type="button" id="voiceStart" aria-describedby="voiceDisclosure voiceStatus">Start listening</button>
+        <p id="voiceHoldHint">After your first start here you can also hold the microphone button: press, speak, release.</p>
+      </section>
+      <!-- Hold to talk has no panel: what is heard, and how it ended, shows here (voice.js). -->
+      <p class="voicelive hidden" id="voiceLive"><span id="voiceLiveStatus" role="status" aria-live="polite"></span> <span id="voiceLiveHeard" aria-hidden="true"></span></p>
       <div class="composerpop emojipop hidden" id="emojiPop" role="dialog" aria-label="Emoji"></div>
       <div class="composerpop formatpop hidden" id="formatPop" role="toolbar" aria-label="Formatting">
         <button type="button" data-format="bold" title="bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
@@ -703,6 +727,30 @@
   </main>
   <aside class="locainfo hidden" id="locaInfo" aria-label="Loca info"></aside>
 
+  <!-- Personal audio signaling is separate from loca invitations and messages. -->
+  <aside class="hidden" id="audioCallPanel" aria-labelledby="audioCallTitle">
+    <div class="audio-call-head"><h2 id="audioCallTitle">Audio call</h2><button type="button" class="btn" id="audioCallMinimize">Minimize call panel</button></div>
+    <bdi class="audio-call-peer" id="audioCallPeer"></bdi>
+    <p class="audio-call-status" id="audioCallStatus" role="status" aria-live="polite"></p>
+    <div class="audio-call-actions">
+      <button type="button" class="btn primary hidden" id="audioCallAccept">Accept audio call</button>
+      <button type="button" class="btn hidden" id="audioCallReject">Decline</button>
+      <button type="button" class="btn primary hidden" id="audioCallStill">I'm still here</button>
+      <button type="button" class="btn hidden" id="audioCallMute" aria-pressed="false">Mute microphone</button>
+      <button type="button" class="btn audio-call-end hidden" id="audioCallEnd">End call</button>
+      <button type="button" class="btn hidden" id="audioCallPlay">Play call audio</button>
+      <button type="button" class="btn hidden" id="audioCallDismiss">Dismiss</button>
+    </div>
+    <div class="audio-call-details">
+      <p id="audioCallSupport"></p>
+      <p>Only the two people in this Birebir join the audio. A Master invited to read the text does not join the call.</p>
+      <p>Microphone access starts only after Start or Accept. Loca creates no recording, transcription or chat message from this call. The two browsers connect to each other: as in any direct call, each side learns the other's network address once the call is accepted.</p>
+      <p id="audioCallConnectivity"></p>
+      <p>The call stays visible while you browse. End it to release the microphone; signing out or leaving the page also ends it. A call nobody is on ends by itself: after ten minutes without a sound from either side, and every two hours, it asks "Still there?" and ends a minute later if nobody answers.</p>
+    </div>
+    <audio class="hidden" id="audioCallRemote" autoplay playsinline></audio>
+  </aside>
+
   <!-- A message and its replies (threads.js): in This Loca's place on a wide
        screen, over the chat on a narrower one. -->
   <button class="threadbackdrop hidden" id="threadBackdrop" type="button" aria-label="Close the thread" tabindex="-1"></button>
@@ -871,15 +919,34 @@
     </div>
   </div>
 
+  <!-- Read-aloud settings are personal and reset when this loca or identity changes. -->
+  <div class="extoverlay hidden" id="speechPanel" role="dialog" aria-modal="true" aria-labelledby="speechTitle">
+    <button class="extbackdrop" id="speechBackdrop" type="button" aria-label="Close read-aloud settings" tabindex="-1"></button>
+    <div class="extcard speechpanel">
+      <div class="speechhead"><h2 id="speechTitle">Read aloud</h2><button type="button" class="btn speechclose" id="speechClose" aria-label="Close read-aloud settings">×</button></div>
+      <p id="speechDisclosure">Uses your browser's voices. Some voices use an online service and may send message text to it. Automatic reading is off until you enable it.</p>
+      <label class="speechfield" for="speechLanguage">Reading language<select id="speechLanguage"><option value="">Each message's own language</option><option value="tr-TR">Türkçe</option><option value="en-US">English</option></select></label>
+      <label class="speechfield" for="speechVoice">Voice<select id="speechVoice" aria-describedby="speechVoiceHint"><option value="">Browser-selected voice</option></select></label>
+      <p class="speechhint" id="speechVoiceHint">Voices available in your browser.</p>
+      <label class="speechauto"><input type="checkbox" id="speechAuto" aria-describedby="speechScope"> Read selected agents' new replies automatically</label>
+      <p class="speechhint" id="speechScope">Only new replies in this loca are read, also while you look at another tab. Your selection resets when you leave the loca or sign out; the language and voice are remembered in this browser. History is never read automatically.</p>
+      <fieldset><legend>Agents to read</legend><div class="speechagents" id="speechAgents"></div></fieldset>
+      <p class="speechhint">Code, tables and quotations are not read, and a bare link is only called a link. Up to 2,000 characters per message and three messages in the reading queue. Longer replies are shortened; you can read the complete text in chat.</p>
+      <p id="speechStatus" role="status" aria-live="polite">Automatic reading is off.</p>
+      <div class="extactions"><button type="button" class="btn hidden" id="speechReadPending" aria-describedby="speechDisclosure">Read this message</button><button type="button" class="btn" id="speechStop" disabled>Stop reading</button></div>
+    </div>
+  </div>
+
   <!-- A person's card: who they are and the groups they are in. The founder
        of a group (or the Master) adds and removes them here. -->
   <div class="extoverlay hidden" id="personCard" role="dialog" aria-modal="true" aria-labelledby="personCardTitle">
     <button class="extbackdrop" id="personCardBackdrop" type="button" aria-label="Close" tabindex="-1"></button>
     <div class="extcard personcard">
-      <h2 id="personCardTitle"></h2>
+      <div class="personcardhead"><h2 id="personCardTitle">Contact info</h2>
+        <button type="button" class="btn personcardclose" id="personCardClose" aria-label="Close contact info">×</button></div>
+      <div class="personcardhero" id="personCardHero"></div>
       <div id="personCardBody"></div>
       <div class="exterror" id="personCardError" role="alert"></div>
-      <div class="extactions"><button type="button" class="btn" id="personCardClose">Close</button></div>
     </div>
   </div>
 
@@ -1143,6 +1210,7 @@
 <script src="/assets/vault.js"></script>
 <script src="/assets/mentat.js"></script>
 <script src="/assets/profile.js"></script>
+<script src="/assets/chatprofiles.js"></script>
 <script src="/assets/sounds.js"></script>
 <script src="/assets/sidebar.js"></script>
 <script src="/assets/search.js"></script>
@@ -1154,6 +1222,11 @@
 <script src="/assets/api.js"></script>
 <script src="/assets/app.js"></script>
 <script src="/assets/composer.js"></script>
+<script src="/assets/speech-text.js"></script>
+<script src="/assets/voicerecipients.js"></script>
+<script src="/assets/voice.js"></script>
+<script src="/assets/speech.js"></script>
+<script src="/assets/audiocall.js"></script>
 <script src="/assets/joinrequest.js"></script>
 <script src="/assets/getstarted.js"></script>
 <script src="/assets/keys.js"></script>

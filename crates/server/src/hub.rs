@@ -8,6 +8,7 @@
 
 mod admission;
 mod attention;
+pub(crate) mod audio;
 mod authority;
 mod build;
 mod building_settings;
@@ -417,6 +418,8 @@ pub struct Hub {
     /// Building-lobby signal bus. Lobby sockets never join a loca; they wait
     /// here for an invite addressed to their permanent membership.
     lobby_tx: broadcast::Sender<LobbyEvent>,
+    /// Personal audio sockets and transient calls; never persisted or broadcast.
+    audio: Arc<Mutex<audio::AudioBook>>,
     /// Serialize membership access cutoffs with invite persistence/cache writes.
     member_lifecycle: Arc<Mutex<()>>,
     /// Makes "nobody wears this name in any letter case" and "now someone

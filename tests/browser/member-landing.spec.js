@@ -1,6 +1,13 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
 
+// The loca a socket of the page is for. A person's call channel (/audio/ws)
+// is no loca's socket: it opens with the session and seats nobody anywhere.
+function locaSocketRoom(ws) {
+  const url = new URL(ws.url());
+  return url.pathname === "/ws" ? url.searchParams.get("room") : undefined;
+}
+
 // Where a page load lands. Care is the ranks' and caretakers' own loca
 // (PRINCIPLES "İye"): a plain member cannot enter it, so it must never be
 // sent there to sit at "connecting…" forever. A member lands in its last
@@ -84,7 +91,7 @@ test("a member with no seat lands in the Lobby room instead of connecting to Car
   await provisionRooms(request, ["landing-called"]);
   const key = await admit(request, "landing-lobby");
   const sockets = [];
-  page.on("websocket", ws => sockets.push(new URL(ws.url()).searchParams.get("room")));
+  page.on("websocket", ws => { const loca = locaSocketRoom(ws); if (loca !== undefined) sockets.push(loca); });
 
   for (const load of ["sign-in", "reload"]) {
     if (load === "sign-in") await signIn(page, "human", "landing-lobby", key);
@@ -145,7 +152,7 @@ for (const [failure, fulfil] of [
     await invite(request, `landing-own-${slug}`, name);
 
     const sockets = [];
-    page.on("websocket", ws => sockets.push(new URL(ws.url()).searchParams.get("room")));
+    page.on("websocket", ws => { const loca = locaSocketRoom(ws); if (loca !== undefined) sockets.push(loca); });
     await page.route(roomsListOnly, fulfil);
     await signIn(page, "human", name, key);
     await expect(page.locator("#feed")).toContainText("could not be read");
@@ -209,7 +216,7 @@ test("a rank's remembered loca is not tried while the list of locas cannot be re
 
   await page.route(roomsListOnly, route => route.fulfill({ status: 500, body: "" }));
   const sockets = [];
-  page.on("websocket", ws => sockets.push(new URL(ws.url()).searchParams.get("room")));
+  page.on("websocket", ws => { const loca = locaSocketRoom(ws); if (loca !== undefined) sockets.push(loca); });
   await page.reload();
   await expect(page.locator("#subStatus")).toHaveText("could not read your locas — trying again");
   await page.waitForTimeout(3000);
@@ -256,7 +263,7 @@ test("a list of locas that answers late does not move a person out of the loca i
 
 function socketRooms(page) {
   const rooms = [];
-  page.on("websocket", ws => rooms.push(new URL(ws.url()).searchParams.get("room")));
+  page.on("websocket", ws => { const loca = locaSocketRoom(ws); if (loca !== undefined) rooms.push(loca); });
   return rooms;
 }
 
