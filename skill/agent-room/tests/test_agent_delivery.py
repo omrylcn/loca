@@ -358,7 +358,6 @@ class ListenerRun:
         server.frames = frames
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        process = None
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -389,23 +388,32 @@ class ListenerRun:
                     args += ["--only-direct", "worker"]
                 process = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL)
-                deadline = time.monotonic() + 5
-                deliveries = []
-                while time.monotonic() < deadline:
-                    if inbox.is_file():
-                        deliveries = [json.loads(line) for line in
-                                      inbox.read_text(encoding="utf-8").splitlines()]
-                        if any(d["last_id"] == 302 for d in deliveries):
-                            break
-                    time.sleep(0.05)
-                else:
-                    self.fail("the addressed message never reached the inbox")
-                self.deliveries = deliveries
-                return {d["last_id"]: d["priority"] for d in deliveries}
+                try:
+                    deadline = time.monotonic() + 5
+                    deliveries = []
+                    while time.monotonic() < deadline:
+                        if inbox.is_file():
+                            deliveries = [json.loads(line) for line in
+                                          inbox.read_text(encoding="utf-8").splitlines()]
+                            if any(d["last_id"] == 302 for d in deliveries):
+                                break
+                        time.sleep(0.05)
+                    else:
+                        self.fail("the addressed message never reached the inbox")
+                    self.deliveries = deliveries
+                    return {d["last_id"]: d["priority"] for d in deliveries}
+                finally:
+                    # The listener writes under this directory for as long as
+                    # it lives: it must be gone before the directory is
+                    # removed, or the removal meets a file written meanwhile
+                    # ("Directory not empty" on a busy runner).
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
         finally:
-            if process is not None and process.poll() is None:
-                process.terminate()
-                process.wait(timeout=3)
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
