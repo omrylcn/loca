@@ -77,7 +77,7 @@ def main():
                     help="after a green round, restart the server and verify again")
     ap.add_argument("--cooldown-secs", type=int, default=10)
     ap.add_argument("--supervised", action="store_true",
-                    help="run listeners under monitor_listener.py so they publish a health lease")
+                    help="run listeners with --runtime-health so they publish a health lease")
     args = ap.parse_args()
 
     agents = [a.strip() for a in args.agents.split(",") if a.strip()]
@@ -150,7 +150,6 @@ def main():
 
         # 3. real listeners, one per agent, each writing its own delivery log
         ws = base.replace("http://", "ws://")
-        supervisor = pathlib.Path(args.listener).with_name("monitor_listener.py")
         for name in agents:
             out = open(work / f"{name}.deliveries", "w")
             listener_cmd = [
@@ -159,15 +158,12 @@ def main():
                 "/dev/stdout", "--skip-own", name,
                 "--cursor", str(work / f"{name}.cursor"),
             ]
-            if args.supervised and supervisor.exists():
-                # Real agents run under the supervisor, which is what authorises
-                # the listener to publish its runtime-health lease. A bare
-                # listener never becomes a healthy Care owner.
-                cmd = [sys.executable, "-u", str(supervisor), "--name", name,
-                       "--log", str(work / f"{name}.monitor.log"),
-                       "--lock", str(work / f"{name}.lock"), "--"] + listener_cmd
-            else:
-                cmd = listener_cmd
+            if args.supervised:
+                # The retired Monitor supervisor used to add this flag. The
+                # harness asks for the listener's own health lease directly;
+                # a bare listener without it never becomes a healthy Care owner.
+                listener_cmd.append("--runtime-health")
+            cmd = listener_cmd
             procs.append(subprocess.Popen(
                 cmd,
                 env={**os.environ, "LOCA_ENV": str(envs[name])},

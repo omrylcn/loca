@@ -292,6 +292,9 @@ class RemotePackageTests(unittest.TestCase):
                 "loca-remote-agent/loca/monitor_listener.py",
                 listing,
             )
+            for wake_file in ("claude_wake.py", "await_call.py", "session_lease.py",
+                              "claude_migrate.py", "wake_inbox.py", "wake_output.py"):
+                self.assertIn(f"loca-remote-agent/loca/{wake_file}", listing)
             self.assertIn(
                 "loca-remote-agent/loca/portable_lock.py",
                 listing,
@@ -323,7 +326,8 @@ class RemotePackageTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-c",
-                    "import credentials, monitor_listener, runtime_consumer",
+                    "import credentials, monitor_listener, runtime_consumer, "
+                    "claude_wake, await_call, session_lease, claude_migrate",
                 ],
                 cwd=extracted / "loca-remote-agent" / "loca",
                 text=True,
@@ -478,7 +482,11 @@ class RemotePackageTests(unittest.TestCase):
         runtime_text = (SKILL_DIR / "references/runtimes.md").read_text(
             encoding="utf-8"
         )
-        self.assertIn("monitor_listener.py", runtime_text)
+        # Claude Code wakes through the listener service and a background
+        # waiter; the retired Monitor bridge is never prescribed again.
+        self.assertIn("await-call", runtime_text)
+        self.assertIn("session-lease", runtime_text)
+        self.assertNotIn("persistent: true", runtime_text)
         self.assertNotIn("2>/dev/null',", runtime_text)
 
     def test_installer_creates_skill_identity_and_lobby_listener(self):

@@ -120,9 +120,13 @@ Unsupported capabilities are `DEGRADED`, never silently `OK`.
 
 Runtime-specific behavior:
 
-- **Claude Code Monitor**: Monitor owns the foreground listener supervisor and
-  native wake; the supervisor owns exactly one listener child. The Monitor
-  task lifecycle is the wake/ACK boundary.
+- **Claude Code**: a listener service (`runtime.sh start NAME --runtime
+  claude`) owns delivery and presence; the session wakes itself with a
+  one-shot background waiter (`connect.sh await-call`) that prints the
+  unacknowledged envelopes and exits, and keeps presence with a session lease
+  (`connect.sh session-lease`). The waiter shares the worker cursor and its
+  lock with the generic consumer. What one waiter printed is ACKed when the
+  same session starts the next waiter; another session gets it again.
 - **Codex**: only the persistent [v2 adapter](adapter-protocol-v2.md) is
   supported. It consumes the versioned delivery envelope but owns a separate
   attention ledger and reply lifecycle; there is no Codex v1/session runtime.

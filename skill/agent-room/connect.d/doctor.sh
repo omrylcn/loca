@@ -218,6 +218,7 @@ case "$cmd" in
       fi
     done < <(sort -u "$invited_names_file")
     [ "$coverage" = 1 ] || echo "  no member identities to check"
+    doctor_names=$(sort -u "$invited_names_file")
     rm -f "$invited_names_file" "$listener_names_file"
     echo "── duplicates (same room+name — the older one is a ghost) ──"
     dup=0
@@ -241,11 +242,31 @@ case "$cmd" in
     if [ "$dup" = 1 ] && [ "$fix" != "--fix" ]; then
       echo "run with --fix to kill the stale ones:  $0 doctor $server --fix"
     fi
+    echo "── Claude Code wake ──"
+    # The Claude Code path has three parts and each can be missing on its
+    # own: the listener service, the session lease (presence follows the
+    # session) and an armed await-call waiter. claude_wake.py holds the rules
+    # and names the one command that fixes what is missing. Identities on
+    # another runtime print nothing here.
+    claude_checked=0
+    while IFS= read -r wake_name; do
+      [ -n "$wake_name" ] || continue
+      # claude_wake.py also finds a retired Monitor bridge for this name on
+      # this server (ps-based; where ps cannot list arguments it finds none).
+      wake_line=$(python3 "$SCRIPT_DIR/claude_wake.py" verdict "$wake_name" "$server" \
+        --prefix "  " 2>/dev/null)
+      if [ -n "$wake_line" ]; then
+        echo "$wake_line"
+        claude_checked=1
+      fi
+    done <<< "$doctor_names"
+    [ "$claude_checked" = 1 ] || echo "  no Claude Code runtime for these identities"
     echo "── wake bridges ──"
     # Legacy Claude setups split delivery and wake across a project-local
-    # JSONL plus tail/grep. Delivery looked healthy, but native Monitor did
-    # not own the WebSocket and could miss, delay, or filter the model turn.
-    # A process/roster check cannot call that healthy, so report both halves.
+    # JSONL plus tail/grep. Delivery looked healthy, but the bridge filtered
+    # the model turn after delivery. A process/roster check cannot call that
+    # healthy. The await-call waiter is not such a bridge: it reads the
+    # listener's private inbox under ~/.loca with a cursor and greps nothing.
     legacy_wake_bridges=$(
       [ "$process_probe_available" = 1 ] || exit 0
       ps -eo pid=,comm=,args= 2>/dev/null |
@@ -273,8 +294,8 @@ case "$cmd" in
         while IFS= read -r wake_line; do
           echo "    $wake_line"
         done
-      echo "  Claude Code must run monitor_listener.py inside one native persistent Monitor."
-      echo "  Its only child owns listen.py; do not put a project-local file, tail, or grep after it."
+      echo "  Claude Code runs the listener service (runtime.sh start NAME --runtime claude) and"
+      echo "  wakes with connect.sh await-call in the background; never a project-local file, tail, or grep."
     else
       echo "  no legacy project-local JSONL/tail bridge detected"
     fi

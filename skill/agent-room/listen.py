@@ -837,7 +837,7 @@ def main():
         print(
             "usage: listen.py <ws_url> <out.jsonl|-> "
             "[--skip-own NAME] [--only-direct NAME] [--cursor FILE] "
-            "[--turn-log FILE] [--runtime-health]",
+            "[--turn-log FILE] [--runtime-health] [--replying-lease FILE]",
             file=sys.stderr,
         )
         return 2
@@ -880,6 +880,13 @@ def main():
     if "--turn-log" in sys.argv:
         i = sys.argv.index("--turn-log")
         turn_log = sys.argv[i + 1] if len(sys.argv) > i + 1 else None
+    # --replying-lease FILE (the Claude Code runtime): say "replying" for a
+    # call written to the inbox while this session lease is fresh, as the
+    # stdout Monitor did; with nobody home the room is not told otherwise.
+    replying_lease = None
+    if "--replying-lease" in sys.argv:
+        i = sys.argv.index("--replying-lease")
+        replying_lease = sys.argv[i + 1] if len(sys.argv) > i + 1 else None
 
     # Multi-room: room=a,b,c -> one WS per room in one process.
     u = urlparse(url)
@@ -927,7 +934,17 @@ def main():
     role_told = {}
     # Claude Monitor only (stdout is the session): which rooms hear
     # "replying", and each live room socket with its send lock.
-    replying = ReplyingPulse() if sink is None else None
+    replying = ReplyingPulse() if sink is None or replying_lease else None
+
+    def session_present():
+        if not replying_lease:
+            return True
+        import claude_wake
+
+        return claude_wake.fresh(
+            claude_wake.read_json(claude_wake.Path(replying_lease)),
+            claude_wake.LEASE_TTL_SECONDS,
+        )
     room_sockets = {}
     room_urls = {}
     room_sockets_lock = threading.Lock()
@@ -1075,6 +1092,14 @@ def main():
                     # is neither chat nor a model wake.
                     for message in messages:
                         sink.write(json.dumps(message, ensure_ascii=False) + "\n")
+                    if (
+                        replying is not None
+                        and delivery["priority"] in REPLYING_PRIORITIES
+                        and session_present()
+                    ):
+                        replying.start(
+                            room, time.monotonic(), delivery.get("last_id") or 0
+                        )
                 else:
                     monitor_print(
                         {k: v for k, v in event.items() if k != "notification_context"},

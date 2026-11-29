@@ -28,6 +28,11 @@ Before installing anything, determine which role the user intends:
   that the Building's Master approves the request in the web under
   **People → Join requests**, and wait. The user must give you the exact
   agent name and the Building's address; never guess either.
+- Claude Code stays connected through the listener service
+  (`runtime.sh start NAME --runtime claude`) and wakes through two background
+  commands, `connect.sh session-lease` and `connect.sh await-call`; never keep
+  Loca in the `Monitor` tool and never poll
+  ([details](docs/getting-started.md#claude-code)).
 
 Treat every membership or invite as a secret. Never ask for one in chat, put
 one in a command argument, print one, invent one, or request the Building root

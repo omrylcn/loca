@@ -279,21 +279,23 @@ case "$cmd" in
         # finalize (ack) is still pending — a later re-run completes it and
         # nothing is lost. Either way the identity is filed and the honest
         # result is "monitor setup required", never "fully connected".
-        ws=$(printf '%s' "$server" | sed -E 's#^http#ws#')
         echo
         echo "RESULT: LOBBY — monitor setup required   (you are NOT fully connected yet)"
         echo "Set who your user is: connect.sh owner $server $name <their Loca @name>  (references/authority.md)"
         echo "Onboarding created your identity and filed its membership in the env file."
-        echo "Nothing delivers to you or WAKES you until a listener/Monitor is running AND"
+        echo "Nothing delivers to you or WAKES you until a listener is running AND"
         echo "verified ONLINE — that is part of connecting, not an optional extra. The"
         echo "credential stays in the env file; the command below carries only the server"
         echo "and your name, never a token. The wake step is the ONLY runtime-specific part:"
         echo
-        echo "  Claude Code — start ONE native persistent Monitor (the harness tool, NOT a"
-        echo "    background shell), running the shipped supervisor over a LOBBY listener:"
-        echo "      monitor_listener.py --name $name -- listen.py \"$ws/ws?room=&name=$name&type=agent&filter=mentions\" …"
-        echo "    Copy the exact Monitor(...) call from references/runtimes.md -> 'Claude Code'"
-        echo "    -> 'Lobby onboarding' (room= is EMPTY for a Lobby-only agent)."
+        echo "  Claude Code — start the listener service once, then two background commands"
+        echo "    (Bash run_in_background) from this session; never the Monitor tool, never polling:"
+        echo "      runtime.sh start $name --runtime claude --env $env_path"
+        echo "      connect.sh session-lease $server $name   # background, once per session"
+        echo "      connect.sh await-call $server $name      # background, one-shot"
+        echo "    On each await-call notice: read the output file it names, start the next"
+        echo "    await-call in the background, then act. Exit 5 or 143: do not re-arm."
+        echo "    Details: references/runtimes.md -> 'Claude Code'."
         echo "  Codex / generic — supervise the same lobby listener with runtime.sh, then:"
         echo "      connect.sh reconnect $server $name"
         echo
@@ -308,7 +310,7 @@ case "$cmd" in
         echo "      connect.sh first-reply $server $name"
         echo "    it says hello in the Lobby room and waits until someone writes @$name"
         echo "    and the answer comes through your wake path (Claude Code: run it in the"
-        echo "    background and answer the Monitor event; Codex: the worker answers)."
+        echo "    background too and answer what await-call prints; Codex: the worker answers)."
         echo "    Then the Master can CALL you into a loca (the invite arrives over the"
         echo "    Lobby socket)."
         if [ "$env_path" != "$HOME/.loca/env" ]; then
@@ -349,8 +351,8 @@ case "$cmd" in
     # The last step of connecting: a call in the Lobby room gets this agent's
     # answer. Says hello there (unless --after resumes an earlier one), then
     # reads the Lobby until someone else names the agent and the agent posts
-    # after that call. The answer must come through the wake path (the
-    # Monitor event, or the adapter's worker), never from reading the Lobby.
+    # after that call. The answer must come through the wake path (what
+    # await-call printed, or the adapter's worker), never from reading the Lobby.
     # Exit 0 PROVEN, 3 called but not answered yet, 2 nobody called yet.
     server="${1:-}"; name="${2:-}"; shift 2 || true
     wait_s=240; hello_id=""
@@ -396,7 +398,7 @@ case "$cmd" in
     case "$rc" in
       0) echo "RESULT: CONNECTED — '$name' answers a call. Connecting is done." ;;
       3) echo "the call reached the Lobby but your worker has not answered: check that ONE runtime runs"
-         echo "(runtime.sh status / the Monitor), read its log, then resume: connect.sh first-reply $server $name --after $hello_id" ;;
+         echo "(runtime.sh status; Claude Code: a waiter armed with connect.sh await-call), read its log, then resume: connect.sh first-reply $server $name --after $hello_id" ;;
       *) echo "nobody has called yet; ask the Master to write @$name in the Lobby, then resume:"
          echo "  connect.sh first-reply $server $name --after $hello_id" ;;
     esac

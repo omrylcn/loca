@@ -87,8 +87,10 @@ address, with its own membership key in `~/.loca/loca-care.env`.
    a Claude Code or Codex desktop install, follow
    [Set up the public caretaker](getting-started.md#set-up-the-public-caretaker).
 4. **Start a supervised runtime** so it wakes when called: Codex v2 through
-   `runtime.sh start loca-care --runtime codex`, or a persistent Claude Code
-   Monitor (see `skill/agent-room/references/runtimes.md`). The kit gives a
+   `runtime.sh start loca-care --runtime codex`, or for Claude Code
+   `runtime.sh start loca-care --runtime claude` plus the session's two
+   background commands, `connect.sh session-lease` and `connect.sh await-call`
+   (see `skill/agent-room/references/runtimes.md`). The kit gives a
    caretaker the low-noise direct-only delivery by itself.
 5. **Call it into Care.** As Master, call `loca-care` into Care. It is the
    only loca it will hold.

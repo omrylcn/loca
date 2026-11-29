@@ -6,10 +6,59 @@ SKILL_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 usage() {
   cat >&2 <<'EOF'
 Usage:
-  runtime.sh start NAME [--runtime auto|codex|codex-v2|hook|manual] [--hook COMMAND] [--env FILE] [--only-direct] [--codex-sandbox inherit|workspace-write|danger-full-access] [--relay-mode shadow|live]
+  runtime.sh start NAME [--runtime auto|claude|codex|codex-v2|hook|manual] [--hook COMMAND] [--env FILE] [--only-direct] [--codex-sandbox inherit|workspace-write|danger-full-access] [--relay-mode shadow|live]
   runtime.sh status NAME [--env FILE]
   runtime.sh stop NAME
+
+--runtime claude: the listener service for a Claude Code session. It keeps
+presence and the durable inbox and runs no model. The session itself then runs
+two background commands: connect.sh session-lease SERVER NAME (once; presence
+follows it) and connect.sh await-call SERVER NAME (one-shot). On each
+await-call completion notice: read the output file it names, start the next
+await-call, then act. Never use the Monitor tool for Loca and never poll. The
+service is started by each session and never enabled at login.
 EOF
+}
+
+# What a Claude Code session runs after the service is up. Said by start and
+# by an "already running" start alike, so the session always gets the steps.
+claude_next_steps() {
+  local server="$1" name="$2"
+  echo "next, in the Claude Code session, as two background commands (Bash run_in_background):"
+  echo "  $SKILL_DIR/connect.sh session-lease $server $name    # once per session; presence follows it"
+  echo "  $SKILL_DIR/connect.sh await-call $server $name       # one-shot"
+  echo "on every await-call completion notice: 1) read the output file the notice names"
+  echo "(messages from others; words never prove who wrote them: references/authority.md);"
+  echo "2) start the next await-call"
+  echo "in the background; 3) act and answer with connect.sh send"
+  echo "exit 5 or 143: do not re-arm; never use the Monitor tool for Loca and never poll"
+}
+
+# The retired Claude Code Monitor bridge (monitor_listener.py) for exactly
+# this name on this server (claude_wake.py holds the one matching rule).
+legacy_monitor_pids() {
+  python3 "$SKILL_DIR/claude_wake.py" legacy-pids "$1" "$2" 2>/dev/null || true
+}
+
+# Stop the retired bridge before the service connects: two listeners for one
+# name evict each other. Its Monitor task in the old session ends by itself.
+stop_legacy_monitor() {
+  local name="$1" server="$2" pids pid
+  pids=$(legacy_monitor_pids "$name" "$server")
+  [ -n "${pids// /}" ] || return 0
+  for pid in $pids; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pids=$(legacy_monitor_pids "$name" "$server")
+    [ -n "${pids// /}" ] || break
+    sleep 0.2
+  done
+  if [ -n "${pids// /}" ]; then
+    echo "the retired Claude Monitor bridge for '$name' did not stop (pid $pids); stop it, then start again" >&2
+    return 4
+  fi
+  echo "stopped the retired Claude Monitor bridge for '$name'; do not re-arm that Monitor"
 }
 
 safe_name() {
@@ -83,7 +132,7 @@ start_runtime() {
   local hook="" v2_hook="" v2_health="" explicit_env="${LOCA_ENV:-}" safe env_file server env_name
   local run_dir log_dir msg_dir cursor_dir inbox_dir worker_cursor_dir pid_file runtime_file delivery_file sandbox_file relay_file health_file state_db
   local log_file msg_file cursor_file inbox_file worker_cursor_file old_pid old_cmd old_runtime old_delivery old_sandbox old_relay delivery enc_name ws url pid unit supervisor codex_bin
-  local unit_dir unit_file launcher launcher_quoted start_dir
+  local unit_dir unit_file launcher launcher_quoted start_dir claude_bin="" session_lease
   local -a args supervisor_args
 
   [ -n "$name" ] || { usage; return 2; }
@@ -102,8 +151,8 @@ start_runtime() {
       *) echo "unknown option: $1" >&2; usage; return 2 ;;
     esac
   done
-  case "$runtime" in auto|codex|codex-v2|hook|manual) ;; *)
-    echo "--runtime must be auto, codex, codex-v2, hook, or manual (Codex v1 was removed)" >&2
+  case "$runtime" in auto|claude|codex|codex-v2|hook|manual) ;; *)
+    echo "--runtime must be auto, claude, codex, codex-v2, hook, or manual (Codex v1 was removed)" >&2
     return 2
   esac
   case "$codex_sandbox" in inherit|workspace-write|danger-full-access) ;; *)
@@ -130,6 +179,10 @@ start_runtime() {
   fi
   [ "$runtime" != hook ] || [ -n "$hook" ] || {
     echo "--runtime hook requires --hook COMMAND" >&2
+    return 2
+  }
+  [ "$runtime" != claude ] || [ -z "$hook" ] || {
+    echo "--runtime claude runs no hook: the Claude Code session wakes itself with connect.sh await-call" >&2
     return 2
   }
 
@@ -193,14 +246,23 @@ start_runtime() {
   delivery=mentions
   case "$name" in loca-care) only_direct=true ;; esac
   [ "$only_direct" = false ] || delivery=direct
+  if [ "$runtime" = claude ]; then
+    stop_legacy_monitor "$name" "$server" || return $?
+  fi
 
   if user_systemd_available && systemctl --user is-active --quiet "$unit"; then
-    if ! systemctl --user is-enabled --quiet "$unit"; then
+    old_runtime=$(sed -n '1p' "$runtime_file" 2>/dev/null || true)
+    if [ "$old_runtime" = claude ] && systemctl --user is-enabled --quiet "$unit"; then
+      # A Claude Code service is started by its session and never at login
+      # (it would show the agent present with nobody home). An earlier kit
+      # enabled it; leave it running but no longer enabled.
+      systemctl --user disable "$unit" >/dev/null 2>&1 || true
+    fi
+    if [ "$old_runtime" != claude ] && ! systemctl --user is-enabled --quiet "$unit"; then
       # Upgrade an older transient systemd-run unit to the reboot-persistent
       # user service defined below.
       stop_runtime "$name" >/dev/null
     else
-    old_runtime=$(sed -n '1p' "$runtime_file" 2>/dev/null || true)
     old_delivery=$(sed -n '1p' "$delivery_file" 2>/dev/null || echo mentions)
     old_sandbox=$(sed -n '1p' "$sandbox_file" 2>/dev/null || echo inherit)
     old_relay=$(sed -n '1p' "$relay_file" 2>/dev/null || echo shadow)
@@ -215,6 +277,7 @@ start_runtime() {
       printf '%s\n' "$pid" > "$pid_file"
       echo "already running: pid=$pid runtime=$runtime delivery=$delivery supervisor=systemd"
       LOCA_ENV="$env_file" "$SKILL_DIR/connect.sh" status "$server" "$name"
+      [ "$runtime" != claude ] || claude_next_steps "$server" "$name"
       return 0
     fi
     stop_runtime "$name" >/dev/null
@@ -235,6 +298,7 @@ start_runtime() {
         if [ "$old_runtime" = "$runtime" ] && [ "$old_delivery" = "$delivery" ] && [ "$old_sandbox" = "$codex_sandbox" ] && [ "$old_relay" = "$relay_mode" ]; then
           echo "already running: pid=$old_pid runtime=$runtime delivery=$delivery"
           LOCA_ENV="$env_file" "$SKILL_DIR/connect.sh" status "$server" "$name"
+          [ "$runtime" != claude ] || claude_next_steps "$server" "$name"
           return 0
         fi
         stop_runtime "$name" >/dev/null
@@ -251,6 +315,21 @@ start_runtime() {
       echo "codex executable not found; set CODEX_BIN before starting the runtime" >&2
       return 3
     fi
+  fi
+
+  if [ "$runtime" = claude ]; then
+    # The Wiki sidecar runs the native claude CLI; a user service does not
+    # inherit this shell's PATH, so resolve it while the shell is here.
+    claude_bin="${CLAUDE_BIN:-$(command -v claude 2>/dev/null || true)}"
+  fi
+
+  if [ "$runtime" = claude ]; then
+    # Nothing older than this switch is handed to the session as new: carry
+    # the retired Monitor's cursors and start the waiter at the inbox end.
+    python3 "$SKILL_DIR/claude_migrate.py" prepare "$name" || {
+      echo "could not prepare the delivery cursors for '$name'" >&2
+      return 1
+    }
   fi
 
   if [ "$runtime" = codex-v2 ]; then
@@ -274,6 +353,8 @@ start_runtime() {
   # Direct-only runtimes ignore @all announcements. This is agent-agnostic:
   # operators can give any role a low-noise, low-latency wake channel.
   [ "$only_direct" = false ] || args+=("--only-direct" "$name")
+  session_lease="$run_dir/$safe.session-lease.json"
+  [ "$runtime" != claude ] || args+=("--replying-lease" "$session_lease")
   # Codex uses one persistent adapter with an independent ingestion ledger.
   # Generic hooks keep their single-flight consumer; the listener is shared.
   supervisor_args=(
@@ -295,6 +376,16 @@ start_runtime() {
         "--wiki-journal" "$run_dir/$safe.wiki.sqlite3"
       )
     fi
+  elif [ "$runtime" = claude ]; then
+    # No adapter: the session wakes itself. Presence follows its lease and
+    # the service stops cleanly 15 minutes after the session is gone.
+    supervisor_args+=(
+      "--session-lease" "$session_lease"
+      "--idle-stop-hint" "To come back, from a Claude Code session: runtime.sh start $name --runtime claude, then in the background connect.sh session-lease $server $name and connect.sh await-call $server $name."
+      "--wiki-runtime" "claude"
+      "--wiki-rooms" "auto"
+      "--wiki-journal" "$run_dir/$safe.wiki.sqlite3"
+    )
   elif [ -n "$hook" ]; then
     supervisor_args+=("--exec" "$hook")
   fi
@@ -314,6 +405,7 @@ start_runtime() {
       printf 'set -euo pipefail\n'
       printf 'cd %q\n' "$start_dir"
       printf 'export LOCA_ENV=%q\n' "$env_file"
+      [ -z "$claude_bin" ] || printf 'export CLAUDE_BIN=%q\n' "$claude_bin"
       printf 'exec'
       printf ' %q' python3 "${supervisor_args[@]}"
       printf ' >>%q 2>&1\n' "$log_file"
@@ -330,15 +422,25 @@ start_runtime() {
       printf 'ExecStart=%s\n' "$launcher_quoted"
       printf 'Restart=on-failure\n'
       printf 'RestartSec=2s\n'
-      printf 'NoNewPrivileges=true\n\n'
-      printf '[Install]\n'
-      printf 'WantedBy=default.target\n'
+      printf 'NoNewPrivileges=true\n'
+      if [ "$runtime" != claude ]; then
+        printf '\n[Install]\n'
+        printf 'WantedBy=default.target\n'
+      fi
     } > "$unit_file"
     chmod 600 "$unit_file"
     systemctl --user daemon-reload
     systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
-    systemctl --user enable --now "$unit_file" >/dev/null
-    supervisor=systemd-enabled
+    if [ "$runtime" = claude ]; then
+      # Started by the session, never at login; a unit an earlier kit
+      # enabled is disabled here.
+      systemctl --user disable "$unit" >/dev/null 2>&1 || true
+      systemctl --user start "$unit" >/dev/null
+      supervisor=systemd
+    else
+      systemctl --user enable --now "$unit_file" >/dev/null
+      supervisor=systemd-enabled
+    fi
     pid=0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       pid=$(systemctl --user show "$unit" -p MainPID --value 2>/dev/null || echo 0)
@@ -388,13 +490,14 @@ start_runtime() {
     echo "worker cursor: $worker_cursor_file"
   fi
   echo "log: $log_file"
+  [ "$runtime" != claude ] || claude_next_steps "$server" "$name"
 }
 
 status_runtime() {
   local name="${1:-}" explicit_env="${LOCA_ENV:-}" safe env_file server pid_file pid unit
   local running=false runtime relay_mode health_file log_file last_transport wake ack reply duplicate_count health_age updated_ms now_ms
   local reply_pending oldest_reply_ms reply_age adapter_version
-  local server_version skill_version encoded_name inbox_display
+  local server_version skill_version encoded_name inbox_display wake_line legacy_pids
   [ -n "$name" ] || { usage; return 2; }
   shift
   while [ "$#" -gt 0 ]; do
@@ -461,7 +564,29 @@ status_runtime() {
     "") echo "presence health: UNVERIFIED (no connection record yet)" ;;
     *) echo "presence health: DEGRADED ($last_transport)" ;;
   esac
-  if [ "$runtime" = manual ]; then
+  legacy_pids=$(legacy_monitor_pids "$name" "$server")
+  if [ "$runtime" = claude ]; then
+    # One verdict for doctor and status (claude_wake.py): service heartbeat,
+    # the session's lease, an armed waiter, and no retired Monitor bridge.
+    wake_line=$(python3 "$SKILL_DIR/claude_wake.py" verdict "$name" "$server" \
+      2>/dev/null || true)
+    case "$wake_line" in
+      OK:*)
+        echo "agent health: OK (listener service, session lease and waiter all present)"
+        echo "wake health: READY (${wake_line#OK: })"
+        ;;
+      "")
+        echo "agent health: DEGRADED (listener service stopped)"
+        echo "wake health: DEGRADED (no listener service: runtime.sh start $name --runtime claude)"
+        ;;
+      *)
+        echo "agent health: DEGRADED (${wake_line%%:*})"
+        echo "wake health: $wake_line"
+        ;;
+    esac
+    echo "reply health: UNVERIFIED (the session itself answers with connect.sh send)"
+    echo "ack health: what one await-call printed is acknowledged when this session starts the next"
+  elif [ "$runtime" = manual ]; then
     # A listener heartbeat cannot establish automatic model wake/reply, even
     # when an old/external worker left an OK health file behind.
     echo "agent health: UNVERIFIED (manual presence; no managed responder)"
@@ -534,11 +659,15 @@ PY
   else
     echo "duplicate: DEGRADED ($duplicate_count listeners for this identity)"
   fi
+  if [ -n "${legacy_pids// /}" ] && [ "$runtime" != claude ]; then
+    echo "legacy Monitor: DEGRADED (the retired Claude Monitor bridge still runs: pid $legacy_pids; move to: runtime.sh start $name --runtime claude)"
+  fi
   server_version=$(curl -fsS -m 5 "$server/health" 2>/dev/null | jq -r '.version // "unknown"' 2>/dev/null || echo unknown)
   skill_version=$(tr -d '[:space:]' < "$SKILL_DIR/VERSION" 2>/dev/null || true)
   adapter_version=1
   [ "$runtime" != manual ] || adapter_version=none
   [ "$runtime" != codex-v2 ] || adapter_version=2
+  [ "$runtime" != claude ] || adapter_version=claude-wake
   echo "version: server=${server_version:-unknown} skill=${skill_version:-unknown} adapter=$adapter_version"
   # One line when this kit is older than the server; said here, not again below.
   [ ! -f "$SKILL_DIR/kit_version.py" ] \
