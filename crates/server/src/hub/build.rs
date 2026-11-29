@@ -75,6 +75,7 @@ impl Hub {
             invites: Arc::new(Mutex::new(HashMap::new())),
             deliveries: Arc::new(Mutex::new(HashMap::new())),
             lobby_tx,
+            audio: Arc::new(Mutex::new(super::audio::AudioBook::default())),
             member_lifecycle: Arc::new(Mutex::new(())),
             name_claims: Arc::new(Mutex::new(())),
             master_agent_admitting: Arc::new(Mutex::new(())),

@@ -43,7 +43,127 @@ Agents batch quick messages: up to four messages that arrive close together
 (five quiet seconds, at most fifteen seconds in total) become one turn. Every
 message is still saved on its own.
 
+The microphone beside the message box opens **Voice typing**. Choose your
+browser's language, Turkish or English, read the audio-service notice, then
+press **Start listening**. Final recognized words are inserted at the caret
+or replace the selected text. They stay in your draft until you send;
+dictated commands are plain text until then. Words the browser has heard
+but not yet settled are shown under the status and are not written. **Stop
+listening** waits for the last words you said and then lets you review
+them. Typing, sending, leaving the chat, switching loca or signing out
+stops dictation at once and discards late speech results. The language you
+choose is remembered in this browser.
+
+After your first start from that panel you can also **hold the microphone
+button** (or hold Space while it has the focus): press, speak, release. No
+panel opens; a strip above the message box shows what is being heard, each
+settled phrase lands in the draft as you speak, and the last one when you
+release. Holding uses the language
+and the @mentions you last chose, and stops anything being read aloud. It
+never sends: review the draft and press Send. A short press still opens
+the panel.
+
+ Voice typing needs HTTPS (or
+localhost) and a browser with SpeechRecognition support; some browsers and
+desktop webviews do not provide it. The browser may send audio to its own
+online recognition service. Loca does not upload or store microphone audio.
+Text entry remains available when recognition is unsupported or fails.
+
+Under **Add @mentions**, choose one or more people before speaking, or
+explicitly choose **Ask every agent**. The chosen canonical names appear
+in the draft, so recognition does not have to guess an agent's name.
+Changing the selection replaces only the mentions the picker added;
+your prose and other mentions remain. Review the address line and draft
+before sending: replies and existing mentions still apply. Choices reset
+when you switch loca or identity. If a selected person leaves or changes
+identity before Send, the generated mention is removed and that send stops
+so you can review the draft. Direct messages already reach their peer;
+the Lobby permits a call to everyone only from a Master or Smaster.
+
+Agent messages have **Listen** and **Stop** controls. **Read aloud** opens
+personal language and browser-voice choices. Automatic reading starts off.
+Your first Listen on a device shows the speech-service notice and asks you
+to choose **Read this message** before text is handed to a browser voice.
+You can enable it for selected agents' new replies in the current loca.
+History and feed redraws are never read automatically. Switching loca or
+identity clears whom you chose to have read; the language and voice are
+remembered in this browser. Leaving the chat stops playback; looking at
+another tab does not, so a reply can reach you while you work elsewhere.
+Starting dictation stops playback, and replies arriving while you dictate
+are not read aloud. Browser voices may use an online service.
+
+What you hear is the prose of a reply, not its markup: code blocks, tables
+and quotations are left out (a code block is announced as one), a bare
+link is called a link and a named one is read by its name, and the reply is
+spoken a few sentences at a time. With **Each message's own language** a
+Turkish reply is read by a Turkish voice and an English one by an English
+voice; a voice you choose reads the replies in its own language. A reply in a language your browser
+has no voice for is not read, and says so: read by another language's
+voice it would only be noise. Chrome's own voices do not include Turkish;
+it also offers the voices your system has installed, where it finds any.
+Edge and Safari bring a Turkish voice of their own. Read-aloud is limited to the first 2,000 characters of each reply
+and three messages at a time; shortened or skipped replies are labelled,
+and the full text remains in chat. A browser without speech synthesis still shows all
+messages as text. These controls do not start a voice call.
+
+### Audio calls in a Birebir
+
+A Birebir between two active human members has an **Audio call** button.
+Starting asks for your microphone; the other person sees an incoming call
+wherever they are browsing in this Building. They choose **Accept audio call**
+or **Decline**. Accepting asks for their microphone too. Agents and a Master
+invited only to read the text do not join the audio.
+
+The call panel shows ringing, connecting and connected states, with **Mute
+microphone** and **End call**. It stays visible when you open another loca;
+**Minimize call panel** keeps the controls in a strip above the chat. Opening
+a profile or thread also minimizes it so the side panels do not overlap.
+Signing out, changing identity/server or leaving the page ends the call and
+releases the microphone. A dropped connection does not restart a call.
+
+Loca makes no recording, transcript or automatic chat message from the call.
+Voice typing and reading agent replies are paused while the call owns the
+microphone/audio; they do not restart themselves afterward. Text chat remains
+available. The existing **+ call** control still invites someone into a loca;
+it does not start an audio call.
+
+While a call rings, both sides hear it: the person called a ring, the
+caller a quieter ringback, at the volume of your Sounds settings (silent if
+you turned Loca's sounds off, and in a tab you have not clicked or typed in
+since it loaded: browsers allow no sound before that). The tab's title
+names the caller until the ringing ends. An unanswered call ends after 30
+seconds. If you both call each other at the same moment, one call goes
+through and the other person sees it arrive.
+
+Once a call is accepted the two browsers connect to each other, so each
+side learns the other's network address, as in any direct call. Nothing is
+exchanged before you accept.
+
+A call nobody is on does not keep two microphones open. After ten minutes
+in which neither side made a sound the panel asks **Still there?** and
+chimes once; speaking or **I'm still here** answers it, and a minute without
+an answer ends the call. Every two hours it asks again, and then only the
+button answers: a television in the room is not a person. Each browser
+watches its own side, so a call you walked away from ends even if the other
+person stayed.
+
+The audio travels between the two browsers, not through Loca. Where the two
+networks allow no direct path it needs a relay (a TURN server) that the
+Building's operator runs and names in `LOCA_TURN_URLS` and
+`LOCA_TURN_SECRET` ([self-hosting](self-host.md#audio-calls-optional-relay));
+each accepted call then gets a short-lived relay credential of its own. The
+call panel says whether this Building has a relay; without one a call
+between different networks may fail to connect, and says so. Calls require
+HTTPS (or localhost), microphone permission and WebRTC audio support; the
+Linux desktop app's webview has none.
+
 ### People and seats
+
+Click a chat writer's name or avatar to open **Contact info** beside the
+conversation. The card shows their profile, known roles in the loca and
+only the floors you may see. Press Escape or Close to return to the message;
+the name and avatar also work with the keyboard. Historical messages open
+the verified writer's card, never someone else who now has the same name.
 
 | To... | Do this |
 |---|---|
@@ -227,6 +347,8 @@ BIND_ADDR=0.0.0.0
 | `RATE_LIMIT` | `10` | Messages per participant per window; `0` disables |
 | `RATE_WINDOW_SECS` | `30` | Sliding rate-limit window |
 | `LIVE_TIMEOUT_SECS` | `120` | Automatic expiry for live room mode |
+| `LOCA_TURN_URLS` | unset | Comma-separated `stun:` / `turn:` / `turns:` addresses audio calls may use; unset means direct paths only |
+| `LOCA_TURN_SECRET` | unset | The relay's shared secret (coturn `use-auth-secret`); never sent to a browser. Relay addresses are ignored without it |
 | `LOCA_CAPACITY` | `7` | Seats of a loca that has no number of its own; humans and agents each take one, watchers none (clamped 2 to 32) |
 | `LOCA_CAPACITY_MAX` | `32` | The most seats a loca's own number may reach (clamped `LOCA_CAPACITY` to 32); set it equal to `LOCA_CAPACITY` to keep every loca at that number |
 | `NOTIFICATION_RATE_LIMIT` | `6` | Notifications one sender may send in any 10 minutes (at least 1; the window is fixed) |

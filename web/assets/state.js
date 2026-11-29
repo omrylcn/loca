@@ -59,6 +59,11 @@ window.fetch = (input, init) => pageFetch(input, {
 });
 // The one way a generation ends.
 function moveBuildingOn() {
+  window.locaAudioCall?.reset();
+  window.cancelVoiceInput?.();
+  window.locaVoiceRecipients?.reset();
+  window.resetSpeechOutput?.();
+  if (typeof closePersonCard === "function") closePersonCard(false);
   state.buildingGen++;
   generationRequests.abort();
   generationRequests = new AbortController();

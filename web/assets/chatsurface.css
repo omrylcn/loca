@@ -10,6 +10,10 @@
 .av-md { width: 36px; height: 36px; }
 .av-md .picon { width: 20px; height: 20px; }
 .av-md .avinitials { font-size: 12px; font-weight: 600; }
+.senderidentity { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+#feed [data-profile-writer][role="button"] { cursor: pointer; border-radius: 4px; }
+#feed .senderidentity[role="button"]:hover .sender { text-decoration: underline; text-underline-offset: 3px; }
+#feed [data-profile-writer][role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 :root:not([data-layout="classic"]) .row { justify-content: flex-start; gap: 12px; padding: 4px 4px; }
 :root:not([data-layout="classic"]) .row.mine { justify-content: flex-start; }

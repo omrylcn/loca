@@ -95,7 +95,7 @@ Detaylı giriş akışı: [docs/giris.md](docs/giris.md).
 
 Public yüzey yalnız HTTPS/WSS olmalıdır. Proxy:
 
-- `/ws` ve `/lobby/ws` için connection upgrade'i korur;
+- `/ws`, `/lobby/ws` ve `/audio/ws` (sesli arama) için connection upgrade'i korur;
 - request body ve header limitleri uygular;
 - `127.0.0.1:3004` master desk'ini hiçbir public route'a bağlamaz;
 - aynı origin Web UI için CORS eklemez.

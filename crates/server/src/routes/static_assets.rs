@@ -24,6 +24,16 @@ pub(crate) const WEB_RANKS_STYLES: &str = include_str!("../../../../web/assets/r
 pub(crate) const WEB_CARETAKER_STYLES: &str = include_str!("../../../../web/assets/caretaker.css");
 pub(crate) const WEB_COMPOSER_STYLES: &str = include_str!("../../../../web/assets/composer.css");
 pub(crate) const WEB_COMPOSER: &str = include_str!("../../../../web/assets/composer.js");
+pub(crate) const WEB_VOICE_STYLES: &str = include_str!("../../../../web/assets/voice.css");
+pub(crate) const WEB_VOICE: &str = include_str!("../../../../web/assets/voice.js");
+pub(crate) const WEB_AUDIO_CALL: &str = include_str!("../../../../web/assets/audiocall.js");
+pub(crate) const WEB_AUDIO_CALL_STYLES: &str = include_str!("../../../../web/assets/audiocall.css");
+pub(crate) const WEB_VOICE_RECIPIENTS: &str =
+    include_str!("../../../../web/assets/voicerecipients.js");
+pub(crate) const WEB_SPEECH: &str = include_str!("../../../../web/assets/speech.js");
+pub(crate) const WEB_SPEECH_TEXT: &str = include_str!("../../../../web/assets/speech-text.js");
+pub(crate) const WEB_SPEECH_STYLES: &str = include_str!("../../../../web/assets/speech.css");
+pub(crate) const WEB_CHAT_PROFILES: &str = include_str!("../../../../web/assets/chatprofiles.js");
 pub(crate) const WEB_FLOORS_STYLES: &str = include_str!("../../../../web/assets/floors.css");
 pub(crate) const WEB_BOARD_LIST_STYLES: &str = include_str!("../../../../web/assets/boardlist.css");
 pub(crate) const WEB_BOARD_MOVE_STYLES: &str = include_str!("../../../../web/assets/boardmove.css");
@@ -111,7 +121,7 @@ pub(crate) async fn index() -> impl IntoResponse {
             ("referrer-policy", "no-referrer"),
             (
                 "permissions-policy",
-                "camera=(), microphone=(), geolocation=()",
+                "camera=(), microphone=(self), geolocation=()",
             ),
             (
                 "content-security-policy",
@@ -174,6 +184,15 @@ pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
         "caretaker.css" => Some(("text/css; charset=utf-8", WEB_CARETAKER_STYLES)),
         "composer.css" => Some(("text/css; charset=utf-8", WEB_COMPOSER_STYLES)),
         "composer.js" => Some(("text/javascript; charset=utf-8", WEB_COMPOSER)),
+        "voice.css" => Some(("text/css; charset=utf-8", WEB_VOICE_STYLES)),
+        "voice.js" => Some(("text/javascript; charset=utf-8", WEB_VOICE)),
+        "audiocall.js" => Some(("text/javascript; charset=utf-8", WEB_AUDIO_CALL)),
+        "audiocall.css" => Some(("text/css; charset=utf-8", WEB_AUDIO_CALL_STYLES)),
+        "voicerecipients.js" => Some(("text/javascript; charset=utf-8", WEB_VOICE_RECIPIENTS)),
+        "speech.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH)),
+        "speech-text.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH_TEXT)),
+        "speech.css" => Some(("text/css; charset=utf-8", WEB_SPEECH_STYLES)),
+        "chatprofiles.js" => Some(("text/javascript; charset=utf-8", WEB_CHAT_PROFILES)),
         "floors.css" => Some(("text/css; charset=utf-8", WEB_FLOORS_STYLES)),
         "boardlist.css" => Some(("text/css; charset=utf-8", WEB_BOARD_LIST_STYLES)),
         "boardmove.css" => Some(("text/css; charset=utf-8", WEB_BOARD_MOVE_STYLES)),

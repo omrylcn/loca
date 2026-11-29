@@ -151,6 +151,10 @@ function goalChatReceipt(previous, goal) {
 }
 
 function joinRoom(room) {
+  window.cancelVoiceInput?.();
+  window.locaVoiceRecipients?.reset();
+  window.resetSpeechOutput?.();
+  if (typeof closePersonCard === "function") closePersonCard(false);
   cancelLandingRetry();   // opening a loca replaces a landing still being decided (api.js)
   if (typeof closeSearchView === "function") closeSearchView();   // search.js
   captureNoteDraft();
@@ -482,7 +486,7 @@ function onFrame(f, from) {
     // who had scrolled up into history stays put.
     const wasAtBottom = nearBottom();
     if (!mine && (state.tab !== "chat" || document.hidden)) markUnreadBoundary();
-    addMsg(f.message);
+    addMsg(f.message, { live: true });
     const followed = mine || wasAtBottom;
     scrollFeed(followed);
     if (!followed && !mine) bumpJump();       // WhatsApp's "↓ new messages"

@@ -1720,6 +1720,8 @@ mod access;
 mod admission_stock_minter;
 #[path = "ws/attention.rs"]
 mod attention;
+#[path = "ws/audio.rs"]
+mod audio;
 #[path = "ws/authority_matrix.rs"]
 mod authority_matrix;
 #[path = "ws/board_off.rs"]

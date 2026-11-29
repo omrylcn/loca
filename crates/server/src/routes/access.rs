@@ -232,6 +232,11 @@ pub(crate) fn is_public_path(path: &str) -> bool {
         || path.starts_with("/join-requests")
         || path.starts_with("/ws")
         || path.starts_with("/lobby/ws")
+        // The personal call channel. Like the two doors above, a browser
+        // WebSocket carries no header this layer could read: the session is
+        // in `Sec-WebSocket-Protocol`, and audio_ws.rs admits only a verified
+        // human principal by it.
+        || path == "/audio/ws"
 }
 
 pub(crate) async fn require_membership(

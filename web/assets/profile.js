@@ -655,78 +655,192 @@ function profileAccessHtml(profile) {
     `</details></section>`;
 }
 
-// ---- A person's card: who they are and their groups ----------------------
-// Opened from a name in the Building view. The founder of a group (or the
-// Master) adds and removes the person here; everyone else only reads. Built
-// from the groups the viewer may see, so a card never reveals a hidden one.
+// ---- A person's card: visible identity and viewer-scoped floors ---------
 let personCardName = null;
+let personCardId = null;
 let personCardReturnFocus = null;
+let personCardSequence = 0;
+let personCardScope = null;
+let personCardSnapshot = "";
+
+// Chat supplies the principal recorded on the message, never a display name.
+// Keep identity resolution separate from cardOf: a verified person may not
+// have chosen any appearance at all.
+function personIdentityById(id) {
+  if (!id) return null;
+  const op = state.locaOperator;
+  const own = state.profile?.principal?.id === id
+    ? { ...state.profile.principal, role: state.profile.building_role } : null;
+  // A party's own DM list verifies the other side even when it is offline.
+  // A read-only DM may describe a former/suspended member, not an active
+  // identity, and must not bring that person's old card back.
+  const peer = (state.dms || []).find(b => b.peer_principal === id && !b.read_only);
+  const sources = [
+    (state.members || []).find(p => p.principal_id === id), own,
+    peer ? { display_name: peer.peer, kind: peer.peer_kind,
+      full_name: peer.peer_full_name, icon: peer.peer_icon,
+      avatar_color: peer.peer_avatar_color, avatar_shape: peer.peer_avatar_shape } : null,
+    (state.people || []).find(p => p.principal_id === id),
+    (state.ranks || []).find(p => p.principal_id === id),
+    (state.profilesList || []).find(p => p.id === id),
+    op?.appointed?.principal_id === id ? op.appointed : null,
+    op?.building_master?.principal_id === id ? op.building_master : null,
+  ].filter(Boolean);
+  const person = sources.find(p => p.display_name || p.name);
+  if (!person) return null;
+  const typed = sources.find(p => p.kind || p.type);
+  const ranked = sources.find(p => p.role || p.building_role);
+  // The first authoritative identity owns its entire appearance, including
+  // fields it has cleared; old directory data must not fill those back in.
+  return {
+    id, principal_id: id, display_name: person.display_name || person.name,
+    kind: typed?.kind || typed?.type,
+    role: op?.building_master?.principal_id === id ? "master" : ranked?.role || ranked?.building_role,
+    full_name: person.full_name, icon: person.icon,
+    avatar_color: person.avatar_color, avatar_shape: person.avatar_shape,
+  };
+}
+
+function personVisibleByName(name) {
+  return (state.profilesList || []).find(p => p.display_name === name)
+    || (state.people || []).find(p => p.name === name)
+    || (state.members || []).find(p => p.name === name)
+    || (state.profile?.principal?.display_name === name ? state.profile.principal : null);
+}
 
 function personCardProfile(name) {
-  return (state.profilesList || []).find(p => p.display_name === name) || null;
+  return personCardId ? personIdentityById(personCardId) : personVisibleByName(name);
+}
+
+function personCardState() {
+  const person = personCardProfile(personCardName);
+  const id = personCardId || person?.principal_id || person?.id;
+  return JSON.stringify([person, state.groups, (state.members || []).find(m => m.principal_id === id),
+    state.locaOperator, state.settings?.lead]);
+}
+
+function personCardScopeCurrent(scope = personCardScope) {
+  return !!scope && scope.gen === state.buildingGen && scope.server === state.server
+    && scope.viewer === state.principalId && scope.room === state.room
+    && !document.body.classList.contains("locked");
 }
 
 function renderPersonCard() {
-  const name = personCardName;
-  if (!name) return;
-  const person = personCardProfile(name);
-  const resident = (state.people || []).find(p => p.name === name);
-  const kind = person?.kind === "agent" || resident?.kind === "agent" ? "agent" : "human";
-  const role = person?.role || "member";
-  $("personCardTitle").innerHTML = `${personLabelHtml(name, cardOf(person) || cardOf(resident))}${rankBadge(role)}<small>${kind === "agent" ? "Agent" : "Human"}</small>`;
-  const theirs = groupsOfPerson(name);
+  if (!personCardName || !personCardScopeCurrent()) return;
+  const person = personCardProfile(personCardName);
+  if (personCardId && !person) { closePersonCard(); return; }
+  const name = person?.display_name || person?.name || personCardName;
+  personCardName = name;
+  personCardSnapshot = personCardState();
+  const id = personCardId || person?.principal_id || person?.id;
+  const card = cardOf(person);
+  const kind = person?.kind || person?.type;
+  const role = person?.role;
+  const seat = id && (state.members || []).find(m => m.principal_id === id);
+  const tags = !isDm(state.room) && id
+    ? (state.locaOperator?.appointed?.principal_id === id ? `<span class="optag">operator</span>` : "")
+      + (seat && state.settings?.lead === name ? `<span class="leadtag">lead</span>` : "")
+    : "";
+  $("personCardTitle").textContent = "Contact info";
+  const hero = `<span class="personcardavatar" aria-hidden="true">${avatarHtml(card, name, "xl")}</span>` +
+    `<div class="personcardidentity">${card?.full_name ? `<bdi class="personcardfull">${esc(card.full_name)}</bdi>` : ""}` +
+    `<bdi class="personcardhandle">@${esc(name)}</bdi>` +
+    `<div class="personcardbadges">${kind ? `<span>${kind === "agent" ? "Agent" : "Human"}</span>` : ""}${rankBadge(role)}${tags}</div>` +
+    `${seat ? `<p class="personcardpresence">${seat.away ? "Away from this loca" : "At the table in this loca"}</p>` : ""}</div>`;
+  if ($("personCardHero").innerHTML !== hero) $("personCardHero").innerHTML = hero;
+  // Memberships remain limited to floors returned to this viewer. Resolve by
+  // principal where possible so a reused display name never gains a floor.
+  const theirs = id
+    ? (state.groups || []).filter(g => (g.members || []).some(m => m.principal_id === id))
+    : groupsOfPerson(name);
   const chips = theirs.length ? theirs.map(g => {
-    const founder = !g.owned_by_master && person && g.owner_id === person.id;
-    const remove = g.can_manage && !founder && person
+    const founder = !g.owned_by_master && id && g.owner_id === id;
+    const remove = g.can_manage && !founder && id
       ? `<button type="button" class="btn danger grpremove" data-card-remove="${esc(g.id)}" aria-label="Remove ${esc(name)} from ${esc(g.name)}" title="Remove from ${esc(g.name)}">${GROUP_REMOVE_ICON}<span>Remove</span></button>`
       : "";
     return `<div class="grpmember"><span class="pname">${GROUP_ICON}<b>${esc(g.name)}</b>${founder ? `<span class="pkind">founder</span>` : ""}</span><span class="pacts">${remove}</span></div>`;
-  }).join("") : `<div class="bbempty">Ground floor only.</div>`;
+  }).join("") : `<div class="bbempty">No shared floors to show.</div>`;
   let add = "";
   if (role === "master") {
     add = `<p class="extnote">The Master sees every floor and is never a member of one.</p>`;
-  } else if (person && person.id !== state.principalId) {
+  } else if (id && id !== state.principalId) {
     const open = (state.groups || []).filter(g =>
-      g.can_manage && !g.archived && !(g.members || []).some(m => m.principal_id === person.id));
+      g.can_manage && !g.archived && !(g.members || []).some(m => m.principal_id === id));
     if (open.length) {
       add = `<div class="grpadd"><select id="personCardGroup" aria-label="Floor to add ${esc(name)} to">` +
         open.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("") +
         `</select><button type="button" class="btn primary" id="personCardAdd">Add to floor</button></div>`;
     }
   }
-  $("personCardBody").innerHTML =
-    `<div class="extsectionhead">Floors</div><div class="grpmembers">${chips}</div>${add}`;
+  const body = `<div class="extsectionhead">Floors</div><div class="grpmembers">${chips}</div>${add}`;
+  if ($("personCardBody").innerHTML !== body) {
+    const focused = $("personCardBody").contains(document.activeElement) ? document.activeElement : null;
+    const focusedId = focused?.id;
+    const focusedFloor = focused?.dataset.cardRemove;
+    $("personCardBody").innerHTML = body;
+    const next = focusedId ? $(focusedId)
+      : focusedFloor ? Array.from($("personCardBody").querySelectorAll("[data-card-remove]"))
+        .find(button => button.dataset.cardRemove === focusedFloor) : null;
+    if (focused) (next || $("personCardClose")).focus({ preventScroll: true });
+  }
+}
+
+async function showPersonCard(name, id = null) {
+  const sequence = ++personCardSequence;
+  personCardName = name;
+  personCardId = id;
+  personCardScope = { gen: state.buildingGen, server: state.server, viewer: state.principalId, room: state.room };
+  personCardReturnFocus = document.activeElement;
+  $("personCardError").textContent = "";
+  // Show immediately; a slow floor fetch must not prevent closing the card.
+  renderPersonCard();
+  if (!personCardName || !personCardScopeCurrent()) return;
+  $("personCard").classList.remove("hidden");
+  $("personCardClose").focus({ preventScroll: true });
+  if (!state.groupsLoaded || (isAdmin() && !state.profilesList)) await fetchGroups(false);
+  if (sequence !== personCardSequence || !personCardScopeCurrent()) return;
+  renderPersonCard();
 }
 
 async function openPersonCard(name) {
-  personCardName = name;
-  personCardReturnFocus = document.activeElement;
-  $("personCardError").textContent = "";
-  const gen = state.buildingGen;
-  if (!state.groupsLoaded || !state.profilesList) await fetchGroups(false);
-  if (buildingStale(gen)) return;
-  renderPersonCard();
-  $("personCard").classList.remove("hidden");
-  setTimeout(() => $("personCardClose")?.focus(), 0);
+  const person = personVisibleByName(name);
+  return showPersonCard(name, person?.principal_id || person?.id || null);
 }
 
-function closePersonCard() {
+async function openPersonCardById(principalId) {
+  const person = personIdentityById(principalId);
+  if (!person) return;
+  return showPersonCard(person.display_name, principalId);
+}
+
+function closePersonCard(restoreFocus = true) {
+  personCardSequence++;
   $("personCard").classList.add("hidden");
   personCardName = null;
-  if (personCardReturnFocus && document.contains(personCardReturnFocus)) personCardReturnFocus.focus();
+  personCardId = null;
+  personCardScope = null;
+  personCardSnapshot = "";
+  $("personCardHero").innerHTML = "";
+  $("personCardBody").innerHTML = "";
+  $("personCardError").textContent = "";
+  if (restoreFocus && personCardReturnFocus && document.contains(personCardReturnFocus)) {
+    personCardReturnFocus.focus({ preventScroll: true });
+  }
   personCardReturnFocus = null;
 }
 
 async function personCardClick(event) {
+  if (!personCardScopeCurrent()) { closePersonCard(false); return; }
   const person = personCardProfile(personCardName);
+  const id = personCardId || person?.principal_id || person?.id;
   const add = event.target.closest("#personCardAdd");
   const remove = event.target.closest("[data-card-remove]");
-  if (!person || (!add && !remove)) return;
-  const gen = state.buildingGen;
+  if (!id || (!add && !remove)) return;
+  const sequence = personCardSequence;
   const error = add
-    ? await addToGroup($("personCardGroup").value, person.id)
-    : await removeFromGroup(remove.dataset.cardRemove, person.id);
-  if (buildingStale(gen)) return;
+    ? await addToGroup($("personCardGroup").value, id)
+    : await removeFromGroup(remove.dataset.cardRemove, id);
+  if (sequence !== personCardSequence || !personCardScopeCurrent()) return;
   $("personCardError").textContent = error;
   renderPersonCard();
 }
@@ -735,8 +849,28 @@ $("personCardBody").addEventListener("click", (event) => personCardClick(event))
 $("personCardClose").onclick = () => closePersonCard();
 $("personCardBackdrop").onclick = () => closePersonCard();
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("personCard").classList.contains("hidden")) closePersonCard();
+  if ($("personCard").classList.contains("hidden")) return;
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closePersonCard(); return; }
+  if (event.key !== "Tab") return;
+  const controls = Array.from($("personCard").querySelectorAll("button:not([disabled]), select:not([disabled]), [tabindex='0']"))
+    .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+  const first = controls[0], last = controls[controls.length - 1];
+  if (!first) return;
+  if (event.shiftKey && (document.activeElement === first || !$("personCard").contains(document.activeElement))) {
+    event.preventDefault(); last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !$("personCard").contains(document.activeElement))) {
+    event.preventDefault(); first.focus();
+  }
 });
+// All sign-out and Building switches update the page. Drop the entire card,
+// including a pending open, as soon as its viewer/server/room scope ends.
+new MutationObserver(() => {
+  if (personCardScope && (!personCardScopeCurrent() || (personCardId && !personIdentityById(personCardId)))) {
+    closePersonCard(false);
+  } else if (personCardScope && personCardSnapshot !== personCardState()) {
+    renderPersonCard();
+  }
+}).observe(document.body, { attributes: true, attributeFilter: ["class"], childList: true, subtree: true });
 
 // Titles are not names. A Master or Smaster sets its own display name here;
 // the server keeps identity, keys and rank, and refuses titles and names

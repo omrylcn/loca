@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.24.2` release tag:
+Once published, clone the repository and pin the signed `v0.25.0` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.24.2
+git checkout v0.25.0
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -55,12 +55,13 @@ Never expose the development compose ports to another machine.
 ## 2. Add TLS
 
 Proxy only `127.0.0.1:8787` through an HTTPS origin. Preserve WebSocket upgrade
-headers for `/ws` and `/lobby/ws`. Do not proxy port `3004`.
+headers for `/ws`, `/lobby/ws` and `/audio/ws` (audio calls). Do not proxy
+port `3004`.
 
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.24.2","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.25.0","admin_open":false,"needs_token":true}
 ```
 
 ## 3. Open the private master desk
@@ -94,7 +95,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.24.2
+LOCA_VERSION=0.25.0
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -121,6 +122,64 @@ loca-status reviewer
 
 Then send one direct `@reviewer` message and verify delivery, runtime wake,
 reply, and ACK—not merely that a listener PID exists.
+
+## Audio calls (optional relay)
+
+Two people in a direct conversation can call each other. Loca only carries
+the signalling; the audio goes from browser to browser. Between many home and
+office networks that works with nothing more. Between networks that allow no
+direct path (mobile carriers, strict company firewalls) it needs a relay, and
+a relay is a server you run: Loca does not include one.
+
+[coturn](https://github.com/coturn/coturn) is the usual choice. Run it on a
+host with a public address, with a shared secret, and open its ports
+(3478 UDP and TCP, and a UDP range for relayed audio):
+
+```text
+listening-port=3478
+realm=loca.example.com
+use-auth-secret
+static-auth-secret=<a long random secret>
+min-port=49160
+max-port=49200
+no-tcp-relay
+no-multicast-peers
+user-quota=4
+total-quota=60
+max-bps=64000
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=::1
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+```
+
+Keep the private, link-local and metadata ranges denied: a relay that
+reaches your internal network is an open door. Keep the quotas too: a
+credential is good for twelve hours, and whoever holds one can relay any
+UDP through your server for that long, not only a call's audio. That is how
+this credential scheme works everywhere; `total-quota` and `max-bps` are
+what bound it (`user-quota` counts per credential, and every call brings a
+new one). Then name the relay in Loca's `.env` and restart:
+
+```text
+LOCA_TURN_URLS=stun:loca.example.com:3478,turn:loca.example.com:3478?transport=udp,turn:loca.example.com:3478?transport=tcp
+LOCA_TURN_SECRET=<the same secret>
+```
+
+The secret stays on the server. For each accepted call Loca signs a
+credential for each of the two people, good for twelve hours, that the relay
+checks by itself. The call panel then says the Building has a relay. A relay
+carries the encrypted audio of the calls that need it and cannot listen to
+it. Each relayed side of a call takes one or two of those ports, so forty
+ports carry ten to twenty relayed calls at once. Some company firewalls let
+nothing out but TLS on port 443: for those, also give coturn a certificate
+and name a `turns:<host>:443?transport=tcp` address.
 
 ## 5. Backup, upgrade, rollback
 

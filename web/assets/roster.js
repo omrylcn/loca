@@ -2,10 +2,11 @@
 // At the table (people.js renderMembers): one line per seat in the 320px
 // sidebar. The row carries the kind mark, the name and its badges; on the
 // right the actions a Building admin uses daily (release, one mute toggle),
-// the DM icon, and "⋯" for the rarer ones: the lead title, kick and ban.
+// the DM icon, and "⋯" for the rarer ones: kick and ban. The lead title is
+// not here: the chat header's @lead select names, moves and ends it.
 // Kick and ban ask in words under the row before anything is sent. Every
-// action keeps its route: data-mod buttons go through moderate() and
-// data-lead through setLead(), as before (app.js). Who sees what follows
+// action keeps its route: data-mod buttons go through moderate(), as before
+// (app.js). Who sees what follows
 // the same checks as before: isAdmin() for every act, and no moderation on
 // oneself or up the Building ranks (canModerateSeat).
 
@@ -15,7 +16,6 @@ const SEAT_ICONS = {
   speaker: SEAT_ICON(`${SPEAKER}<path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>`),
   muted: SEAT_ICON(`${SPEAKER}<path d="M15.5 8.5a5 5 0 0 1 1.3 4.6"/><path d="M3 3l18 18"/>`),
   more: SEAT_ICON('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
-  lead: SEAT_ICON('<path d="M12 3 21 12 12 21 3 12z"/>'),
   kick: SEAT_ICON('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
   ban: SEAT_ICON('<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>'),
 };
@@ -71,7 +71,11 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
       ? `<button type="button" class="seatbtn mutebtn" data-mod="${muted ? "unmute" : "mute"}" data-n="${esc(m.name)}" aria-pressed="${muted}" aria-label="Mute ${esc(m.name)}" data-tip="${muted ? "Unmute" : "Mute"}" data-tip-detail="${muted ? `${esc(m.name)} is muted here; press to let them speak.` : `${esc(m.name)} stays seated but cannot speak here.`}">${muted ? SEAT_ICONS.muted : SEAT_ICONS.speaker}</button>`
       : slot;
     const open = seatMenuFor === m.name;
-    const more = `<button type="button" class="seatbtn seatmore" data-seat-menu="${esc(m.name)}" aria-haspopup="menu" aria-expanded="${open}" aria-controls="seatMenu" aria-label="More for ${esc(m.name)}" data-tip="More" data-tip-detail="Lead, kick and ban">${SEAT_ICONS.more}</button>`;
+    // Only where there is something behind it: a seat this viewer may not
+    // moderate (their own, or one up the ranks) has no menu.
+    const more = mod
+      ? `<button type="button" class="seatbtn seatmore" data-seat-menu="${esc(m.name)}" aria-haspopup="menu" aria-expanded="${open}" aria-controls="seatMenu" aria-label="More for ${esc(m.name)}" data-tip="More" data-tip-detail="Kick and ban">${SEAT_ICONS.more}</button>`
+      : slot;
     acts = release + mute + dm + more;
   }
   return `<span class="glyph ${m.type}${isLead ? " lead" : ""}" title="${isLead ? "loca lead" : m.type}">${glyph}</span>`
@@ -112,15 +116,9 @@ function seatMenuEl() {
 
 function seatMenuItemsHtml(name) {
   const m = seatPerson(name);
-  if (!m || !isAdmin()) return "";
-  const lead = state.settings?.lead === name
-    ? `<button type="button" role="menuitem" class="seatmenuitem" data-lead="">${SEAT_ICONS.lead}<span>End lead</span></button>`
-    : `<button type="button" role="menuitem" class="seatmenuitem" data-lead="${esc(name)}">${SEAT_ICONS.lead}<span>Make lead</span></button>`;
-  const moderation = seatMayModerate(m)
-    ? `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="kick" data-n="${esc(name)}">${SEAT_ICONS.kick}<span>Kick…</span></button>`
-      + `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="ban" data-n="${esc(name)}">${SEAT_ICONS.ban}<span>Ban…</span></button>`
-    : "";
-  return lead + moderation;
+  if (!m || !isAdmin() || !seatMayModerate(m)) return "";
+  return `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="kick" data-n="${esc(name)}">${SEAT_ICONS.kick}<span>Kick…</span></button>`
+    + `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="ban" data-n="${esc(name)}">${SEAT_ICONS.ban}<span>Ban…</span></button>`;
 }
 
 function seatMenuTrigger() {
@@ -208,8 +206,7 @@ seatMenuEl().addEventListener("click", (event) => {
   const item = event.target.closest("[role='menuitem']");
   if (!item) return;
   closeSeatMenu();
-  if (item.dataset.seatAsk) { askSeat(item.dataset.seatAsk, item.dataset.n); return; }
-  if ("lead" in item.dataset) setLead(item.dataset.lead || null);
+  if (item.dataset.seatAsk) askSeat(item.dataset.seatAsk, item.dataset.n);
 });
 
 seatMenuEl().addEventListener("keydown", (event) => {

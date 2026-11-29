@@ -1,0 +1,131 @@
+//! Session-authenticated personal channel for explicit human Birebir calls.
+//! Signaling is transient. Media travels between browsers, not this server.
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
+
+use axum::extract::{
+    ws::{Message, WebSocket},
+    Query, State, WebSocketUpgrade,
+};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use futures_util::{SinkExt, StreamExt};
+use protocol::audio::{
+    AudioClientFrame, AudioServerFrame, MAX_FRAME_BYTES, NEGOTIATION_TIMEOUT_MS, RING_TIMEOUT_MS,
+};
+use tokio::sync::mpsc;
+
+use crate::{hub::Hub, ws::websocket_credential};
+
+pub(crate) async fn handler(
+    State(hub): State<Hub>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> axum::response::Response {
+    // No query parameters are needed. In particular, bearers never belong in
+    // a URL (where logs and referrers can retain them).
+    if !query.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Audio WebSocket credentials belong in Sec-WebSocket-Protocol.",
+        )
+            .into_response();
+    }
+    let Some(session) = websocket_credential(&headers, "loca.session.") else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "A verified human session is required.",
+        )
+            .into_response();
+    };
+    if hub.audio_human(&session).is_none() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "A verified human session is required.",
+        )
+            .into_response();
+    }
+    ws.protocols(["loca.v1"])
+        .max_message_size(MAX_FRAME_BYTES)
+        .max_frame_size(MAX_FRAME_BYTES)
+        .on_upgrade(move |socket| run(socket, hub, session))
+        .into_response()
+}
+
+async fn run(socket: WebSocket, hub: Hub, session: String) {
+    let (mut sink, mut stream) = socket.split();
+    let (tx, mut frames) = mpsc::channel(64);
+    let (id, principal_id) = match hub.audio_register(session, tx) {
+        Ok(registered) => registered,
+        Err(code) => {
+            if let Ok(text) = serde_json::to_string(&AudioServerFrame::error(code, None)) {
+                let _ = sink.send(Message::Text(text.into())).await;
+            }
+            let _ = sink.send(Message::Close(None)).await;
+            return;
+        }
+    };
+    let ready = AudioServerFrame::Ready {
+        principal_id,
+        // Signed services come with each accepted call; this only says
+        // whether the Building has a relay at all.
+        ice_servers: Vec::new(),
+        connectivity: hub.audio_connectivity(),
+        ring_timeout_ms: RING_TIMEOUT_MS,
+        negotiation_timeout_ms: NEGOTIATION_TIMEOUT_MS,
+    };
+    if sink
+        .send(Message::Text(
+            serde_json::to_string(&ready).expect("audio frame").into(),
+        ))
+        .await
+        .is_err()
+    {
+        hub.audio_disconnect(id);
+        return;
+    }
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut ping_ticks = 0;
+    let mut recent = VecDeque::new();
+    let mut last_seen = Instant::now();
+    loop {
+        tokio::select! {
+            incoming = stream.next() => match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    let now = Instant::now();
+                    last_seen = now;
+                    recent.retain(|t| now.duration_since(*t) < Duration::from_secs(10));
+                    if recent.len() >= 160 || !hub.audio_connected(id) { break; }
+                    recent.push_back(now);
+                    match serde_json::from_str::<AudioClientFrame>(&text) {
+                        Ok(frame) => hub.audio_frame(id, frame),
+                        Err(_) => hub.audio_invalid(id),
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(Message::Binary(_))) => break,
+                Some(Ok(Message::Pong(_))) | Some(Ok(Message::Ping(_))) => { last_seen = Instant::now(); },
+            },
+            frame = frames.recv() => {
+                let Some(frame) = frame else { break };
+                if !hub.audio_connected(id) { break; }
+                if hub.audio_delivery_allowed(id, &frame)
+                    && sink.send(Message::Text(serde_json::to_string(&frame).expect("audio frame").into())).await.is_err() { break; }
+            },
+            _ = tick.tick() => {
+                hub.audio_sweep();
+                if !hub.audio_connected(id) || last_seen.elapsed() > Duration::from_secs(45) { break; }
+                ping_ticks += 1;
+                if ping_ticks == 15 {
+                    ping_ticks = 0;
+                    if sink.send(Message::Ping(Vec::new().into())).await.is_err() { break; }
+                }
+            },
+        }
+    }
+    // A different device cannot silently take this call over on reconnect.
+    hub.audio_disconnect(id);
+    let _ = sink.send(Message::Close(None)).await;
+}

@@ -40,6 +40,7 @@ function setConnOpen(open) {
 // a session the server ended (401), a revoked own key, and a new identity or
 // server typed in over a live one all come through here.
 function clearBuildingData() {
+  if (typeof closePersonCard === "function") closePersonCard(false);
   moveBuildingOn();
   closeLocaPanel();   // a loca's identity on screen, or a new one half typed
   state.keyLedger = []; state.keyLedgerError = false;
@@ -68,6 +69,10 @@ function clearBuildingData() {
 // revoking the key behind one's own session. A session that renews keeps its
 // conversation: that path never comes here.
 function clearPersonWords() {
+  window.locaAudioCall?.reset();
+  window.cancelVoiceInput?.();
+  window.locaVoiceRecipients?.reset();
+  window.resetSpeechOutput?.();
   revokeInlineAttachmentUrls();
   state.msgs = []; state.seen = new Set(); state.lastId = 0; lastDayKey = null;
   $("feed").innerHTML = "";
@@ -118,6 +123,11 @@ async function leaveBuilding() {
   $("doorline").innerHTML = "you left the building.<br>to come back, the Master must admit you again.";
 }
 async function signOutHere() {
+  window.locaAudioCall?.reset();
+  window.cancelVoiceInput?.();
+  window.locaVoiceRecipients?.reset();
+  window.resetSpeechOutput?.();
+  if (typeof closePersonCard === "function") closePersonCard(false);
   $("leaveConfirm")?.classList.add("hidden");
   const master = state.profile?.building_role === "master";
   try { localStorage.removeItem("loca-seat"); } catch (e) {}
@@ -420,8 +430,6 @@ $("onlineList").addEventListener("click", (e) => {
   if (dm) { openDm(dm.dataset.dm); return; }
   const b = e.target.closest("[data-mod]");
   if (b) moderate(b.dataset.mod, b.dataset.n);
-  const lead = e.target.closest("[data-lead]");
-  if (lead) setLead(lead.dataset.lead || null);
 });
 $("sendBtn").onclick = send;
 // Attachments: the 📎 button opens the file picker; a file dragged onto the

@@ -140,6 +140,12 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
             .and_then(|value| value.to_str().ok()),
         Some("DENY")
     );
+    assert_eq!(
+        headers
+            .get("permissions-policy")
+            .and_then(|value| value.to_str().ok()),
+        Some("camera=(), microphone=(self), geolocation=()")
+    );
     let csp = headers
         .get("content-security-policy")
         .and_then(|value| value.to_str().ok())
@@ -168,6 +174,21 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
         ("sounds.css", "text/css", ".soundswitch"),
         ("ranks.css", "text/css", ".rankconfirm"),
         ("caretaker.css", "text/css", ".caretakertag"),
+        ("voice.css", "text/css", ".voicepanel"),
+        ("voice.js", "text/javascript", "wireVoiceInput"),
+        (
+            "voicerecipients.js",
+            "text/javascript",
+            "wireVoiceRecipients",
+        ),
+        ("speech.js", "text/javascript", "wireSpeechOutput"),
+        (
+            "speech-text.js",
+            "text/javascript",
+            "function speechPlainText",
+        ),
+        ("speech.css", "text/css", ".speechpanel"),
+        ("chatprofiles.js", "text/javascript", "chatProfileAttrs"),
         ("floors.css", "text/css", "--floor-6"),
         ("boardlist.css", "text/css", ".boardviewswitch"),
         ("roster.css", "text/css", ".seatmenu"),

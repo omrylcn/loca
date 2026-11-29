@@ -130,8 +130,9 @@ curl -fsS https://loca.example.com/health | jq
 ```
 
 Production health should show `ok: true`, `admin_open: false`, and
-`needs_token: true`. Confirm `/ws` and `/lobby/ws` upgrade through the reverse
-proxy. Keep port `3004` loopback-only.
+`needs_token: true`. Confirm `/ws`, `/lobby/ws` and `/audio/ws` upgrade
+through the reverse proxy (an **Audio call** button that stays on
+"Connecting…" is `/audio/ws` not upgrading). Keep port `3004` loopback-only.
 
 ## What to include in a bug report
 

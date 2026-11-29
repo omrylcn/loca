@@ -1,0 +1,27 @@
+/* Voice typing stays with the draft and uses the composer's existing popover. */
+.voicepanel { box-sizing: border-box; width: min(360px, calc(100vw - 32px)); max-height: min(650px, 75vh); overflow-y: auto; padding: 14px; font-size: 13px; }
+.voicehead { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.voicepanel p { line-height: 1.5; margin: 10px 0; }
+.voicepanel label { display: block; margin-bottom: 5px; color: var(--muted); }
+.voicepanel select { display: block; width: 100%; color: var(--txt); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 7px; }
+.voicepanel button { color: var(--txt); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+.voicepanel #voiceClose { background: none; border: 0; }
+.voicepanel #voiceStatus { color: var(--muted); min-height: 2.8em; }
+.voicepanel #voiceHeard { color: var(--txt); font-style: italic; min-height: 1.5em; overflow-wrap: anywhere; }
+.voicepanel #voiceHoldHint { color: var(--muted); font-size: 12px; margin-bottom: 0; }
+/* Hold to talk: a long press must not select text or open a touch menu. */
+#voiceBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.voicelive { position: absolute; bottom: calc(100% + 6px); left: 8px; right: 8px; z-index: 29; margin: 0;
+  padding: 8px 12px; font-size: 13px; line-height: 1.4; color: var(--txt); background: var(--panel2);
+  border: 1px solid var(--accent); border-radius: 8px; overflow-wrap: anywhere; }
+.voicelive.hidden { display: none; }
+#voiceLiveHeard { font-style: italic; }
+.voicepanel button:disabled { opacity: .65; cursor: default; }
+.composer button.tool.listening { color: var(--accent2); background: var(--panel2); border-color: var(--accent); }
+.voicepanel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.voicepanel fieldset { min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.voicepanel legend { color: var(--muted); padding: 0 5px; }
+.voicepanel fieldset label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.voicepanel fieldset input[type="checkbox"] { flex: 0 0 auto; }
+.voicepanel #voiceRecipientList { max-height: 120px; overflow-y: auto; margin-bottom: 8px; }
+.voicepanel #voiceRecipientNote { font-size: 12px; }

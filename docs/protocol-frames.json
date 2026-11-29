@@ -4,7 +4,8 @@
   "tag": "t",
   "sockets": {
     "loca": "GET /ws?room=<loca> - one loca's stream and presence",
-    "lobby": "GET /lobby/ws - Building presence and private calls; opened with a membership credential only"
+    "lobby": "GET /lobby/ws - Building presence and private calls; opened with a membership credential only",
+    "audio": "GET /audio/ws - one person's audio-call channel; opened with that person's own session, never by an agent"
   },
   "server_frames": {
     "history": {
@@ -305,6 +306,151 @@
       "when": "Typing start/stop, relayed to the room as a typing frame."
     }
   },
+  "audio_server_frames": {
+    "$comment": "The call channel's frames (crates/protocol/src/audio.rs), listed apart from server_frames: they travel on their own socket, never reach a loca or an agent, and three of their tags are also frames a client sends on it. Held by crates/server/tests/protocol_frames.rs and tests/browser/protocol-frames.spec.js.",
+    "ready": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Ready",
+      "fields": {
+        "principal_id": "string",
+        "ice_servers": "IceServer[]",
+        "connectivity": "string",
+        "ring_timeout_ms": "u64",
+        "negotiation_timeout_ms": "u64"
+      },
+      "when": "First frame after the socket opens. ice_servers is empty here; connectivity is \"relay\" when the Building names a TURN relay, else \"direct-only\"."
+    },
+    "ringing": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Ringing",
+      "fields": {
+        "call_id": "string",
+        "room": "string",
+        "caller": "Peer",
+        "callee": "Peer",
+        "incoming": "bool"
+      },
+      "when": "To every connected device of the person called (incoming true) and to the caller's socket (incoming false)."
+    },
+    "accepted": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Accepted",
+      "fields": {
+        "call_id": "string",
+        "room": "string",
+        "initiator": "bool",
+        "ice_servers": "IceServer[]"
+      },
+      "when": "To the caller's socket (initiator true) and to the accepting device. ice_servers carries a relay credential signed for this person and this call."
+    },
+    "offer": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Offer",
+      "fields": {
+        "call_id": "string",
+        "sdp": "string"
+      },
+      "when": "The caller's session description, relayed to the accepting device."
+    },
+    "answer": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Answer",
+      "fields": {
+        "call_id": "string",
+        "sdp": "string"
+      },
+      "when": "The accepting device's session description, relayed to the caller."
+    },
+    "ice": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Ice",
+      "fields": {
+        "call_id": "string",
+        "candidate": "IceCandidate | null"
+      },
+      "when": "One connection candidate of the other side; null ends its list."
+    },
+    "ended": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Ended",
+      "fields": {
+        "call_id": "string",
+        "reason": "string"
+      },
+      "when": "The call is over for this socket: declined, cancelled, ended, timeout, disconnected, eligibility_changed, answered_elsewhere or rate_limited."
+    },
+    "error": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Error",
+      "fields": {
+        "code": "string",
+        "message": "string",
+        "call_id": "string"
+      },
+      "when": "A frame sent on this socket was refused. Without call_id it answers an invite."
+    }
+  },
+  "audio_client_frames": {
+    "invite": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Invite",
+      "fields": {
+        "room": "string"
+      },
+      "when": "Call the other person of this direct conversation."
+    },
+    "accept": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Accept",
+      "fields": {
+        "call_id": "string"
+      },
+      "when": "Answer a ringing call on this device."
+    },
+    "decline": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Decline",
+      "fields": {
+        "call_id": "string"
+      },
+      "when": "Refuse a ringing call, for every device it rings on."
+    },
+    "end": {
+      "socket": "audio",
+      "source": "AudioClientFrame::End",
+      "fields": {
+        "call_id": "string"
+      },
+      "when": "Cancel a call that still rings, or end one in progress."
+    },
+    "offer": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Offer",
+      "fields": {
+        "call_id": "string",
+        "sdp": "string"
+      },
+      "when": "Once, by the caller, after accepted. One audio section only."
+    },
+    "answer": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Answer",
+      "fields": {
+        "call_id": "string",
+        "sdp": "string"
+      },
+      "when": "Once, by the accepting device, after the offer."
+    },
+    "ice": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Ice",
+      "fields": {
+        "call_id": "string",
+        "candidate": "IceCandidate | null"
+      },
+      "when": "After the offer was sent; at most 128 from each side."
+    }
+  },
   "types": {
     "Message": {
       "fields": {
@@ -361,6 +507,29 @@
         "vault_rev": "u64"
       },
       "optional": ["lead", "lead_principal", "extensions", "title", "description", "seats", "icon", "color", "labels", "vault_rev"]
+    },
+    "Peer": {
+      "fields": {
+        "principal_id": "string",
+        "name": "string"
+      }
+    },
+    "IceServer": {
+      "fields": {
+        "urls": "string[]",
+        "username": "string",
+        "credential": "string"
+      },
+      "optional": ["username", "credential"]
+    },
+    "IceCandidate": {
+      "fields": {
+        "candidate": "string",
+        "sdpMid": "string",
+        "sdpMLineIndex": "u16",
+        "usernameFragment": "string"
+      },
+      "optional": ["sdpMid", "sdpMLineIndex", "usernameFragment"]
     }
   }
 }

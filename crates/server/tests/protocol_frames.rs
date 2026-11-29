@@ -388,3 +388,201 @@ fn not_sent_yet_frames_are_not_emitted() {
         assert!(!server.contains(tag), "t={tag} is listed twice");
     }
 }
+
+// ---- The call channel (GET /audio/ws) --------------------------------------
+// Its frames are listed apart (audio_server_frames, audio_client_frames):
+// they never travel on a loca's or the Lobby's socket.
+
+fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFrame)> {
+    use protocol::audio::{AudioIceServer, AudioPeer, AudioServerFrame as F, IceCandidate};
+    let peer = |name: &str| AudioPeer {
+        principal_id: format!("pr_{name}"),
+        name: name.into(),
+    };
+    let relay = || {
+        vec![AudioIceServer {
+            urls: vec!["turn:turn.example.com:3478".into()],
+            username: Some("1700000000:pr_ayse".into()),
+            credential: Some("c2lnbmVk".into()),
+        }]
+    };
+    let id = || "ac_0123".to_string();
+    vec![
+        (
+            "Ready",
+            F::Ready {
+                principal_id: "pr_ayse".into(),
+                ice_servers: Vec::new(),
+                connectivity: "relay",
+                ring_timeout_ms: 30_000,
+                negotiation_timeout_ms: 30_000,
+            },
+        ),
+        (
+            "Ringing",
+            F::Ringing {
+                call_id: id(),
+                room: "bb-proto".into(),
+                caller: peer("ayse"),
+                callee: peer("can"),
+                incoming: true,
+            },
+        ),
+        (
+            "Accepted",
+            F::Accepted {
+                call_id: id(),
+                room: "bb-proto".into(),
+                initiator: true,
+                ice_servers: relay(),
+            },
+        ),
+        (
+            "Offer",
+            F::Offer {
+                call_id: id(),
+                sdp: "v=0".into(),
+            },
+        ),
+        (
+            "Answer",
+            F::Answer {
+                call_id: id(),
+                sdp: "v=0".into(),
+            },
+        ),
+        (
+            "Ice",
+            F::Ice {
+                call_id: id(),
+                candidate: Some(IceCandidate {
+                    candidate: "candidate:1".into(),
+                    sdp_mid: Some("0".into()),
+                    sdp_m_line_index: Some(0),
+                    username_fragment: Some("frag".into()),
+                }),
+            },
+        ),
+        (
+            "Ended",
+            F::Ended {
+                call_id: id(),
+                reason: "ended",
+            },
+        ),
+        ("Error", F::error("busy", Some(id()))),
+    ]
+}
+
+#[test]
+fn every_audio_server_frame_is_listed_with_its_fields() {
+    let list = frame_list();
+    let frames = &list["audio_server_frames"];
+    let types = &list["types"];
+    let mut sampled = BTreeSet::new();
+    for (declared, frame) in audio_server_samples() {
+        let wire = serde_json::to_value(&frame).unwrap();
+        let tag = wire["t"].as_str().expect("tagged by t").to_string();
+        let entry = &frames[&tag];
+        assert!(
+            entry.is_object(),
+            "AudioServerFrame::{declared} serializes as t={tag:?}, which docs/protocol-frames.json does not list"
+        );
+        assert_eq!(entry["socket"], "audio", "t={tag}");
+        assert_eq!(
+            entry["source"],
+            format!("AudioServerFrame::{declared}"),
+            "t={tag}"
+        );
+        let mut keys = names(&wire);
+        keys.remove("t");
+        assert_eq!(keys, listed_fields(entry), "fields of audio t={tag}");
+        match tag.as_str() {
+            "ringing" => assert_eq!(
+                names(&wire["caller"]),
+                listed_fields(&types["Peer"]),
+                "fields of Peer"
+            ),
+            "accepted" => assert_eq!(
+                names(&wire["ice_servers"][0]),
+                listed_fields(&types["IceServer"]),
+                "fields of IceServer"
+            ),
+            "ice" => assert_eq!(
+                names(&wire["candidate"]),
+                listed_fields(&types["IceCandidate"]),
+                "fields of IceCandidate"
+            ),
+            _ => {}
+        }
+        sampled.insert(tag);
+    }
+    let mut listed = names(frames);
+    listed.remove("$comment");
+    assert_eq!(listed, sampled, "listed audio server frames vs the enum");
+    assert!(
+        list["sockets"]["audio"].is_string(),
+        "the audio socket is named under sockets"
+    );
+}
+
+#[test]
+fn every_audio_client_frame_is_listed_with_its_fields() {
+    use protocol::audio::AudioClientFrame as F;
+    let list = frame_list();
+    let frames = &list["audio_client_frames"];
+    let candidate = json!({"candidate": "candidate:1", "sdpMid": "0", "sdpMLineIndex": 0, "usernameFragment": "frag"});
+    let samples = [
+        json!({"t": "invite", "room": "bb-proto"}),
+        json!({"t": "accept", "call_id": "ac_0123"}),
+        json!({"t": "decline", "call_id": "ac_0123"}),
+        json!({"t": "end", "call_id": "ac_0123"}),
+        json!({"t": "offer", "call_id": "ac_0123", "sdp": "v=0"}),
+        json!({"t": "answer", "call_id": "ac_0123", "sdp": "v=0"}),
+        json!({"t": "ice", "call_id": "ac_0123", "candidate": candidate}),
+    ];
+    let mut sampled = BTreeSet::new();
+    for sample in samples {
+        let tag = sample["t"].as_str().unwrap().to_string();
+        // No `..`: a new field on a frame must be added here and to the list.
+        let (declared, populated) = match de::<F>(sample.clone()) {
+            F::Invite { room } => ("Invite", !room.is_empty()),
+            F::Accept { call_id } => ("Accept", !call_id.is_empty()),
+            F::Decline { call_id } => ("Decline", !call_id.is_empty()),
+            F::End { call_id } => ("End", !call_id.is_empty()),
+            F::Offer { call_id, sdp } => ("Offer", !call_id.is_empty() && !sdp.is_empty()),
+            F::Answer { call_id, sdp } => ("Answer", !call_id.is_empty() && !sdp.is_empty()),
+            F::Ice { call_id, candidate } => (
+                "Ice",
+                !call_id.is_empty()
+                    && candidate.is_some_and(|c| {
+                        c.sdp_mid.is_some()
+                            && c.sdp_m_line_index.is_some()
+                            && c.username_fragment.is_some()
+                    }),
+            ),
+        };
+        assert!(
+            populated,
+            "every sampled field of {declared} must reach the struct"
+        );
+        let entry = &frames[&tag];
+        assert_eq!(entry["socket"], "audio", "t={tag}");
+        assert_eq!(
+            entry["source"],
+            format!("AudioClientFrame::{declared}"),
+            "t={tag}"
+        );
+        let mut keys = names(&sample);
+        keys.remove("t");
+        assert_eq!(keys, listed_fields(entry), "fields of audio client t={tag}");
+        sampled.insert(tag);
+    }
+    assert_eq!(
+        names(frames),
+        sampled,
+        "listed audio client frames vs the enum"
+    );
+    // The channel refuses what it does not know, field by field.
+    assert!(serde_json::from_value::<F>(json!({"t": "invite", "room": "bb", "extra": 1})).is_err());
+}

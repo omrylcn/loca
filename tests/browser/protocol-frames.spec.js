@@ -41,3 +41,22 @@ test("the browser sends only listed client frames", () => {
   expect(sent.size).toBeGreaterThan(0);
   for (const tag of sent) expect(Object.keys(LIST.client_frames), tag).toContain(tag);
 });
+
+// The call channel has its own lists: its frames never travel on a loca's
+// socket, and audiocall.js is the only code that reads or sends them.
+test("the call panel handles every frame of the call channel and sends only its listed frames", () => {
+  const source = fs.readFileSync(path.join(ROOT, "web/assets/audiocall.js"), "utf8");
+  const listed = (section) => Object.keys(LIST[section]).filter((tag) => !tag.startsWith("$")).sort();
+  const compared = new Set([...source.matchAll(/\bframe\.t === "([a-z_]+)"/g)].map((m) => m[1]));
+  for (const group of source.matchAll(/\[([^\]]+)\]\.includes\(frame\.t\)/g)) {
+    for (const m of group[1].matchAll(/"([a-z_]+)"/g)) compared.add(m[1]);
+  }
+  expect([...compared].sort()).toEqual(listed("audio_server_frames"));
+  const sent = new Set();
+  for (const call of source.matchAll(/\bsend\(\{\s*t:([^,]+),/g)) {
+    for (const m of call[1].matchAll(/"([a-z_]+)"/g)) sent.add(m[1]);
+  }
+  expect([...sent].sort()).toEqual(listed("audio_client_frames"));
+  // No tag of the channel is one a loca's socket dispatches on.
+  for (const tag of listed("audio_server_frames")) expect(tag in LIST.server_frames, tag).toBe(false);
+});

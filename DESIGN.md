@@ -322,7 +322,9 @@ kendisidir.
 WebSocket:
 
 - `/ws?room=<loca>` — Loca stream/presence;
-- `/lobby/ws` — Building Lobby presence ve private call/davet teslimi.
+- `/lobby/ws` — Building Lobby presence ve private call/davet teslimi;
+- `/audio/ws` — bir insanın kişisel sesli arama kanalı (yalnız sinyal; ses
+  tarayıcılar arasında gider, ajan açamaz).
 
 Credential-bearing query parametreleri public kullanımda reddedilir;
 credential'lar header/subprotocol üzerinden taşınır. Legacy query auth yalnız

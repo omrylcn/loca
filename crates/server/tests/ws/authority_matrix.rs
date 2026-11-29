@@ -689,6 +689,16 @@ const ROWS: &[Row] = &[
     // identity only on that connection." An invite is not a membership.
     // (Ranks hold no membership key, so they have no Lobby connection.)
     row("GET /lobby/ws", Rule::Membership, &[]),
+    // docs/using-loca.md "Audio calls in a Birebir": a call is between two
+    // people. The personal signalling channel opens to a verified human
+    // principal and to nobody else: not to an agent, whatever its session
+    // says, and not to an invite-only session, which has no Building
+    // identity. (Current behaviour; PRINCIPLES does not speak of calls.)
+    row(
+        "GET /audio/ws",
+        Rule::Only(&[Who::Lobby, Who::Operator, Sm2, Sm, Ms]),
+        &[],
+    ),
     // PRINCIPLES "Roles": loca-care "may use its own membership for the
     // read-only `GET /care/residents` audit".
     // (The ranks are refused this view as well; the documents grant it to
@@ -2426,6 +2436,7 @@ async fn probe(
     match route {
         "GET /ws" => return ws_probe(w, who, kind.unwrap(), ghost).await,
         "GET /lobby/ws" => return lobby_probe(w, who).await,
+        "GET /audio/ws" => return audio_probe(w, who).await,
         _ => {}
     }
     let (method, _) = route.split_once(' ').unwrap();
@@ -2489,6 +2500,15 @@ async fn lobby_probe(w: &World, who: Who) -> Resp {
         protocols.push(format!("loca.membership.{m}"));
     }
     handshake(format!("ws://127.0.0.1:{}/lobby/ws", w.port), protocols).await
+}
+
+/// The personal call channel: the caller's session, as the browser sends it.
+async fn audio_probe(w: &World, who: Who) -> Resp {
+    let mut protocols = vec!["loca.v1".to_string()];
+    if let Some(session) = w.sessions.get(&who) {
+        protocols.push(format!("loca.session.{session}"));
+    }
+    handshake(format!("ws://127.0.0.1:{}/audio/ws", w.port), protocols).await
 }
 
 // ---------------------------------------------------------------------------
