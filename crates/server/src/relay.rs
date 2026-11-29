@@ -6,18 +6,23 @@
 //!   LOCA_TURN_URLS    comma-separated `stun:` / `turn:` / `turns:` addresses
 //!   LOCA_TURN_SECRET  the relay's shared secret (coturn `use-auth-secret`)
 //!
-//! A browser never sees the secret. For each accepted call each side gets a
-//! credential of its own that the relay can check without asking Loca:
-//! `username = <unix expiry>:<principal id>`, `credential =
-//! base64(HMAC-SHA1(secret, username))`. HMAC-SHA1 is what that scheme is
-//! (the TURN REST API memo, and coturn); nothing else in Loca uses SHA-1.
+//! A browser never sees the secret. Each person gets a credential of their
+//! own that the relay can check without asking Loca: `username = <unix
+//! expiry>:<principal id>`, `credential = base64(HMAC-SHA1(secret,
+//! username))`. The expiry is the end of the next twelve-hour window, so
+//! every credential a person is given inside one window is the same one: the
+//! relay counts its per-user quota by username, and a username per call
+//! would let one person collect a quota per call. HMAC-SHA1 is what that
+//! scheme is (the TURN REST API memo, and coturn); nothing else in Loca uses
+//! SHA-1.
 use protocol::audio::AudioIceServer;
 use sha1::{Digest, Sha1};
 
-/// How long a call's credential is good for. A relay stops refreshing an
-/// allocation whose credential has expired, so this is also the longest call
-/// a relay will carry.
-const CREDENTIAL_TTL_SECS: u64 = 12 * 60 * 60;
+/// The window a credential is made for. Given inside one window, it expires
+/// at the end of the next: good for twelve to twenty-four hours. A relay
+/// stops refreshing an allocation whose credential has expired, so twelve
+/// hours is the longest call a relay is sure to carry.
+const CREDENTIAL_WINDOW_SECS: u64 = 12 * 60 * 60;
 const MAX_URLS: usize = 6;
 const MAX_URL_LEN: usize = 255;
 
@@ -75,7 +80,8 @@ impl CallRelay {
         }
     }
 
-    /// The services for one side of one call, signed for that principal.
+    /// The services for one person, signed for that principal: the same
+    /// credential for every call they make or answer inside one window.
     pub(crate) fn ice_servers(&self, principal_id: &str, now_secs: u64) -> Vec<AudioIceServer> {
         let mut servers = Vec::new();
         if !self.stun.is_empty() {
@@ -86,7 +92,8 @@ impl CallRelay {
             });
         }
         if !self.turn.is_empty() {
-            let username = format!("{}:{principal_id}", now_secs + CREDENTIAL_TTL_SECS);
+            let expiry = (now_secs / CREDENTIAL_WINDOW_SECS + 2) * CREDENTIAL_WINDOW_SECS;
+            let username = format!("{expiry}:{principal_id}");
             let credential = base64(&hmac_sha1(self.secret.as_bytes(), username.as_bytes()));
             servers.push(AudioIceServer {
                 urls: self.turn.clone(),
@@ -195,21 +202,36 @@ mod tests {
         assert!(servers[0].username.is_none() && servers[0].credential.is_none());
         assert_eq!(servers[1].urls.len(), 2);
         let username = servers[1].username.clone().unwrap();
-        assert_eq!(
-            username,
-            format!("{}:pr_alice", 1_000 + CREDENTIAL_TTL_SECS)
-        );
+        assert_eq!(username, format!("{}:pr_alice", 2 * CREDENTIAL_WINDOW_SECS));
         assert_eq!(
             servers[1].credential.clone().unwrap(),
             base64(&hmac_sha1(b"shared-secret", username.as_bytes()))
         );
-        // Another person, or another moment, is another credential.
+        // Another person is another credential; another moment of the same
+        // window is the same one.
         let other = relay.ice_servers("pr_bob", 1_000);
         assert_ne!(other[1].credential, servers[1].credential);
-        assert_ne!(
+        assert_eq!(
             relay.ice_servers("pr_alice", 1_001)[1].credential,
             servers[1].credential
         );
+    }
+
+    #[test]
+    fn one_credential_per_person_per_window() {
+        let relay = CallRelay::new("turn:t.example.com:3478", "secret");
+        let at = |now: u64| {
+            relay.ice_servers("pr_alice", now)[0]
+                .username
+                .clone()
+                .unwrap()
+        };
+        let window = CREDENTIAL_WINDOW_SECS;
+        // Anywhere in one window: one username, valid 12 to 24 hours.
+        assert_eq!(at(5 * window), at(6 * window - 1));
+        assert_eq!(at(5 * window), format!("{}:pr_alice", 7 * window));
+        // The next window is the next credential.
+        assert_eq!(at(6 * window), format!("{}:pr_alice", 8 * window));
     }
 
     #[test]

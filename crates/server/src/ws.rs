@@ -187,6 +187,17 @@ pub(crate) async fn ws_handler(
     if is_caretaker && room != hub.home_room() {
         watch_only = true;
     }
+    // A seat no session, invite or membership names takes the `?name=` hint.
+    // A reserved word (`all`, `loca`) is nobody's name, so it takes no seat.
+    if !watch_only
+        && session_identity.is_none()
+        && invite_identity.is_none()
+        && member_identity.is_none()
+    {
+        if let Some(rule) = crate::hub::reserved_word_refusal(name.trim()) {
+            return (StatusCode::BAD_REQUEST, rule).into_response();
+        }
+    }
     // Admin authority for this connection (gates `control` frames) comes from
     // the admin/session WebSocket credential. The browser holds the short-lived
     // admin session, not the raw key. Open when no ADMIN_TOKEN is configured.
@@ -266,6 +277,17 @@ impl WsCredentials {
 
     fn is_admin(&self, hub: &Hub) -> bool {
         hub.is_admin(self.admin.as_deref()) || hub.is_admin_session(self.session.as_deref())
+    }
+
+    /// Is this connection the Master's: a live Master session, or the root
+    /// key or the Master's own key presented as the admin credential?
+    fn is_master(&self, hub: &Hub) -> bool {
+        self.live_session(hub)
+            .is_some_and(|s| s.admin && s.building_role == crate::store::BuildingRole::Master)
+            || self
+                .admin
+                .as_deref()
+                .is_some_and(|key| hub.resolve_authority(Some(key), None).is_master())
     }
 }
 
@@ -775,6 +797,7 @@ pub(crate) async fn ws_session(
                         sender_principal.as_deref(),
                         kind,
                         credentials.is_admin(&hub),
+                        credentials.is_master(&hub),
                         credentials.live_session(&hub).is_some(),
                         watch_only,
                         &txt,
@@ -834,6 +857,7 @@ pub(crate) fn handle_client_frame(
     sender_principal: Option<&str>,
     kind: SenderType,
     is_admin: bool,
+    is_master: bool,
     has_session: bool,
     watch_only: bool,
     txt: &str,
@@ -862,7 +886,9 @@ pub(crate) fn handle_client_frame(
             }
             if !text.trim().is_empty() && op_id.as_ref().is_none_or(|id| id.len() <= 128) {
                 // WS sends are subject to mode gating (no admin bypass here;
-                // admins post via REST with the token to bypass).
+                // admins post via REST with the token to bypass). Only a ban
+                // or mute yields, and only to the Master, who stands above
+                // every restriction (`hub::PostRank::MasterBySocket`).
                 let mut body = PostMessage {
                     sender: name.to_string(),
                     sender_type: kind,
@@ -877,7 +903,12 @@ pub(crate) fn handle_client_frame(
                 };
                 // In the Lobby room only a rank calls everyone.
                 hub.settle_lobby_call(room, &mut body, is_admin);
-                let _ = hub.post(room, body, false, operation_scope, sender_principal);
+                let rank = if is_master {
+                    hub::PostRank::MasterBySocket
+                } else {
+                    hub::PostRank::Member
+                };
+                let _ = hub.post_ranked(room, body, rank, operation_scope, sender_principal, None);
             }
         }
         // Control broadcasts (e.g. `/stop`) steer every agent in the room, so

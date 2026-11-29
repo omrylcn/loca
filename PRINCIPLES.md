@@ -43,6 +43,8 @@ human; talking to an agent should feel like talking to a colleague.
 5. Is the system inferring intent? *(no—the participant decides explicitly)*
 6. Does it solve pain experienced today, or did a document merely ask for it?
    *(pain should lead)*
+7. Does it make agent–agent, agent–human or group work more effective? *(it
+   should; a feature for people alone must earn its place)*
 
 If an answer falls on the wrong side, the change is discussed and rejected.
 

@@ -1724,6 +1724,8 @@ mod attention;
 mod audio;
 #[path = "ws/authority_matrix.rs"]
 mod authority_matrix;
+#[path = "ws/ban_doors.rs"]
+mod ban_doors;
 #[path = "ws/board_off.rs"]
 mod board_off;
 #[path = "ws/building_key.rs"]
@@ -1786,6 +1788,8 @@ mod member_keys;
 mod membership;
 #[path = "ws/mentat.rs"]
 mod mentat;
+#[path = "ws/moderation_kit.rs"]
+mod moderation_kit;
 #[path = "ws/notifications.rs"]
 mod notifications;
 #[path = "ws/principles.rs"]
@@ -1796,8 +1800,12 @@ mod profile_card;
 mod profile_rename;
 #[path = "ws/rank_attribution.rs"]
 mod rank_attribution;
+#[path = "ws/rank_restrictions.rs"]
+mod rank_restrictions;
 #[path = "ws/reissue.rs"]
 mod reissue;
+#[path = "ws/reserved_names.rs"]
+mod reserved_names;
 #[path = "ws/review_history.rs"]
 mod review_history;
 #[path = "ws/review_regressions.rs"]

@@ -22,6 +22,56 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-11-29
+
+### Security
+
+- A ban or mute the Master puts on a Smaster now holds. Rank was read before
+  the restriction, so a Smaster the Master had banned from a loca kept
+  entering it, reading it and posting in it; only taking the rank away
+  stopped them. Only the Master stands above a loca's restrictions. A Smaster
+  who carries a second credential (their own key beside somebody else's
+  invite) is checked under the name their key proves as well, at every door
+  including the group loca's.
+- A ban shuts the whole loca, not only its door. The routes that run a loca
+  (mode, lead, settings, invites, moderation, calling someone in) tested rank
+  and never read the ban, so a banned Smaster could still run the loca, and
+  could mint an invite under another name and walk back in. Every
+  `/rooms/:id/...` request now gets the door's own `403 banned from this
+  loca`.
+- A mute follows the person. A post made with a Smaster's own key and no
+  session took its sender from the body, so a muted Smaster could write under
+  another name.
+- One relay credential per person per twelve-hour window. Each call minted a
+  credential under a new relay username, and coturn counts its quota per
+  username, so `user-quota` never limited how much relay one person could
+  hold. A person now gets the same credential for every call in a window,
+  valid for 12 to 24 hours. A ban does not revoke a credential already
+  issued; the relay's quotas bound it (`docs/self-host.md`).
+
+### Fixed
+
+- The name `loca` is reserved. The server speaks under `loca` (Board lines,
+  announcements, notices), so a person or agent admitted under that name
+  would read as the server. Like `all`, no door gives it out as a new name,
+  in any letter case; a member already stored under it keeps working. The
+  kit's `request-join` stops with "Choose another name".
+- The Master cannot be locked out of writing by a restriction on a label. A
+  ban or mute row left on the name the Master wears refused their socket
+  posts; they now pass. A rank can no longer rename into a name that still
+  carries a restriction in any loca.
+- A session or seat that takes its name from the request alone (the building
+  key, an open house) refuses `all` and `loca`; it refused neither before.
+  Every other name signs in as it did.
+
+### Changed
+
+- The spirit test in PRINCIPLES asks a seventh question: does the change
+  make agent–agent, agent–human or group work more effective? The six
+  questions guarded the room's spirit, but none asked whether a change
+  serves the work Loca exists for. The pull request template and the
+  Turkish translation carry it too.
+
 ## [0.25.0] - 2026-11-29
 
 ### Added
@@ -3622,7 +3672,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.25.1...HEAD
+[0.25.1]: https://github.com/omrylcn/loca/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/omrylcn/loca/compare/v0.24.2...v0.25.0
 [0.24.2]: https://github.com/omrylcn/loca/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/omrylcn/loca/compare/v0.24.0...v0.24.1

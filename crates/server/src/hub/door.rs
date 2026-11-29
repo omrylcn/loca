@@ -60,12 +60,13 @@ impl Hub {
         session: Option<&SessionIdentity>,
         name_hint: Option<&str>,
     ) -> EnterDecision {
-        // Rank first, and rank ignores bans: the master is never banned from
-        // their own building. master + smaster, resolved in ONE place — by the
-        // raw admin key OR a live admin session (the browser holds the session,
-        // not the key). Without the session branch the door turned the master
-        // away in invite mode: the admin session's loca is None, so it matched no
-        // loca and every room read/WS handshake 401'd.
+        // Rank first: the master is never banned from their own building, and
+        // a smaster enters by rank once the ban is read. master + smaster,
+        // resolved in ONE place — by the raw admin key OR a live admin session
+        // (the browser holds the session, not the key). Without the session
+        // branch the door turned the master away in invite mode: the admin
+        // session's loca is None, so it matched no loca and every room read/WS
+        // handshake 401'd.
         let credential_authority = self.resolve_authority(admin_tok, None);
         // A Master Agent's door is decided here, before every other rule: it
         // enters only a loca it opened itself (`hub/master_agent.rs`).
@@ -101,18 +102,21 @@ impl Hub {
             PrivateDoor::Reserved => return EnterDecision::Denied,
             PrivateDoor::Ordinary => {}
         }
+        // The Master alone stands above a ban. A Smaster is a rank, not an
+        // exemption: a ban the Master put on one holds like anyone else's
+        // (PRINCIPLES "Smaster": where it conflicts with the Master, the
+        // Master wins), so the ban is read before the rank lets anyone in.
+        if self.master_at_door(&credential_authority, admin_tok, invite_tok, session) {
+            return EnterDecision::Allowed;
+        }
+        if self.banned_at_door(room, invite_tok, session, &credential_authority, name_hint) {
+            return EnterDecision::Banned;
+        }
         if credential_authority.is_building_admin() && admin_tok.is_some() {
             return EnterDecision::Allowed;
         }
         if session.map(|s| s.admin).unwrap_or(false) {
             return EnterDecision::Allowed;
-        }
-
-        let ban_name = self.door_name(invite_tok, session, &credential_authority, name_hint);
-        if let Some(n) = &ban_name {
-            if self.is_banned(room, n) {
-                return EnterDecision::Banned;
-            }
         }
 
         let principal_at_door = session
@@ -160,6 +164,88 @@ impl Hub {
         }
 
         EnterDecision::Denied
+    }
+
+    /// Is the caller kept out of `room` by a ban? The door's ban step alone,
+    /// with its exemptions (a Master Agent is judged by its own door, the
+    /// Master stands above every ban). Every route scoped to one loca asks
+    /// it (`routes::ban_fence`), whatever its own gate: a person banned from
+    /// a loca does not run it from outside either, a Smaster included.
+    pub fn banned_from(
+        &self,
+        room: &str,
+        admin_tok: Option<&str>,
+        invite_tok: Option<&str>,
+        session: Option<&SessionIdentity>,
+    ) -> bool {
+        let credential_authority = self.resolve_authority(admin_tok, None);
+        if session.is_some_and(|s| s.building_role == BuildingRole::MasterAgent)
+            || Self::is_master_agent(&credential_authority)
+        {
+            return false;
+        }
+        if self.master_at_door(&credential_authority, admin_tok, invite_tok, session) {
+            return false;
+        }
+        // A server without an admin key opens every group to everyone
+        // (`group_door`), its bans included.
+        if self.admin_open() && credential_authority.is_master() && self.is_group_loca(room) {
+            return false;
+        }
+        self.banned_at_door(room, invite_tok, session, &credential_authority, None)
+    }
+
+    /// Is the caller at the door the Master? The root key (as the admin or
+    /// the room credential), the Master's own key, or a live session of the
+    /// Master. A credential must be presented: on a server without an admin
+    /// key everyone resolves to the Master, and a ban has to keep working
+    /// there for whoever comes without one.
+    pub(in crate::hub) fn master_at_door(
+        &self,
+        credential_authority: &RequestAuthority,
+        admin_tok: Option<&str>,
+        invite_tok: Option<&str>,
+        session: Option<&SessionIdentity>,
+    ) -> bool {
+        (credential_authority.is_master() && admin_tok.is_some())
+            || (!self.admin_token.is_empty() && invite_tok == Some(self.admin_token.as_str()))
+            || session.is_some_and(|s| s.admin && s.building_role == BuildingRole::Master)
+    }
+
+    /// Is the caller at the door banned from `room`? The name the door reads
+    /// (`door_name`), and for a Smaster who came with their own key also the
+    /// name that key proves: a room credential beside it names someone else,
+    /// and a ban on the Smaster must not be stepped round by carrying one.
+    pub(in crate::hub) fn banned_at_door(
+        &self,
+        room: &str,
+        invite_tok: Option<&str>,
+        session: Option<&SessionIdentity>,
+        credential_authority: &RequestAuthority,
+        name_hint: Option<&str>,
+    ) -> bool {
+        let door = self.door_name(invite_tok, session, credential_authority, name_hint);
+        if door.is_some_and(|name| self.is_banned(room, &name)) {
+            return true;
+        }
+        if credential_authority.is_building_admin()
+            && credential_authority
+                .display_name
+                .as_deref()
+                .is_some_and(|name| self.is_banned(room, name))
+        {
+            return true;
+        }
+        // A socket that no session, invite for this loca or membership names
+        // sits under its `?name=` hint (`ws::ws_handler`), whatever else the
+        // door read the name from (a rank's key, the open server's stand-in
+        // Master): a banned label takes no seat.
+        name_hint.is_some_and(|hint| {
+            session.is_none()
+                && self.invite_for(room, invite_tok).is_none()
+                && self.member_for_credential(invite_tok).is_none()
+                && self.is_banned(room, hint)
+        })
     }
 
     /// Whose name is at this door? A session names itself; otherwise an invite
@@ -319,20 +405,21 @@ impl Hub {
         name_hint: Option<&str>,
         member: bool,
     ) -> EnterDecision {
-        let master = (credential_authority.is_master()
-            && (admin_tok.is_some() || self.admin_open()))
-            || (!self.admin_token.is_empty() && invite_tok == Some(self.admin_token.as_str()))
-            || session.is_some_and(|s| s.admin && s.building_role == BuildingRole::Master);
-        if master {
+        // A server without an admin key opens every group to everyone, as
+        // it always has.
+        if self.master_at_door(credential_authority, admin_tok, invite_tok, session)
+            || (credential_authority.is_master() && self.admin_open())
+        {
             return EnterDecision::Allowed;
         }
         if !member {
             return EnterDecision::Denied;
         }
-        if let Some(n) = self.door_name(invite_tok, session, credential_authority, name_hint) {
-            if self.is_banned(room, &n) {
-                return EnterDecision::Banned;
-            }
+        // The same ban step as every other door: a Smaster's own key is
+        // checked under the name it proves too, so an invite carried beside
+        // it (somebody else's, into any loca) does not hide the ban.
+        if self.banned_at_door(room, invite_tok, session, credential_authority, name_hint) {
+            return EnterDecision::Banned;
         }
         EnterDecision::Allowed
     }

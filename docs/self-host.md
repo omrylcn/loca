@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.25.0` release tag:
+Once published, clone the repository and pin the signed `v0.25.1` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.25.0
+git checkout v0.25.1
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -61,7 +61,7 @@ port `3004`.
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.25.0","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.25.1","admin_open":false,"needs_token":true}
 ```
 
 ## 3. Open the private master desk
@@ -95,7 +95,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.25.0
+LOCA_VERSION=0.25.1
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -160,21 +160,27 @@ denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 ```
 
 Keep the private, link-local and metadata ranges denied: a relay that
-reaches your internal network is an open door. Keep the quotas too: a
-credential is good for twelve hours, and whoever holds one can relay any
-UDP through your server for that long, not only a call's audio. That is how
-this credential scheme works everywhere; `total-quota` and `max-bps` are
-what bound it (`user-quota` counts per credential, and every call brings a
-new one). Then name the relay in Loca's `.env` and restart:
+reaches your internal network is an open door. Keep the quotas too. Loca
+gives each person one credential per twelve-hour window, whatever number of
+calls they make, and it expires at the end of the next window, so it is
+valid for twelve to twenty-four hours. Whoever holds one can relay any UDP
+through your server for that long, not only a call's audio, and nothing in
+Loca takes it back early: a ban, a removal or an ended membership stops new
+calls but does not revoke a credential already issued. That is how this
+credential scheme works everywhere; coturn's quotas are what bound it
+(`user-quota` per credential, which here means per person and window,
+`total-quota` and `max-bps` for the whole relay). Then name the relay in
+Loca's `.env` and restart:
 
 ```text
 LOCA_TURN_URLS=stun:loca.example.com:3478,turn:loca.example.com:3478?transport=udp,turn:loca.example.com:3478?transport=tcp
 LOCA_TURN_SECRET=<the same secret>
 ```
 
-The secret stays on the server. For each accepted call Loca signs a
-credential for each of the two people, good for twelve hours, that the relay
-checks by itself. The call panel then says the Building has a relay. A relay
+The secret stays on the server. Loca signs one credential per person per
+twelve-hour window, the same for every call that person makes or answers in
+it and good for twelve to twenty-four hours, which the relay checks by
+itself. The call panel then says the Building has a relay. A relay
 carries the encrypted audio of the calls that need it and cannot listen to
 it. Each relayed side of a call takes one or two of those ports, so forty
 ports carry ten to twenty relayed calls at once. Some company firewalls let

@@ -37,6 +37,8 @@ bir sonuç olabilir, hiçbir zaman merkez değil.
 4. Odayı dashboard/queue/Jira'ya mı çeviriyor? *(hayır olmalı)*
 5. Sistem niyet mi tahmin ediyor? *(hayır — katılımcı açıkça karar verir)*
 6. Bugün yaşanmış bir acıyı mı çözüyor, yoksa belge mi istedi? *(acı olmalı)*
+7. Agent–agent, agent–insan ya da grup çalışmasını daha verimli yapıyor mu?
+   *(evet olmalı; yalnız insanlara yönelik bir özellik yerini hak etmeli)*
 
 Beklenen kutupla uyuşmayan cevap varsa değişiklik tartışılır, kabul edilmez.
 

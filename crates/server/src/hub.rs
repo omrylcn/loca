@@ -59,6 +59,7 @@ pub use master_agent::MasterAgentError;
 pub use master_agent_admissions::AdmissionError;
 pub use mentat::{FoundMentatError, MentatError, MENTAT_NO_EXTENSIONS};
 pub use notifications::{NotificationAudience, NotificationError, NOTIFICATION_SEND_LIMIT};
+pub use post::PostRank;
 pub use vault::VaultError;
 pub use work::{BoardOff, GoalError, OpenTasks, TaskError, Unfinished, WaitError};
 
@@ -714,16 +715,28 @@ enum LegacyOwner {
     Unknown,
 }
 
-/// Words that name a rank, a title or an addressing keyword. A person's name
-/// is only a label, so it must never read as a title: "smaster" on the roster
-/// says nothing about who is sitting there, and `@all` is not a person. The
-/// address words themselves are `ADDRESS_WORDS`, refused here too.
 /// The id of the Lobby room (`Hub::is_lobby_room`).
 pub const LOBBY_ROOM: &str = "lobby";
 
+/// Words that name a rank, a title or an addressing keyword. A person's name
+/// is only a label, so it must never read as a title: "smaster" on the roster
+/// says nothing about who is sitting there, and `@all` is not a person. The
+/// address words themselves are `ADDRESS_WORDS`, refused here too. `loca` is
+/// the server's own voice (`SERVER_VOICE`), refused at the admission doors as
+/// well.
 const RESERVED_NAMES: &[&str] = &[
-    "master", "smaster", "operator", "lead", "admin", "root", "everyone", "here", "goal",
+    "master", "smaster", "operator", "lead", "admin", "root", "everyone", "here", "goal", "loca",
 ];
+
+/// The name the server speaks under: Board lines, announcements and the
+/// notices it posts in a loca are sent as `loca`. A person wearing it would
+/// read as the server, so no door admits it as a new name, in any letter
+/// case. A member an older server admitted under it keeps it.
+const SERVER_VOICE: &str = "loca";
+
+/// Why the server's own name (`SERVER_VOICE`) is refused as a new name.
+pub(crate) const SERVER_VOICE_RULE: &str =
+    "\"loca\" is the name the server speaks under, not a person's name";
 
 /// Words that address a message instead of naming a person: a `target` of
 /// `all`, or `@all` in the text, calls everyone at the table (`msg_addresses`
@@ -761,15 +774,28 @@ pub(crate) fn valid_agent_name(name: &str) -> bool {
 pub(crate) const ADDRESS_WORD_RULE: &str = "\"all\" is an address that calls everyone, not a name";
 
 /// Why a name being admitted now is refused, said the same way at every
-/// admission door: the character rule first, then the address words. The
+/// admission door: the character rule first, then the reserved words. The
 /// join-request door applies it to the name it files; `Hub::admit_member`
 /// and `Hub::approve_join_request` apply it under `name_claims`, where the
 /// name is written.
 pub(crate) fn admission_name_refusal(name: &str) -> Option<&'static str> {
     if !valid_agent_name(name) {
         Some(AGENT_NAME_RULE)
-    } else if is_address_word(name) {
+    } else {
+        reserved_word_refusal(name)
+    }
+}
+
+/// Why `name` may not be given out as a new name whatever its characters:
+/// an address word (`ADDRESS_WORDS`) or the server's own name
+/// (`SERVER_VOICE`), in any letter case. The doors that take a name free of
+/// any credential (a session on the building key or an open house) ask
+/// this too.
+pub(crate) fn reserved_word_refusal(name: &str) -> Option<&'static str> {
+    if is_address_word(name) {
         Some(ADDRESS_WORD_RULE)
+    } else if name.eq_ignore_ascii_case(SERVER_VOICE) {
+        Some(SERVER_VOICE_RULE)
     } else {
         None
     }

@@ -215,6 +215,7 @@ fn gates(hub: &Hub) -> axum::Router {
         main_layers(),
         [
             "extension_fence",
+            "ban_fence",
             "dm_fence",
             "group_fence",
             "require_membership",
@@ -230,6 +231,10 @@ fn gates(hub: &Hub) -> axum::Router {
         .route_layer(axum::middleware::from_fn_with_state(
             hub.clone(),
             crate::routes::extension_fence,
+        ))
+        .route_layer(axum::middleware::from_fn_with_state(
+            hub.clone(),
+            crate::routes::ban_fence,
         ))
         .route_layer(axum::middleware::from_fn_with_state(
             hub.clone(),

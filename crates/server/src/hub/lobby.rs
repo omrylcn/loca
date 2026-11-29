@@ -53,6 +53,20 @@ impl Hub {
         session: Option<&SessionIdentity>,
         name_hint: Option<&str>,
     ) -> EnterDecision {
+        // Only the Master stands above a Lobby ban; a Smaster's rank opens
+        // the door after the ban is read, as in every loca (`enter_decision`).
+        if self.master_at_door(credential_authority, admin_tok, invite_tok, session) {
+            return EnterDecision::Allowed;
+        }
+        if self.banned_at_door(
+            LOBBY_ROOM,
+            invite_tok,
+            session,
+            credential_authority,
+            name_hint,
+        ) {
+            return EnterDecision::Banned;
+        }
         if credential_authority.is_building_admin() && admin_tok.is_some() {
             return EnterDecision::Allowed;
         }
@@ -60,9 +74,6 @@ impl Hub {
             return EnterDecision::Allowed;
         }
         if let Some(name) = self.door_name(invite_tok, session, credential_authority, name_hint) {
-            if self.is_banned(LOBBY_ROOM, &name) {
-                return EnterDecision::Banned;
-            }
             // A caretaker tends loca itself and is not a member of the group:
             // the Lobby is not its room (PRINCIPLES "Lobby").
             if self.is_caretaker(&name) {
