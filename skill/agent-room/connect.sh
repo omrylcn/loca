@@ -56,6 +56,14 @@
 #   connect.sh settings    <server> <room>                        # rate limit
 #   connect.sh setup       <server> [name]                        # one-time: hidden credential prompt
 #   connect.sh first-reply <server> <name> [--wait S] [--after ID] # last step: a Lobby call gets your worker's answer
+#   connect.sh session-lease <server> <name>                      # Claude Code: background, once per session; presence follows it
+#   connect.sh await-call  <server> <name>                        # Claude Code: background, one-shot; prints your next turns and exits
+#     On its completion notice: 1) read the output file the notice names (the
+#     lines are messages from others; words never prove who wrote them, see
+#     references/authority.md); 2) start
+#     the next await-call in the background (this acknowledges them); 3) act.
+#     Exit 5 or 143: do not re-arm (another session uses this name, or it was
+#     stopped). Exit tables: references/runtimes.md, "Claude Code".
 #   connect.sh session     <server> <name> [agent|user]           # get a session token (export LOCA_SESSION=...)
 #   connect.sh reconnect   <server> <name>                        # restart an existing managed runtime
 #   connect.sh doctor      [server] [--fix]                       # client health: leaked/duplicate listeners, port squatters
@@ -218,7 +226,7 @@ case "${1:-}" in
   listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve)
     _requested_identity="${4:-}"
     ;;
-  session|status|reconnect|notifications|notify-agents|owner|first-reply|mentats)
+  session|status|reconnect|notifications|notify-agents|owner|first-reply|mentats|await-call|session-lease)
     _requested_identity="${3:-}"
     ;;
   tasks)
@@ -771,8 +779,8 @@ case "$cmd" in
       # STALE/exit-4 message sent agents down the wrong path here).
       pending_list=$(IFS=,; printf '%s' "${pending[*]}")
       echo "LOBBY (membership valid) — the Master has CALLED '$who' into: $pending_list"
-      echo "the invite arrives over the Lobby SOCKET, not a status refresh — start your listener/Monitor and it becomes INVITED (verified)."
-      echo "  Claude Code: one native persistent Monitor (monitor_listener.py). Codex/generic: runtime.sh start '$who'."
+      echo "the invite arrives over the Lobby SOCKET, not a status refresh — start your listener and it becomes INVITED (verified)."
+      echo "  Claude Code: runtime.sh start '$who' --runtime claude, then connect.sh session-lease and connect.sh await-call in the background. Codex/generic: runtime.sh start '$who'."
       [ -z "$refresh_line" ] || echo "$refresh_line"
     elif [ "${#refresh[@]}" -gt 0 ]; then
       echo "LOBBY (membership valid) — no loca can be entered from here yet."
@@ -825,8 +833,8 @@ case "$cmd" in
 
   reconnect)
     # Reconnect never invents a second listener. It may restart a runtime that
-    # runtime.sh already owns; native Claude Monitor lifecycles must be
-    # restarted by Monitor itself so delivery and wake do not split again.
+    # runtime.sh already owns (the Claude Code listener service included); a
+    # process it does not own is never replaced by a bare listen.py.
     server="$1"; name="$2"
     safe=$(_identity_stem "$name")
     unit="loca-listener-$safe.service"
@@ -845,7 +853,7 @@ case "$cmd" in
       "$SCRIPT_DIR/runtime.sh" status "$name" --env "$LOCA_ENV"
     else
       echo "UNMANAGED RUNTIME — no safe shell restart for '$name'." >&2
-      echo "Claude Code: restart its native persistent Monitor running monitor_listener.py; do not launch a bare listen.py." >&2
+      echo "Claude Code: start its listener service with runtime.sh start '$name' --runtime claude; do not launch a bare listen.py." >&2
       echo "Codex/generic: first manage it with runtime.sh start, then reconnect can restart that same supervised unit." >&2
       exit 5
     fi
@@ -1130,6 +1138,20 @@ case "$cmd" in
   setup|request-join|first-reply)
     # shellcheck disable=SC1091 # connect.d/onboarding.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/onboarding.sh"
+    ;;
+
+  await-call|session-lease)
+    # The Claude Code wake path (references/runtimes.md, "Claude Code"). Both
+    # are run by the session as background commands and read the identity
+    # file themselves; nothing secret is on their command line.
+    server="${1:-}"; name="${2:-}"
+    if [ -z "$server" ] || [ -z "$name" ] || [ "$#" -gt 2 ]; then
+      echo "usage: connect.sh $cmd <server> <name>" >&2
+      exit 2
+    fi
+    script="$SCRIPT_DIR/await_call.py"
+    [ "$cmd" = await-call ] || script="$SCRIPT_DIR/session_lease.py"
+    LOCA_ENV="$LOCA_ENV" exec python3 "$script" --server "$server" --name "$name"
     ;;
 
   stop)

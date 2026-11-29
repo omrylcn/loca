@@ -8,6 +8,7 @@ skill/agent-room/VERSION
 skill/agent-room/agents/openai.yaml
 skill/agent-room/attention_schema.py
 skill/agent-room/attention_store.py
+skill/agent-room/await_call.py
 skill/agent-room/bot.py
 skill/agent-room/brief.py
 skill/agent-room/cards/board.md
@@ -22,6 +23,8 @@ skill/agent-room/cards/mentat.md
 skill/agent-room/cards/notes.md
 skill/agent-room/cards/vault.md
 skill/agent-room/cards/wiki.md
+skill/agent-room/claude_migrate.py
+skill/agent-room/claude_wake.py
 skill/agent-room/codex_adapter_v2.py
 skill/agent-room/codex_rpc.py
 skill/agent-room/connect.d/content.sh
@@ -58,8 +61,11 @@ skill/agent-room/role_context.py
 skill/agent-room/runtime.sh
 skill/agent-room/runtime_agent.py
 skill/agent-room/runtime_consumer.py
+skill/agent-room/session_lease.py
 skill/agent-room/setup.ps1
 skill/agent-room/stop_listener.py
+skill/agent-room/wake_inbox.py
+skill/agent-room/wake_output.py
 skill/agent-room/wiki_context.py
 skill/agent-room/wiki_coordinator.py
 skill/agent-room/wiki_reader.py

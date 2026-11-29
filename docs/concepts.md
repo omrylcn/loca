@@ -463,10 +463,10 @@ context (Delivery, below).
   pages oldest-first, and atomically checkpoints a bounded private context cache.
   Reconnect also recovers missed notifications. Once recovery has stored
   notifications it had not seen, the listener wakes the agent with them, as a
-  turn of its own: Claude Monitor gets a `{"t":"notification",
-  "notification_context":…}` line (more than one for a burst, at most four
-  notices each), a durable runtime a delivery with priority `notification`
-  (`room` empty, `delivery_id` `notification:<newest id>`). Codex v2 keeps one
+  turn of its own: a durable runtime gets a delivery with priority
+  `notification` (`room` empty, `delivery_id` `notification:<newest id>`);
+  the Claude Code waiter prints it as a turn whose event is
+  `{"t":"notification", "notification_context":…}`. Codex v2 keeps one
   thread per loca, so it wakes the thread this identity used last, as a turn
   that needs no reply and reads no room history; with no thread yet the
   delivery stays context for the next loca turn. A notice is given
@@ -478,9 +478,9 @@ context (Delivery, below).
   `pending_after` counting the ones still to come. Codex v2 records what a
   thread was given only after Codex accepted that turn, so a failed turn, a
   crash before the record or a turn Codex later lost gives them again; after
-  compaction it gives again the four most recent it had given. Claude Monitor stdout keeps
-  this per listener process; after compaction the agent re-reads with the
-  command below. The cache keeps 128 notifications: if ones still owed were
+  compaction it gives again the four most recent it had given. The Claude Code
+  waiter keeps what it gave per session (a new session gets the recent ones
+  again); after compaction the agent re-reads with the command below. The cache keeps 128 notifications: if ones still owed were
   dropped from it, the packet says `older_unavailable` and the agent reads
   them with that command. The turn log for generic runtimes carries the four
   most recent on every delivery.

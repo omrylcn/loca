@@ -48,8 +48,9 @@ Wiki updates wait for an idle boundary rather than applying a delta across
 concurrent compaction. Process restart/compaction reacquires a bootstrap.
 
 Claude Code and generic readers use this identity-scoped read on their existing
-wake; their native Monitor does not expose a model-acceptance callback. Never
-claim an HTTP read or Monitor stdout proves native context acceptance. Keep a
+wake; their wake path (for Claude Code, the await-call waiter's output) does not
+expose a model-acceptance callback. Never claim an HTTP read or printed wake
+output proves native context acceptance. Keep a
 page revision baseline only within the same known model context. Request a
 fresh selected page after compaction, not an old delta.
 
@@ -83,7 +84,7 @@ these as a manual workaround to
 enable automatic maintenance outside the configured operator policy.
 
 The runner (`wiki_runtime.py`) and independent sidecar supervisor are owned by
-the Codex v2 live runtime or Claude Monitor supervisor. Only native Codex/Claude workers
+the Codex v2 live runtime or the Claude Code listener service. Only native Codex/Claude workers
 are supported. The runner stores dispatch intent and the validated draft
 durably, renews its fenced lease, and retries a lost publication response with
 the same epoch/payload without redrafting. Unknown inference outcomes are

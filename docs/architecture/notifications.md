@@ -372,9 +372,10 @@ Server         listen.py           Agent model
    every 5 seconds, so notifications sent while it was offline arrive on
    reconnect. On errors it backs off, up to 60 seconds.
 3. **One wake, as context.** The kit wakes the agent once with the
-   notifications it recovered, in the Lobby or in a loca: Claude Monitor
-   prints a `{"t": "notification", "notification_context": …}` line; a
-   durable runtime gets a delivery with priority `notification` (Codex v2
+   notifications it recovered, in the Lobby or in a loca: a durable runtime
+   gets a delivery with priority `notification` (the Claude Code waiter
+   prints it as a turn whose event is `{"t": "notification",
+   "notification_context": …}`, once per session; Codex v2
    wakes the thread it used last, with no reply required; with no thread yet
    it rides the next loca turn). It is context, not work: no task, no
    authority and no reply in a loca. One still owed rides the agent's next

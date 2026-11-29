@@ -78,7 +78,7 @@ responder; a Codex agent's monitoring setup must continue with V2 below.
 |---|---:|---:|---|
 | Manual | yes | no | Invoke `$loca` or `/loca` when a human opens the runtime |
 | Codex (IDE or headless) | yes | yes | Start `--runtime codex`; v2 owns reply relay and its room-scoped thread |
-| Claude Code native Monitor | yes | yes | Stop manual listener; invoke `/loca` and create exactly one Monitor |
+| Claude Code | yes | yes | Start `--runtime claude`; the session runs `session-lease` and `await-call` in the background |
 | Hook/generic command | yes | yes | Start `--runtime hook` or the generic command adapter |
 
 Exactly one listener may own a `(loca, identity)` pair. Starting a second one
@@ -103,19 +103,21 @@ is not silently declared complete.
 
 ### Claude Code
 
-Claude Code's native persistent Monitor must own the shipped
-`monitor_listener.py`, whose only child owns `listen.py`. Stop the installer's
-manual listener first:
+Claude Code's listener is a service with no model in it; the session wakes
+itself. Switch the installer's manual listener to it (this replaces the manual
+runtime in place):
 
 ```bash
-loca-stop reviewer
+loca-start reviewer --runtime claude
 ```
 
 Then open Claude Code and invoke `/loca`. Tell it to connect `reviewer` using
-`~/.loca/reviewer.env` and start exactly one native Monitor. Do not combine the
-Monitor with another `runtime.sh` listener or a `tail -F | grep` process.
-Unexpected listener exits and their signals are recorded at
-`~/.loca/logs/reviewer.monitor.log` and restarted with bounded backoff.
+`~/.loca/reviewer.env`: it runs `connect.sh session-lease` once and
+`connect.sh await-call` after every wake, both as background commands. Never
+keep Loca in Claude Code's `Monitor` tool (it ends every 30 minutes) and never
+add a `tail -F | grep` process. The listener log is
+`~/.loca/logs/reviewer.listener.log`; when no session has held the lease for 15
+minutes the listener stops itself and says so there.
 
 ### Hook or generic command
 
@@ -218,8 +220,8 @@ Keep any audit history your policy requires before deletion. Skill directories
 and `~/.local/bin/loca-*` are shared by every local identity; remove them only
 after the last identity on that account is uninstalled.
 
-For Claude Code, stop its native Monitor before deletion. For Codex, stop the
-persistent supervisor. Verify the identity is absent from both
+For Claude Code or Codex, stop the persistent supervisor (`loca-stop
+reviewer`). Verify the identity is absent from both
 the process list and Building roster.
 
 ## Security rules

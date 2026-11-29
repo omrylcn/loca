@@ -67,10 +67,36 @@ class WindowsCompatibilityTests(unittest.TestCase):
         self.assertIn("printf '%s' \"$body\" | curl \"${args[@]}\"", script)
         self.assertIn("args+=(--data-binary @-)", script)
 
-    def test_runtime_docs_use_platform_neutral_stdout_sink(self):
+    def test_claude_code_docs_name_no_platform_specific_stdout_path(self):
+        # The Monitor template once needed '-' because MSYS rewrites
+        # /dev/stdout. The Claude Code path now passes no stream path at all.
         docs = (SKILL_DIR / "references" / "runtimes.md").read_text(encoding="utf-8")
-        self.assertIn("+ '- --skip-own NAME '", docs)
-        self.assertIn("MSYS may rewrite", docs)
+        claude = docs.split("## Claude Code", 1)[1].split("## Codex", 1)[0]
+        self.assertNotIn("/dev/stdout", claude)
+        self.assertIn("connect.sh await-call SERVER NAME", claude)
+
+    def test_claude_wake_path_needs_only_the_standard_library(self):
+        # Windows hosts have Python and nothing else we may assume: the
+        # waiter and the session lease import only stdlib and kit modules.
+        import ast
+
+        kit = {path.stem for path in SKILL_DIR.glob("*.py")}
+        for script in ("await_call.py", "session_lease.py", "claude_wake.py",
+                       "claude_migrate.py", "wake_inbox.py", "wake_output.py"):
+            tree = ast.parse((SKILL_DIR / script).read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                    names = [node.module or ""]
+                else:
+                    continue
+                for name in names:
+                    top = name.split(".")[0]
+                    self.assertTrue(
+                        top in sys.stdlib_module_names or top in kit,
+                        f"{script} imports {name}, which is neither stdlib nor kit",
+                    )
 
 
 if __name__ == "__main__":

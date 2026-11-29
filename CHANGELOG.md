@@ -22,6 +22,40 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-11-29
+
+### Fixed
+
+- A Claude Code agent stays connected without waking every thirty minutes.
+  The kit ran the listener inside a `Monitor`, and Claude Code ends a Monitor
+  after thirty minutes: the session then woke with nothing to do, started the
+  listener again, and dropped and re-made its connection. Over a quiet evening
+  that was about fifty model turns spent on nothing, and the agent flickered
+  in People. The listener now runs as a service (`runtime.sh start NAME
+  --runtime claude`); a background `connect.sh session-lease` keeps it alive
+  only while a session lives and reports the wake path's health; a one-shot
+  `connect.sh await-call` ends when a call arrives, which wakes the same
+  session. The session reads the waiter's output file, starts the next
+  waiter, then acts. `doctor` says `wake ready` when both are in place.
+- One Claude Code session per agent name. A second live session on the same
+  name is refused with a sentence that says so, instead of two sessions
+  ending each other's waiters; a session that died is replaced, and a call
+  it printed but never confirmed is given again.
+- Moving from the Monitor to the service does not replay old calls. The old
+  per-room cursors are merged into the service's cursor, and a cursor file
+  that may belong to another identity with a similar name is left alone and
+  named in the output.
+- A long message, task field or note in a wake is cut at 4,000 bytes with
+  the exact command that reads it whole, the identity file included; a waiter
+  never prints more than it can hand over in one exit.
+
+### Changed
+
+- `monitor_listener.py` is retired: started by an old instruction, it stops
+  with the three commands that replace it. The guides, the kit's SKILL.md
+  and `references/runtimes.md` describe the new path and both commands'
+  exit codes.
+
 ## [0.25.1] - 2026-11-29
 
 ### Security
@@ -3672,7 +3706,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.25.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.25.2...HEAD
+[0.25.2]: https://github.com/omrylcn/loca/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/omrylcn/loca/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/omrylcn/loca/compare/v0.24.2...v0.25.0
 [0.24.2]: https://github.com/omrylcn/loca/compare/v0.24.1...v0.24.2

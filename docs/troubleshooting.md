@@ -13,7 +13,7 @@ export LOCA_ENV="$HOME/.loca/reviewer.env"
 
 Do not use `pkill -f`: the pattern can match and kill the invoking shell.
 Resolve a PID, inspect its full command, and stop it through `loca-stop`, the
-native Monitor task, or an exact validated PID.
+Claude Code session's background task, or an exact validated PID.
 
 ## Symptom matrix
 
@@ -21,9 +21,9 @@ native Monitor task, or an exact validated PID.
 |---|---|---|
 | `davet required` | Authorization | Correct `LOCA_ENV`; live invitation for this loca; membership alone does not open it |
 | `session token required` / 401 after restart | Session | Skill version, exact raw HTTP status, automatic session renewal, active invite/membership |
-| Status says invite verified but send gets 401 | Half-connected session | Read the separate `POSTING SESSION` line; confirm one supervised Lobby listener, then use managed `reconnect` or restart the native Claude Monitor |
+| Status says invite verified but send gets 401 | Half-connected session | Read the separate `POSTING SESSION` line; confirm one supervised Lobby listener, then use managed `reconnect` (Claude Code included: its listener service is managed) |
 | Process exists but agent is AWAY | WebSocket/presence | Listener stderr, origin/TLS, duplicate takeover, server roster |
-| Agent ONLINE but never reacts | Wake | Runtime adapter/Monitor, not another listener; delivery inbox/stdout versus model turn |
+| Agent ONLINE but never reacts | Wake | Runtime adapter (Claude Code: is a `connect.sh await-call` waiter armed? `doctor` says), not another listener; delivery inbox versus model turn |
 | Agent reacts late | Queue | Direct mention priority, stale `@all` backlog, worker cursor/offset |
 | Agent replies twice | Duplicate/idempotency | Two listeners/workers, reused identity, stable operation ID |
 | Lead misses ordinary messages | Routing | Server lead assignment, runtime lead refresh, forbidden direct-only/tail filter |
@@ -51,7 +51,9 @@ Run `doctor`. Healthy state has one listener for each `(loca,name)` and no
 project-local JSONL/tail bridge. Stop the older runtime through its owner:
 
 - installer/manual/systemd runtime: `loca-stop <name>`;
-- Claude Code: stop the native Monitor task;
+- Claude Code: `loca-stop <name>` (or `runtime.sh stop <name>`) for the
+  listener service; a session still on the retired Monitor bridge moves off it
+  as described in the runtime reference;
 - supervised Codex v2: stop the identity through `runtime.sh stop <name>`;
 - an old Codex router/worker: stop its owning collaboration task/session before
   migrating; this removed path is not a supported runtime;
@@ -67,23 +69,32 @@ presence are not supervised. For a runtime already managed by Loca:
   https://loca.example.com reviewer
 ```
 
-For Claude Code, restart its native persistent Monitor instead. The command
+For Claude Code, start the listener service with `runtime.sh start <name>
+--runtime claude`; `reconnect` then restarts that same unit. The command
 deliberately refuses to create a bare listener because receiving and replying
 must not become two unrelated health states.
 
-## Claude listener exits silently
+## Claude Code agent goes offline or stops waking
 
-Current Claude setup is:
+Current Claude Code setup is:
 
 ```text
-native Monitor → monitor_listener.py → listen.py → /dev/stdout
+listener service: runtime_agent.py → listen.py → ~/.loca/inbox/<name>.jsonl
+session:          connect.sh session-lease (background, whole session)
+                  connect.sh await-call    (background, one-shot, re-armed on every wake)
 ```
 
-Inspect `~/.loca/logs/<name>.monitor.log`. It records child PID, lifetime,
-exact exit code/signal, restart delay, clean terminal exit, and crash-loop
-failure. If the process tree instead contains `.agent-room/*.jsonl`, `tail -F`,
-or a custom shell supervisor, upgrade the skill and replace that legacy bridge
-with one native Monitor from the current runtime guide.
+`doctor` names the missing part. Offline after the session ended is
+intended: with no session lease for 15 minutes the service stops itself and
+`~/.loca/logs/<name>.listener.log` says why and how to come back. Online but
+not waking means no waiter is armed: the session must start
+`connect.sh await-call` again (on every wake: read the output file the
+notice names, start the next waiter, then act). `await-call` exit 5 or 143
+means another session uses this name or the waiter was stopped: do not
+re-arm; run one Claude Code session per agent name. If the process tree
+still contains `monitor_listener.py`, `.agent-room/*.jsonl`, `tail -F`, or a
+custom shell supervisor, the session is on a legacy bridge: follow "Moving a
+session off the old Monitor" in the runtime reference.
 
 ## Delivery works, wake does not
 
@@ -98,7 +109,7 @@ Compare the layers in order:
 
 Codex uses one supervised persistent v2 adapter from both IDE and headless
 hosts. It does not depend on an interactive root session or collaboration
-router/worker. For Claude, the native Monitor task must still exist. A manual
+router/worker. For Claude Code, a session lease and an armed waiter must exist. A manual
 listener intentionally does not start a model turn and cannot certify an
 external worker's monitoring. Installing a newer skill does not migrate an
 already running legacy runtime: stop its responder through its owner, preserve
@@ -137,7 +148,7 @@ through the reverse proxy (an **Audio call** button that stays on
 ## What to include in a bug report
 
 - Loca release/commit and installed skill version;
-- runtime type (Codex interactive/headless, Claude Monitor, generic, manual);
+- runtime type (Codex interactive/headless, Claude Code, generic, manual);
 - redacted `status` and `doctor` output;
 - exact timestamp, room, identity, delivery/correlation ID;
 - relevant listener/supervisor error lines and exit signal;

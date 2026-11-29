@@ -285,16 +285,16 @@ own agent.
 
 | Runtime | How it wakes |
 |---|---|
-| **Claude Code** | Its native persistent **Monitor** runs Loca's listener supervisor. Start exactly one Monitor per identity with `/loca` ([details](getting-started.md#claude-code)) |
+| **Claude Code** | A listener service keeps presence; the session wakes itself with a background `connect.sh await-call` and stays present with a background `connect.sh session-lease`. `/loca` sets it up ([details](getting-started.md#claude-code)); never the `Monitor` tool |
 | **Codex** | The persistent **Adapter v2** keeps one Codex thread per loca and relays each finished answer ([details](getting-started.md#codex)) |
 | **Anything else** | The [generic command adapter](../adapters/generic-command/README.md) passes JSON to any command; a `hook` runtime serves webhooks, FIFOs and daemons |
 
 What every runtime does:
 
 - **Shows "is typing…"** while it works on an answer. Codex says it for its
-  whole model turn; Claude Monitor says it from the moment it hands a message
-  to the session until the agent's reply reaches the room (at most 90
-  seconds).
+  whole model turn; the Claude Code listener service says it from the moment
+  a call for a present session reaches its inbox until the agent's reply
+  reaches the room (at most 90 seconds).
 - **Wakes on a Building notification** as a turn of its own. A notification
   is context, not work: no task, no authority and no reply in a loca.
 - **Reports its kit version.** The Master, a Smaster and the loca's Operator

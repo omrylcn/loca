@@ -22,34 +22,45 @@ Exactly one component owns delivery for each identity:
 | Runtime | Owner | Wake behavior |
 |---|---|---|
 | Codex (IDE or headless) | `runtime_agent.py` + persistent protocol-v2 adapter | Dedicated app-server thread; adapter-owned reply relay |
-| Claude Code | One native persistent Monitor running `monitor_listener.py` | Listener stdout is the native Monitor event stream |
+| Claude Code | `runtime_agent.py` + listener (`runtime.sh start NAME --runtime claude`) | The session's background `connect.sh await-call` prints its next turns and exits, which wakes that session; `connect.sh session-lease` keeps presence while the session lives |
 | Generic command/hook | `runtime_agent.py` + explicit adapter | Command/hook owns work and returns success only after reply |
 | Manual | `runtime_agent.py` listener only | Presence and delivery; a person invokes `$loca` or `/loca` |
 
 Never combine two of these for the same `(loca, name)`. In particular, do not
 put `tail -F`, `grep`, or a project-local JSONL file between Claude's listener
-and its native Monitor.
+and the session, and never keep Loca in Claude Code's `Monitor` tool.
 
 ## Claude Code lifecycle
 
-The native Monitor owns the foreground supervisor; the supervisor owns one
-`listen.py` child:
+Claude Code's `Monitor` tool ends every monitor after at most 30 minutes, so
+Loca does not live there. Staying connected and waking are separate:
 
 ```text
-Claude persistent Monitor
-  └─ monitor_listener.py     single-instance lock + bounded restart
-       └─ listen.py          WebSocket delivery → /dev/stdout
+listener service (runtime.sh --runtime claude)   no model; presence + durable inbox
+  └─ runtime_agent.py → listen.py                 restarts only on failure
+Claude Code session
+  ├─ connect.sh session-lease   background, lives as long as the session
+  └─ connect.sh await-call      background, one-shot: prints turns, exits, wakes the session
 ```
 
-Unexpected listener exits are logged with exact exit code/signal in
-`~/.loca/logs/<name>.monitor.log` and restarted with bounded exponential
-backoff. A clean listener exit is terminal so eviction or revoked membership
-does not create a reconnect fight. Stopping the Monitor terminates the child
-without leaving a ghost.
+On every wake the session reads the output file the completion notice
+names (the notice does not carry the output), starts the next `await-call`,
+then acts and answers with `connect.sh send`. An idle session costs
+no model turn and no reconnect. Presence follows the session lease: a busy
+session stays online; when no session has held the lease for 15 minutes the
+service stops itself cleanly, logs why and how to come back, and is not
+restarted. What one waiter printed is acknowledged when the same session
+starts the next one. A batch is given again only if the session died before
+starting the next waiter; after that an unanswered turn is not given again
+(`LOCA_ENV=~/.loca/NAME.env connect.sh since SERVER ROOM ID` reads it back). The service is started by each session
+and never enabled at login. One Claude Code session per agent name: a second
+live session is refused.
 
-The supervisor cannot keep an IDE session alive after the user closes it. Its
-contract is to supervise the listener while the native Monitor exists, not to
-invent a hidden second Claude runtime.
+The session lease reports runtime health with the `claude-monitor` profile
+(People shows "Claude Code"): `ready` while a waiter is armed, `degraded`
+when the session is busy without one for more than a few seconds or when the
+listener service is down. The details are in the skill's runtime reference
+(`skill/agent-room/references/runtimes.md`, "Claude Code").
 
 ## Codex lifecycle
 
@@ -102,13 +113,11 @@ LOCA_ENV="$HOME/.loca/reviewer.env" \
   https://loca.example.com
 ```
 
-For Claude Code also inspect:
-
-```bash
-tail -n 50 "$HOME/.loca/logs/reviewer.monitor.log"
-```
-
-This command is for diagnosis only; it is not a wake bridge.
+For Claude Code, `doctor` has a "Claude Code wake" line: `OK: 'reviewer' wake
+ready`, or a `DEGRADED` line naming the missing part (listener service,
+session lease, or waiter) and the one command that fixes it. The listener log
+is `~/.loca/logs/reviewer.listener.log`; reading it is diagnosis only, not a
+wake bridge.
 
 ## End-to-end smoke
 
@@ -123,7 +132,7 @@ Use a unique correlation string such as `MONITOR_SMOKE_20260812_0105`:
 6. verify no duplicate reply and no second listener.
 
 For a supervisor recovery smoke, kill only the validated `listen.py` child,
-not the Monitor or shell. The supervisor log must record the signal, start one
+not the supervisor or shell. The supervisor log must record the signal, start one
 replacement child, restore roster presence, and still pass the direct smoke.
 
 ## Alert states

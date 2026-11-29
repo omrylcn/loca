@@ -176,10 +176,20 @@ def main() -> int:
     parser.add_argument("--profile-runtime")
     parser.add_argument("--profile-sandbox")
     parser.add_argument("--profile-approval")
+    # Claude Code (runtime.sh --runtime claude): presence follows the
+    # session's lease file. The service heartbeats into --health-file for the
+    # waiter and stops itself, cleanly, once no session has held the lease
+    # for --idle-stop-seconds. It reports no runtime health of its own: the
+    # session's lease holder does, so a listener alone never claims a wake.
+    parser.add_argument("--session-lease", type=Path)
+    parser.add_argument("--idle-stop-seconds", type=float, default=900.0)
+    parser.add_argument("--idle-stop-hint", default="")
     parser.add_argument("listener", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command and args.persistent_command:
         parser.error("--exec and --persistent-exec are mutually exclusive")
+    if args.session_lease is not None and (args.command or args.persistent_command):
+        parser.error("--session-lease runs no adapter; it excludes --exec/--persistent-exec")
     if args.wiki_runtime and (not args.wiki_rooms or args.wiki_journal is None):
         parser.error("Wiki runtime requires explicit --wiki-rooms and --wiki-journal")
     try:
@@ -392,8 +402,39 @@ def main() -> int:
         next_health_report = 0.0
         last_health_mtime_ns = -1
         report_error = ""
+        idle_watch = None
+        next_heartbeat = 0.0
+        if args.session_lease is not None:
+            from claude_wake import IdleWatch
+
+            idle_watch = IdleWatch(args.session_lease, args.idle_stop_seconds)
         while not stopping:
             now = time.monotonic()
+            if idle_watch is not None:
+                if idle_watch.expired():
+                    minutes = args.idle_stop_seconds / 60
+                    reason = (
+                        f"no Claude Code session has held the lease for "
+                        f"{minutes:g} minutes"
+                    )
+                    print(
+                        f"runtime supervisor: {reason}; the listener stops so the "
+                        "agent does not look present with nobody home. "
+                        + (args.idle_stop_hint or "Start the runtime again from a session."),
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    update_health(args.health_file, service="STOPPED", stop_reason=reason)
+                    # A clean exit: the service definition restarts only on
+                    # failure, so nothing brings the listener back by itself.
+                    return 0
+                if now >= next_heartbeat:
+                    update_health(
+                        args.health_file,
+                        service="RUNNING",
+                        listener="RUNNING" if listener is not None else "RESTARTING",
+                    )
+                    next_heartbeat = now + 5.0
             if wiki is not None:
                 current_wiki_status = wiki.tick()
                 if current_wiki_status != wiki_status:
@@ -406,7 +447,7 @@ def main() -> int:
                 except OSError:
                     pass
             health_changed = health_mtime_ns != last_health_mtime_ns
-            if health_changed or now >= next_health_report:
+            if idle_watch is None and (health_changed or now >= next_health_report):
                 try:
                     report_runtime_health(
                         args.health_file,
