@@ -13,12 +13,16 @@ const callTones = (() => {
   const TONES = {
     // The person called: E minor rising, E5 G5 B5 E6, 0.18 s apart, every
     // 3 s (measured from the reference ring the owner chose).
-    ring: { volume: 1, bell: true, notes: bell([[0, 659.25], [0.18, 783.99], [0.36, 987.77], [0.54, 1318.51]]) },
-    // The caller: the classic two-tone ringback, quieter, every 3 s.
-    ringback: { volume: 0.5, fade: 0.03, notes: [[0, 440, 2, 0.5], [0, 480, 2, 0.5]] },
+    // A call is meant to be noticed: its tones play at twice the level of a
+    // message sound (which is set for something heard many times an hour).
+    ring: { volume: 2, bell: true, notes: bell([[0, 659.25], [0.18, 783.99], [0.36, 987.77], [0.54, 1318.51]]) },
+    // The caller: one long tone, a second and a half in every three. 450 Hz
+    // alone is close to silent on a laptop's speakers, so it carries a
+    // partial an octave up that small speakers do play.
+    ringback: { volume: 1.5, fade: 0.03, notes: [[0, 450, 1.5, 0.5], [0, 900, 1.5, 0.2]] },
     // Once on each side: rising when the call connects, falling when it ends.
-    connected: { volume: 0.5, fade: 0.01, notes: [[0, 660, 0.09, 0.6], [0.1, 880, 0.09, 0.6]] },
-    ended: { volume: 0.5, fade: 0.01, notes: [[0, 660, 0.11, 0.6], [0.12, 440, 0.11, 0.6]] },
+    connected: { volume: 1, fade: 0.01, notes: [[0, 660, 0.09, 0.6], [0.1, 880, 0.09, 0.6]] },
+    ended: { volume: 1, fade: 0.01, notes: [[0, 660, 0.11, 0.6], [0.12, 440, 0.11, 0.6]] },
   };
 
   function play(name) {

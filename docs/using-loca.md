@@ -155,7 +155,8 @@ available. The existing **+ call** control still invites someone into a loca;
 it does not start an audio call.
 
 While a call rings, both sides hear it: the person called a ring, the
-caller a quieter ringback, at the volume of your Sounds settings (silent if
+caller a ringback tone. Call tones follow the volume of your Sounds settings
+and play louder than message sounds (silent if
 you turned Loca's sounds off, and in a tab you have not clicked or typed in
 since it loaded: browsers allow no sound before that). The tab's title
 names the caller until the ringing ends, and if you allowed browser

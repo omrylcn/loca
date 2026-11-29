@@ -22,6 +22,19 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-11-30
+
+### Fixed
+
+- The caller hears the call ringing. The ringback was two low tones (440 and
+  480 Hz) at a quarter of the level of a message sound, which a laptop's
+  speakers barely play: on a real call the caller heard nothing and could
+  not tell whether the other side was ringing. It is now one long tone with
+  a partial that small speakers reproduce, a second and a half in every
+  three, and all call tones (ring, ringback, connecting, ending) play at
+  twice the level of a message sound, still following the Sounds volume and
+  still silent when sounds are off.
+
 ## [0.26.0] - 2026-11-29
 
 ### Changed
@@ -3806,7 +3819,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/omrylcn/loca/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/omrylcn/loca/compare/v0.25.3...v0.26.0
 [0.25.3]: https://github.com/omrylcn/loca/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/omrylcn/loca/compare/v0.25.1...v0.25.2
