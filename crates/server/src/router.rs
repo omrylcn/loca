@@ -1,7 +1,7 @@
 //! The HTTP router: every public route, and the fences layered over them.
 
 use crate::routes::{
-    ack_admission, admit_into_loca, delete_mentat, end_mentat_consultation,
+    ack_admission, admit_into_loca, ban_fence, delete_mentat, end_mentat_consultation,
     get_master_agent_setting, get_mentat, get_mentat_history, join_mentat_request,
     list_master_agents, list_mentats, master_agent_fence, merge_mentat_request,
     open_mentat_request, pause_mentat_line, put_master_agent_setting, put_mentat,
@@ -427,6 +427,10 @@ pub(crate) fn router(hub: Hub) -> Router {
             hub.clone(),
             extension_fence,
         ))
+        // A person banned from a loca reaches none of its routes, management
+        // included; after the private-loca fences, so a hidden loca stays
+        // hidden from them.
+        .route_layer(axum::middleware::from_fn_with_state(hub.clone(), ban_fence))
         .route_layer(axum::middleware::from_fn_with_state(hub.clone(), dm_fence))
         // A group loca is invisible to everyone outside its group.
         .route_layer(axum::middleware::from_fn_with_state(

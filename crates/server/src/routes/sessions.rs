@@ -91,6 +91,17 @@ pub(crate) async fn create_session_route(
     } else {
         None
     };
+    // Only here does the session take the body's name: no invite, rank or
+    // member names it. The words no door gives out (`all`, `loca`) are
+    // refused as they are there. The characters are not checked: the web
+    // sign-in sends a typed name such as "Jane Doe" or "Ömer" here and
+    // shows no 400, so a character rule would lock out people who signed in
+    // before it.
+    if invite.is_none() && admin_grant.is_none() && key_member.is_none() {
+        if let Some(rule) = crate::hub::reserved_word_refusal(body.name.trim()) {
+            return (StatusCode::BAD_REQUEST, rule).into_response();
+        }
+    }
     match hub.create_session_scoped(body, invite.as_ref(), admin_grant, building_key, key_member) {
         Ok(Some(session)) => (StatusCode::CREATED, Json(session)).into_response(),
         Ok(None) => (StatusCode::UNAUTHORIZED, "credential revoked or unknown").into_response(),

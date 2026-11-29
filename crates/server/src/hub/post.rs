@@ -7,6 +7,23 @@ use super::{
     MAX_ATTACHMENTS_PER_MESSAGE,
 };
 
+/// How far the sender of a post stands above the loca's rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostRank {
+    /// Every rule applies.
+    Member,
+    /// A Smaster: past the mode gate and the rate limit, as a rank who must
+    /// be able to speak while a loca is paused; but a ban or mute the Master
+    /// put on them holds (PRINCIPLES "Smaster": the Master wins).
+    Smaster,
+    /// The Master, whom nobody can restrict: past every rule above.
+    Master,
+    /// The Master over the loca socket: above a ban or mute like `Master`,
+    /// but the socket keeps the mode gate and the rate limit for every
+    /// sender (`ws::handle_client_frame`).
+    MasterBySocket,
+}
+
 impl Hub {
     /// Append a posted message, trim history, and broadcast it. The current
     /// chat mode is enforced here: `is_admin` bypasses gating (so the admin can
@@ -14,7 +31,11 @@ impl Hub {
     /// forbids this sender. `scope` scopes `op_id` replays
     /// (`Hub::operation_scope`); the separate `sender_principal` is the
     /// verified principal id that wrote the message (`None` when the door
-    /// verified nobody), which a rename follows.
+    /// verified nobody), which a rename follows. `is_admin` here is the
+    /// Master's standing (`PostRank::Master`); a caller that can tell a
+    /// Smaster apart uses `post_ranked`. Every production caller now does;
+    /// the hub's own tests keep this shorthand.
+    #[cfg(test)]
     pub fn post(
         &self,
         room: &str,
@@ -23,6 +44,33 @@ impl Hub {
         scope: &OperationScope,
         sender_principal: Option<&str>,
     ) -> Result<Message, PostReject> {
+        let rank = if is_admin {
+            PostRank::Master
+        } else {
+            PostRank::Member
+        };
+        self.post_ranked(room, body, rank, scope, sender_principal, None)
+    }
+
+    /// `post`, with the sender's standing told apart: only the Master passes a
+    /// ban or mute, while any rank passes the mode gate and the rate limit.
+    /// `proven` is the name the poster's own credential proves when the
+    /// body's `sender` was not bound to it (a Smaster's raw key, no session):
+    /// a restriction follows the person, not the label, so a ban or mute on
+    /// either name refuses.
+    pub fn post_ranked(
+        &self,
+        room: &str,
+        body: PostMessage,
+        rank: PostRank,
+        scope: &OperationScope,
+        sender_principal: Option<&str>,
+        proven: Option<&str>,
+    ) -> Result<Message, PostReject> {
+        // Past the mode gate and the rate limit.
+        let is_admin = matches!(rank, PostRank::Smaster | PostRank::Master);
+        // Past a ban or mute.
+        let above_restrictions = matches!(rank, PostRank::Master | PostRank::MasterBySocket);
         // A sealed (deleted) loca does not come back on a post. Without this,
         // `room_mut` (get-or-create) would resurrect a tombstoned room the
         // moment anyone with a stale invite posted to it — the room the master
@@ -128,12 +176,13 @@ impl Hub {
             return Err(PostReject::Archived);
         }
 
-        // ---- per-participant moderation (admin bypasses) ----
-        if !is_admin {
-            if r.banned.contains(&body.sender) {
+        // ---- per-participant moderation (only the Master bypasses) ----
+        if !above_restrictions {
+            let names = || std::iter::once(body.sender.as_str()).chain(proven);
+            if names().any(|name| r.banned.contains(name)) {
                 return Err(PostReject::Banned);
             }
-            if r.muted.contains(&body.sender) {
+            if names().any(|name| r.muted.contains(name)) {
                 return Err(PostReject::Muted);
             }
         }

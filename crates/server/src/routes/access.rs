@@ -182,13 +182,55 @@ impl axum::extract::FromRequestParts<Hub> for RoomAccess {
             None,
         ) {
             hub::EnterDecision::Allowed => Ok(RoomAccess { room }),
-            hub::EnterDecision::Banned => Err((StatusCode::FORBIDDEN, "banned from this loca")),
+            hub::EnterDecision::Banned => Err((StatusCode::FORBIDDEN, BANNED_FROM_LOCA)),
             hub::EnterDecision::Denied => {
                 Err((StatusCode::UNAUTHORIZED, "davet required for this loca"))
             }
         }
     }
 }
+/// What every REST door of a loca answers a person banned from it.
+pub(crate) const BANNED_FROM_LOCA: &str = "banned from this loca";
+
+/// The ban fence. Every `/rooms/:id/...` request passes here, whatever the
+/// handler's own gate. A ban shuts the whole loca, not only its door: a
+/// person banned from it does not run it from outside either — its mode,
+/// lead, settings, invites, moderation, calls into it, its records — so the
+/// management routes that admit a rank without `RoomAccess` cannot be used
+/// to step round the ban (a banned Smaster minting an invite under another
+/// name and walking in). The answer is the door's own. Only the Master
+/// stands above it (`Hub::banned_from`). A mute is not read here: it stops
+/// writing, it says nothing about running the loca. Routes outside
+/// `/rooms/:id` (the Building's members, keys, settings, groups as a whole)
+/// are not one loca's and are not fenced.
+pub(crate) async fn ban_fence(
+    State(hub): State<Hub>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if !req.uri().path().starts_with("/rooms/") {
+        return next.run(req).await;
+    }
+    let (req, room) = match decoded_room_request(&hub, req).await {
+        Ok(parts) => parts,
+        Err(error) => return *error,
+    };
+    let Some(room) = room else {
+        return next.run(req).await;
+    };
+    let headers = req.headers();
+    let session = session_of(headers).and_then(|t| hub.session_identity(Some(t)));
+    if hub.banned_from(
+        &room,
+        admin_token_of(headers),
+        member_token_of(headers),
+        session.as_ref(),
+    ) {
+        return (StatusCode::FORBIDDEN, BANNED_FROM_LOCA).into_response();
+    }
+    next.run(req).await
+}
+
 /// Membership gate for the whole API — reading is as private as writing.
 ///
 /// A room's history, notes, tasks and roster are the group's; a room token

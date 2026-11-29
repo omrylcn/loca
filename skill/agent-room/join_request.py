@@ -292,10 +292,11 @@ def do_onboard(server, name, state_file, env_path):
         )
         b = jbody(text)
         if code == 400:
-            # The name itself is refused (an address word such as `all`):
-            # asking again with the same name can never succeed.
+            # The name itself is refused (a reserved word such as `all` or
+            # `loca`): asking again with the same name can never succeed.
             say("the server refused this name: it is not a name a member may wear (`all` "
-                "calls everyone). Choose another name; re-running with this one will not help.")
+                "calls everyone, `loca` is the server's own). Choose another name; re-running "
+                "with this one will not help.")
             return 3
         if code not in (200, 201) or not b.get("request_id") or not b.get("request_secret"):
             # Never echo the response body: a create response carries the

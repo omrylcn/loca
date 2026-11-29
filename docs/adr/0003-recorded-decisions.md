@@ -28,15 +28,20 @@ why the cost has changed.
 
 **Decision.** A display name or identity name is 1 to 64 characters from ASCII
 letters, digits, `-`, `_` and `.`. No door admits a new member named `all`, in
-any letter case, because `all` is an address. A name checked by
-`validate_display_name` also may not be a rank, title or addressing word
-(`master`, `smaster`, `operator`, `lead`, `admin`, `root`, `all`, `everyone`,
-`here`, `goal`). The admission doors refuse only `all`: titles stay ordinary
-member names there. Names are compared without regard to letter case: no
-door admits a new member, and no Smaster is created or renamed, under a name
-that a live member, the Master, a Smaster or a configured caretaker already
-wears in any letter case. A caretaker's own exact name is how that caretaker
-is admitted, so the doors let it through.
+any letter case, because `all` is an address, nor `loca`, because the server
+speaks under that name. A name checked by `validate_display_name` also may
+not be a rank, title or addressing word (`master`, `smaster`, `operator`,
+`lead`, `admin`, `root`, `all`, `everyone`, `here`, `goal`, `loca`). The
+admission doors refuse only `all` and `loca`: titles stay ordinary member
+names there. A session that takes its name from the request (the building
+key, an open house) refuses the same two words and nothing else: the web
+sign-in sends a typed name there, spaces and letters outside ASCII
+included. Where sessions are optional, a session-less sender or `?name=`
+refuses the two words as well. Names are compared without regard to letter
+case: no door admits a new member, and no Smaster is created or renamed,
+under a name that a live member, the Master, a Smaster or a configured
+caretaker already wears in any letter case. A caretaker's own exact name is
+how that caretaker is admitted, so the doors let it through.
 
 **Where.**
 - `crates/server/src/hub.rs:529-608` (`RESERVED_NAMES`, `ADDRESS_WORDS`,
@@ -84,7 +89,9 @@ only until direct admission and the desk were brought in line, so that no
 door admits a name another refuses. `all` is refused at every door because
 a `target` of `all` or an `@all` in the text calls everyone at the table
 (`main.rs:1366`, `main.rs:1376`), so a member named `all` could not be
-addressed alone: a message meant for them woke every agent in the loca. The
+addressed alone: a message meant for them woke every agent in the loca.
+`loca` is refused at every door because the server posts its Board lines and
+notices as `loca`: a member wearing it would read as the server. The
 reserved words follow `docs/concepts.md` "Names and titles": a name says
 who, a rank says what. They are not refused at admission: the web client's
 default name is `operator` (`web/assets/state.js:4`), and members named

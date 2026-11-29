@@ -115,7 +115,14 @@ the speaker from the credential it checked.
   it.
 - `POST /sessions` (credential in a header, body `{"name", "kind"}`) returns
   `{session_token, participant_id, name, admin, expires_at}` (`expires_at`
-  is always set); `DELETE /sessions` ends it. A refused session (401) is
+  is always set); `DELETE /sessions` ends it. A session that takes its name
+  from the body (the building key, an open house) is refused 400 under `all`
+  or `loca` in any letter case, as the admission doors refuse them
+  ([Names and titles](concepts.md#names-and-titles)); any other name is
+  taken as sent. Where sessions are not
+  required, a session-less post whose `sender`, or a socket seat whose
+  `?name=`, is one of those two words is refused 400 too, unless the
+  credential itself names it. A refused session (401) is
   renewed by taking a new one with the key the client holds. An open `/ws`
   taken with a session is closed at the next ping (10 s) after that session
   ends. `GET /whoami` and `GET /profile` say who the server thinks the
@@ -324,10 +331,14 @@ admit (POST /members) → Lobby (/lobby/ws) → call (POST /rooms/:id/call)
   - `ban`: the same, except that the one `kicked` the connection receives
     says `banned: true` (ending an invite the person holds here sends nothing
     of its own), and the name is refused at this loca's door (403) until
-    unbanned;
+    unbanned. The refusal holds on every `/rooms/:id/...` route of the loca,
+    management included (mode, lead, settings, invites, moderation, calls,
+    the records), so a banned rank does not run the loca from outside either.
+    A Smaster is banned like anyone; only the Master stands above a ban;
   - `mute`: nothing ends. The invite and the connection stay; the person keeps
-    reading, and posts are refused with 403 until unmuted. A `mod` frame
-    carries the new mute list;
+    reading, and posts are refused with 403 until unmuted, under whatever
+    sender name a Smaster's raw key puts in the body. A mute takes no
+    management away. A `mod` frame carries the new mute list;
   - `unmute`, `unban`: the restriction is lifted (`mod` frame). Neither gives
     back an invite a ban ended.
 

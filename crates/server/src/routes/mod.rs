@@ -51,9 +51,9 @@ pub(crate) use wiki::{
 pub(crate) use access::mutation_actor;
 
 pub(crate) use access::{
-    admin_token_of, is_admin_req, is_master_req, member_token_of, no_such_loca, pairing_code_of,
-    require_membership, session_of, socket_sees_nothing, valid_identity_name, RoomAccess,
-    SESSION_HEADER,
+    admin_token_of, ban_fence, is_admin_req, is_master_req, member_token_of, no_such_loca,
+    pairing_code_of, require_membership, session_of, socket_sees_nothing, valid_identity_name,
+    RoomAccess, SESSION_HEADER,
 };
 pub(crate) use attachments::{get_attachment, upload_attachment};
 pub(crate) use attention::{

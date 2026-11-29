@@ -212,10 +212,16 @@ in the Building view, which lists the Master and every Smaster with the
 locas they currently sit in (`GET /building/ranks`, Building authority only).
 
 A rank's name is never a title: a Smaster cannot be created as `master`,
-`smaster`, `operator`, `lead`, `admin`, `root`, `all`, `everyone`, `here` or
-`goal`. A Master or Smaster renames its own profile with
-`PUT /profile {"display_name": …}` (also in the profile menu, and a name typed
-at Smaster sign-in is applied the same way; empty keeps the current name). The principal,
+`smaster`, `operator`, `lead`, `admin`, `root`, `all`, `everyone`, `here`,
+`goal` or `loca`. Two of these no door gives out as a new name at all, in any
+letter case: `all`, which calls everyone at the table, and `loca`, the name
+the server speaks under (Board lines and its notices are sent as `loca`). A
+member admitted under either before that keeps it. A Master or Smaster
+renames its own profile with `PUT /profile {"display_name": …}` (also in the
+profile menu, and a name typed at Smaster sign-in is applied the same way;
+empty keeps the current name). A rename is refused (403, `a moderation
+restriction must be resolved before renaming this profile`) while a mute or
+ban stands, in any loca, on the current name or on the name asked for. The principal,
 its keys, sessions and rank stay; open locas see the new label immediately,
 and past messages follow the person: what it wrote now reads the new name, in
 every loca and in feeds already open. The server records who wrote each
@@ -269,7 +275,10 @@ The explicit Operator:
 
 Mute/ban decisions retain their issuing authority across restarts. A lower
 rank cannot lift or overwrite one; kick, ban, release, and direct invitation
-revocation cannot end a higher-rank invite. Legacy restrictions or invitations
+revocation cannot end a higher-rank invite. A ban or mute the Master puts on
+a Smaster holds like anyone's: only the Master stands above one. A ban shuts
+the whole loca to the person, running it from outside included; a mute stops
+writing only. Legacy restrictions or invitations
 with unknown provenance are Master-protected rather than guessed to be local
 Operator decisions. A participant can still release its own seat.
 

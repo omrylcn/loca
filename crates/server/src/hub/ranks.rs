@@ -113,10 +113,13 @@ impl Hub {
         let _claim = self.name_claims.lock_or_recover();
         let _lifecycle = self.member_lifecycle.lock_or_recover();
         let ranks = self.moderation_ranks.lock_or_recover();
-        if ranks
-            .iter()
-            .any(|((_, restricted_name, _), _)| restricted_name == &current)
-        {
+        // A restriction is keyed by its label. Leaving a restricted label
+        // would evade it; taking one that still carries a restriction (left
+        // there by whoever wore it before) would put it on the renamer, the
+        // Master included, who could then not write under their own name.
+        if ranks.iter().any(|((_, restricted_name, _), _)| {
+            restricted_name == &current || restricted_name == name
+        }) {
             return Err(ProfileRenameError::RestrictionActive);
         }
         let folded = crate::store::search_fold(name);

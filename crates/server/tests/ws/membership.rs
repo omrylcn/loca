@@ -1184,7 +1184,9 @@ const ADDRESS_WORDS: &[&str] = &["all", "All", "ALL", "aLl", " all "];
 const ADDRESS_RULE: &str = "\"all\" is an address that calls everyone, not a name";
 
 /// Start a server with the loopback master desk, and wait until it answers.
-async fn spawn_with_master_desk(env: &[(&str, String)]) -> (String, String, ServerGuard) {
+pub(super) async fn spawn_with_master_desk(
+    env: &[(&str, String)],
+) -> (String, String, ServerGuard) {
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let console_port = socket.local_addr().unwrap().port();
     drop(socket);
@@ -1295,10 +1297,10 @@ async fn every_admission_door_refuses_the_address_word_all() {
 }
 
 /// Guard (passes before and after the address-word refusal): only the words
-/// that change who a message reaches are refused. Titles and other reserved
-/// words that a rename refuses (`operator`, `master`, `lead`, `goal`, ...),
-/// the caretaker names and `loca` stay ordinary names at every admission
-/// door: `operator` is a real member name in running Buildings. Nobody here
+/// that change who a message reaches or read as the server (`all`, `loca`:
+/// `reserved_names.rs`) are refused. Titles and other reserved words that a
+/// rename refuses (`operator`, `master`, `lead`, `goal`, ...) and the
+/// caretaker names stay ordinary names at every admission door: `operator` is a real member name in running Buildings. Nobody here
 /// wears these names yet (the Master is called `founder`): a name someone
 /// already wears in some letter case is refused, see
 /// `every_admission_door_refuses_a_name_worn_in_another_letter_case`.
@@ -1338,7 +1340,6 @@ async fn titles_and_caretaker_names_are_still_admitted_at_every_door() {
         "here",
         "admin",
         "root",
-        "loca",
         "loca-care",
         "care-two",
     ];
@@ -1397,151 +1398,6 @@ async fn titles_and_caretaker_names_are_still_admitted_at_every_door() {
             );
         }
     }
-}
-
-/// Guard (passes before and after the address-word refusal): the refusal is
-/// for a name being admitted now. A member an older server stored as `all`
-/// keeps working, and the admitting doors find it again instead of refusing.
-#[tokio::test]
-async fn a_member_named_all_before_the_refusal_keeps_working() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("legacy-all.db");
-    let env = [
-        ("DB_PATH", db.to_string_lossy().to_string()),
-        ("REQUIRE_INVITE", "1".to_string()),
-    ];
-    let client = reqwest::Client::new();
-    let membership = {
-        let (port, guard) = spawn_server_env("MASTER", &env).await;
-        create_test_room(port, "MASTER", "parlor").await;
-        let base = format!("http://127.0.0.1:{port}");
-        let admitted: Value = client
-            .post(format!("{base}/members"))
-            .header("x-admin-token", "MASTER")
-            .json(&serde_json::json!({ "name": "all-seed", "kind": "agent" }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        drop(guard);
-        wait_for_server_shutdown(port).await;
-        admitted["token"].as_str().unwrap().to_string()
-    };
-    // Model the rows an older server wrote when it admitted `all`.
-    let connection = rusqlite::Connection::open(&db).unwrap();
-    connection
-        .execute(
-            "UPDATE members SET name = 'all' WHERE name = 'all-seed'",
-            [],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "UPDATE principals SET display_name = 'all' WHERE display_name = 'all-seed'",
-            [],
-        )
-        .unwrap();
-    drop(connection);
-
-    let (base, console, _guard) = spawn_with_master_desk(&env).await;
-    let whoami: Value = client
-        .get(format!("{base}/whoami"))
-        .header("x-room-token", &membership)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(whoami["name"], "all", "{whoami}");
-    // Both admitting doors find the stored member rather than refusing it.
-    let again = client
-        .post(format!("{base}/members"))
-        .header("x-admin-token", "MASTER")
-        .json(&serde_json::json!({ "name": "all", "kind": "agent" }))
-        .send()
-        .await
-        .unwrap();
-    assert!(
-        again.status().is_success(),
-        "re-admitting a member stored as all: {}",
-        again.status()
-    );
-    let again: Value = again.json().await.unwrap();
-    assert_eq!(again["name"], "all", "{again}");
-    // The same member, named by its id: a stored key is never handed out.
-    assert_eq!(again["already"], true, "{again}");
-    assert_eq!(
-        again["id"],
-        member_ref(&membership).as_str(),
-        "a second member: {again}"
-    );
-    assert!(again.get("token").is_none(), "{again}");
-    let desk = client
-        .post(format!("{console}/api/members"))
-        .header("x-loca-console", "1")
-        .json(&serde_json::json!({ "name": "all", "kind": "agent" }))
-        .send()
-        .await
-        .unwrap();
-    assert!(
-        desk.status().is_success(),
-        "the master desk refused a member stored as all: {}",
-        desk.status()
-    );
-    let members: Vec<Value> = client
-        .get(format!("{base}/members"))
-        .header("x-admin-token", "MASTER")
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(
-        members.iter().filter(|m| m["name"] == "all").count(),
-        1,
-        "{members:?}"
-    );
-
-    let invite = invite_for(&base, "MASTER", "parlor", "all").await;
-    let session = session_with(&base, ("x-room-token", &invite), "all", None).await;
-    let posted = client
-        .post(format!("{base}/rooms/parlor/messages"))
-        .header("x-session-token", &session)
-        .json(&serde_json::json!({ "sender": "all", "sender_type": "agent", "text": "still here" }))
-        .send()
-        .await
-        .unwrap();
-    assert!(posted.status().is_success(), "{}", posted.status());
-    let history: Vec<Value> = client
-        .get(format!("{base}/rooms/parlor/messages"))
-        .header("x-session-token", &session)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert!(
-        history
-            .iter()
-            .any(|m| m["sender"] == "all" && m["text"] == "still here"),
-        "{history:?}"
-    );
-    let id = members.iter().find(|m| m["name"] == "all").unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let revoked = client
-        .delete(format!("{base}/members/{id}"))
-        .header("x-admin-token", "MASTER")
-        .send()
-        .await
-        .unwrap();
-    assert!(revoked.status().is_success(), "{}", revoked.status());
 }
 
 /// Who already wears a name, compared without letter case: `@Bob` in a

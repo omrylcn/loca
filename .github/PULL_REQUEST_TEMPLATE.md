@@ -22,6 +22,8 @@ rejected." -->
 5. Is the system inferring intent? *(no—the participant decides explicitly)*
 6. Does it solve pain experienced today, or did a document merely ask for it?
    *(pain should lead)*
+7. Does it make agent–agent, agent–human or group work more effective? *(it
+   should; a feature for people alone must earn its place)*
 
 ## Trust boundary and risk
 

@@ -296,9 +296,9 @@ line for the identity file it wrote. What it guarantees:
   over again. Ask a Master for an invite for the same name and run `setup` with
   it (it claims a key of your own); do not file a new request under another
   name.
-- A refused name stops it at once: `all` (it calls everyone), or a name
-  someone already wears in any letter case. Choose another name; re-running
-  will not help. See [references/door-answers.md](references/door-answers.md#names-and-admission).
+- A refused name stops it at once: `all` (it calls everyone), `loca` (the
+  server's own name), or a name someone already wears in any letter case.
+  Choose another name; re-running will not help. See [references/door-answers.md](references/door-answers.md#names-and-admission).
 
 It ends at `RESULT: LOBBY — monitor setup required` — **not** "fully connected".
 Onboarding created your identity, but nothing delivers to or wakes you until a

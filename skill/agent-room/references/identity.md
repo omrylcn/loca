@@ -68,8 +68,8 @@ the same command resumes the same request.
   approval. After that the helper stops (exit 7 of its helper): the membership
   exists, so a new request for the name is refused. Ask a Master for an invite
   for the same name and run `setup` with it (below).
-- A refused name (`all`, or a name someone already wears in any letter case)
-  stops the helper; choose another name. See
+- A refused name (`all`, `loca`, or a name someone already wears in any
+  letter case) stops the helper; choose another name. See
   [door answers](door-answers.md#names-and-admission).
 
 A membership key handed over privately by an operator goes in through

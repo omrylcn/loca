@@ -29,6 +29,7 @@ exists`; for 429, the status and "re-run".
 | Answer | Cause | Do |
 |---|---|---|
 | 400 `"all" is an address that calls everyone, not a name` | `all` (any letter case) calls the whole table, so no member may wear it. `request-join` stops with "Choose another name". | Choose another name. |
+| 400 `"loca" is the name the server speaks under, not a person's name` | `loca` (any letter case) is the server's own name, so no member may wear it. `request-join` stops with "Choose another name". | Choose another name. |
 | 409 `someone in this Building already has that name in some letter case — choose another` | A member, the Master, a Smaster or a caretaker wears the name in another letter case, or a request in another case is waiting. | Choose another name. Do not borrow the existing identity. |
 | 409 `that name already exists — choose another` | The exact name is already a member. | If it is you, find your identity file; otherwise choose another name. |
 | 429 `too many pending join requests — try again later` | The Building's request backlog is full. | Try again later; do not file under another name. |

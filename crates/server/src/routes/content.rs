@@ -1,8 +1,9 @@
 use super::access::mutation_actor;
 use crate::{
-    actor_of, admin_token_of, caretaker_viewer, hub, is_admin_req, member_token_of, session_of,
-    CreateNote, HashMap, HeaderMap, Hub, IntoResponse, Json, NoteError, Path, PostMessage, Query,
-    RoomAccess, SenderType, ServerFrame, State, StatusCode, UpdateNote, SESSION_HEADER,
+    actor_of, admin_token_of, caretaker_viewer, hub, is_admin_req, is_master_req, member_token_of,
+    session_of, CreateNote, HashMap, HeaderMap, Hub, IntoResponse, Json, NoteError, Path,
+    PostMessage, Query, RoomAccess, SenderType, ServerFrame, State, StatusCode, UpdateNote,
+    SESSION_HEADER,
 };
 
 /// PRINCIPLES "Wiki editor": "there is no separate Memory role or second owner
@@ -208,7 +209,16 @@ pub(crate) async fn post_message(
             )
                 .into_response();
         }
-        None => {}
+        // Without a session the body names the sender. A reserved word (`all`,
+        // `loca`) is no sender's name unless the credential itself proves it
+        // (a member an older server admitted under it).
+        None => {
+            if let Some(rule) = crate::hub::reserved_word_refusal(body.sender.trim()) {
+                if !credential_names(&hub, &id, &headers, &body.sender) {
+                    return (StatusCode::BAD_REQUEST, rule).into_response();
+                }
+            }
+        }
     }
     // The same key the WebSocket `send` frame uses for this sender.
     let scope = hub.operation_scope(
@@ -235,7 +245,29 @@ pub(crate) async fn post_message(
     let sender_principal = session_identity
         .as_ref()
         .and_then(|idy| idy.principal_id.clone());
-    match hub.post(&id, body, is_admin, &scope, sender_principal.as_deref()) {
+    // Only the Master stands above a ban or mute; a Smaster's rank passes the
+    // mode gate and the rate limit and nothing more (`hub::PostRank`).
+    let rank = if hub.admin_open() || is_master_req(&hub, &headers) {
+        hub::PostRank::Master
+    } else if is_admin {
+        hub::PostRank::Smaster
+    } else {
+        hub::PostRank::Member
+    };
+    // A Smaster posting with their own key and no session chose the body's
+    // sender freely: the name the key proves is read for a ban or mute too.
+    let proven = session_identity
+        .is_none()
+        .then(|| smaster_key_name(&hub, &headers))
+        .flatten();
+    match hub.post_ranked(
+        &id,
+        body,
+        rank,
+        &scope,
+        sender_principal.as_deref(),
+        proven.as_deref(),
+    ) {
         Ok(msg) => (StatusCode::CREATED, Json(msg)).into_response(),
         Err(reject) => {
             let code = if reject.is_rate_limit() {
@@ -258,6 +290,32 @@ pub(crate) async fn post_message(
             (code, reject.message()).into_response()
         }
     }
+}
+
+/// Does a credential on this request itself name `sender` (an invite for
+/// this loca, a member's own key, a rank's key)?
+fn credential_names(hub: &Hub, room: &str, headers: &HeaderMap, sender: &str) -> bool {
+    let room_key = member_token_of(headers);
+    hub.invite_for(room, room_key)
+        .is_some_and(|invite| invite.name == sender)
+        || hub
+            .member_for_credential(room_key)
+            .is_some_and(|member| member.name == sender)
+        || hub
+            .resolve_authority(admin_token_of(headers), None)
+            .display_name
+            .is_some_and(|name| name == sender)
+}
+
+/// The name a Smaster's own key proves, in whichever header it came. The
+/// Master's root key is not restricted, so it names nobody here.
+fn smaster_key_name(hub: &Hub, headers: &HeaderMap) -> Option<String> {
+    [admin_token_of(headers), member_token_of(headers)]
+        .into_iter()
+        .flatten()
+        .map(|key| hub.resolve_authority(Some(key), None))
+        .find(|authority| authority.building_role == Some(crate::store::BuildingRole::Smaster))
+        .and_then(|authority| authority.display_name)
 }
 
 pub(crate) async fn get_reactions(State(hub): State<Hub>, access: RoomAccess) -> impl IntoResponse {

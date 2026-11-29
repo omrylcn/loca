@@ -371,3 +371,81 @@ async fn audio_decline_disconnect_and_agent_dm_are_bounded() {
     alice.close(None).await.unwrap();
     assert_eq!(next(&mut bob, "ended").await["reason"], "disconnected");
 }
+
+/// The audio channel of a Building that names a relay, after its `ready`.
+async fn relayed_socket(port: u16, session: &str) -> Socket {
+    let mut ws = connect_ws_protocols(
+        format!("ws://127.0.0.1:{port}/audio/ws"),
+        &["loca.v1".into(), format!("loca.session.{session}")],
+    )
+    .await;
+    next(&mut ws, "ready").await;
+    ws
+}
+
+/// A person gets one relay credential per twelve-hour window, whatever number
+/// of calls they make or answer in it: the relay counts its per-user quota by
+/// username, so a new username per call would hand one person a quota per
+/// call. Two calls accepted about a second apart (the second rung by the other
+/// side, since one person may ring only every two seconds) give each person
+/// the identical credential, and the two people different ones.
+#[tokio::test]
+async fn audio_relay_credential_is_one_per_person_per_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, _guard) = spawn_server_env(
+        ROOT,
+        &[
+            (
+                "DB_PATH",
+                dir.path().join("audio.db").to_string_lossy().into_owned(),
+            ),
+            ("REQUIRE_SESSIONS", "1".into()),
+            ("LOCA_TURN_URLS", "turn:turn.example.com:3478".into()),
+            ("LOCA_TURN_SECRET", "relay-test-secret".into()),
+        ],
+    )
+    .await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (a, _) = person(&base, "relay-alice", "user").await;
+    let (b, _) = person(&base, "relay-bob", "user").await;
+    let room = dm(&base, port, "relay-alice", "relay-bob", &a).await;
+    let mut alice = relayed_socket(port, &a).await;
+    let mut bob = relayed_socket(port, &b).await;
+    // One accepted call rung by `caller`: (caller's servers, callee's servers).
+    async fn call(caller: &mut Socket, callee: &mut Socket, room: &str) -> (Value, Value) {
+        send(caller, serde_json::json!({"t":"invite","room":room})).await;
+        let id = next(caller, "ringing").await["call_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(next(callee, "ringing").await["call_id"], id.as_str());
+        send(callee, serde_json::json!({"t":"accept","call_id":id})).await;
+        let from = next(caller, "accepted").await["ice_servers"].clone();
+        let to = next(callee, "accepted").await["ice_servers"].clone();
+        send(caller, serde_json::json!({"t":"end","call_id":id})).await;
+        next(callee, "ended").await;
+        next(caller, "ended").await;
+        (from, to)
+    }
+    let (alice_first, bob_first) = call(&mut alice, &mut bob, &room).await;
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let (bob_second, alice_second) = call(&mut bob, &mut alice, &room).await;
+    assert!(
+        alice_first[0]["username"]
+            .as_str()
+            .is_some_and(|name| name.contains(':')),
+        "{alice_first}"
+    );
+    assert_ne!(
+        alice_first, bob_first,
+        "each person has a credential of their own"
+    );
+    assert_eq!(
+        alice_first, alice_second,
+        "the caller's credential, answering later"
+    );
+    assert_eq!(
+        bob_first, bob_second,
+        "the callee's credential, calling later"
+    );
+}
