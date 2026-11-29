@@ -59,33 +59,27 @@ impl Hub {
         !self.is_deleted(room) && !self.is_archived(room)
     }
 
-    /// Turn live mode off in any room that has been silent past its timeout.
-    /// Called periodically by a background task so a forgotten live room can't
-    /// keep waking every agent.
+    /// Turn live mode off in any room where it should end (`live.rs`: silence
+    /// past its timeout, or no person past theirs). Called periodically by a
+    /// background task so a forgotten live room can't keep waking every agent.
     pub fn expire_live(&self) {
         let now = (self.now_ms)();
         let mut rooms = self.rooms.lock_or_recover();
         for (name, r) in rooms.iter_mut() {
-            let t = r.settings.live_timeout_secs as u64;
-            if r.settings.live
-                && t > 0
-                && r.last_msg_ms > 0
-                && now.saturating_sub(r.last_msg_ms) > t * 1000
-            {
-                r.settings.live = false;
-                let s = r.settings.clone();
-                let _ = r.tx.send(ServerFrame::Settings {
-                    settings: self.shown_settings(s.clone()),
-                });
-                let _ = r.tx.send(ServerFrame::Control {
-                    cmd: format!("live-expired:{}", t),
-                });
-                if let Err(error) = self.store.save_room(name, &r.mode, &s) {
-                    r.settings.live = true;
-                    tracing::error!(room = %name, %error, "could not persist live expiry");
-                } else {
-                    tracing::info!(room = %name, "live mode auto-disabled after {}s idle", t);
-                }
+            let Some(end) = r.live_end(now) else {
+                continue;
+            };
+            r.settings.live = false;
+            let s = r.settings.clone();
+            let _ = r.tx.send(ServerFrame::Settings {
+                settings: self.shown_settings(s.clone()),
+            });
+            let _ = r.tx.send(ServerFrame::Control { cmd: end.control() });
+            if let Err(error) = self.store.save_room(name, &r.mode, &s) {
+                r.settings.live = true;
+                tracing::error!(room = %name, %error, "could not persist live expiry");
+            } else {
+                tracing::info!(room = %name, ?end, "live mode auto-disabled");
             }
         }
     }

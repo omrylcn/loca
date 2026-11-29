@@ -55,7 +55,7 @@
       "layer": "core",
       "source": "ServerFrame::Control",
       "fields": { "cmd": "string" },
-      "when": "Out-of-band command (operator stop, room-closed, live-expired:<s>, note-deleted:<key>, birebir-access, and the 'loca full' refusal before close). Delivered on filter=all and filter=mentions."
+      "when": "Out-of-band command (operator stop, room-closed, live-expired:<s> or live-expired:<s>:people, note-deleted:<key>, birebir-access, and the 'loca full' refusal before close). Delivered on filter=all and filter=mentions."
     },
     "kicked": {
       "socket": "loca",
@@ -485,6 +485,7 @@
         "live": "bool",
         "archived": "bool",
         "live_timeout_secs": "u32",
+        "live_people_idle_secs": "u32",
         "operators": "string[]",
         "turn_max_messages": "u32",
         "turn_idle_ms": "u32",

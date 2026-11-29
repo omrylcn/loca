@@ -470,6 +470,7 @@ impl Hub {
         r.care_marks.remove("silence");
         Self::resolve_condition_attention(r, room, "silence", msg.ts);
         r.last_msg_ms = msg.ts;
+        r.note_live_speaker(&msg);
         r.history.push(msg.clone());
         // Hot/audit split: memory keeps the tail (context), the DB keeps
         // EVERYTHING (the room's memory — searchable history is direction 3).

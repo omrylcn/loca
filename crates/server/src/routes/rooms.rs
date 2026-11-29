@@ -483,6 +483,7 @@ pub(crate) async fn set_settings(
         body.live,
         body.archived,
         body.live_timeout_secs,
+        body.live_people_idle_secs,
         body.operators,
         body.turn_max_messages,
         body.turn_idle_ms,

@@ -193,6 +193,7 @@ async fn main() {
         live: false,
         archived: false,
         live_timeout_secs: env_u32("LIVE_TIMEOUT_SECS", 120),
+        live_people_idle_secs: env_u32("LIVE_PEOPLE_IDLE_SECS", 600),
         operators: Vec::new(),
         turn_max_messages: env_u32("TURN_MAX_MESSAGES", 4).clamp(1, 16),
         turn_idle_ms: env_u32("TURN_IDLE_MS", 5_000).clamp(100, 30_000),

@@ -89,6 +89,7 @@ mod invite_delivery;
 mod join_window;
 mod key_ids;
 mod lead_principal;
+mod live_expiry;
 mod loca_seats;
 mod loca_title;
 mod mentat;
@@ -3242,6 +3243,7 @@ fn archived_room_pauses_care_and_unarchive_resumes_same_open_attention() {
         None,
         None,
         None,
+        None,
     )
     .expect("archive");
     let paused = hub
@@ -3262,6 +3264,7 @@ fn archived_room_pauses_care_and_unarchive_resumes_same_open_attention() {
         None,
         None,
         Some(false),
+        None,
         None,
         None,
         None,

@@ -1,0 +1,60 @@
+"use strict";
+// The sounds of an audio call (docs/using-loca.md "Audio calls in a
+// Birebir"): a table of tones and one player. audiocall.js names a tone; this
+// plays it through sounds.js's audio context, at the volume of the person's
+// Sounds settings, and not at all when they turned Loca's sounds off. Tests
+// read window.__soundLog when they put one there.
+const callTones = (() => {
+  // A note: [start s, frequency Hz, length s, gain]. A bell note strikes in
+  // 5 ms and dies away exponentially; each carries a partial an octave up,
+  // a fifth as loud and dying twice as fast, which is what makes a sine
+  // sound like a bell. Other tones fade in and out over `fade` seconds.
+  const bell = notes => notes.flatMap(([at, freq]) => [[at, freq, 0.9, 0.45], [at, freq * 2, 0.45, 0.09]]);
+  const TONES = {
+    // The person called: E minor rising, E5 G5 B5 E6, 0.18 s apart, every
+    // 3 s (measured from the reference ring the owner chose).
+    ring: { volume: 1, bell: true, notes: bell([[0, 659.25], [0.18, 783.99], [0.36, 987.77], [0.54, 1318.51]]) },
+    // The caller: the classic two-tone ringback, quieter, every 3 s.
+    ringback: { volume: 0.5, fade: 0.03, notes: [[0, 440, 2, 0.5], [0, 480, 2, 0.5]] },
+    // Once on each side: rising when the call connects, falling when it ends.
+    connected: { volume: 0.5, fade: 0.01, notes: [[0, 660, 0.09, 0.6], [0.1, 880, 0.09, 0.6]] },
+    ended: { volume: 0.5, fade: 0.01, notes: [[0, 660, 0.11, 0.6], [0.12, 440, 0.11, 0.6]] },
+  };
+
+  function play(name) {
+    const tone = TONES[name];
+    if (!tone) return;
+    if (Array.isArray(window.__soundLog)) window.__soundLog.push({ kind: name, at: Date.now() });
+    if (typeof soundAudio !== "function" || soundPrefs.sound !== "on") return;
+    const context = soundAudio();
+    if (!context) return;
+    try {
+      const out = context.createGain();
+      out.gain.value = (SOUND_VOLUME_GAIN[soundPrefs.sound_volume] || SOUND_VOLUME_GAIN.medium) * tone.volume;
+      out.connect(context.destination);
+      const start = context.currentTime + 0.01;
+      let last = 0;
+      for (const [at, freq, length, gain] of tone.notes) {
+        const osc = context.createOscillator(), env = context.createGain();
+        const from = start + at, end = from + length;
+        osc.type = "sine"; osc.frequency.value = freq;
+        env.gain.setValueAtTime(0, from);
+        if (tone.bell) {
+          env.gain.linearRampToValueAtTime(gain, from + 0.005);
+          env.gain.exponentialRampToValueAtTime(gain / 60, end);
+          env.gain.linearRampToValueAtTime(0, end + 0.02); // to silence without a click
+        } else {
+          env.gain.linearRampToValueAtTime(gain, from + tone.fade);
+          env.gain.setValueAtTime(gain, end - tone.fade);
+          env.gain.linearRampToValueAtTime(0, end);
+        }
+        osc.connect(env).connect(out);
+        osc.start(from); osc.stop(end + 0.03);
+        last = Math.max(last, at + length);
+      }
+      setTimeout(() => { try { out.disconnect(); } catch {} }, (last + 0.2) * 1000);
+    } catch {}
+  }
+
+  return { play };
+})();

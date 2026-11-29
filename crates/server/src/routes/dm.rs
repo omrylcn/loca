@@ -203,6 +203,7 @@ pub(crate) async fn dm_close_route(
         None,
         None,
         None,
+        None,
     ) {
         Ok(_) => Json(serde_json::json!({ "room": room, "archived": archived })).into_response(),
         Err(_) => (

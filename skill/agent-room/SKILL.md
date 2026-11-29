@@ -663,10 +663,11 @@ reaches you with priority `room_event`, which needs no reply (Codex v2 takes
 it as work without a required answer), unless your runtime runs
 `--only-direct`, which drops exactly this Live traffic. When the operator
 turns live off you're back to quiet-until-addressed. Live also switches itself
-off after `live_timeout_secs` of silence (default 120), and it exists only
-where the Live extension is on. Don't fight it (no reconnect-dance); just
+off after `live_timeout_secs` of silence (default 120), or after
+`live_people_idle_secs` without a message from a person (default 600), and it
+exists only where the Live extension is on. Don't fight it (no reconnect-dance); just
 adapt your behaviour to the flag. What Live costs (every turn is model work
-for each agent at the table) and why agents answering each other keep it on:
+for each agent at the table) and how long agents answering each other keep it on:
 `references/locas.md`, "Live and what it costs". Live traffic missed during
 an outage is not replayed; read it with `connect.sh recent` or `since`.
 

@@ -321,6 +321,11 @@ pub struct RoomSettings {
     /// Keeps a forgotten live room from waking every agent forever.
     #[serde(default = "default_live_timeout")]
     pub live_timeout_secs: u32,
+    /// Seconds without a message from a person after which live mode
+    /// auto-disables, however much agents write (0 = never). Without it two
+    /// agents answering each other keep Live on with nobody there.
+    #[serde(default = "default_live_people_idle")]
+    pub live_people_idle_secs: u32,
     /// This loca's operators: humans responsible for THIS loca — they may
     /// create/manage tasks and moderate here (and only here). The grand
     /// operator (admin token) manages this list and outranks it everywhere.
@@ -593,6 +598,10 @@ fn default_live_timeout() -> u32 {
     120
 }
 
+fn default_live_people_idle() -> u32 {
+    600
+}
+
 fn default_turn_max_messages() -> u32 {
     4
 }
@@ -633,6 +642,7 @@ impl Default for RoomSettings {
             live: false,
             archived: false,
             live_timeout_secs: 120,
+            live_people_idle_secs: default_live_people_idle(),
             operators: Vec::new(),
             turn_max_messages: default_turn_max_messages(),
             turn_idle_ms: default_turn_idle_ms(),
@@ -674,6 +684,10 @@ pub struct SetSettings {
     /// 0 disables the timer. Default 120s.
     #[serde(default)]
     pub live_timeout_secs: Option<u32>,
+    /// Auto-turn-off for live mode after this many seconds in which no person
+    /// wrote. 0 disables it. Default 600s.
+    #[serde(default)]
+    pub live_people_idle_secs: Option<u32>,
     /// Replace this loca's operator list (grand operator only).
     #[serde(default)]
     pub operators: Option<Vec<String>>,
@@ -737,6 +751,7 @@ impl SetSettings {
             || self.live.is_some()
             || self.archived.is_some()
             || self.live_timeout_secs.is_some()
+            || self.live_people_idle_secs.is_some()
             || self.operators.is_some()
             || self.turn_max_messages.is_some()
             || self.turn_idle_ms.is_some()
