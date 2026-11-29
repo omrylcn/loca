@@ -4,8 +4,7 @@ const { test, expect } = require("@playwright/test");
 // and its backdrop intercepts clicks. These specs drive the connected app, not
 // onboarding, so start past the guide. (getting-started.spec.js deliberately
 // does NOT seed this — it tests the first-open guide itself.)
-test.beforeEach(async ({ page, request }) => {
-  await require("./support/building").provisionRooms(request, ["e2e"]);
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     try {
       localStorage.setItem("loca-gs-seen", "1");
@@ -23,18 +22,21 @@ test("native-notify events: only mentions, directed attention and reminders noti
   request,
 }) => {
   const admin = { "x-admin-token": "MASTER" };
+  const room = "notify-personal";
+  await require("./support/building").provisionRooms(request, [room]);
   await request.post("/members", { headers: admin, data: { name: "notifyuser", kind: "user" } });
-  const invited = await request.post("/rooms/e2e/invites", {
+  const invited = await request.post(`/rooms/${room}/invites`, {
     headers: admin,
     data: { name: "notifyuser", kind: "user" },
   });
+  expect(invited.ok(), await invited.text()).toBeTruthy();
   const { token } = await invited.json();
 
   await page.goto("/");
   await page.locator("#name").fill("notifyuser");
   await page.locator("#roomToken").fill(token);
-  await page.evaluate(() => window.doConnect("e2e"));
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await page.evaluate(room => window.doConnect(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
   const me = await page.locator("#name").inputValue();
 
   // Spy on the hook the desktop shell would provide.
@@ -44,7 +46,7 @@ test("native-notify events: only mentions, directed attention and reminders noti
   });
 
   // Drive a battery of frames through the real dispatcher.
-  await page.evaluate((me) => {
+  await page.evaluate(({ me, room }) => {
     const now = Date.now();
     // own message -> never
     window.onFrame({ t: "msg", message: { id: 9001, sender: me, text: "my own line", ts: now } });
@@ -57,14 +59,14 @@ test("native-notify events: only mentions, directed attention and reminders noti
     // a reaction -> never
     window.onFrame({ t: "reaction", reaction: { message_id: 9002, emoji: "✓", owner: "bob" } });
     // actionable reminder -> reminder
-    window.onFrame({ t: "attention", attention: { id: "att-rem", reason: "goal_reminder", room: "e2e" } });
+    window.onFrame({ t: "attention", attention: { id: "att-rem", reason: "goal_reminder", room } });
     // directed attention (non-reminder) -> attention
-    window.onFrame({ t: "attention", attention: { id: "att-dir", reason: "poke", room: "e2e" } });
+    window.onFrame({ t: "attention", attention: { id: "att-dir", reason: "poke", room } });
     // DUPLICATES (frame repeat / reconnect re-delivery): same ids again must NOT
     // produce a second notification.
     window.onFrame({ t: "msg", message: { id: 9003, sender: "bob", text: "@" + me + " ping", ts: now } });
-    window.onFrame({ t: "attention", attention: { id: "att-rem", reason: "goal_reminder", room: "e2e" } });
-  }, me);
+    window.onFrame({ t: "attention", attention: { id: "att-rem", reason: "goal_reminder", room } });
+  }, { me, room });
 
   const log = await page.evaluate(() => window.__notifyLog);
 
@@ -96,18 +98,21 @@ test("everyone reminder: many grouped Attention frames -> one @all bubble + one 
   request,
 }) => {
   const admin = { "x-admin-token": "MASTER" };
+  const room = "notify-everyone";
+  await require("./support/building").provisionRooms(request, [room]);
   await request.post("/members", { headers: admin, data: { name: "alluser", kind: "user" } });
-  const invited = await request.post("/rooms/e2e/invites", {
+  const invited = await request.post(`/rooms/${room}/invites`, {
     headers: admin,
     data: { name: "alluser", kind: "user" },
   });
+  expect(invited.ok(), await invited.text()).toBeTruthy();
   const { token } = await invited.json();
 
   await page.goto("/");
   await page.locator("#name").fill("alluser");
   await page.locator("#roomToken").fill(token);
-  await page.evaluate(() => window.doConnect("e2e"));
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await page.evaluate(room => window.doConnect(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
 
   await page.evaluate(() => {
     window.__notifyLog = [];
@@ -116,9 +121,9 @@ test("everyone reminder: many grouped Attention frames -> one @all bubble + one 
 
   // Drive three per-member reminder frames of ONE generation through the real
   // dispatcher: same `group`, distinct ids, distinct owners.
-  await page.evaluate(() => {
+  await page.evaluate(room => {
     const now = Date.now();
-    const group = "attention:e2e:silence:1000";
+    const group = `attention:${room}:silence:1000`;
     for (const owner of ["alice", "bob", "carol"]) {
       window.onFrame({
         t: "attention",
@@ -126,7 +131,7 @@ test("everyone reminder: many grouped Attention frames -> one @all bubble + one 
           id: `${group}:${owner}-pid`,
           group,
           reason: "room_silence",
-          room: "e2e",
+          room,
           owner,
           subject: "the room has gone quiet",
           delivered_at: now,
@@ -135,13 +140,13 @@ test("everyone reminder: many grouped Attention frames -> one @all bubble + one 
         },
       });
     }
-  });
+  }, room);
 
   // Exactly one native notification for the whole generation (group-keyed dedup),
   // carrying the shared group id, not any single member's attention id.
   const log = await page.evaluate(() => window.__notifyLog);
   expect(log.map((e) => e.kind)).toEqual(["reminder"]);
-  expect(log[0]).toMatchObject({ kind: "reminder", id: "attention:e2e:silence:1000" });
+  expect(log[0]).toMatchObject({ kind: "reminder", id: `attention:${room}:silence:1000` });
 
   // Exactly one reminder chat bubble, addressed to @all — never one per member.
   const bubbles = page.locator("#feed .row.locareminder");

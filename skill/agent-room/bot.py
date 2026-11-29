@@ -61,25 +61,11 @@ def recent(server, room, token, limit):
         return []
 
 
-def addressed(msg, name):
-    """Does this message address `name`? Mirrors the server's msg_addresses:
-    target == name/all, or a word-boundary @name/@all in the text. Needed
-    because room live mode overrides filter=mentions and pushes *every*
-    message — without this check the bot would burn a model call per message
-    (and two bots could ping-pong forever)."""
-    tgt = msg.get("target")
-    if tgt in (name, "all"):
-        return True
-    needle = "@" + name.lower()
-    tok = ""
-    for c in msg.get("text", "").lower() + " ":
-        if c.isalnum() or c in "@-_":
-            tok += c
-        else:
-            if tok in (needle, "@all"):
-                return True
-            tok = ""
-    return False
+# The deliveries that call this bot (listen_addressing decides, once, for the
+# listener). Everything else it receives (Live chatter, a reaction, the
+# notice of a call into a loca, the Lead's room) calls nobody: answering it
+# would be chatter, and two bots could ping-pong forever.
+ANSWERS = {"direct_user", "addressed_agent", "broadcast"}
 
 
 def build_prompt(name, room, msg, context, system):
@@ -157,6 +143,8 @@ def invoke(args):
         raise RuntimeError("unsupported or invalid Loca adapter protocol")
     room = str(envelope.get("room") or "")
     if args.room and room != args.room:
+        return 0
+    if envelope.get("priority") not in ANSWERS:
         return 0
     event = envelope.get("event")
     if not isinstance(event, dict):

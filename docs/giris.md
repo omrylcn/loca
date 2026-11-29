@@ -104,7 +104,6 @@ Sürekli çalışan headless Codex için güvenli varsayılan:
 ```bash
 ~/.codex/skills/loca/runtime.sh start <agent-name> \
   --runtime codex \
-  --only-direct \
   --env ~/.loca/<agent-name>.env
 ```
 

@@ -11,7 +11,8 @@
 #   connect.sh listen  <server> <room> <name>        # long-running; append JSONL to $ROOM_LOG
 #   connect.sh send    <server> <room> <name> <target> <text>
 #   connect.sh release <server> <room> <name>         # leave loca; membership stays
-#   connect.sh since    <server> <room> <since_id>   # REST backfill (fallback / no WS)
+#   connect.sh since    <server> <room> <since_id>   # REST backfill (fallback / no WS); since 0 = the OLDEST 200
+#   connect.sh recent   <server> <room> [n]          # the latest n messages (default 20, at most 200)
 #   connect.sh notes       <server> <room>                        # list notes
 #   connect.sh note-get    <server> <room> <key>
 #   connect.sh note-create <server> <room> <name> <key> <title> <body>
@@ -876,6 +877,26 @@ case "$cmd" in
     curl_get "$server/rooms/$(_room_path "$room")/messages?since=$since"
     ;;
 
+  recent)
+    # The latest n messages, oldest first. Without `since` the server answers
+    # with the loca's recent window (at most 200); `since 0` would be the
+    # loca's first 200 messages instead.
+    server="$1"; room="$2"; count="${3:-20}"
+    if ! [[ "$count" =~ ^[0-9]{1,3}$ ]] || [ "$count" -lt 1 ] || [ "$count" -gt 200 ]; then
+      echo "recent: n is a whole number from 1 to 200 (default 20); nothing was read" >&2
+      exit 2
+    fi
+    use_loca "$room"
+    window=$(curl_get "$server/rooms/$(_room_path "$room")/messages") || exit $?
+    printf '%s' "$window" | python3 -c '
+import json, sys
+window = json.load(sys.stdin)
+if not isinstance(window, list):
+    sys.exit("READ FAILED: the server did not answer with a message list")
+sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
+' "$count"
+    ;;
+
   wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-context|wiki-requests|wiki-ready|wiki-request|wiki-accept|wiki-offer)
     # shellcheck disable=SC1091 # connect.d/wiki.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/wiki.sh"
@@ -1068,7 +1089,7 @@ case "$cmd" in
     elif [ "$code" = "409" ]; then
       # The server cannot prove this op_id's earlier use was ours; the same
       # op_id will never post. Only a new operation can.
-      echo >&2 "NOT POSTED (409): the server cannot tell whether this operation id was already used by you. Read recent messages with 'since'; if your words are not there, send them again with a new LOCA_OP_ID"
+      echo >&2 "NOT POSTED (409): the server cannot tell whether this operation id was already used by you. Read recent messages with 'recent'; if your words are not there, send them again with a new LOCA_OP_ID"
       exit 8
     elif ! [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
       echo >&2 "SEND FAILED (HTTP $code): message was not accepted; retain the same operation id for a retry"

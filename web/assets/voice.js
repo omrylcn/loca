@@ -2,15 +2,15 @@
 // browsers may use their own online speech service (disclosed before Start).
 // Recognition only edits the current draft. It never sends or runs commands.
 //
-// Two ways in: the panel (choose who is asked and the language, then Start),
-// and, once the panel's notice has been read on this device, holding the
-// microphone: press, speak, release. The chosen language is remembered in
-// this browser; nothing about speech is sent to or kept by Loca.
+// First use shows the panel's service notice. After that a tap starts/stops
+// inline, or hold to talk; a separate settings control keeps language and
+// recipients available without opening settings for every sentence.
 (function wireVoiceInput() {
   const input = $("msg"), button = $("voiceBtn"), panel = $("voicePanel");
+  const settings = $("voiceSettingsBtn");
   const start = $("voiceStart"), language = $("voiceLanguage"), status = $("voiceStatus");
   const live = $("voiceLive"), liveStatus = $("voiceLiveStatus"), liveHeard = $("voiceLiveHeard"), heardLine = $("voiceHeard");
-  if (!input || !button || !panel || !start || !language || !status || !live || !liveStatus || !liveHeard || !heardLine) return;
+  if (!input || !button || !panel || !settings || !start || !language || !status || !live || !liveStatus || !liveHeard || !heardLine) return;
   const LANGUAGE_KEY = "loca-voice-language", NOTICE_KEY = "loca-voice-notice";
   const HOLD_MS = 300, HOLD_CLICK_MS = 700, FINISH_MS = 4000, LINGER_MS = 4000;
   const stored = key => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
@@ -41,8 +41,9 @@
   function draw(message) {
     const listening = !!active;
     button.classList.toggle("listening", listening);
+    button.setAttribute("aria-pressed", String(listening));
     button.setAttribute("aria-label", listening ? "Stop voice typing" : "Voice typing");
-    button.title = listening ? "Stop voice typing" : noticeSeen() ? "Voice typing (hold to talk)" : "Voice typing";
+    button.title = listening ? "Stop voice typing" : noticeSeen() ? "Voice typing: tap to start, or hold to talk" : "Voice typing";
     start.textContent = listening ? "Stop listening" : "Start listening";
     start.disabled = !!unavailable;
     language.disabled = listening || !!unavailable;
@@ -99,6 +100,7 @@
     stop();
     panel.classList.add("hidden");
     button.setAttribute("aria-expanded", "false");
+    settings.setAttribute("aria-expanded", "false");
   }
   window.cancelVoiceInput = close;
   function current(run) {
@@ -201,6 +203,7 @@
     holdStarted = true;
     panel.classList.add("hidden");
     button.setAttribute("aria-expanded", "false");
+    settings.setAttribute("aria-expanded", "false");
     composerClosePops();
     holding = true;
     liveOn = true;
@@ -249,9 +252,7 @@
   language.addEventListener("change", () => store(LANGUAGE_KEY, language.value));
 
   button.addEventListener("mousedown", event => event.preventDefault());
-  button.addEventListener("click", () => {
-    if (Date.now() - holdEndedAt < HOLD_CLICK_MS) return;
-    if (active) { finish(); return; }
+  function openSettings() {
     const opening = panel.classList.contains("hidden");
     if (!opening) { close(); return; }
     window.locaVoiceRecipients?.rememberSelection();
@@ -260,9 +261,23 @@
     panel.classList.remove("hidden");
     window.locaVoiceRecipients?.refresh();
     button.setAttribute("aria-expanded", "true");
-    draw(unavailable || "Ready. Start when you want to dictate.");
+    settings.setAttribute("aria-expanded", "true");
+    draw(active ? "Listening… Speak, then stop and review your text." : unavailable || "Ready. Start when you want to dictate.");
     (unavailable ? $("voiceClose") : start).focus();
+  }
+  button.addEventListener("click", () => {
+    if (Date.now() - holdEndedAt < HOLD_CLICK_MS) return;
+    if (active) { finish(); return; }
+    if (!noticeSeen() || unavailable) { openSettings(); return; }
+    composerClosePops();
+    panel.classList.add("hidden");
+    button.setAttribute("aria-expanded", "false");
+    settings.setAttribute("aria-expanded", "false");
+    liveOn = true;
+    begin();
   });
+  settings.addEventListener("mousedown", event => event.preventDefault());
+  settings.addEventListener("click", openSettings);
   start.addEventListener("click", () => begin());
   document.addEventListener("voice-recipients-change", () => {
     if (active) stop("Recipients changed. Review the mentions, then start again.");
@@ -277,13 +292,13 @@
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) close();
   }, true);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !panel.classList.contains("hidden")) { close(); button.focus(); }
+    if (event.key === "Escape" && (active || !panel.classList.contains("hidden"))) { close(); button.focus(); }
   });
   document.addEventListener("click", event => {
     // A click elsewhere while the last words are being written is the
     // person going to read them, not a reason to throw them away.
     if (active?.finishing) return;
-    if (!event.target.closest("#voicePanel, #voiceBtn")) close();
+    if (!event.target.closest("#voicePanel, #voiceBtn, #voiceSettingsBtn")) close();
   });
   document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
   window.addEventListener("pagehide", close);

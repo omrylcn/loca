@@ -12,12 +12,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import time
 from pathlib import Path
 from typing import Any
 from wiki_state import agent_event
+from listen_addressing import DIRECT, broadcasts, calls
 
 ACK_HISTORY_LIMIT = 1024
 PRIORITY_RANKS = {
@@ -28,9 +28,13 @@ PRIORITY_RANKS = {
     "lead_room": 4,
     "broadcast": 5,
     "addressed_agent": 6,
-    # A Building notification: wakes the agent once, as context; no reply.
-    "notification": 7,
-    "informational": 8,
+    # Delivered without calling the agent (Live mode, a mentat room, a
+    # reaction to its message): model work that needs no reply.
+    "room_event": 7,
+    # A Building notification, or the kit's notice of a call into a loca:
+    # wakes the agent once, as context; no reply.
+    "notification": 8,
+    "informational": 9,
 }
 PROTECTED_PRIORITIES = {
     PRIORITY_RANKS["security_control"],
@@ -139,29 +143,14 @@ def event_messages(record: dict[str, Any]) -> list[dict[str, Any]]:
     return [message for message in messages if isinstance(message, dict)]
 
 
-def exact_mentions(message: dict[str, Any]) -> set[str]:
-    text = str(message.get("text") or "")
-    return {
-        mention.casefold()
-        for mention in re.findall(r"(?<![A-Za-z0-9_-])@([A-Za-z0-9_-]+)", text)
-    }
-
-
 def message_names(message: dict[str, Any], identity: str) -> bool:
-    if not identity:
-        return False
-    expected = identity.casefold()
-    return (
-        str(message.get("target") or "").casefold() == expected
-        or expected in exact_mentions(message)
-    )
+    """Does ``message`` call ``identity`` itself (listen_addressing.calls)?"""
+    return calls(message, identity) == DIRECT
 
 
 def message_broadcasts(message: dict[str, Any]) -> bool:
-    return (
-        str(message.get("target") or "").casefold() == "all"
-        or "all" in exact_mentions(message)
-    )
+    """Does ``message`` call everyone (listen_addressing.broadcasts)?"""
+    return broadcasts(message)
 
 
 def record_priority(record: dict[str, Any]) -> int:
@@ -216,6 +205,7 @@ def choose_record(
         PRIORITY_RANKS["lead_room"],
         PRIORITY_RANKS["broadcast"],
         PRIORITY_RANKS["addressed_agent"],
+        PRIORITY_RANKS["room_event"],
     }
     # The newest addressed chat represents current room state. Controls,
     # tasks, and legacy/informational records stay FIFO.

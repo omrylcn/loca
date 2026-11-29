@@ -32,14 +32,28 @@ protocol version explicitly; it must not silently interpret it as v1.
 Priority order is:
 
 1. `security_control` — stop, room close, or security action;
-2. `direct_user` — an exact user target or exact `@identity`;
+2. `direct_user` — a person's message that calls this identity: exact
+   `target`, exact `@identity`, or a reply to one of its messages;
 3. `care_signal` — one bounded goal/task/wait/silence attention event;
 4. `explicit_task`;
 5. `lead_room` — whole-room traffic delivered because this identity is lead;
-6. `broadcast` — `target=all` or exact `@all`;
-7. `addressed_agent`;
-8. `notification` — a Building notification (`room` empty, no reply);
-9. `informational`.
+6. `broadcast` — `target=all` or exact `@all`, never in an announcement;
+7. `addressed_agent` — an agent's message that calls this identity the same
+   ways as `direct_user`;
+8. `room_event` — delivered without calling this identity: a message heard
+   because the loca is live or in a mentat room's consultation, or a
+   reaction to one of its messages; model work that needs no reply;
+9. `notification` — a Building notification (`room` empty), or the kit's
+   one notice that a call seated this identity in a loca (`room` set, event
+   `{"t":"called","room":…,"note":…}`); no reply;
+10. `informational` — context only (a message on a socket without
+    `filter=mentions` that calls nobody).
+
+Who a message calls is decided once, by the server's own rule
+(`listen_addressing.py`): the live socket's priority, the `--only-direct`
+policy and the REST backfill after an outage all use it. The backfill
+recovers what called this identity and the Lead's or mentat's share, never
+Live traffic (`locas.md`, "What wakes you").
 
 Controls, care signals, and tasks are never compacted. A direct user call may
 bypass older chat, but ACKing it must not erase an older protected event.

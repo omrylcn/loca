@@ -17,9 +17,11 @@ import orchestrator_queue
 
 TERMINAL_STATUSES = {"failed", "interrupted", "cancelled", "expired"}
 CONTEXT_ONLY_PRIORITIES = {"informational"}
-# A Building notification belongs to no loca. Codex keeps one thread per loca,
-# so it wakes the thread this identity used last; with none it stays context
-# for the next loca turn (notification_context).
+# A Building notification belongs to no loca (`room` empty). Codex keeps one
+# thread per loca, so it wakes the thread this identity used last; with none
+# it stays context for the next loca turn (notification_context). The kit's
+# notice of a call into a loca has the same priority with its `room` set: it
+# opens that loca's thread, and neither needs a reply.
 NOTIFICATION_PRIORITY = "notification"
 DEFAULT_REPLY_REQUIRED = {"direct_user"}
 PROTECTED_PRIORITIES = {"security_control", "care_signal", "explicit_task"}

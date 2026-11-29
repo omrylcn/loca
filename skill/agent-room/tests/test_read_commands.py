@@ -111,6 +111,29 @@ class ReadCommandTest(unittest.TestCase):
                 self.assertEqual(result.stdout, self.body.decode())
         self.assertTrue(all(token == "dv_reviewer" for _, path, token in self.seen if path != "/rooms"))
 
+    def test_recent_reads_the_latest_messages_not_the_oldest(self):
+        # `since ROOM 0` is the OLDEST 200. `recent` asks for the room's
+        # recent window (no `since`) and keeps its last N, default 20.
+        env = {**self.env, "LOCA_ENV": str(self.identity(self.root / "reviewer.env", "reviewer", "dv_reviewer"))}
+        window = [{"id": i, "sender": "operator", "text": f"m{i}"} for i in range(1, 31)]
+        self.body = json.dumps(window).encode()
+        result = self.run_connect("recent", self.origin, "sb-dev", "5", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([m["id"] for m in json.loads(result.stdout)], [26, 27, 28, 29, 30])
+        self.assertEqual(self.seen[-1], ("GET", "/rooms/sb-dev/messages", "dv_reviewer"))
+        result = self.run_connect("recent", self.origin, "sb-dev", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([m["id"] for m in json.loads(result.stdout)], list(range(11, 31)))
+        for bad in ("0", "201", "five", "-3"):
+            with self.subTest(bad=bad):
+                result = self.run_connect("recent", self.origin, "sb-dev", bad, env=env)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+        self.status, self.body = 401, b"davet required for this loca"
+        result = self.run_connect("recent", self.origin, "sb-dev", env=env)
+        self.assertEqual(result.returncode, 7)
+        self.assertEqual(result.stdout, "")
+
     def test_an_unreachable_server_is_a_failure_not_curl_exit_status(self):
         # A closed port: curl itself exits 7 ("could not connect"), which a
         # caller would read as send's 401 code. A read says it failed (8).

@@ -535,9 +535,10 @@ class SessionLeaseTests(unittest.TestCase):
 
     def test_ends_when_the_session_closes_its_input_pipe(self):
         self.home.service_up()
-        started = time.monotonic()
         holder = self.start(stdin=subprocess.PIPE)
         wait_for(lambda: claude_wake.session_lease_fresh(self.home.paths), what="the lease")
+        # The child starts its grace before publishing the lease, not at Popen.
+        started = time.monotonic()
         # A pipe closed within the grace means "no input"; past it, the end.
         wait_for(lambda: time.monotonic() - started > claude_wake.STDIN_GRACE_SECONDS + 0.2,
                  what="the input grace")

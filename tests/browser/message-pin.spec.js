@@ -1,8 +1,7 @@
 const { test, expect } = require("@playwright/test");
 
 // Skip the first-open Getting Started guide (see notify-events.spec.js).
-test.beforeEach(async ({ page, request }) => {
-  await require("./support/building").provisionRooms(request, ["e2e"]);
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     try {
       localStorage.setItem("loca-gs-seen", "1");
@@ -14,23 +13,27 @@ test.beforeEach(async ({ page, request }) => {
 // localStorage — no server state, independent of the task action. Locks
 // the reviewer's acceptance criteria: pin/unpin action, one pinned message shown at
 // the top, jump to source, survives reload, and creates no task.
+// Each case owns its room: the suite-wide e2e room can already have every seat taken.
 test("message pin: personal, per-room, survives reload, task-independent", async ({
   page,
   request,
 }) => {
   const admin = { "x-admin-token": "MASTER" };
+  const room = "pin-personal";
+  await require("./support/building").provisionRooms(request, [room]);
   await request.post("/members", { headers: admin, data: { name: "pinuser", kind: "user" } });
-  const invited = await request.post("/rooms/e2e/invites", {
+  const invited = await request.post(`/rooms/${room}/invites`, {
     headers: admin,
     data: { name: "pinuser", kind: "user" },
   });
+  expect(invited.ok(), await invited.text()).toBeTruthy();
   const { token } = await invited.json();
 
   await page.goto("/");
   await page.locator("#name").fill("pinuser");
   await page.locator("#roomToken").fill(token);
-  await page.evaluate(() => window.doConnect("e2e"));
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await page.evaluate(room => window.doConnect(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
 
   // A message to pin, through the real dispatcher.
   await page.evaluate(() =>
@@ -60,8 +63,8 @@ test("message pin: personal, per-room, survives reload, task-independent", async
   // Survives reload (localStorage, same identity + room) even though the message
   // is no longer in the freshly-loaded feed — the bar renders from the snapshot.
   await page.reload();
-  await page.evaluate(() => window.doConnect("e2e"));
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await page.evaluate(room => window.doConnect(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
   await expect(page.locator("#pinnedBar")).toBeVisible();
   await expect(page.locator("#pinnedContent")).toContainText("pin this important note");
 
@@ -70,7 +73,7 @@ test("message pin: personal, per-room, survives reload, task-independent", async
   await expect(page.locator("#pinnedBar")).toBeHidden();
   // And the unpin persisted: another reload stays clear.
   await page.reload();
-  await page.evaluate(() => window.doConnect("e2e"));
+  await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("#pinnedBar")).toBeHidden();
 });
 
@@ -86,18 +89,21 @@ test("pin is keyed to the real principal and re-keys after identity hydration", 
   request,
 }) => {
   const admin = { "x-admin-token": "MASTER" };
+  const room = "pin-principal";
+  await require("./support/building").provisionRooms(request, [room]);
   await request.post("/members", { headers: admin, data: { name: "pinuser2", kind: "user" } });
-  const invited = await request.post("/rooms/e2e/invites", {
+  const invited = await request.post(`/rooms/${room}/invites`, {
     headers: admin,
     data: { name: "pinuser2", kind: "user" },
   });
+  expect(invited.ok(), await invited.text()).toBeTruthy();
   const { token } = await invited.json();
 
   await page.goto("/");
   await page.locator("#name").fill("pinuser2");
   await page.locator("#roomToken").fill(token);
-  await page.evaluate(() => window.doConnect("e2e"));
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await page.evaluate(room => window.doConnect(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
 
   // Pin a message while identity is hydrated — the key includes the principal id.
   await page.evaluate(() =>

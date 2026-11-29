@@ -414,7 +414,7 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
                 principal_id: "pr_ayse".into(),
                 ice_servers: Vec::new(),
                 connectivity: "relay",
-                ring_timeout_ms: 30_000,
+                ring_timeout_ms: 45_000,
                 negotiation_timeout_ms: 30_000,
             },
         ),

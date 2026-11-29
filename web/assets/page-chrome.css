@@ -226,9 +226,10 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
 .top .leadselect { height: 36px; max-width: 200px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 500; }
 .top .leadkey { font-size: 13px; }
 .top .iconbtn { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--txt); }
-.top .iconbtn:hover, .top .iconbtn:focus-visible { border-color: var(--muted); color: var(--txt); }
+.top .iconbtn:hover:not(:disabled), .top .iconbtn:focus-visible { border-color: var(--muted); color: var(--txt); }
 .top .iconbtn.on { border-color: var(--txt); background: var(--panel2); color: var(--txt); }
 .top .iconbtn.hidden { display: none; }
+.top .iconbtn:disabled { opacity: .5; cursor: default; }
 .top .admintoggle svg circle { fill: var(--panel); }
 /* The views: underlined words, 22px apart. */
 :root:not([data-layout="classic"]) .top .tabs { gap: 22px; margin-top: 2px; }

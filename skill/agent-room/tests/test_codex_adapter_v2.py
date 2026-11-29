@@ -537,7 +537,7 @@ class CodexAdapterV2Tests(unittest.TestCase):
             rendered = attention_prompt("reviewer", attention, [])
             with self.subTest(name=name):
                 self.assertNotIn("Care owner", rendered)
-                self.assertIn("Loca Wiki is the only room knowledge surface", rendered)
+                self.assertIn("the Wiki is the maintained, source-linked summary", rendered)
                 self.assertIn("ping", rendered)
                 self.assertNotIn('"owner"', rendered)
                 self.assertEqual(event["memory"], memory)
@@ -1052,7 +1052,7 @@ class CodexAdapterV2Tests(unittest.TestCase):
             "reply_required": 1, "attempts": 0,
         }
         plain = attention_prompt("reviewer", {**base, "event_json": json.dumps(event)}, [])
-        self.assertNotIn("Vault", plain)
+        self.assertNotIn("Loca context (Vault", plain)
         event["vault_context"] = vault_notice("sb-dev", 4, "opal", 1_763_100_000_000)
         prompt = attention_prompt("reviewer", {**base, "event_json": json.dumps(event)}, [])
         self.assertIn("Loca context (Vault, revision 4)", prompt)

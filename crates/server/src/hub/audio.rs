@@ -624,6 +624,17 @@ mod tests {
             let ring = rx_a.try_recv().unwrap();
             let id = ring.call_id().unwrap().to_string();
             let _ = rx_b.try_recv().unwrap();
+            if !accepted {
+                // A call rings for 45 seconds before it ends unanswered.
+                let left = hub.audio.lock_or_recover().calls[&id]
+                    .deadline
+                    .unwrap()
+                    .saturating_duration_since(Instant::now());
+                assert!(
+                    left > Duration::from_secs(44) && left <= Duration::from_secs(45),
+                    "{left:?}"
+                );
+            }
             if accepted {
                 hub.audio_frame(
                     b,

@@ -70,6 +70,7 @@ async function mockMedia(page, { unsupported = false } = {}) {
     Object.defineProperty(window, "RTCPeerConnection", { configurable: true, value: unsupported ? undefined : Peer });
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: options => {
       audioMock.requests.push(options);
+      (window.requestOrder ||= []).push("microphone");
       if (audioMock.mode === "denied") return Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
       if (audioMock.mode === "defer") return new Promise(resolve => audioMock.pending.push(() => resolve(new Stream())));
       return Promise.resolve(new Stream());
@@ -94,7 +95,73 @@ async function mockSignaling(page, who) {
 function ringing(p, incoming = false, id = "call-test") {
   return { t: "ringing", call_id: id, room: p.room, caller: { principal_id: p.caller.id, name: p.caller.name }, callee: { principal_id: p.callee.id, name: p.callee.name }, incoming };
 }
+// A browser's Notification as far as Loca uses it, with the permission the
+// test gives; window.__away reports the tab hidden and unfocused.
+async function mockNotifications(page, permission) {
+  await page.addInitScript(permission => {
+    window.notices = { shown: [], requests: 0 };
+    class FakeNotification {
+      constructor(title, options = {}) { this.title = title; this.options = options; this.closed = false; notices.shown.push(this); }
+      close() { this.closed = true; }
+      static requestPermission() {
+        notices.requests += 1;
+        (window.requestOrder ||= []).push("notification");
+        return Promise.resolve(FakeNotification.permission);
+      }
+    }
+    FakeNotification.permission = permission;
+    Object.defineProperty(window, "Notification", { configurable: true, value: FakeNotification });
+    window.__away = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__away });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (window.__away ? "hidden" : "visible") });
+    document.hasFocus = () => !window.__away;
+  }, permission);
+}
+const notices = page => page.evaluate(() => ({
+  requests: notices.requests,
+  shown: notices.shown.map(n => ({ title: n.title, body: n.options.body, tag: n.options.tag, requireInteraction: n.options.requireInteraction, closed: n.closed })),
+}));
 const stateOfMedia = page => page.evaluate(() => ({ requests: audioMock.requests.length, live: audioMock.tracks.filter(t => t.readyState === "live").length, pcs: audioMock.pcs.length }));
+
+test("return to the current call from its header without opening a second microphone or sending another invite", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.some(f => f.t === "invite")).toBe(true);
+  signal.send(ringing(p));
+  await page.locator("#audioCallMinimize").click();
+  await expect(page.locator("#audioCallPanel")).toHaveClass(/minimized/);
+  await expect(page.locator("#audioCallBtn")).toBeEnabled();
+  await expect(page.locator("#audioCallBtn")).toHaveAccessibleName("Return to call");
+  await expect(page.locator("#audioCallBtn svg")).toHaveCount(1);
+  await page.locator("#audioCallBtn").click();
+  await expect(page.locator("#audioCallPanel")).not.toHaveClass(/minimized/);
+  expect((await stateOfMedia(page)).requests).toBe(1);
+  expect(signal.frames.filter(f => f.t === "invite")).toHaveLength(1);
+  await page.locator("#audioCallEnd").click();
+});
+
+test("mobile incoming call keeps its primary actions visible and call information expandable", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  signal.send(ringing(p, true));
+  await expect(page.locator("#audioCallAccept")).toBeInViewport();
+  await expect(page.locator("#audioCallReject")).toBeInViewport();
+  for (const id of ["audioCallAccept", "audioCallReject"]) {
+    expect((await page.locator(`#${id}`).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.locator("#audioCallConnectivity")).toBeHidden();
+  await page.getByText("Call information", { exact: true }).click();
+  await expect(page.locator("#audioCallConnectivity")).toBeVisible();
+  expect((await stateOfMedia(page)).requests).toBe(0);
+  await page.screenshot({ path: test.info().outputPath("incoming-mobile.png") });
+  await page.locator("#audioCallReject").click();
+});
 
 // Native media is stubbed in these cases; the last test exercises real WebRTC
 // over fake audio devices, separately from hardware and Internet/NAT testing.
@@ -216,7 +283,11 @@ test("a noisy room is asked every two hours and only the button answers; a brows
   // No level is reported at all: silence cannot be told from speech.
   await page.evaluate(() => { audioMock.levels = [null, null]; audioMock.pcs[0].connected(); });
   await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
-  await page.clock.runFor(119 * 60 * 1000);
+  // This test checks the two-hour boundary, not every five-second poll in
+  // the preceding idle period. Jump over that period, then exercise every
+  // callback around the boundary below. Replaying all 1,428 polls can use
+  // the entire 30-second test budget on a loaded runner.
+  await page.clock.fastForward(119 * 60 * 1000);
   await expect(page.locator("#audioCallStill")).toBeHidden();
   await page.evaluate(() => { audioMock.levels = [0.4, 0.4]; });
   await page.clock.runFor(70 * 1000);
@@ -297,6 +368,121 @@ test("call owns media and yields its side panel to a profile", async ({ page, re
   expect(await page.evaluate(() => audioMock.recognition)).toBe(0);
   await page.locator("#voiceClose").click();
   await page.locator("#audioCallEnd").click();
+});
+
+test("the call button is a phone icon named Audio call", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  const phone = page.getByRole("button", { name: "Audio call", exact: true });
+  await expect(phone).toBeVisible();
+  await expect(phone).toBeEnabled();
+  await expect(page.locator("#audioCallBtn svg")).toHaveCount(1);
+  await expect(page.locator("#audioCallBtn")).toHaveText("");
+});
+
+test("a call ringing in a background tab is announced by one system notification, gone when the ringing ends", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await mockNotifications(page, "granted");
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  await page.evaluate(() => { window.__away = true; });
+  signal.send(ringing(p, true, "call-one"));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+  // Exactly one, naming the caller and nothing else, whatever redraws follow.
+  await page.locator("#audioCallMinimize").click();
+  expect((await notices(page)).shown).toEqual([{ title: `@${p.caller.name} is calling`, body: "Loca audio call", tag: "loca-call-call-one", requireInteraction: true, closed: false }]);
+  // Declined: it goes.
+  await page.locator("#audioCallReject").click();
+  expect((await notices(page)).shown.map(n => n.closed)).toEqual([true]);
+  // The next call rings; the caller cancels it: that one goes too.
+  signal.send(ringing(p, true, "call-two"));
+  await expect.poll(async () => (await notices(page)).shown.length).toBe(2);
+  signal.send({ t: "ended", call_id: "call-two", reason: "cancelled" });
+  await expect.poll(async () => (await notices(page)).shown.map(n => n.closed)).toEqual([true, true]);
+  // Clicking one brings the tab forward and closes it.
+  signal.send(ringing(p, true, "call-three"));
+  await expect.poll(async () => (await notices(page)).shown.length).toBe(3);
+  expect(await page.evaluate(() => { notices.shown[2].onclick(); return notices.shown[2].closed; })).toBe(true);
+  expect((await notices(page)).requests).toBe(0);
+  expect((await stateOfMedia(page)).requests).toBe(0);
+});
+
+test("no notification in a tab in view, and the permission is asked for only at a call gesture", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await mockNotifications(page, "default");
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  // Not allowed yet: a ring in the background shows nothing and asks nothing.
+  await page.evaluate(() => { window.__away = true; });
+  signal.send(ringing(p, true, "call-one"));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+  expect(await notices(page)).toEqual({ requests: 0, shown: [] });
+  // Accept is a gesture: the permission is asked for then.
+  await page.evaluate(() => { window.__away = false; });
+  await page.locator("#audioCallAccept").click();
+  await expect.poll(async () => (await notices(page)).requests).toBe(1);
+  await expect.poll(() => signal.frames.some(f => f.t === "accept")).toBe(true);
+  // The microphone is asked for first: its prompt must not wait behind this one.
+  expect(await page.evaluate(() => window.requestOrder)).toEqual(["microphone", "notification"]);
+  signal.send({ t: "ended", call_id: "call-one", reason: "ended" });
+  // Allowed now, but the tab is in view and focused: the panel is enough.
+  await page.evaluate(() => { Notification.permission = "granted"; });
+  signal.send(ringing(p, true, "call-two"));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+  expect((await notices(page)).shown).toEqual([]);
+  await page.locator("#audioCallReject").click();
+});
+
+test("starting a call asks for the notification permission when it was never given", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await mockNotifications(page, "default");
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await page.waitForTimeout(500);
+  expect((await notices(page)).requests).toBe(0);
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.some(f => f.t === "invite")).toBe(true);
+  expect(await notices(page)).toEqual({ requests: 1, shown: [] });
+  expect(await page.evaluate(() => window.requestOrder)).toEqual(["microphone", "notification"]);
+});
+
+test("the notification follows the tab: it comes when a ringing tab is left and goes when the person is back", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await mockNotifications(page, "granted");
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  const leave = () => page.evaluate(() => { window.__away = true; document.dispatchEvent(new Event("visibilitychange")); });
+  const come = () => page.evaluate(() => { window.__away = false; document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });
+  const closedFlags = async () => (await notices(page)).shown.map(n => n.closed);
+  // Rings in view: the panel is enough; the tab is left while it rings.
+  signal.send(ringing(p, true, "call-one"));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+  expect((await notices(page)).shown).toEqual([]);
+  await leave();
+  expect(await closedFlags()).toEqual([false]);
+  // Back at the tab: it goes, and redraws do not bring it back.
+  await come();
+  expect(await closedFlags()).toEqual([true]);
+  await page.locator("#audioCallMinimize").click();
+  await page.locator("#audioCallMinimize").click();
+  expect(await closedFlags()).toEqual([true]);
+  // Left again while it still rings: announced again.
+  await leave();
+  expect(await closedFlags()).toEqual([true, false]);
+  // Answered on another device: it goes.
+  signal.send({ t: "ended", call_id: "call-one", reason: "answered_elsewhere" });
+  await expect.poll(closedFlags).toEqual([true, true]);
+  // Ringing in the background, then the person signs out: it goes.
+  signal.send(ringing(p, true, "call-two"));
+  await expect.poll(async () => (await notices(page)).shown.length).toBe(3);
+  await page.evaluate(() => signOutHere());
+  await expect.poll(closedFlags).toEqual([true, true, true]);
 });
 
 test("unsupported incoming audio remains rejectable without requesting a microphone", async ({ page, request }) => {

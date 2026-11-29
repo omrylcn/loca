@@ -60,8 +60,11 @@ panel opens; a strip above the message box shows what is being heard, each
 settled phrase lands in the draft as you speak, and the last one when you
 release. Holding uses the language
 and the @mentions you last chose, and stops anything being read aloud. It
-never sends: review the draft and press Send. A short press still opens
-the panel.
+never sends: review the draft and press Send. After your first start, a
+short press starts listening directly; press again to finish your last
+words. **Voice typing settings** beside the microphone opens language and
+@mentions without starting the microphone. Escape cancels listening in
+either mode. The first start on this device still shows the service notice.
 
  Voice typing needs HTTPS (or
 localhost) and a browser with SpeechRecognition support; some browsers and
@@ -108,7 +111,7 @@ messages as text. These controls do not start a voice call.
 
 ### Audio calls in a Birebir
 
-A Birebir between two active human members has an **Audio call** button.
+A Birebir between two active human members has a phone button, **Audio call**.
 Starting asks for your microphone; the other person sees an incoming call
 wherever they are browsing in this Building. They choose **Accept audio call**
 or **Decline**. Accepting asks for their microphone too. Agents and a Master
@@ -118,6 +121,11 @@ The call panel shows ringing, connecting and connected states, with **Mute
 microphone** and **End call**. It stays visible when you open another loca;
 **Minimize call panel** keeps the controls in a strip above the chat. Opening
 a profile or thread also minimizes it so the side panels do not overlap.
+In the call's Birebir the phone button in the header becomes **Return to
+call**: it opens the same panel without starting another call or asking for
+the microphone again.
+**Call information** expands connection and privacy details; the main
+accept, mute and end controls stay immediately available on small screens.
 Signing out, changing identity/server or leaving the page ends the call and
 releases the microphone. A dropped connection does not restart a call.
 
@@ -131,8 +139,10 @@ While a call rings, both sides hear it: the person called a ring, the
 caller a quieter ringback, at the volume of your Sounds settings (silent if
 you turned Loca's sounds off, and in a tab you have not clicked or typed in
 since it loaded: browsers allow no sound before that). The tab's title
-names the caller until the ringing ends. An unanswered call ends after 30
-seconds. If you both call each other at the same moment, one call goes
+names the caller until the ringing ends, and if you allowed browser
+notifications for Loca (it asks the first time you start or accept a call),
+a system notification announces the call while Loca is in the background. A
+call that is not answered within 45 seconds ends. If you both call each other at the same moment, one call goes
 through and the other person sees it arrive.
 
 Once a call is accepted the two browsers connect to each other, so each

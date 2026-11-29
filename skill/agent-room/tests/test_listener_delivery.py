@@ -581,7 +581,8 @@ class ListenerDeliveryTests(unittest.TestCase):
         self.assertEqual(task["priority"], "explicit_task")
         self.assertEqual(lead_room["priority"], "lead_room")
         self.assertEqual(care["priority"], "care_signal")
-        self.assertEqual(reaction["priority"], "direct_user")
+        # A reaction is worth knowing and never a question (room_event).
+        self.assertEqual(reaction["priority"], "room_event")
         self.assertEqual(
             reaction["delivery_id"], "sb-dev:reaction:9:operator:✦:123"
         )

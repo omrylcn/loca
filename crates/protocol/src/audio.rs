@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
-pub const RING_TIMEOUT_MS: u64 = 30_000;
+/// How long a call rings before it ends unanswered: long enough to reach a
+/// phone in another room or a tab in the background.
+pub const RING_TIMEOUT_MS: u64 = 45_000;
 pub const NEGOTIATION_TIMEOUT_MS: u64 = 30_000;
 
 /// One entry of the browser's `RTCConfiguration.iceServers`. A relay's entry
