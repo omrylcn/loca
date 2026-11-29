@@ -1762,6 +1762,8 @@ mod lead_tasks;
 mod leave_building;
 #[path = "ws/lessons.rs"]
 mod lessons;
+#[path = "ws/live_settings.rs"]
+mod live_settings;
 #[path = "ws/lobby_delivery.rs"]
 mod lobby_delivery;
 #[path = "ws/lobby_room.rs"]

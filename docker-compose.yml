@@ -29,6 +29,7 @@ services:
       RATE_LIMIT: "10"
       RATE_WINDOW_SECS: "30"
       LIVE_TIMEOUT_SECS: "120"
+      LIVE_PEOPLE_IDLE_SECS: "600"
       ADMIN_CONSOLE_PORT: "3004"
       ADMIN_CONSOLE_BIND_ADDR: "0.0.0.0"
       # Audio calls: the STUN/TURN services two browsers use to reach each

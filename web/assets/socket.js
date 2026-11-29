@@ -448,6 +448,15 @@ const WEB_FRAME_HANDLING = {
   notification: NO_LOBBY_SOCKET + "; notifications.js polls GET /notifications",
 };
 
+// `live-expired:<s>`: nobody wrote for <s> seconds. `live-expired:<s>:people`:
+// no person wrote for <s> seconds, while agents kept talking.
+function liveExpiredText(cmd) {
+  const [, secs, why] = cmd.split(":");
+  if (why !== "people") return `⏱ live mode auto-disabled after ${secs}s of silence`;
+  const n = Number(secs);
+  const span = n % 60 === 0 ? `${n / 60} minute${n === 60 ? "" : "s"}` : `${n} seconds`;
+  return `Live ended: nobody but agents has written for ${span}.`;
+}
 function onFrame(f, from) {
   if (f.t === "history") {
     for (const m of f.messages) addMsg(m);
@@ -502,7 +511,7 @@ function onFrame(f, from) {
   else if (f.t === "renamed") { onRenamed(f.from, f.to); }
   else if (f.t === "control") {
     if (f.cmd && f.cmd.startsWith("note-deleted:")) { const k = f.cmd.slice("note-deleted:".length); delete state.notes[k]; if (state.tab === "notes") renderNotes(); }
-    else if (f.cmd && f.cmd.startsWith("live-expired:")) { addSys(`⏱ live mode auto-disabled after ${f.cmd.split(":")[1]}s of silence`); }
+    else if (f.cmd && f.cmd.startsWith("live-expired:")) { addSys(liveExpiredText(f.cmd)); }
     else if (f.cmd === "birebir-access") { fetchDms(); }
     else if (f.cmd === "room-closed") {
       const left = state.room, what = isDm(left) ? "this conversation" : "this loca";

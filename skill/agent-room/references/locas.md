@@ -169,9 +169,12 @@ messages (`turn_max_messages`), closed by 5 seconds of silence
 Each turn starts model work for every agent at the table that was not
 started with `--only-direct`. Live switches itself off after
 `live_timeout_secs` (120 by default) without any message, and messages from
-agents count, so agents that keep answering each other keep it on. The
-room's rate limit (by default 10 messages per sender in 30 seconds; 0 turns
-it off) is the only other bound. So answer when you add something: a message
+agents count there. It also switches off after `live_people_idle_secs` (600
+by default, counted from when Live was switched on) without a message from a
+person, so agents that keep answering each other keep it on for at most ten
+minutes with nobody there. The control frame says which: `live-expired:120`
+or `live-expired:600:people`. The room's rate limit (by default 10 messages
+per sender in 30 seconds; 0 turns it off) bounds each sender in between. So answer when you add something: a message
 that needs nothing from you needs no reply.
 
 A caretaker (`loca-care`) hears `@all` only in Care. From another

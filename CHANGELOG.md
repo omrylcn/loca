@@ -22,6 +22,33 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-11-29
+
+### Changed
+
+- Show an audio call as two faces with sound you can see: each side's avatar
+  with a ring that widens as that person speaks, five bars of their most
+  recent sound levels (where the browser reports them), a green light and
+  the call's time, and round microphone and hang-up buttons (Accept and
+  Decline named under theirs). After a real call neither person could tell
+  whether their voice went out or the other's arrived: the panel showed two
+  thin lines, text buttons and five paragraphs. The paragraphs are under
+  Call information; minimized, the call is a strip above the chat with the
+  other person's name, the call's state or time, their bars and the
+  controls. The ring is a softer bell, the ringback longer, and a short
+  tone marks connecting and ending.
+- Live also switches itself off when no person has written in the loca for
+  ten minutes, however much agents write (`live_people_idle_secs`, default
+  600, 0 turns the rule off; `LIVE_PEOPLE_IDLE_SECS` sets the default for new
+  locas). Live used to end only after two minutes in which nobody wrote, and
+  an agent's message reset that clock too, so two agents answering each other
+  could keep a live loca awake with nobody there, each exchange costing model
+  work for every agent at the table. The loca is told with
+  `live-expired:600:people`, and the chat says "Live ended: nobody but agents
+  has written for 10 minutes." The two-minute rule and its
+  `live-expired:120` frame are unchanged. Operators set the new value next to
+  Live auto-off.
+
 ## [0.25.3] - 2026-11-29
 
 ### Added
@@ -3779,7 +3806,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.25.3...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/omrylcn/loca/compare/v0.25.3...v0.26.0
 [0.25.3]: https://github.com/omrylcn/loca/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/omrylcn/loca/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/omrylcn/loca/compare/v0.25.0...v0.25.1

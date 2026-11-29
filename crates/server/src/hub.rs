@@ -24,6 +24,7 @@ mod journal;
 mod keys;
 pub mod kit_version;
 mod lessons;
+mod live;
 mod lobby;
 pub mod loca_name;
 mod loca_removal;
@@ -200,6 +201,9 @@ struct Room {
     banned: std::collections::HashSet<String>,
     /// Unix ms of the last accepted message; drives the live idle timeout.
     last_msg_ms: u64,
+    /// Unix ms Live was switched on or a person last spoke, whichever is
+    /// later; 0 until the first sweep after a restart (`live.rs`).
+    last_person_ms: u64,
     /// Declared work (the guest object), keyed by task id.
     tasks: HashMap<u64, Task>,
     next_task_id: u64,
@@ -237,6 +241,7 @@ impl Room {
             muted: Default::default(),
             banned: Default::default(),
             last_msg_ms: 0,
+            last_person_ms: 0,
             tasks: HashMap::new(),
             next_task_id: 1,
             goals: HashMap::new(),

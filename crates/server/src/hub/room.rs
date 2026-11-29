@@ -331,6 +331,7 @@ impl Hub {
         live: Option<bool>,
         archived: Option<bool>,
         live_timeout: Option<u32>,
+        live_people_idle: Option<u32>,
         operators: Option<Vec<String>>,
         turn_max_messages: Option<u32>,
         turn_idle_ms: Option<u32>,
@@ -368,6 +369,9 @@ impl Hub {
         }
         if let Some(t) = live_timeout {
             s.live_timeout_secs = t;
+        }
+        if let Some(t) = live_people_idle {
+            s.live_people_idle_secs = t;
         }
         if let Some(ops) = operators {
             s.operators = ops;
@@ -413,7 +417,9 @@ impl Hub {
             r.care_marks.clear();
         }
         if live == Some(true) {
-            r.last_msg_ms = (self.now_ms)();
+            let now = (self.now_ms)();
+            r.last_msg_ms = now;
+            r.last_person_ms = now;
         }
         r.settings = s.clone();
         let s = self.shown_settings(s);

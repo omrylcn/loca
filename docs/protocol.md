@@ -501,6 +501,24 @@ several as `turn`. An `announce` flushes the queue at once. A `stop` control
 discards it: those messages stay in history but are not delivered live.
 Defaults come from the loca settings (4 messages, 5 s quiet, 15 s hard).
 
+**Live** (`RoomSettings.live`). While it is on, every message reaches every
+connection, `filter=mentions` included. `PUT /rooms/:id/settings {"live"}`
+switches it (the loca's Operator, the Master or a Smaster; turning it on is
+refused while the Live extension is off). It switches itself off, and the
+server then sends `settings` and one `control`:
+
+- `live-expired:<s>` after `live_timeout_secs` (default 120) in which nobody
+  wrote;
+- `live-expired:<s>:people` after `live_people_idle_secs` (default 600) in
+  which no person wrote, counted from when Live was switched on. Only a
+  message with `sender_type` `user` and kind `say` or `announce` counts;
+  agents' messages and the lines the server writes do not. After a restart
+  this count starts again.
+
+0 turns either rule off. Both values are set like the other settings, by the
+same people. A client that reads only the number after `live-expired:` still
+gets the seconds.
+
 **What "not lost" means.** Live frames are a best-effort copy of durable
 state. The server writes before it broadcasts; if a socket falls behind the
 broadcast bus, the server closes it rather than skip frames. A client that

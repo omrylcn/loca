@@ -95,7 +95,8 @@ class RefusedDoorTests(unittest.TestCase):
                 {"t": "control", "cmd": "loca full (7 seats). ask the master for a seat, or watch with ?watch=1"}
             )
         )
-        for cmd in ("stop", "room-closed", "", None):
+        # Live's end, for either reason, is housekeeping like any other.
+        for cmd in ("stop", "room-closed", "live-expired:120", "live-expired:600:people", "", None):
             self.assertFalse(is_loca_full({"t": "control", "cmd": cmd}), cmd)
         self.assertFalse(is_loca_full(None))
 

@@ -132,6 +132,7 @@ function renderSettings() {
     if (document.activeElement !== $("rlLimit")) $("rlLimit").value = s.rate_limit ?? 10;
     if (document.activeElement !== $("rlWindow")) $("rlWindow").value = s.rate_window_secs ?? 30;
     if (document.activeElement !== $("liveTimeout")) $("liveTimeout").value = s.live_timeout_secs ?? 120;
+    if (document.activeElement !== $("livePeopleIdle")) $("livePeopleIdle").value = s.live_people_idle_secs ?? 600;
     if (document.activeElement !== $("opsList")) $("opsList").value = (s.operators || []).join(", ");
     if (document.activeElement !== $("turnMax")) $("turnMax").value = s.turn_max_messages ?? 4;
     if (document.activeElement !== $("turnIdle")) $("turnIdle").value = s.turn_idle_ms ?? 5000;
@@ -337,6 +338,8 @@ async function applySettings() {
   if (!Number.isNaN(w)) body.rate_window_secs = w;
   const lt = parseInt($("liveTimeout").value, 10);
   if (!Number.isNaN(lt)) body.live_timeout_secs = lt;
+  const lp = parseInt($("livePeopleIdle").value, 10);
+  if (!Number.isNaN(lp)) body.live_people_idle_secs = lp;
   const tm = parseInt($("turnMax").value, 10);
   const ti = parseInt($("turnIdle").value, 10);
   const th = parseInt($("turnHard").value, 10);
