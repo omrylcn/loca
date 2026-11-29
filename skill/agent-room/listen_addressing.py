@@ -1,5 +1,12 @@
-"""Who a message calls: exact @names and targets, broadcasts, the Lobby's
-narrower rule, and the delivery priority of an event.
+"""Who a message is for, decided once, the way the server decides it.
+
+The server gives a message to an agent's `filter=mentions` socket when it
+calls the agent (crates/server/src/ws.rs `msg_addresses`), when the loca is
+live, when the agent is its Lead, or when the agent is in a mentat room's
+consultation (`mentat_hears`). Every place in the kit that asks "is this for
+me" asks it here: the delivery priority, the `--only-direct` policy, the
+Lobby rule, and the REST backfill that recovers what an outage missed. Two
+answers to that question are how replies and Live traffic used to get lost.
 """
 
 import re
@@ -11,9 +18,19 @@ from credentials import LOBBY_ROOM
 # punctuation. So `@ops.bot` names `ops.bot` and `@ayse.` names `ayse`.
 _MENTION = re.compile(r"(?<![\w.])@([\w.-]+)")
 
+# What calling somebody means (`calls`): their own name, or everyone.
+DIRECT = "direct"
+EVERYONE = "all"
+
+# Why a REST recovery keeps a message that does not call the agent (`hears`).
+LEAD = "lead"
+MENTAT = "mentat"
+
 
 def mentions(text):
-    """The names ``text`` calls with @name, lowercased, in the order written."""
+    """The names ``text`` calls with @name, lowercased the way
+    ``mentioned_names`` lowercases them (``str.lower``, not ``casefold``),
+    in the order written."""
     names = []
     for match in _MENTION.finditer(str(text or "")):
         name = match.group(1).rstrip(".-")
@@ -22,60 +39,127 @@ def mentions(text):
     return names
 
 
-def directly_names(message, name):
-    """Return true only for an exact target or exact @name token."""
-    expected = name.casefold()
-    target = str(message.get("target") or "").casefold()
-    if target == expected:
-        return True
-    # Agents often address the room (`target=all`) while explicitly naming
-    # one or more people in the text.  The exact @name is still a direct call;
-    # treating target=all as authoritative made those calls disappear for
-    # --only-direct listeners.  Bare @all remains filtered because it does not
-    # contain this identity's exact name.
-    return any(mention.casefold() == expected for mention in mentions(message.get("text")))
-
-
 def exact_mentions(message):
-    return {mention.casefold() for mention in mentions(message.get("text"))}
+    return set(mentions(message.get("text")))
 
 
-def broadcasts(message):
-    return (
-        str(message.get("target") or "").casefold() == "all"
-        or "all" in exact_mentions(message)
-    )
+def calls(message, name, all_in_text=True, accepts_all=True):
+    """How ``message`` calls ``name``, by the server's ``msg_addresses``.
+
+    ``DIRECT``: its ``target`` is the name, it replies to one of the name's
+    messages (``reply_to_sender``, which the server fills in), or its text
+    holds the exact ``@name``. As on the server, ``target`` and
+    ``reply_to_sender`` are compared exactly and ``@name`` after lowercasing
+    both sides; ``target`` calls everyone only as ``all``. A reply has the
+    same standing as a message that names its author. ``EVERYONE``: ``target`` ``all`` or ``@all`` in
+    the text, except in an announcement, which calls nobody. ``None``: it
+    calls nobody by that name.
+
+    ``all_in_text`` is false in the Lobby room, where only ``target: all``
+    (kept on a rank's message) is a call to everyone. ``accepts_all`` is
+    false where ``@all`` is not a call for this identity (the server's rule
+    for a caretaker outside its home loca).
+    """
+    name = str(name or "")
+    if not name:
+        return None
+    if message.get("target") == name or message.get("reply_to_sender") == name:
+        return DIRECT
+    if name.lower() in exact_mentions(message):
+        return DIRECT
+    if accepts_all and broadcasts(message, all_in_text):
+        return EVERYONE
+    return None
 
 
-def delivery_priority(event, identity, is_lead=False):
-    """Classify one delivery according to Adapter Protocol v1."""
-    if event.get("t") == "control":
+def broadcasts(message, all_in_text=True):
+    """Does ``message`` call everyone: ``target: all``, or ``@all`` in the
+    text where that counts (not in the Lobby), and never in an announcement?"""
+    if message.get("kind") == "announce":
+        return False
+    if message.get("target") == "all":
+        return True
+    return all_in_text and "all" in exact_mentions(message)
+
+
+def hears(message, name, room=None, lead=False, mentat=False):
+    """What the REST recovery after an outage keeps for ``name``: why the
+    server would have given ``message`` to its mentions socket, or None.
+
+    The server rule (ws.rs): a call (``calls``), the Lead, and
+    ``mentat_hears`` (the mentat hears its room; the server's own ``loca``
+    lines are not part of that). ``lead`` and ``mentat`` are the loca's state
+    as the listener read it on reconnecting. The Lobby room has none of them.
+    Live mode is left out on purpose: it is being at the table while it is
+    on, and an agent that was away was not there; what Live carried is read
+    with ``connect.sh recent`` or ``since``. An asker inside a consultation
+    also hears it on the server; the kit cannot see who was inside, so only
+    the live socket carries that to an asker.
+
+    Known difference: the server passes ``accepts_all=false`` for a caretaker
+    outside its home loca (``ws_session``). The listener does not know that
+    loca (/health ``loca_agent_room``) without a call it does not make, so
+    here an ``@all`` there still calls a caretaker: its recovery keeps it,
+    and so does ``--only-direct`` when Live or the Lead brought it.
+    """
+    in_lobby = room == LOBBY_ROOM
+    reason = calls(message, name, all_in_text=not in_lobby)
+    if reason or in_lobby:
+        return reason
+    if lead:
+        return LEAD
+    if mentat and message.get("sender") != "loca":
+        return MENTAT
+    return None
+
+
+def directly_names(message, name):
+    """Does ``message`` call ``name`` itself: its target, its @name, or a
+    reply to it. Bare ``@all`` does not contain this identity's name."""
+    return calls(message, name) == DIRECT
+
+
+def delivery_priority(event, identity, is_lead=False, room=None, server_filtered=True):
+    """Classify one delivery according to Adapter Protocol v1.
+
+    ``server_filtered``: the socket uses ``filter=mentions``, so a message
+    that calls nobody here was sent because the loca is live or because of
+    a mentat room's consultation. That is ``room_event``: it reaches the
+    model as work that needs no reply. Without the filter the server sends
+    everything and such a message stays ``informational``.
+    """
+    kind = event.get("t")
+    if kind == "control":
         return "security_control"
-    if event.get("t") == "care":
+    if kind == "care":
         return "care_signal"
-    if event.get("t") == "task":
+    if kind == "task":
         return "explicit_task"
-    if event.get("t") == "reaction":
-        return "direct_user"
-    messages = event.get("messages") if event.get("t") == "turn" else [event]
+    if kind == "reaction":
+        # Somebody reacted to this agent's message: worth knowing, never a
+        # question that needs an answer.
+        return "room_event"
+    if kind == "called":
+        # The kit's own notice of a call into a loca, carried like a Building
+        # notification: it wakes the model once and needs no reply.
+        return "notification"
+    messages = event.get("messages") if kind == "turn" else [event]
     messages = [message for message in messages if isinstance(message, dict)]
-    user_messages = [
-        message for message in messages if message.get("sender_type") == "user"
-    ]
-    if any(directly_names(message, identity) for message in user_messages):
+    all_in_text = room != LOBBY_ROOM
+    reasons = [(message, calls(message, identity, all_in_text)) for message in messages]
+    if any(reason == DIRECT and message.get("sender_type") == "user"
+           for message, reason in reasons):
         return "direct_user"
-    if any(broadcasts(message) for message in messages):
+    if any(reason == EVERYONE for _, reason in reasons):
         return "broadcast"
-    if any(
-        message.get("sender_type") == "agent"
-        and directly_names(message, identity)
-        for message in messages
-    ):
+    if any(reason == DIRECT for _, reason in reasons):
         return "addressed_agent"
     if is_lead:
-        # Only unaddressed traffic is context-only. A lead remains reachable
-        # by other agents; the widened room stream must not swallow summons.
+        # A lead remains reachable by other agents above; the rest of the
+        # room is the overview that is the lead's job.
         return "lead_room"
+    if messages and server_filtered:
+        return "room_event"
     return "informational"
 
 
@@ -89,35 +173,40 @@ def lobby_addresses(m, name):
     no call there: one member's greeting must not wake every agent of the
     Building. An announcement calls nobody.
     """
-    if directly_names(m, name):
-        return True
-    if str(m.get("reply_to_sender") or "") == name:
-        return True
-    return (
-        str(m.get("target") or "").casefold() == "all"
-        and m.get("kind") != "announce"
-    )
+    return calls(m, name, all_in_text=False) is not None
 
 
 def addresses(m, name, room=None):
-    """Client-side mirror of the server's msg_addresses (for REST backfill,
-    which is unfiltered): target == name/all, or word-boundary @name/@all."""
-    if room == LOBBY_ROOM:
-        return lobby_addresses(m, name)
-    if m.get("target") in (name, "all"):
-        return True
-    return any(mention in (name.lower(), "all") for mention in mentions(m.get("text")))
+    """Does ``m`` call ``name`` by the server's rule (``calls``), with the
+    Lobby's narrower ``@all``?"""
+    return calls(m, name, all_in_text=room != LOBBY_ROOM) is not None
 
 
-def should_deliver_message(message, skip_own, only_direct, current_lead):
-    """Apply local runtime policy without hiding the room from its lead."""
+def in_mentat_room(room_state):
+    """Has this identity a role in a mentat room (its mentat, or one who
+    asks there)? ``role_context.room_state`` adds those keys only there."""
+    return isinstance(room_state, dict) and "mentat" in room_state
+
+
+def should_deliver_message(message, skip_own, only_direct, current_lead,
+                           room_state=None, room=None):
+    """Apply local runtime policy to a message the server delivered.
+
+    ``--only-direct NAME`` drops only what a loca's Live mode adds: a
+    message is kept when it calls NAME (``calls``: its target or @NAME, a
+    reply to it, an ``@all`` call), while NAME is the Lead, and in a mentat
+    room where NAME is the mentat or asks (that role hears the consultation).
+    The asker cannot be told apart from one inside the consultation, and need
+    not be: a mentat room never takes Live (the server's
+    ``MENTAT_NO_EXTENSIONS``), so nothing kept there is Live traffic.
+    """
     if skip_own and message.get("sender") == skip_own:
         return False
     if (
         only_direct
         and not current_lead
-        and not directly_names(message, only_direct)
-        and not broadcasts(message)
+        and calls(message, only_direct, all_in_text=room != LOBBY_ROOM) is None
+        and not in_mentat_room(room_state)
     ):
         return False
     return True

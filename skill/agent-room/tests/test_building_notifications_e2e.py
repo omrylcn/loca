@@ -68,8 +68,13 @@ class BuildingNotificationEndToEndTests(unittest.TestCase):
                             (base, "notify-agent:" + hashlib.sha256(member["token"].encode()).hexdigest())).fetchone()
                     return row is not None and row[0] == message_id
 
-                lines = lambda: [json.loads(line) for line in stdout.read_text().splitlines()]
-                records = lambda: [json.loads(line) for line in inbox.read_text().splitlines()] if inbox.exists() else []
+                all_lines = lambda: [json.loads(line) for line in stdout.read_text().splitlines()]
+                all_records = lambda: [json.loads(line) for line in inbox.read_text().splitlines()] if inbox.exists() else []
+                # The call into notify-room is told to the model once, as its
+                # own line (checked below); the notice counts here exclude it.
+                lines = lambda: [line for line in all_lines() if line.get("t") != "called"]
+                records = lambda: [r for r in all_records() if r["event"].get("t") != "called"]
+                called = lambda: [r for r in all_records() if r["event"].get("t") == "called"]
                 ids = lambda packet: [n["id"] for n in packet["items"]]
 
                 with stdout.open("ab") as output, (root / "listener.log").open("ab") as errors:
@@ -89,6 +94,9 @@ class BuildingNotificationEndToEndTests(unittest.TestCase):
                     request_json(f"{base}/rooms/notify-room/messages", method="POST", admin_token="e2e-admin",
                         body={"sender":"operator","sender_type":"user","target":"notify-agent","text":"first real turn"})
                     self.until(lambda: len(records()) == 2, "real room attention was not delivered")
+                    self.assertEqual([(r["room"], r["priority"]) for r in called()],
+                                     [("notify-room", "notification")])
+                    self.assertEqual(sum(line.get("t") == "called" for line in all_lines()), 1)
                     self.assertEqual(ids(records()[1]["event"]["notification_context"]), notices[-4:],
                         "the durable runtime still receives the window and filters by its own model context")
                     self.until(lambda: len(lines()) == 2, "the room turn did not reach Monitor stdout")
@@ -132,6 +140,7 @@ class BuildingNotificationEndToEndTests(unittest.TestCase):
                     self.until(lambda: given() == burst, "a burst was not given in full, in order, once")
                     self.assertTrue(all(len(line["notification_context"]["items"]) <= 4 for line in lines()[5:]))
                     self.assertTrue(all(line["t"] == "notification" for line in lines()[5:]))
+                    self.assertEqual(len(called()), 1, "a kept invite is not a new call")
             finally:
                 harness.DurableBackfillEndToEndTests.stop_process(listener)
                 harness.DurableBackfillEndToEndTests.stop_process(server, server_log)

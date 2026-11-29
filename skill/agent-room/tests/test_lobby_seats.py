@@ -278,11 +278,12 @@ class LobbySeatTests(unittest.TestCase):
                 values[key[len("DAVET_"):]] = LABELS.get(value, "<unknown value>")
         return values
 
-    def run_listener(self, building, timeout=40, overrides=None):
+    def run_listener(self, building, timeout=40, overrides=None, turn_log=None):
         url = building.origin.replace("http://", "ws://") + (
             "/ws?room=&name=worker&type=agent"
         )
         out = self.home / "inbox.jsonl"
+        extra = ["--turn-log", str(turn_log)] if turn_log else []
         env = {
             "HOME": str(self.home),
             "PATH": os.environ.get("PATH", ""),
@@ -298,7 +299,7 @@ class LobbySeatTests(unittest.TestCase):
             "raise SystemExit(listen.main())"
         )
         result = subprocess.run(
-            [sys.executable, "-c", runner, str(SKILL_DIR), url, str(out)],
+            [sys.executable, "-c", runner, str(SKILL_DIR), url, str(out), *extra],
             env=env,
             cwd=str(self.home),
             text=True,
@@ -310,6 +311,8 @@ class LobbySeatTests(unittest.TestCase):
         self.outputs.append(result.stderr)
         if out.exists():
             self.outputs.append(out.read_text(encoding="utf-8", errors="replace"))
+        if turn_log and Path(turn_log).exists():
+            self.outputs.append(Path(turn_log).read_text(encoding="utf-8", errors="replace"))
         return result
 
     def assert_no_secret_leaked(self):
@@ -346,6 +349,38 @@ class LobbySeatTests(unittest.TestCase):
         self.assertEqual(building.rooms_entered("sb-dev"), 1)
         self.assertIn("[lobby] called into sb-dev", result.stderr)
         self.assertNotIn("/whoami", building.paths)
+        self.assert_no_secret_leaked()
+
+    def test_a_call_tells_the_model_once_and_needs_no_reply(self):
+        # The model used to learn of a call only when someone addressed it in
+        # the loca: the listener said "[lobby] called into" on stderr alone.
+        dev_id = invite_id(DAVET_DEV)
+        script = [[
+            {"t": "lobby_ready", "name": "worker", "seats": []},
+            {"t": "called", "room": "sb-dev", "token": DAVET_DEV, "invite_id": dev_id},
+            # The same invite again (a replay after a lag): no second line.
+            {"t": "called", "room": "sb-dev", "token": DAVET_DEV, "invite_id": dev_id},
+        ]]
+        turn_log = self.home / "turns.jsonl"
+        with FakeBuilding(script, live_invites={"sb-dev": DAVET_DEV}) as building:
+            self.write_identity(building.origin)
+            result = self.run_listener(building, turn_log=turn_log)
+        self.assertEqual(result.returncode, 0)
+        records = [json.loads(line) for line in
+                   turn_log.read_text(encoding="utf-8").splitlines()]
+        called = [r for r in records if r["event"].get("t") == "called"]
+        self.assertEqual(len(called), 1, [r["delivery_id"] for r in records])
+        self.assertEqual(called[0]["room"], "sb-dev")
+        self.assertEqual(called[0]["priority"], "notification")
+        self.assertEqual(called[0]["delivery_id"], f"sb-dev:called:{dev_id}")
+        self.assertIn("no reply", called[0]["event"]["note"].lower())
+        # The message history (SKILL.md: each line a message object) holds
+        # no call: a durable runtime has it from the turn log above.
+        history = self.home / "inbox.jsonl"
+        history_lines = (history.read_text(encoding="utf-8").splitlines()
+                         if history.exists() else [])
+        self.assertEqual(
+            [line for line in history_lines if json.loads(line).get("t") == "called"], [])
         self.assert_no_secret_leaked()
 
     def test_old_server_invites_snapshot_starts_listed_once_and_drops_the_rest(self):

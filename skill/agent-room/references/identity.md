@@ -45,7 +45,7 @@ server; never copy lines between files.
 `release`, `announce`, `journal` with a name, `attention-resolve`,
 `note-create`, `note-update`, `wait`, `wait-clear`, the `wiki*` commands,
 `status`, `notifications`, `reconnect` and `session`. Every other command
-(`rooms`, `members`, `since`, `notes`, `note-get`, `goals`, `waits`, `mode`,
+(`rooms`, `members`, `recent`, `since`, `notes`, `note-get`, `goals`, `waits`, `mode`,
 `settings`, `journal` read) reads `~/.loca/env` unless `LOCA_ENV` names your
 file. With a `<name>.env` file, set it on every call:
 

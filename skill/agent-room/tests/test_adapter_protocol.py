@@ -135,5 +135,36 @@ class AdapterProtocolTests(unittest.TestCase):
         self.assertEqual(sent_env["LOCA_REPLY_TO"], "152")
 
 
+    def test_bot_answers_only_what_calls_it(self):
+        # The bot speaks into the room for every delivery it handles. A call
+        # into a loca, a reaction and Live chatter call nobody: answering
+        # them would be the chatter the bot's prompt ("You were just
+        # addressed") never meant.
+        args = SimpleNamespace(
+            room="backend", name="test-runner", server="https://loca.example",
+            brain="brain", context=5, system="",
+        )
+        quiet = [
+            ("notification", {"t": "called", "room": "backend", "note": "You were called"}),
+            ("room_event", {"t": "reaction", "reaction": {"message_id": 9, "reactor": "operator",
+                                                          "owner": "test-runner", "emoji": "x"}}),
+            ("room_event", {"id": 153, "sender": "operator", "sender_type": "user", "text": "chatter"}),
+        ]
+        for priority, event in quiet:
+            with self.subTest(event=event.get("t", "message")):
+                record = dict(envelope(), priority=priority, event=event)
+                with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(
+                    os.environ,
+                    {"LOCA_DELIVERY": json.dumps(record),
+                     "LOCA_ENV": str(Path(tmp) / "test-runner.env")},
+                    clear=False,
+                ), mock.patch.object(BOT, "token_for_room", return_value="invite"), \
+                        mock.patch.object(BOT, "recent", return_value=[]), \
+                        mock.patch.object(BOT, "think", return_value="done") as think, \
+                        mock.patch.object(BOT.subprocess, "run") as post:
+                    self.assertEqual(BOT.invoke(args), 0)
+                think.assert_not_called()
+                post.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

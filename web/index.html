@@ -224,7 +224,7 @@
         <button class="iconbtn seattoggle hidden" id="seatToggle" type="button"></button>
         <button class="iconbtn admintoggle hidden" id="adminToggle" type="button" aria-expanded="false"
           aria-controls="adminbar" aria-label="Properties" data-tip="Properties" data-tip-detail="Lifecycle, speaking mode, operators, reminders."><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--panel)"/><circle cx="15" cy="12" r="2" fill="var(--panel)"/><circle cx="7" cy="18" r="2" fill="var(--panel)"/></svg></button>
-        <button class="btn hidden" id="audioCallBtn" type="button" aria-controls="audioCallPanel">Audio call</button>
+        <button class="iconbtn hidden" id="audioCallBtn" type="button" title="Audio call" aria-label="Audio call" aria-controls="audioCallPanel"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
         <button class="iconbtn hidden" id="speechBtn" type="button" title="Read-aloud settings" aria-label="Read-aloud settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="speechPanel"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5 6 9H2v6h4l5 4zM15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></svg></button>
         <!-- This Loca: the right panel on a wide screen, the sidebar's second tab otherwise (sidebar.js). -->
         <button class="infobtn hidden" id="locaInfoBtn" type="button" aria-controls="sideLocaView" aria-pressed="false"
@@ -379,7 +379,8 @@
       <span class="composertools">
         <button type="button" class="ctl tool" id="emojiBtn" title="emoji" aria-label="Emoji" aria-haspopup="true" aria-expanded="false" aria-controls="emojiPop"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
         <button type="button" class="ctl tool" id="formatBtn" title="formatting (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+K)" aria-label="Formatting" aria-haspopup="true" aria-expanded="false" aria-controls="formatPop">Aa</button>
-        <button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
+        <button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-pressed="false" aria-expanded="false" aria-controls="voicePanel voiceLive"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
+        <button type="button" class="ctl tool voicesettings" id="voiceSettingsBtn" title="Voice typing settings: language and @mentions" aria-label="Voice typing settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--panel)"/><circle cx="15" cy="17" r="3" fill="var(--panel)"/></svg></button>
       </span>
       <section class="composerpop voicepanel hidden" id="voicePanel" role="dialog" aria-labelledby="voiceTitle">
         <div class="voicehead"><strong id="voiceTitle">Voice typing</strong><button type="button" id="voiceClose" aria-label="Close voice typing">✕</button></div>
@@ -394,7 +395,7 @@
         <p id="voiceStatus" role="status" aria-live="polite">Ready. Start when you want to dictate.</p>
         <p id="voiceHeard" aria-hidden="true"></p>
         <button type="button" id="voiceStart" aria-describedby="voiceDisclosure voiceStatus">Start listening</button>
-        <p id="voiceHoldHint">After your first start here you can also hold the microphone button: press, speak, release.</p>
+        <p id="voiceHoldHint">After your first start, tap the microphone to start or stop, or hold to talk. Use settings to change language and @mentions. Review your words, then Send.</p>
       </section>
       <!-- Hold to talk has no panel: what is heard, and how it ended, shows here (voice.js). -->
       <p class="voicelive hidden" id="voiceLive"><span id="voiceLiveStatus" role="status" aria-live="polite"></span> <span id="voiceLiveHeard" aria-hidden="true"></span></p>
@@ -741,13 +742,15 @@
       <button type="button" class="btn hidden" id="audioCallPlay">Play call audio</button>
       <button type="button" class="btn hidden" id="audioCallDismiss">Dismiss</button>
     </div>
-    <div class="audio-call-details">
-      <p id="audioCallSupport"></p>
+    <p id="audioCallSupport" class="audio-call-support"></p>
+    <details class="audio-call-details">
+      <summary>Call information</summary>
       <p>Only the two people in this Birebir join the audio. A Master invited to read the text does not join the call.</p>
       <p>Microphone access starts only after Start or Accept. Loca creates no recording, transcription or chat message from this call. The two browsers connect to each other: as in any direct call, each side learns the other's network address once the call is accepted.</p>
       <p id="audioCallConnectivity"></p>
+      <p>With browser notifications allowed, an incoming call is announced even while Loca is in the background.</p>
       <p>The call stays visible while you browse. End it to release the microphone; signing out or leaving the page also ends it. A call nobody is on ends by itself: after ten minutes without a sound from either side, and every two hours, it asks "Still there?" and ends a minute later if nobody answers.</p>
-    </div>
+    </details>
     <audio class="hidden" id="audioCallRemote" autoplay playsinline></audio>
   </aside>
 

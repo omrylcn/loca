@@ -154,6 +154,34 @@ def bounded_context_text(
     return "\n".join(lines) or "(no text context)"
 
 
+def reaction_line(attention: dict[str, Any], context: list[dict[str, Any]]) -> str:
+    """Who reacted, with what, to which of this agent's messages.
+
+    A reaction carries no text of its own, so the room context alone never
+    shows it. The reacted message is quoted when the context window holds it.
+    """
+    event = json.loads(str(attention["event_json"]))
+    reaction = event.get("reaction") if event.get("t") == "reaction" else None
+    if not isinstance(reaction, dict):
+        return ""
+    reactor = bounded_value(reaction.get("reactor") or "someone", 80)
+    emoji = bounded_value(reaction.get("emoji"), 32)
+    message_id = reaction.get("message_id")
+    line = f"Reaction: {reactor} reacted {emoji} to your message #{message_id}"
+    reacted = next(
+        (
+            message
+            for message in context
+            if isinstance(message, dict) and message.get("id") == message_id
+        ),
+        None,
+    )
+    quoted = bounded_value((reacted or {}).get("text"), 300)
+    if quoted:
+        line += f' ("{quoted}")'
+    return line + ". A reaction needs no reply."
+
+
 def care_signal(attention: dict[str, Any]) -> dict[str, Any] | None:
     """Return the embedded care signal when this delivery is a care frame.
 
@@ -365,7 +393,8 @@ def attention_prompt(
             "already happened."
         )
     signal = care_signal(attention)
-    event_kind = json.loads(str(attention["event_json"])).get("t")
+    event = json.loads(str(attention["event_json"]))
+    event_kind = event.get("t")
     if signal is not None:
         body = care_prompt_body(attention, signal, context)
     elif event_kind == "notification":
@@ -373,6 +402,20 @@ def attention_prompt(
             "A Building notification woke you; nobody in this room addressed "
             "you. Read it as context. Act in this room only if it concerns "
             "your work here; do not acknowledge or repeat it in the room."
+        )
+    elif event_kind == "called":
+        body = (
+            f"You were called into {room_phrase(str(attention['room']))}: you "
+            "hold a seat there now. Nobody addressed you; no reply is needed, "
+            "and a greeting is not one.\n\n"
+            "Recent room context:\n"
+            f"{bounded_context_text(attention, context)}"
+        )
+    elif event_kind == "reaction":
+        body = (
+            f"{reaction_line(attention, context)}\n\n"
+            "Bounded room context:\n"
+            f"{bounded_context_text(attention, context)}"
         )
     else:
         body = (
@@ -391,12 +434,14 @@ def attention_prompt(
         "attention reached the model, not that its reply has already reached "
         "Loca. Do not repeat historical runtime failure claims as current "
         "facts without a fresh check.\n"
-        "Shared knowledge: Loca Wiki is the only room knowledge surface; only "
-        "its assigned Wiki editor publishes. Read it with the identity-scoped "
-        "wiki helper when needed. Archived short/long snapshots are not a "
-        "separate product role or a missing assignment. Do not ask for an "
-        "additional knowledge owner. Wiki context is supplied only when "
-        "available; an absent packet is not proof of a reviewed Wiki.\n"
+        "Room knowledge: the Wiki is the maintained, source-linked summary "
+        "(only its assigned Wiki editor publishes; read it with the "
+        "identity-scoped wiki helper); Notes hold current facts and "
+        "decisions, the Journal what landed, Focus the Goal, the Vault and "
+        "its Lessons the loca's rules. Archived short/long snapshots are not "
+        "a separate role; do not ask for another knowledge owner. Wiki "
+        "context is supplied only when available; an absent packet is not "
+        "proof of a reviewed Wiki.\n"
         f"Attention id: {attention['attention_id']}\n"
         f"Priority: {attention['priority']}\n"
         f"{reply_rule}{recovery_rule}\n\n"
@@ -524,14 +569,20 @@ class ContextProvider:
             # room message; there is no id range to read.
             return []
         from_id = attention.get("context_from_id")
-        since = max(0, int(from_id or 0) - MAX_CONTEXT_MESSAGES - 1)
+        if from_id is None:
+            # No message id to read before (a reaction, a care signal, a call
+            # into the loca): the room's latest messages. `since 0` would be
+            # the loca's OLDEST page.
+            read = ["recent", str(MAX_CONTEXT_MESSAGES)]
+        else:
+            read = ["since", str(max(0, int(from_id) - MAX_CONTEXT_MESSAGES - 1))]
         result = subprocess.run(
             [
                 str(self.connect_sh),
-                "since",
+                read[0],
                 str(attention["server"]),
                 str(attention["room"]),
-                str(since),
+                read[1],
             ],
             text=True,
             capture_output=True,

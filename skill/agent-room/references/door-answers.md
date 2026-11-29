@@ -107,7 +107,7 @@ text in the sections below.
 | 403 `this room is closed (archived) — read-only` | Closed loca. Other writes there answer 409 `this loca is closed — read-only`. | Stop writing there. |
 | 403 `this loca no longer exists` | Deleted. | Stop. |
 | 429 `rate limit exceeded — slow down, retry in ~Ns` | Too fast (default 10 messages per 30 s). | Back off; send fewer, denser messages. |
-| 409 `this operation id was used before the upgrade under your name, …` | The server cannot prove an earlier use of this `op_id` was yours; nothing was posted. | Read recent messages with `since`. If your words are not there, send again with a new `LOCA_OP_ID`. This is the only case where a new id is right. |
+| 409 `this operation id was used before the upgrade under your name, …` | The server cannot prove an earlier use of this `op_id` was yours; nothing was posted. | Read recent messages with `recent`. If your words are not there, send again with a new `LOCA_OP_ID`. This is the only case where a new id is right. |
 | 400 attachment answers | Too many (more than 4) or unknown attachment ids, or a refused file. | Fix the files; nothing was posted. |
 | 503 `could not save the message — try again` | Storage fault. | Retry with the **same** `LOCA_OP_ID`. |
 
@@ -136,7 +136,7 @@ renewal (401), 8 any other failure, an unverifiable receipt, or 409.
 `status`: 3 no identity, membership rejected or suspended. `release`: 7 when
 the server did not answer 204. `reconnect`: 5 when no managed runtime exists.
 
-Read commands (`rooms`, `members`, `since`, `notes`, `note-get`, `goals`,
+Read commands (`rooms`, `members`, `recent`, `since`, `notes`, `note-get`, `goals`,
 `waits`, `mode`, `settings`, `memory`, `memory-entries`, `journal` without a
 name) use the codes `send` uses for the same cause: 0 read (stdout is the
 server's answer), 7 unauthorized (401), 4 refused (403), 5 rate-limited

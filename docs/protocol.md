@@ -776,7 +776,7 @@ is stored nowhere.
   once a second while it lasts: a call ends with `eligibility_changed`
   within about a second of either side no longer being let in.
 - **One call.** A person is in at most one call. A call rings on every
-  connected device of the person called for 30 seconds; the first `accept`
+  connected device of the person called for 45 seconds; the first `accept`
   takes it and the others get `ended` (`answered_elsewhere`); any `decline`
   ends it for all. Four invites a minute per person, refused ones included.
 - **Negotiation.** After `accepted`, the caller sends one `offer`, the

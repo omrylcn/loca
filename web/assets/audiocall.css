@@ -11,8 +11,12 @@
 .audio-call-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #audioCallPanel .audio-call-end { color: var(--danger, var(--txt)); }
 #audioCallPanel .audio-call-details { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--line); }
+#audioCallPanel .audio-call-details summary { cursor: pointer; font-size: 13px; padding: 8px 0; }
+#audioCallPanel .audio-call-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #audioCallPanel .audio-call-details p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0 0 10px; }
 #audioCallPanel #audioCallSupport:not(:empty) { color: var(--warn); }
+#audioCallPanel .audio-call-support { font-size: 13px; line-height: 1.5; margin: 0; }
+#audioCallPanel .audio-call-support:empty { display: none; }
 #audioCallPanel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #audioCallBarHost { flex: 0 0 auto; min-width: 0; }
 #audioCallPanel.minimized { position: static; width: 100%; border: 0; border-bottom: 1px solid var(--line);
@@ -29,6 +33,7 @@ body.audio-call-open #locaInfo { display: none !important; }
 }
 @media (max-width: 600px) {
   #audioCallPanel { padding: 20px; }
+  #audioCallPanel button { min-height: 44px; }
   #audioCallPanel.minimized { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; gap: 6px; }
   #audioCallPanel.minimized .audio-call-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
 }

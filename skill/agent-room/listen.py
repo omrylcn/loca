@@ -63,6 +63,8 @@ from listen_ws import (  # noqa: F401 — re-exported: `listen.X` names the same
     frames,
 )
 from listen_addressing import (  # noqa: F401 — re-exported: `listen.X` names the same object
+    calls,
+    hears,
     directly_names,
     exact_mentions,
     broadcasts,
@@ -77,6 +79,7 @@ from listen_frames import (  # noqa: F401 — re-exported: `listen.X` names the 
     LOBBY_FRAMES,
 )
 import role_context
+from wake_output import identity_command
 from listen_state import (  # noqa: F401 — re-exported: `listen.X` names the same object
     load_cursor_state,
     save_cursor_state,
@@ -527,8 +530,12 @@ def make_delivery(
     server="",
     deadline_ms=DELIVERY_DEADLINE_MS,
     is_lead=False,
+    server_filtered=True,
 ):
-    """Wrap one runtime turn in a durable, idempotent delivery envelope."""
+    """Wrap one runtime turn in a durable, idempotent delivery envelope.
+
+    ``server_filtered``: the socket uses ``filter=mentions`` (see
+    ``delivery_priority``)."""
     event = agent_event(event)
     if event is None:
         raise ValueError("archived knowledge metadata is not agent work")
@@ -564,11 +571,59 @@ def make_delivery(
         "server": server,
         "room": room,
         "identity": identity,
-        "priority": delivery_priority(event, identity, is_lead),
+        "priority": delivery_priority(
+            event, identity, is_lead, room=room, server_filtered=server_filtered
+        ),
         "attempt": 1,
         "deadline_ms": deadline_ms,
         "received_at_ms": int(time.time() * 1000),
         "last_id": last_id or None,
+        "event": event,
+    }
+
+
+# What an agent is told when a call seats it in a loca. The server posts
+# nothing in the loca for a call, so without this the model learns of its new
+# seat only when somebody there addresses it. `{connect}` names this
+# identity's file: a fresh shell would read ~/.loca/env.
+CALLED_NOTE = (
+    "You were called into loca {room}: you hold a seat there now. Nobody "
+    "addressed you, so no reply is needed. When you need what was said there, "
+    "read the latest messages: {connect} recent {server} {room}"
+)
+
+
+def called_delivery(frame, identity="", server=""):
+    """The one delivery that tells the model a Lobby ``called`` frame seated
+    it in a loca: priority ``notification`` (it wakes the model once and
+    needs no reply), for that loca's room. The invite itself never enters
+    it; the delivery is keyed by the invite's public id."""
+    room = str(frame.get("room") or "").strip()
+    token = str(frame.get("token") or "").strip()
+    if not room or room == LOBBY_ROOM or not token:
+        raise ValueError("a call names a loca and carries its invite")
+    public_id = str(frame.get("invite_id") or "")
+    if not re.fullmatch(r"ivid_[0-9a-f]{1,64}", public_id):
+        # An older server sends no invite_id: the same public id it would
+        # have sent (invite_management_id).
+        public_id = "ivid_" + hashlib.sha256(("invite:" + token).encode()).hexdigest()[:32]
+    event = {
+        "t": "called",
+        "room": room,
+        "note": CALLED_NOTE.format(room=room, server=server or "SERVER",
+                                   connect=identity_command(None)),
+    }
+    return {
+        "protocol_version": ADAPTER_PROTOCOL_VERSION,
+        "delivery_id": f"{room}:called:{public_id}",
+        "server": server,
+        "room": room,
+        "identity": identity,
+        "priority": delivery_priority(event, identity),
+        "attempt": 1,
+        "deadline_ms": DELIVERY_DEADLINE_MS,
+        "received_at_ms": int(time.time() * 1000),
+        "last_id": None,
         "event": event,
     }
 
@@ -586,8 +641,13 @@ class RoomAccessRevoked(RuntimeError):
     """The server rejected the room's durable invite, not merely its session."""
 
 
-def backfill_pages(url, last_id, skip_own, is_lead=False):
+def backfill_pages(url, last_id, skip_own, is_lead=False, mentat=False):
     """Yield bounded ``(page_cursor, messages)`` REST recovery pages.
+
+    REST is unfiltered, so a mentions socket's page keeps what called this
+    identity, with the loca's state read at this reconnect: the Lead
+    (``is_lead``) and its mentat (``mentat``). Never Live: see
+    ``listen_addressing.hears``.
 
     The caller checkpoints ``page_cursor`` only after every eligible message
     in that page reached its durable sink.  Never flatten an outage-sized gap
@@ -628,10 +688,13 @@ def backfill_pages(url, last_id, skip_own, is_lead=False):
         for m in msgs:
             if skip_own and m.get("sender") == skip_own:
                 continue
-            # REST is unfiltered. Re-apply the runtime's mentions policy, but
-            # only after current lead state is known: a reconnecting lead must
-            # recover plain room messages just like its live WebSocket does.
-            if mentions_only and name and not is_lead and not addresses(m, name, room):
+            # REST is unfiltered. Re-apply the server's mentions rule with the
+            # state read at this reconnect: a reconnecting lead recovers plain
+            # room messages just like its live WebSocket does, and everybody
+            # recovers a reply to them.
+            if mentions_only and name and not hears(
+                m, name, room, lead=is_lead, mentat=mentat
+            ):
                 continue
             eligible.append(m)
         rest_cursor = page_cursor
@@ -865,9 +928,9 @@ def main():
     if "--skip-own" in sys.argv:
         i = sys.argv.index("--skip-own")
         skip_own = sys.argv[i + 1] if len(sys.argv) > i + 1 else None
-    # --only-direct NAME: ignore @all. An announcement to the room is not a
-    # summons — used by the loca agent, who tends the place rather than
-    # sitting at the table.
+    # --only-direct NAME: drop what a loca's Live mode adds and keep what
+    # calls NAME (listen_addressing.should_deliver_message) — used by the
+    # caretaker, who tends the place rather than sitting at the table.
     only_direct = None
     if "--only-direct" in sys.argv:
         i = sys.argv.index("--only-direct")
@@ -893,6 +956,10 @@ def main():
     q = parse_qs(u.query)
     rooms = [r.strip() for r in q.get("room", ["general"])[0].split(",") if r.strip()]
     origin = server_origin(url)
+    # filter=mentions: the server sends only what is for this identity, so
+    # a message that calls nobody came because the loca is live or because
+    # of a mentat room (listen_addressing.delivery_priority).
+    server_filtered = q.get("filter", [""])[0] == "mentions"
 
     # Open the output ONCE. Reopening it per reconnect is fatal for /dev/stdout
     # (Errno 6 the second time) and pointless for files.
@@ -1045,6 +1112,30 @@ def main():
                 sys.stderr.flush()
                 os._exit(1)
 
+    def emit_called(frame):
+        """Tell the model, once, that a call seated it in a loca.
+
+        Written where every runtime reads its turns: the durable inbox (the
+        Claude Code waiter, Codex, generic hooks) or Claude Monitor stdout.
+        Never the message history, whose lines are messages (SKILL.md), and
+        no cursor moves: a call is not a room message.
+        """
+        try:
+            delivery = called_delivery(frame, requested_name, origin)
+        except ValueError:
+            return
+        with lock:
+            try:
+                if sink is None:
+                    print(json.dumps(delivery["event"], ensure_ascii=False), flush=True)
+                if turn_sink is not None:
+                    turn_sink.write(json.dumps(delivery, ensure_ascii=False) + "\n")
+                durable_flush((sink, turn_sink))
+            except (BrokenPipeError, OSError) as e:
+                sys.stderr.write(f"output gone ({e}) — exiting so no ghost listener remains\n")
+                sys.stderr.flush()
+                os._exit(1)
+
     def emit(room, messages, is_lead=False):
         """Deliver one queued agent turn and advance that room's cursor once."""
         if isinstance(messages, dict) and agent_event(messages) is None:
@@ -1084,6 +1175,7 @@ def main():
             requested_name,
             origin,
             is_lead=is_lead,
+            server_filtered=server_filtered,
         )
         with lock:
             try:
@@ -1172,7 +1264,8 @@ def main():
 
         def eligible(message):
             if not should_deliver_message(
-                message, skip_own, only_direct, current_lead
+                message, skip_own, only_direct, current_lead,
+                room_state=role_known.get(room), room=room,
             ):
                 return False
             # An older server sends a member's `@all` in the Lobby to every
@@ -1209,6 +1302,7 @@ def main():
                 # clear the renew backoff counter.
                 renew_attempts = 0
                 sys.stderr.write(f"[{room}] listening -> {out}\n"); sys.stderr.flush()
+                room_mentat = False
                 try:
                     settings = fetch_room_settings(wurl)
                     current_lead = str(settings.get("lead") or "").casefold() == (
@@ -1216,6 +1310,7 @@ def main():
                     )
                     if not in_lobby:
                         role_known[room] = role_context.room_state(settings, requested_name)
+                        room_mentat = bool(role_known[room].get("mentat"))
                     turn_limit = runtime_turn_max(wurl, settings)
                     # A change made while this listener was away is owed
                     # too; the first connect only learns the revision.
@@ -1235,7 +1330,7 @@ def main():
                 if last[room] > 0:
                     recovered = 0
                     for page_cursor, page_messages in backfill_pages(
-                        wurl, last[room], skip_own, current_lead
+                        wurl, last[room], skip_own, current_lead, mentat=room_mentat,
                     ):
                         eligible_messages = [
                             message for message in page_messages if eligible(message)
@@ -1817,6 +1912,9 @@ def main():
                             if store_room_invite(room, token):
                                 sys.stderr.write(f"[lobby] called into {room}\n")
                                 sys.stderr.flush()
+                                # A new invite, not a replay of a kept one:
+                                # the model hears of its seat once.
+                                emit_called(frame)
                             # A call may repeat the invite already kept (a
                             # reconnect while its delivery is pending).  That
                             # is never an error and never a second listener,

@@ -101,7 +101,38 @@
       setTimeout(() => { try { out.disconnect(); } catch {} }, 1500);
     } catch {}
   }
+  // A tab in the background, or not focused, rings unseen and often unheard
+  // (no sound before the tab was used, none with Loca's sounds off): with
+  // the browser's permission, the system announces the call too. One
+  // notification per call, tagged with it so the person's other tabs replace
+  // rather than stack it; it names the caller and nothing else, and goes when
+  // the ringing ends, however it ends.
+  let notice = null;
+  function announce() {
+    const id = current?.phase === "incoming" ? current.id : null;
+    if (notice && notice.id !== id) { try { notice.shown.close(); } catch {} notice = null; }
+    if (!id || notice || typeof Notification !== "function" || Notification.permission !== "granted") return;
+    if (!document.hidden && document.hasFocus()) return;
+    try {
+      const shown = new Notification(`@${current.peer?.name || "someone"} is calling`,
+        { body: "Loca audio call", tag: `loca-call-${id}`, requireInteraction: true });
+      shown.onclick = () => { try { window.focus(); } catch {} shown.close(); };
+      notice = { id, shown };
+    } catch {}
+  }
+  // The permission is asked for only at a call gesture (start or accept),
+  // never on load, and after the microphone: a browser shows one prompt at a
+  // time, and the microphone's must not wait behind it while the call rings.
+  // The call never waits for the answer.
+  function askToAnnounce() {
+    try {
+      if (typeof Notification === "function" && Notification.permission === "default") {
+        Promise.resolve(Notification.requestPermission()).catch(() => {});
+      }
+    } catch {}
+  }
   function ring() {
+    announce();
     const kind = current?.phase === "incoming" ? "ring" : current?.phase === "ringing" ? "ringback" : "";
     if (kind === ringKind) return;
     clearInterval(ringTimer); ringTimer = null;
@@ -179,9 +210,13 @@
   function render() {
     const dm = isDm(state.room) ? dmOf(state.room) : null;
     const party = !!dm && dm.peer_kind === "user" && !!dm.peer_principal && dm.peer_principal !== owner;
+    const returning = !!current && current.room === state.room;
     launch.classList.toggle("hidden", !party || !signedIn());
-    launch.disabled = !ready || !!current || !!dm?.read_only || !!state.settings?.archived;
-    launch.title = dm?.read_only || state.settings?.archived ? "This conversation is read-only."
+    launch.disabled = !returning && (!ready || !!current || !!dm?.read_only || !!state.settings?.archived);
+    // The button is an icon; its name says what a press does now.
+    launch.setAttribute("aria-label", returning ? "Return to call" : current ? "On another call" : "Audio call");
+    launch.classList.toggle("on", returning);
+    launch.title = returning ? "Return to this call" : dm?.read_only || state.settings?.archived ? "This conversation is read-only."
       : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : "Start an audio call";
     const call = current;
     const peer = call?.peer || view?.peer;
@@ -259,6 +294,7 @@
     finish("Call ended.");
   }
   async function startCall() {
+    if (current?.room === state.room) { showPanel(); return; }
     if (current || !ready) return;
     const dm = isDm(state.room) ? dmOf(state.room) : null;
     if (!dm || dm.peer_kind !== "user" || !dm.peer_principal || dm.read_only || state.settings?.archived) return;
@@ -266,7 +302,9 @@
     current = createCall({ room: dm.room, incoming: false, callee: { principal_id: dm.peer_principal, name: dm.peer } }, "microphone");
     const call = current;
     view = null; showPanel();
-    if (!await acquire(call) || !live(call)) return;
+    const microphone = acquire(call); // asks for the microphone at once
+    askToAnnounce();
+    if (!await microphone || !live(call)) return;
     call.phase = "requesting"; render();
     if (!send({ t: "invite", room: call.room })) { finish("The call service is disconnected. Try again.", false); return; }
     // The answer to an invite is a ring or a refusal; if neither comes, the
@@ -279,7 +317,9 @@
     const call = current;
     if (!call || call.phase !== "incoming" || !supported) return;
     call.phase = "microphone"; render();
-    if (!await acquire(call) || !live(call)) return;
+    const microphone = acquire(call); // asks for the microphone at once
+    askToAnnounce();
+    if (!await microphone || !live(call)) return;
     call.phase = "connecting"; render();
     call.acceptSent = send({ t: "accept", call_id: call.id });
     if (!call.acceptSent) finish("The call service is disconnected. Try again.", false);
@@ -505,6 +545,16 @@
     sync();
   }
   window.addEventListener("online", tryAgain);
+  // A ring that began in view is announced when the tab is left; coming back
+  // to the tab, where the incoming panel is, takes the notification away
+  // (it comes again only if the tab is left again while it rings).
+  function seenOrLeft() {
+    if (document.hidden || !document.hasFocus()) { announce(); return; }
+    if (notice) { try { notice.shown.close(); } catch {} notice = null; }
+  }
+  document.addEventListener("visibilitychange", seenOrLeft);
+  window.addEventListener("blur", seenOrLeft);
+  window.addEventListener("focus", seenOrLeft);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tryAgain(); });
   window.addEventListener("pagehide", reset);
   window.addEventListener("pageshow", () => { blockedScope = ""; tryAgain(); });
