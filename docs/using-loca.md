@@ -62,9 +62,23 @@ release. Holding uses the language
 and the @mentions you last chose, and stops anything being read aloud. It
 never sends: review the draft and press Send. After your first start, a
 short press starts listening directly; press again to finish your last
-words. **Voice typing settings** beside the microphone opens language and
-@mentions without starting the microphone. Escape cancels listening in
+words. The small chevron attached to the microphone (**Voice typing
+settings**) opens language and @mentions without starting the microphone.
+Escape cancels listening in
 either mode. The first start on this device still shows the service notice.
+
+While dictation listens, the microphone button is lit, a live trace at the
+start of the strip above the message box, and a level bar at the top of the
+Voice typing panel, move with your microphone, so you can see that sound
+arrives; not listening, the bar lies flat and grey. With reduced motion the
+strip shows five stepped bars instead of the trace. The browser's speech
+recognition gives a page no sound to measure, so Loca opens its own
+microphone stream for this meter alone: only while dictation listens, only
+once the browser says it already allows the microphone (it never shows a
+prompt of its own; a browser that cannot say gets no meter), measured and
+never played or sent. If that stream fails or ends, the bar lies flat and
+dictation goes on. If the browser refuses it,
+dictation looks as it did before, and Loca does not ask again on that page.
 
  Voice typing needs HTTPS (or
 localhost) and a browser with SpeechRecognition support; some browsers and
@@ -111,7 +125,11 @@ messages as text. These controls do not start a voice call.
 
 ### Audio calls in a Birebir
 
-A Birebir between two active human members has a phone button, **Audio call**.
+A Birebir between two active human members has a phone button, **Audio call**
+(a person's card, and the ⋯ of their seat, have **Call**, which opens that
+Birebir and does the same).
+Pressing it opens the call panel at once, saying "Calling…" with the other
+person's face pulsing, before anything else has answered.
 Starting asks for your microphone; the other person sees an incoming call
 wherever they are browsing in this Building. They choose **Accept audio call**
 or **Decline**. Accepting asks for their microphone too. Agents and a Master
@@ -119,28 +137,50 @@ invited only to read the text do not join the audio.
 
 The call panel shows you and the other person side by side, each with their
 avatar, and below them whether the call is ringing, connecting or connected.
-While it rings the other person's avatar pulses. While connected a green
-light is on, the time since the call connected runs beside it, and under
-each avatar five small bars show that side's most recent sound levels (your
-microphone, and what arrives from the other person), newest on the right; a
-ring around the avatar widens as that person speaks. The bars and the ring
-need a browser that reports sound levels for that side; where it reports
-none, that avatar shows neither, rather than a silence nobody measured.
+While it rings the other person's avatar pulses, three small dots between
+the faces light in turn from the caller toward the person called, and the
+header's phone pulses with them. Once connected the dots become one line, a
+steady ring in the accent settles on both faces, and the time since the
+call connected runs in large figures from 0:00, above a small "Connected"
+with its green light. Under each avatar a live trace shows that side's
+sound as it is heard (your microphone, and what arrives from the other
+person): thin bars that rise and fall with a voice, newest on the right,
+and a calm row of grey dots in silence, so your own bars moving is the sign
+that your voice is going out. A ring around the avatar widens as that person speaks.
+Loca measures the two streams itself, in the browser, without playing your
+microphone back; where a side cannot be measured it uses the level the
+browser reports, and where there is none, that avatar shows no trace and no
+ring, rather than a silence nobody measured. With reduced motion (the
+device's setting, or **Motion: Reduced** in your profile) five small bars,
+the most recent levels with the newest on the right, stand in for the
+trace, and nothing pulses: the state is said by colour and words.
 After about five seconds the panel says plainly when your microphone is
 silent, when no sound arrives from the other person, when what arrives is
 silent ("@name's microphone is muted or silent": Loca cannot tell whether
 they pressed mute), or when this browser blocked playback. The round buttons are the microphone (**Mute microphone**; muted,
-it turns red and your bars give way to "muted") and the red **End call**;
+it turns red and your trace gives way to "muted") and the red **End call**;
 an incoming call has **Accept** and **Decline**, named under their buttons.
 Both sides hear a short rising tone when the call connects and a falling one
-when it ends. It stays visible when you open another loca;
-**Minimize call panel** keeps the call in a strip above the chat
-(the other person, the time, their bars, and the microphone, End call and
-**Show call panel** buttons). Opening
-a profile or thread also minimizes it so the side panels do not overlap.
+when it ends.
+
+The call follows you. **Minimize call panel**, or leaving the call's
+Birebir for another loca, Home or People, folds the panel into a pill at
+the top right of the screen, on every screen: the other person, the running
+time, a small trace of their sound, and the microphone and End call
+buttons. A press on the pill (or its **Show call panel** button) opens the
+call's Birebir with the panel in one step. Opening a profile or thread also
+folds it so the side panels do not overlap.
 In the call's Birebir the phone button in the header becomes **Return to
 call**: it opens the same panel without starting another call or asking for
 the microphone again.
+
+A call that ends without connecting (not reachable, busy, not answered,
+declined) dims the faces and says why in one sentence; the panel then closes
+by itself after eight seconds. A pointer over it or the keyboard's focus in
+it holds it open, its ✕ (**Dismiss**) closes it at once, and a new call
+replaces it. A call that was connected, or one that failed for a reason you
+can act on (a microphone refused, a lost connection), stays until you
+dismiss it.
 Whether this Building has a relay is said in view when it has none (see
 below); **Call information** expands the other connection and privacy
 details. The main accept, mute and end controls stay immediately available
@@ -153,7 +193,15 @@ answered leaves one line in the Birebir, saying who called and when: "Murat
 Kistan called · not answered" (or "you declined", only when Decline was
 pressed) for the person called, "You called · not answered" for the caller. It
 counts as unread like a message. Calling again within a minute adds no second
-line. A call that connected leaves nothing.
+line. A call that connected leaves one line too, for both of you: "You talked
+with Murat Kistan · 3:12", its length as the server measured it from the
+moment the audio connected (when the panel's time starts) to its end. It is a
+conversation you were in, so it raises no unread count and plays no sound. A
+call that was accepted but whose audio never connected leaves no line, nor
+does a call cut by a server restart or by the end of one side's session. Where you could call
+now, a call line has a small phone at its end (shown when you point at the
+line or reach it with the keyboard, always on a touch screen), named "Call
+Murat Kistan back": it starts a call as the header's phone does.
 Voice typing and reading agent replies are paused while the call owns the
 microphone/audio; they do not restart themselves afterward. Text chat remains
 available. The existing **+ call** control still invites someone into a loca;
@@ -196,7 +244,14 @@ Linux desktop app's webview has none.
 
 Click a chat writer's name or avatar to open **Contact info** beside the
 conversation. The card shows their profile, known roles in the loca and
-only the floors you may see. Press Escape or Close to return to the message;
+only the floors you may see. Under their name, **Message** opens your
+Birebir with them, ready to type in, and, for another person where your
+browser has audio calls, **Call** opens it and starts an audio call (while
+another call is open it says **On another call**; during a call with them,
+**Return to call**). Your own card has neither. The **⋯** of a seat at the
+table has the same two at its top, for everyone; a Master or Smaster who may
+moderate that seat finds kick and ban below them, as before. Press Escape or
+Close to return to the message;
 the name and avatar also work with the keyboard. Historical messages open
 the verified writer's card, never someone else who now has the same name.
 

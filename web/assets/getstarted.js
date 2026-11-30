@@ -153,6 +153,26 @@
     } catch (e2) {}
   }
 
+  // Which Loca this is, beside the guide's title: the number the server's
+  // /health gives everyone, linking to what that release changed. Read each
+  // time the guide opens, so a page left open across an update shows the
+  // server's version, not the one it loaded with.
+  function fillVersion() {
+    var link = $("gsVersion");
+    if (!link) return;
+    var base = typeof serverBase === "function" ? serverBase() : location.origin;
+    fetch(base + "/health")
+      .then(function (r) { return r.json(); })
+      .then(function (h) {
+        if (!h || typeof h.version !== "string" || !/^[0-9A-Za-z.+-]{1,32}$/.test(h.version)) return;
+        link.textContent = "v" + h.version;
+        link.href = "https://github.com/omrylcn/loca/releases/tag/v" + h.version;
+        link.setAttribute("aria-label", "Loca version " + h.version + ": what's new");
+        link.classList.remove("hidden");
+      })
+      .catch(function () {});
+  }
+
   function open() {
     var o = $("gsOverlay");
     if (!o) return;
@@ -172,6 +192,7 @@
     o.classList.remove("hidden");
     // Point the install commands at the current Host origin every time it opens.
     fillInstallCommands();
+    fillVersion();
     var got = $("gsGot");
     if (got) {
       try {

@@ -226,6 +226,14 @@ async fn audio_is_private_explicit_and_first_accepting_device_owns_the_call() {
     assert!(next(&mut bob, "ice").await["candidate"].is_null());
     send(&mut bob,serde_json::json!({"t":"ice","call_id":id,"candidate":{"candidate":"candidate:1 1 UDP 1 127.0.0.1 1234 typ host","sdpMid":"0","sdpMLineIndex":0,"usernameFragment":"test"}})).await;
     assert_eq!(next(&mut alice, "ice").await["candidate"]["sdpMid"], "0");
+    // Each browser says once that its audio connected; the first starts the
+    // call's length, nothing is sent back.
+    send(&mut bob, serde_json::json!({"t":"connected","call_id":id})).await;
+    send(
+        &mut alice,
+        serde_json::json!({"t":"connected","call_id":id}),
+    )
+    .await;
     send(&mut alice, serde_json::json!({"t":"end","call_id":id})).await;
     assert_eq!(next(&mut bob, "ended").await["reason"], "ended");
     assert_eq!(next(&mut alice, "ended").await["reason"], "ended");
@@ -246,10 +254,14 @@ async fn audio_is_private_explicit_and_first_accepting_device_owns_the_call() {
         .json()
         .await
         .unwrap();
-    assert!(
-        texts_for_audio(&messages).is_empty(),
-        "signaling must create no chat history"
-    );
+    // Signaling creates no chat history: the one line is the server's record
+    // that the two talked, with the call's length and nothing of its signals.
+    let lines = texts_for_audio(&messages);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["kind"], "call");
+    let text = lines[0]["text"].as_str().unwrap();
+    assert!(protocol::audio::is_talked_call_text(text), "{text}");
+    assert!(!text.contains("m=audio") && !text.contains("candidate"));
 }
 
 fn texts_for_audio(value: &Value) -> Vec<Value> {

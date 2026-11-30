@@ -173,22 +173,24 @@ test("no emoji in the roster's buttons: mute is one SVG toggle, the rest sit beh
   const glyphs = await page.evaluate(re => [...document.querySelectorAll("#onlineList button, #onlineList .mflag, #seatMenu button")]
     .map(b => b.textContent.trim()).filter(t => new RegExp(re, "u").test(t)), EMOJI.source);
   expect(glyphs).toEqual([]);
-  await expect(page.locator("#seatMenu [role='menuitem'] svg")).toHaveCount(2);
+  await expect(page.locator("#seatMenu [role='menuitem'] svg")).toHaveCount(3);
   await page.close();
 });
 
-test("the ⋯ menu holds what this viewer may do: the Master's, and nothing for a plain member", async ({ browser, request }) => {
+test("the ⋯ menu holds what this viewer may do: Message (and Call for a person) for anyone, kick and ban below for the Master", async ({ browser, request }) => {
   await seatPeople(request);
   const master = await masterPage(browser, request, { width: 1280, height: 900 });
   await expect(seat(master, LONG)).toHaveCount(1);
   await seat(master, LONG).locator("[data-seat-menu]").click();
-  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Kick…", "Ban…"]);
+  // An agent: Message, no Call; kick and ban as before, below a line.
+  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Message", "Kick…", "Ban…"]);
+  await expect(master.locator("#seatMenu [role='separator']")).toHaveCount(1);
   await master.keyboard.press("Escape");
   await expect(master.locator("#seatMenu")).toBeHidden();
   // The lead title is not given or ended here: the header's @lead select
   // does that, and it names the current lead.
   await seat(master, "rr-helper").locator("[data-seat-menu]").click();
-  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Kick…", "Ban…"]);
+  await expect(master.locator("#seatMenu [role='menuitem']")).toHaveText(["Message", "Kick…", "Ban…"]);
   await master.keyboard.press("Escape");
   await expect(master.locator("#leadSelect")).toBeVisible();
   await expect(master.locator("#leadSelect")).toHaveValue("rr-helper");
@@ -198,7 +200,14 @@ test("the ⋯ menu holds what this viewer may do: the Master's, and nothing for 
   const member = await memberPage(browser, request, "rr-plain", { width: 1280, height: 900 });
   await expect(seat(member, LONG)).toHaveCount(0); // a member sees who is connected
   await expect(seat(member, "rr-plain")).toHaveCount(1);
-  await expect(member.locator("#onlineList [data-seat-menu]")).toHaveCount(0);
+  // A member may not kick or ban, and still has the menu for Message and
+  // Call; never on their own seat.
+  await expect(member.locator("#onlineList .omem.self [data-seat-menu]")).toHaveCount(0);
+  await member.locator("#onlineList .omem:not(.self) [data-seat-menu]").first().click();
+  await expect(member.locator("#seatMenu [role='menuitem']").first()).toHaveText("Message");
+  await expect(member.locator("#seatMenu [data-seat-ask]")).toHaveCount(0);
+  await expect(member.locator("#seatMenu [role='separator']")).toHaveCount(0);
+  await member.keyboard.press("Escape");
   await expect(member.locator("#onlineList button.release, #onlineList [data-mod]")).toHaveCount(0);
   // The Master, seated and connected, is someone the member may write to.
   await expect(member.locator("#onlineList .omem:not(.self) .dmbtn").first()).toBeVisible();

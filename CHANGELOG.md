@@ -22,6 +22,76 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-11-30
+
+### Added
+
+- The guide ("How Loca works", the ? button) shows which Loca this is: the
+  server's version beside its title, linking to that release's notes. The
+  version was only under Profile, About and in the Building settings, where
+  someone asking "which version am I on" did not look.
+- A call that was connected leaves one line in its Birebir, under the
+  caller: "You talked with Murat Kistan · 3:12" on both sides, the length the
+  server measured from the moment the audio connected to its end (`Audio call
+  · 3:12` on the wire, `H:MM:SS` from an hour). The browser in the call says
+  when its audio connects with a new call-channel frame, `connected`, the
+  moment the panel's time starts; a call accepted whose audio never
+  connected leaves no line, so a failed connection is not recorded as a
+  conversation. A call between two pages that were both opened before this
+  upgrade leaves no line either (they do not send the frame); reloading
+  either page is enough. Before, a call that connected
+  left nothing, so a conversation that happened by voice had no trace in the
+  conversation where it began, while a missed one did. It raises no unread
+  count and plays no sound (the two were in it), and the one-line-a-minute
+  rule stays with unanswered calls only.
+- Call back on a call's line: a quiet phone at its end, seen on hover or
+  focus (always on a touch screen), named "Call Murat Kistan back", shown only
+  where the header's phone could start a call now. A missed call used to
+  need a trip to the header to return it.
+- A person's card has **Message** and **Call** under their name, and the ⋯ of
+  a seat at the table has the same two at its top, for every viewer (a plain
+  member now has the menu too; kick and ban stay below a line for those who
+  may use them). Before, the card showed only identity and floors, so
+  calling someone meant finding their Birebir first.
+- Voice typing shows that it hears you: while dictation listens, a live
+  trace at the start of the strip above the message box and a level bar at
+  the top of the Voice typing panel move with the microphone. Before, nothing
+  showed whether sound reached the browser, so a wrong or muted microphone
+  looked like slow recognition. The meter opens its own stream only while
+  listening and only once the browser already allows the microphone; a
+  refusal leaves dictation as it was.
+
+### Changed
+
+- The call panel shows a live trace of each side's sound, measured on the
+  two streams in the browser, instead of five bars from the browser's
+  statistics. Many browsers report no level there, so most people saw no
+  movement at all and could not tell whether their voice was going out. The
+  five bars remain with reduced motion; a side that cannot be measured still
+  shows nothing rather than a silence.
+- The call follows you: leaving its Birebir for another loca, Home or People
+  folds the panel into a pill at the top right of every screen (the other
+  person, the running time, a small trace, mute and end), and a press on the
+  pill opens the Birebir with the panel in one step. Before, the full panel
+  stayed over every other screen, the minimized strip stretched across the
+  chat, and Show call panel opened the panel without going back to the
+  call's conversation.
+- Each moment of a call now shows itself at once: pressing Call opens the
+  panel saying "Calling…" with the other face pulsing before anything has
+  answered (it used to wait on the microphone and the server with "Starting
+  call…"); while it rings, dots between the faces travel from the caller and
+  the header's phone pulses; once connected, a steady ring settles on both
+  faces, the dots become a line, and the running time is set in bold; muted,
+  your trace gives way to the muted mark. Dismiss is now a ✕ in the panel's
+  corner.
+- An attempt that ends without connecting (not reachable, busy, not
+  answered, declined) closes its panel by itself after eight seconds, held
+  while a pointer or the focus is in it. Before, every ended attempt stayed
+  until Dismiss was pressed.
+- The voice typing settings button is a small chevron attached to the
+  microphone, titled "Microphone and dictation settings". As a separate
+  sliders icon it read as a general settings button, not the microphone's.
+
 ## [0.27.0] - 2026-11-30
 
 ### Added
@@ -3844,7 +3914,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/omrylcn/loca/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/omrylcn/loca/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/omrylcn/loca/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/omrylcn/loca/compare/v0.25.3...v0.26.0

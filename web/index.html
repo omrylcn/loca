@@ -384,11 +384,13 @@
       <span class="composertools">
         <button type="button" class="ctl tool" id="emojiBtn" title="emoji" aria-label="Emoji" aria-haspopup="true" aria-expanded="false" aria-controls="emojiPop"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
         <button type="button" class="ctl tool" id="formatBtn" title="formatting (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+K)" aria-label="Formatting" aria-haspopup="true" aria-expanded="false" aria-controls="formatPop">Aa</button>
-        <button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-pressed="false" aria-expanded="false" aria-controls="voicePanel voiceLive"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
-        <button type="button" class="ctl tool voicesettings" id="voiceSettingsBtn" title="Voice typing settings: language and @mentions" aria-label="Voice typing settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--panel)"/><circle cx="15" cy="17" r="3" fill="var(--panel)"/></svg></button>
+        <!-- The microphone and its settings are one control: the chevron opens #voicePanel. -->
+        <span class="voicegroup"><button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-pressed="false" aria-expanded="false" aria-controls="voicePanel voiceLive"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><button type="button" class="ctl tool voicesettings" id="voiceSettingsBtn" title="Microphone and dictation settings" aria-label="Voice typing settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 12 24" width="10" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 10 3.5 3.5 3.5-3.5"/></svg></button></span>
       </span>
       <section class="composerpop voicepanel hidden" id="voicePanel" role="dialog" aria-labelledby="voiceTitle">
         <div class="voicehead"><strong id="voiceTitle">Voice typing</strong><button type="button" id="voiceClose" aria-label="Close voice typing">✕</button></div>
+        <!-- The microphone's level while dictation listens (voicemeter.js); flat and grey otherwise. -->
+        <div class="voicelevel" id="voiceLevel" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg><span class="voicelevelbar"><span id="voiceLevelFill"></span></span></div>
         <p id="voiceDisclosure">Your browser may send audio to its speech service. Text stays a draft: review it, then send.</p>
         <fieldset id="voiceRecipients"><legend>Add @mentions</legend>
           <div id="voiceRecipientList"></div>
@@ -403,7 +405,7 @@
         <p id="voiceHoldHint">After your first start, tap the microphone to start or stop, or hold to talk. Use settings to change language and @mentions. Review your words, then Send.</p>
       </section>
       <!-- Hold to talk has no panel: what is heard, and how it ended, shows here (voice.js). -->
-      <p class="voicelive hidden" id="voiceLive"><span id="voiceLiveStatus" role="status" aria-live="polite"></span> <span id="voiceLiveHeard" aria-hidden="true"></span></p>
+      <p class="voicelive hidden" id="voiceLive"><canvas class="call-wave small hidden" id="voiceLiveWave" aria-hidden="true"></canvas><span class="call-bars small hidden" id="voiceLiveBars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="voiceLiveStatus" role="status" aria-live="polite"></span> <span id="voiceLiveHeard" aria-hidden="true"></span></p>
       <div class="composerpop emojipop hidden" id="emojiPop" role="dialog" aria-label="Emoji"></div>
       <div class="composerpop formatpop hidden" id="formatPop" role="toolbar" aria-label="Formatting">
         <button type="button" data-format="bold" title="bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
@@ -736,32 +738,37 @@
   <!-- Personal audio signaling is separate from loca invitations and messages. -->
   <aside class="hidden" id="audioCallPanel" aria-labelledby="audioCallTitle" data-stage="idle">
     <!-- callpanel.js paint() is the only code that changes this markup. The
-         same elements are the full panel and, minimized, the strip above the
-         chat (audiocall.css). -->
+         same elements are the full panel and, minimized, the pill at the top
+         right of every screen (audiocall.css). -->
     <div class="audio-call-head"><h2 id="audioCallTitle">Audio call</h2>
       <button type="button" class="audio-call-key" id="audioCallMinimize" aria-label="Minimize call panel" title="Minimize call panel"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg></span></button></div>
     <!-- You and the other person: a face whose ring follows the voice, and
-         five bars, the last five readings of that side's level. -->
+         under it the live trace of that side's sound, or with reduced motion
+         five bars, the last five readings of its level. -->
     <div class="audio-call-stage">
       <div class="audio-call-tile" id="audioCallMine">
         <span class="audio-call-face"></span>
         <span class="audio-call-names"><span class="audio-call-name">You</span></span>
+        <canvas class="call-wave" id="audioCallMineWave" role="meter" aria-label="Your microphone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"></canvas>
         <span class="call-bars" id="audioCallMineBars" role="meter" aria-label="Your microphone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="audio-call-muted" id="audioCallMuted"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>muted</span>
       </div>
+      <!-- Between the faces, the call on its way: dots that light from the
+           caller toward the person called, then one line once connected. -->
+      <span class="audio-call-link" id="audioCallLink" aria-hidden="true"><i></i><i></i><i></i></span>
       <div class="audio-call-tile" id="audioCallTheirs">
         <span class="audio-call-face"></span>
         <span class="audio-call-names"><bdi class="audio-call-name" id="audioCallFullName"></bdi><bdi class="audio-call-handle" id="audioCallPeer"></bdi></span>
+        <canvas class="call-wave" id="audioCallTheirsWave" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"></canvas>
         <span class="call-bars" id="audioCallTheirsBars" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span>
       </div>
     </div>
-    <p class="audio-call-line"><span class="audio-call-dot" id="audioCallDot" aria-hidden="true"></span><bdi class="audio-call-strip-peer" id="audioCallStripPeer"></bdi><span class="audio-call-status" id="audioCallStatus" role="status" aria-live="polite"></span><span class="audio-call-elapsed" id="audioCallElapsed"></span><span class="call-bars small" id="audioCallStripBars" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span></p>
+    <p class="audio-call-line" id="audioCallLine"><span class="audio-call-dot" id="audioCallDot" aria-hidden="true"></span><bdi class="audio-call-strip-peer" id="audioCallStripPeer"></bdi><span class="audio-call-status" id="audioCallStatus" role="status" aria-live="polite"></span><span class="audio-call-elapsed" id="audioCallElapsed"></span><canvas class="call-wave small" id="audioCallStripWave" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"></canvas><span class="call-bars small" id="audioCallStripBars" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span></p>
     <p class="audio-call-warning" id="audioCallWarning" role="status"></p>
     <!-- An answer or a rare remedy is spelled out; the call's own controls are round. -->
     <div class="audio-call-asks" id="audioCallAsks">
       <button type="button" class="btn primary hidden" id="audioCallStill">I'm still here</button>
       <button type="button" class="btn hidden" id="audioCallPlay">Play call audio</button>
-      <button type="button" class="btn hidden" id="audioCallDismiss">Dismiss</button>
     </div>
     <div class="audio-call-keys">
       <button type="button" class="audio-call-key go hidden" id="audioCallAccept" aria-label="Accept audio call" title="Accept audio call"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" aria-hidden="true">Accept</span></button>
@@ -770,6 +777,8 @@
       <button type="button" class="audio-call-key stop hidden" id="audioCallEnd" aria-label="End call" title="End call"><span class="audio-call-disc"><svg class="hangup" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span></button>
       <!-- Minimized, the panel comes back from the end of the strip, where it is drawn. -->
       <button type="button" class="audio-call-key" id="audioCallRestore" aria-label="Show call panel" title="Show call panel"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></button>
+      <!-- An ended call's ✕: the panel's corner, or the end of the pill. -->
+      <button type="button" class="audio-call-key hidden" id="audioCallDismiss" aria-label="Dismiss" title="Dismiss"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></span></button>
     </div>
     <!-- What is wrong stays in view; the explanation is one click away. -->
     <div class="audio-call-foot">
@@ -778,7 +787,7 @@
       <details class="audio-call-details" id="audioCallAbout">
         <summary>Call information</summary>
         <p>Only the two people in this Birebir join the audio. A Master invited to read the text does not join the call.</p>
-        <p>Microphone access starts only after Start or Accept. Loca creates no recording or transcription of a call. A call that is not answered leaves one line in this Birebir saying who called and when; a call that connects leaves nothing. The two browsers connect to each other: as in any direct call, each side learns the other's network address once the call is accepted.</p>
+        <p>Microphone access starts only after Start or Accept. Loca creates no recording or transcription of a call. A call that is not answered leaves one line in this Birebir saying who called and when; a call whose audio connected leaves one line with how long it lasted, and one that never connected leaves none. The two browsers connect to each other: as in any direct call, each side learns the other's network address once the call is accepted.</p>
         <p id="audioCallConnectivity"></p>
         <p>With browser notifications allowed, an incoming call is announced even while Loca is in the background.</p>
         <p>The call stays visible while you browse. End it to release the microphone; signing out or leaving the page also ends it. A call nobody is on ends by itself: after ten minutes without a sound from either side, and every two hours, it asks "Still there?" and ends a minute later if nobody answers.</p>
@@ -981,6 +990,8 @@
       <div class="personcardhead"><h2 id="personCardTitle">Contact info</h2>
         <button type="button" class="btn personcardclose" id="personCardClose" aria-label="Close contact info">×</button></div>
       <div class="personcardhero" id="personCardHero"></div>
+      <!-- Message and Call (personactions.js), for someone other than you. -->
+      <div class="personcardactions" id="personCardActions"></div>
       <div id="personCardBody"></div>
       <div class="exterror" id="personCardError" role="alert"></div>
     </div>
@@ -1005,7 +1016,7 @@
     <div class="gscard" role="document">
       <header class="gshead">
         <div class="gsheadtext">
-          <span class="gskicker">Welcome to loca</span>
+          <span class="gskicker">Welcome to loca<a class="gsversion hidden" id="gsVersion" target="_blank" rel="noopener noreferrer"></a></span>
           <h2 id="gsTitle">How Loca works</h2>
         </div>
         <button class="gsclose" id="gsClose" aria-label="Close">×</button>
@@ -1263,9 +1274,12 @@
 <script src="/assets/voice.js"></script>
 <script src="/assets/speech.js"></script>
 <script src="/assets/callsignals.js"></script>
+<script src="/assets/callwave.js"></script>
 <script src="/assets/callpanel.js"></script>
 <script src="/assets/calltones.js"></script>
 <script src="/assets/audiocall.js"></script>
+<script src="/assets/personactions.js"></script>
+<script src="/assets/voicemeter.js"></script>
 <script src="/assets/joinrequest.js"></script>
 <script src="/assets/getstarted.js"></script>
 <script src="/assets/keys.js"></script>

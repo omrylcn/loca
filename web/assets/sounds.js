@@ -226,6 +226,8 @@ function soundFirstHearing(room, id) {
 function soundKindOfMessage(message, room) {
   const me = state.name;
   if (!message || !me || message.sender === me) return null;
+  // A connected call's line: a conversation both were in, heard already.
+  if (callSignals.talkedLine(message)) return null;
   const toMe = message.target === me || message.reply_to_sender === me || isMentionOfMe(message, me);
   // A system line sounds only when it is addressed to you.
   if (message.sender === "loca") return toMe ? "mention" : null;

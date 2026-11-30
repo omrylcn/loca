@@ -528,3 +528,124 @@ test("while the last words are being written, a change of context still discards
   await expect(page.locator("#msg")).toHaveValue("geç gelen söz!");
   await expect(page.locator("#voiceBtn")).not.toHaveClass(/listening/);
 });
+
+// The microphone as voicemeter.js meets it: a permission in the given state,
+// and getUserMedia giving a real stream with a tone in it (or refusing).
+// window.micLog counts the requests and keeps the streams given.
+// `permissions`: "none" for a browser without the Permissions API, "throws"
+// for one whose query fails.
+async function installMicrophone(page, { permission = "granted", refuse = false, permissions = "ok" } = {}) {
+  await page.addInitScript(({ permission, refuse, permissions }) => {
+    window.micLog = { requests: 0, streams: [] };
+    let context = null;
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: async () => {
+      micLog.requests++;
+      if (refuse) throw Object.assign(new Error("denied"), { name: "NotAllowedError" });
+      context ||= new AudioContext();
+      await context.resume().catch(() => {});
+      const oscillator = context.createOscillator(), gain = context.createGain(), out = context.createMediaStreamDestination();
+      // Rising and falling like speech.
+      gain.gain.value = 0.15;
+      const swing = context.createOscillator(), depth = context.createGain();
+      swing.frequency.value = 2.3; depth.gain.value = 0.15;
+      swing.connect(depth).connect(gain.gain); swing.start();
+      oscillator.connect(gain).connect(out); oscillator.start();
+      micLog.streams.push(out.stream);
+      return out.stream;
+    } });
+    const status = { state: permission, onchange: null };
+    window.micPermission = status;
+    const api = permissions === "none" ? undefined
+      : permissions === "throws" ? { query: async () => { throw new TypeError("microphone is not a permission name"); } }
+      : { query: async () => status };
+    Object.defineProperty(navigator, "permissions", { configurable: true, value: api });
+  }, { permission, refuse, permissions });
+}
+
+test("while dictation listens, the strip and the panel show the microphone's level; it stops with the listening", async ({ page, request }) => {
+  await installSpeech(page, { graceful: true });
+  await installMicrophone(page);
+  await seated(page, request);
+  // The microphone and its settings are one control.
+  await expect(page.locator("#voiceSettingsBtn")).toHaveAttribute("title", "Microphone and dictation settings");
+  await expect(page.locator(".voicegroup #voiceBtn + #voiceSettingsBtn")).toHaveCount(1);
+  await expect(page.locator("#voiceLevel")).not.toHaveClass(/\bon\b/);
+  await listen(page);
+  // The panel's level bar, at its top, moves with the microphone.
+  await expect(page.locator("#voiceLevel")).toHaveClass(/\bon\b/);
+  await expect.poll(() => page.locator("#voiceLevelFill").evaluate(el => Number(el.style.getPropertyValue("--level")))).toBeGreaterThan(0.2);
+  await page.locator("#voiceStart").click();
+  await expect(page.locator("#voiceLevel")).not.toHaveClass(/\bon\b/);
+  await expect.poll(() => page.evaluate(() => micLog.streams.every(s => s.getTracks().every(t => t.readyState === "ended")))).toBe(true);
+  // A quick tap: the strip above the message box, with the trace at its left.
+  await page.locator("#voiceClose").click();
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voiceLive")).toContainText("Listening");
+  await expect(page.locator("#voiceLiveWave")).toBeVisible();
+  await expect.poll(() => page.locator("#voiceLiveWave").getAttribute("data-flat")).toBe("false");
+  await expect(page.locator("#voiceBtn")).toHaveClass(/\blistening\b/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#voiceBtn")).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => page.evaluate(() => micLog.streams.every(s => s.getTracks().every(t => t.readyState === "ended")))).toBe(true);
+  expect(await page.evaluate(() => micLog.requests)).toBe(2);
+});
+
+test("with reduced motion the strip steps in five bars", async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await installSpeech(page);
+  await installMicrophone(page);
+  await seated(page, request);
+  await listen(page);
+  await page.locator("#voiceClose").click();
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voiceLiveBars")).toBeVisible();
+  await expect(page.locator("#voiceLiveWave")).toBeHidden();
+  await page.keyboard.press("Escape");
+});
+
+test("the meter never asks for the microphone itself, and after a refusal it does not ask again", async ({ page, request }) => {
+  await installSpeech(page);
+  await installMicrophone(page, { permission: "prompt" });
+  await seated(page, request);
+  await listen(page);
+  // Recognition's own prompt is the one the person sees; the meter waits.
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => micLog.requests)).toBe(0);
+  await expect(page.locator("#voiceLevel")).not.toHaveClass(/\bon\b/);
+  await expect(page.locator("#voiceStatus")).toContainText("Listening…");
+  // The person allows it: the meter opens its stream.
+  await page.evaluate(() => { micPermission.state = "granted"; micPermission.onchange?.(); });
+  await expect(page.locator("#voiceLevel")).toHaveClass(/\bon\b/);
+  await page.locator("#voiceStart").click();
+  expect(await page.evaluate(() => micLog.requests)).toBe(1);
+});
+
+test("a refused microphone leaves dictation exactly as it was, and is not asked again", async ({ page, request }) => {
+  await installSpeech(page);
+  await installMicrophone(page, { refuse: true });
+  await seated(page, request);
+  await listen(page);
+  await expect.poll(() => page.evaluate(() => micLog.requests)).toBe(1);
+  await expect(page.locator("#voiceLevel")).not.toHaveClass(/\bon\b/);
+  await expect(page.locator("#voiceStatus")).toHaveText("Listening… Speak, then stop and review your text.");
+  await page.locator("#voiceStart").click();
+  await page.locator("#voiceStart").click();
+  await expect(page.locator("#voiceStatus")).toContainText("Listening…");
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => micLog.requests)).toBe(1);
+  await page.locator("#voiceStart").click();
+});
+
+for (const permissions of ["none", "throws"]) {
+  test(`without a known permission (Permissions API ${permissions === "none" ? "missing" : "failing"}) the meter opens nothing and dictation is as before`, async ({ page, request }) => {
+    await installSpeech(page);
+    await installMicrophone(page, { permissions });
+    await seated(page, request);
+    await listen(page);
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => micLog.requests)).toBe(0);
+    await expect(page.locator("#voiceLevel")).not.toHaveClass(/\bon\b/);
+    await expect(page.locator("#voiceStatus")).toHaveText("Listening… Speak, then stop and review your text.");
+    await page.locator("#voiceStart").click();
+  });
+}

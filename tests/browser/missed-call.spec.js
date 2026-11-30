@@ -1,5 +1,6 @@
-// A call nobody answered leaves one quiet line in the Birebir, written by
-// the server (docs/protocol.md, kind `call`). Two real pages and the real
+// A call leaves one quiet line in the Birebir, written by the server
+// (docs/protocol.md, kind `call`): that nobody answered, or how long the two
+// talked. Two real pages and the real
 // call service: the caller rings from a second call connection of its own
 // (no microphone is needed to ring), the person called sees it on the page.
 const { test, expect } = require("@playwright/test");
@@ -87,8 +88,8 @@ test("a call nobody answered is one quiet line for both people, unread for the o
   await expect(theirs.locator(".visuallyhidden")).toHaveText(`Deniz Aksoy called, not answered, at ${clock(ts)}.`);
   await expect(callee.locator("#dmList .unreadbadge")).toHaveCount(0);
 
-  // A note, not a message: no actions, nothing to answer.
-  await expect(theirs.locator("button, .lineacts, .reactions")).toHaveCount(0);
+  // A note, not a message: nothing to answer; its one control is Call back.
+  await expect(theirs.locator("button:not(.callback), .lineacts, .reactions")).toHaveCount(0);
   await expect(callee.locator("#feed .row")).toHaveCount(1);
   const callId = await callee.evaluate(() => state.msgs.find(m => m.kind === "call").id);
   await callee.evaluate(id => { startReply(id); togglePin(id); }, callId);
@@ -136,4 +137,94 @@ test("leaving the page while it rings is not a decline", async ({ browser, reque
   await expect(caller.locator("#feed .callline")).toContainText("You called · not answered");
   await expect(caller.locator("#feed .callline")).toHaveCount(1);
   await expect(caller.locator("#feed")).not.toContainText("declined");
+});
+
+const SDP = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+// The answering side of a call, from a second call connection of the page's
+// own person: ready before the ring, so it rings too.
+async function answerer(page) {
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/audio/ws`, ["loca.v1", `loca.session.${state.session}`]);
+    window.__answerer = ws;
+    ws.onmessage = event => { if (JSON.parse(event.data).t === "ready") resolve(); };
+    ws.onerror = () => reject(new Error("call connection failed"));
+  }));
+}
+// Keep every frame `socket` (a window global) receives from now on, and
+// wait until one of type `t` has come.
+const record = (page, socket) => page.evaluate(socket => {
+  (window.__frames ||= {})[socket] = [];
+  window[socket].addEventListener("message", event => window.__frames[socket].push(JSON.parse(event.data)));
+}, socket);
+const frameOn = (page, socket, t) => expect.poll(() => page.evaluate(([socket, t]) =>
+  (window.__frames?.[socket] || []).some(frame => frame.t === t), [socket, t])).toBe(true);
+const sendOn = (page, socket, frame) => page.evaluate(([socket, frame]) => window[socket].send(JSON.stringify(frame)), [socket, frame]);
+
+test("a call that was connected leaves one line with its length, unread for nobody, with Call back for the person who can call", async ({ browser, request }) => {
+  const p = await pair(request);
+  const callee = await openAs(browser, p.callee, "lobby");
+  const caller = await openAs(browser, p.caller, p.room, { micRefused: true });
+  await answerer(callee);
+  await record(callee, "__answerer");
+  const id = await ring(caller, p.room);
+  await record(caller, "__ringer");
+  await sendOn(callee, "__answerer", { t: "accept", call_id: id });
+  await frameOn(caller, "__ringer", "accepted");
+  await sendOn(caller, "__ringer", { t: "offer", call_id: id, sdp: SDP });
+  await frameOn(callee, "__answerer", "offer");
+  await sendOn(callee, "__answerer", { t: "answer", call_id: id, sdp: SDP });
+  await frameOn(caller, "__ringer", "answer");
+  // The audio connected (a browser in the call says so once).
+  await sendOn(callee, "__answerer", { t: "connected", call_id: id });
+  await hangUp(caller, id);
+
+  // The caller, in the Birebir: one line, the other person and the length.
+  const mine = caller.locator("#feed .callline");
+  await expect(mine).toHaveCount(1);
+  await expect(mine).toContainText(/^You talked with Selin Kaya · 0:0\d/);
+  // The person called: no unread count and no chime for a conversation
+  // they were in.
+  await callee.evaluate(() => { window.__soundLog = []; return refreshRooms(); });
+  await expect.poll(() => callee.evaluate(room => state.roomLatest[room] || 0, p.room)).toBeGreaterThan(0);
+  await expect(callee.locator("#dmList .unreadbadge")).toHaveCount(0);
+  expect(await callee.evaluate(() => window.__soundLog.length)).toBe(0);
+  await callee.evaluate(room => joinRoom(room), p.room);
+  await expect(callee.locator("#feed .callline")).toContainText(/^You talked with Deniz Aksoy · 0:0\d/);
+  await expect(callee.locator("#feed .callline .visuallyhidden")).toHaveText(/^You talked with Deniz Aksoy, 0:0\d, at /);
+
+  // Call back: a quiet phone, seen on hover or focus, named for the person,
+  // and pressing it is pressing the header's phone (this browser then asks
+  // for the microphone, which the person refused here).
+  const back = mine.locator(".callback");
+  await expect(back).toHaveAttribute("aria-label", "Call Selin Kaya back");
+  expect(await back.evaluate(b => getComputedStyle(b).opacity)).toBe("0");
+  await mine.hover();
+  await expect.poll(() => back.evaluate(b => getComputedStyle(b).opacity)).toBe("1");
+  await caller.mouse.move(5, 5);
+  await back.focus();
+  await expect(back).toBeFocused();
+  await expect.poll(() => back.evaluate(b => getComputedStyle(b).opacity)).toBe("1");
+  await back.press("Enter");
+  await expect(caller.locator("#audioCallStatus")).toContainText("Microphone permission was denied");
+  for (const page of [caller, callee]) await page.context().close();
+});
+
+test("Call back is offered only where a call can start: not while a call rings", async ({ browser, request }) => {
+  const p = await pair(request);
+  const callee = await openAs(browser, p.callee, p.room);
+  const caller = await openAs(browser, p.caller, p.room);
+  await ring(caller, p.room).then(id => hangUp(caller, id));
+  const line = callee.locator("#feed .callline");
+  await expect(line).toHaveCount(1);
+  await expect.poll(() => callee.evaluate(() => document.body.classList.contains("audio-call-back"))).toBe(true);
+  await expect(line.locator(".callback")).toBeAttached();
+  expect(await line.locator(".callback").evaluate(b => getComputedStyle(b).display)).not.toBe("none");
+  // A call ringing in this tab: Call back steps aside. (The server spaces
+  // one person's invites two seconds apart.)
+  await caller.waitForTimeout(2_100);
+  const id = await ring(caller, p.room);
+  await expect(callee.locator("#audioCallAccept")).toBeVisible();
+  expect(await line.locator(".callback").evaluate(b => getComputedStyle(b).display)).toBe("none");
+  await hangUp(caller, id);
+  for (const page of [caller, callee]) await page.context().close();
 });

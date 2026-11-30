@@ -891,10 +891,11 @@ pub enum MessageKind {
     /// Rare by design — an announcement that arrives every few minutes stops
     /// being one.
     Announce,
-    /// The server's record that an audio call in a Birebir ended before it
-    /// was answered: the caller is its sender, and its text is one of
-    /// `audio::UNANSWERED_CALL_TEXT` and `audio::DECLINED_CALL_TEXT`. Only
-    /// the server writes it; a client that posts it is refused.
+    /// The server's record of an audio call in a Birebir: the caller is its
+    /// sender, and its text is `audio::UNANSWERED_CALL_TEXT` or
+    /// `audio::DECLINED_CALL_TEXT` for a call nobody answered, or
+    /// `audio::talked_call_text` (its length) for a call that was connected.
+    /// Only the server writes it; a client that posts it is refused.
     Call,
 }
 

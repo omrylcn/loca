@@ -1,5 +1,6 @@
 /* A two-human Birebir call owns the right column; minimized, the same
-   elements are one strip above the chat while another side panel is used.
+   elements are one pill at the top right of every screen (the call's
+   Birebir, another loca, Home, People, with a profile or thread open).
    callpanel.js paints both; this file draws them from the panel's
    data-stage (idle | incoming | calling | connecting | live | ended) and a
    few classes. Every colour is a theme token. The ink on the green and red
@@ -8,8 +9,12 @@
 #audioCallPanel { --call-ink: var(--on-bad); display: flex; flex-direction: column; position: fixed; inset: 0 0 0 auto;
   z-index: 88; width: min(380px, 100vw); box-sizing: border-box; overflow-y: auto; padding: 18px 24px 20px;
   border-left: 1px solid var(--line); background: var(--panel); color: var(--txt); }
-.audio-call-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.audio-call-head h2 { margin: 0; font-size: 16px; }
+.audio-call-head { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 32px; }
+/* The panel's name is for a screen reader (aria-labelledby): on a wide
+   screen the faces, the time and the state say what it is. At phone width
+   the panel is the whole screen and keeps it as its title (below). */
+.audio-call-head h2 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; font-size: 16px; }
 
 /* ── round controls: the button is the hit area, its disc the look ── */
 #audioCallPanel .audio-call-key { --key: 52px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -34,7 +39,12 @@
 #audioCallPanel .audio-call-head .audio-call-key { --key: 32px; }
 #audioCallMinimize .audio-call-disc { border-color: transparent; background: none; color: var(--muted); }
 #audioCallMinimize:hover .audio-call-disc { background: var(--panel2); color: var(--txt); }
-#audioCallMinimize .audio-call-disc svg { width: 18px; height: 18px; }
+#audioCallMinimize .audio-call-disc svg, #audioCallDismiss .audio-call-disc svg { width: 18px; height: 18px; }
+/* Dismiss is the ✕ in the panel's corner, where Minimize stands while a call
+   is on; in the pill it ends the row. */
+#audioCallPanel:not(.minimized) #audioCallDismiss { --key: 32px; position: absolute; top: 18px; right: 24px; }
+#audioCallDismiss .audio-call-disc { border-color: transparent; background: none; color: var(--muted); }
+#audioCallDismiss:hover .audio-call-disc { background: var(--panel2); color: var(--txt); }
 /* Minimize is in the head of the full panel; Show call panel ends the strip,
    where it is drawn, so the order of the keys is the order of Tab. */
 #audioCallPanel #audioCallRestore, #audioCallPanel.minimized #audioCallMinimize { display: none; }
@@ -59,7 +69,7 @@
 .audio-call-name { font-size: 14px; font-weight: 600; line-height: 20px; }
 .audio-call-handle { font-size: 12px; line-height: 18px; color: var(--muted); }
 .audio-call-handle.alone { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--txt); }
-.audio-call-tile .call-bars, .audio-call-muted { margin-top: 6px; }
+.audio-call-tile .call-bars, .audio-call-tile .call-wave, .audio-call-muted { margin-top: 6px; }
 .audio-call-muted { display: inline-flex; align-items: center; gap: 4px; height: 18px; font-size: 12px; color: var(--muted); }
 .audio-call-muted svg { width: 14px; height: 14px; }
 .audio-call-tile.muted .audio-call-face, #audioCallPanel[data-stage="ended"] .audio-call-face { opacity: .6; box-shadow: none; }
@@ -69,6 +79,37 @@
   content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: inherit; pointer-events: none;
   animation: audio-call-calling 1.6s ease-out infinite; }
 @keyframes audio-call-calling { from { transform: scale(1); opacity: .9; } to { transform: scale(1.31); opacity: 0; } }
+/* Connected: the ring settles on both faces and stays, in the accent. */
+#audioCallPanel[data-stage="live"] .audio-call-face::after {
+  content: ""; position: absolute; inset: -3px; border: 2px solid var(--accent); border-radius: inherit; pointer-events: none;
+  animation: audio-call-settle .45s ease-out; }
+#audioCallPanel[data-stage="live"] .audio-call-face:has(.av-rounded)::after { border-radius: 32%; }
+#audioCallPanel[data-stage="live"] .audio-call-face:has(.av-square)::after { border-radius: 14%; }
+#audioCallPanel[data-stage="live"] .audio-call-tile.muted .audio-call-face::after { border-color: var(--line); }
+@keyframes audio-call-settle { from { transform: scale(1.31); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* Between the faces: three dots that light in turn from the caller's face
+   toward the other (data-way: out from you, in to you) while it rings, one
+   thin accent line once connected, nothing otherwise. It takes no room of
+   its own: the faces keep their places at any width. */
+.audio-call-link { position: relative; flex: 0 0 0; align-self: flex-start; height: 64px; }
+.audio-call-link i { position: absolute; top: 30px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent);
+  opacity: 0; }
+.audio-call-link i:nth-child(1) { left: -22px; } .audio-call-link i:nth-child(2) { left: -2px; } .audio-call-link i:nth-child(3) { left: 18px; }
+#audioCallPanel:is([data-stage="calling"], [data-stage="incoming"]) .audio-call-link i { opacity: .25;
+  animation: audio-call-travel 1.6s ease-in-out infinite; }
+.audio-call-link[data-way="out"] i:nth-child(2), .audio-call-link[data-way="in"] i:nth-child(2) { animation-delay: .25s; }
+.audio-call-link[data-way="out"] i:nth-child(3), .audio-call-link[data-way="in"] i:nth-child(1) { animation-delay: .5s; }
+@keyframes audio-call-travel { 0%, 60%, 100% { opacity: .25; } 25% { opacity: 1; } }
+#audioCallPanel[data-stage="live"] .audio-call-link::before { content: ""; position: absolute; top: 31px; left: -30px; width: 60px; height: 2px;
+  border-radius: 1px; background: var(--accent); }
+
+/* ── the live trace (callwave.js draws it): the accent while a voice is
+   heard, one thin grey line in silence or muted; with reduced motion the
+   bars below stand in for it ── */
+.call-wave { display: block; width: 120px; height: 28px; --wave-on: var(--accent);
+  --wave-off: color-mix(in srgb, var(--muted) 65%, transparent); }
+.call-wave.small { width: 44px; height: 16px; }
 
 /* ── sound bars: one bar per reading (--h, 0-1), newest on the right; a
    silent bar is a 2 px dot, so a flat row reads "listening, nothing heard" ── */
@@ -80,17 +121,21 @@
 .call-bars i.unknown { visibility: hidden; }
 
 /* ── status, warning, asks, controls ── */
-/* One centred run of text, so a long status wraps around its light and time. */
-.audio-call-line { margin: 24px 0 0; font-size: 14px; line-height: 20px; text-align: center; }
+/* The time on its own line, large; under it the state, with its light. */
+.audio-call-line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; margin: 24px 0 0;
+  font-size: 14px; line-height: 20px; text-align: center; }
 .audio-call-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 8px; vertical-align: 1px; border-radius: 50%; background: var(--line); }
 .audio-call-dot.on { background: var(--human); }
 #audioCallPanel:is([data-stage="incoming"], [data-stage="calling"], [data-stage="connecting"]) .audio-call-dot {
   background: var(--accent); animation: audio-call-waiting 1.6s ease-in-out infinite; }
 @keyframes audio-call-waiting { 50% { opacity: .35; } }
 .audio-call-status { min-width: 0; }
-.audio-call-elapsed { flex: none; margin-left: 6px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.audio-call-elapsed { order: -1; flex: 0 0 100%; margin: 0 0 6px; font-size: 28px; line-height: 34px; font-weight: 600;
+  color: var(--txt); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Live, the state under the time is small and quiet: the time is the news. */
+#audioCallPanel[data-stage="live"]:not(.asking) .audio-call-status { font-size: 13px; color: var(--muted); }
 .audio-call-elapsed:empty { display: none; }
-.audio-call-strip-peer, #audioCallStripBars { display: none; }
+.audio-call-strip-peer, #audioCallStripBars, #audioCallStripWave { display: none; }
 /* Always present while a call is shown, as a live region; empty, it takes no room. */
 .audio-call-warning { margin: 10px 0 0; font-size: 13px; line-height: 1.5; text-align: center; color: var(--warn); }
 .audio-call-warning:empty { margin: 0; }
@@ -98,7 +143,8 @@
 .audio-call-keys { display: flex; justify-content: center; align-items: flex-start; gap: 20px; margin: 24px 0 32px; }
 /* Reduced motion (appearance.css, for the device's setting and the
    profile's): no calling ring, no waiting light, no transitions; the bars
-   and the speaking ring still show the level. */
+   take the trace's place (audiocall.js still()) and, with the speaking
+   ring, still show the level. */
 
 /* ── what stays in view, and the rest one click away ── */
 .audio-call-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -109,16 +155,23 @@
 .audio-call-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .audio-call-details[open] summary { margin-bottom: 8px; }
 
-/* ── minimized: one row above the chat ── */
+/* ── minimized: a pill at the top right, above whatever screen is open ──
+   Its host is the first row of the main column (every screen is drawn in
+   it); a click on the pill, or Show call panel, opens the call's Birebir
+   with the panel (audiocall.js returnToCall). */
 #audioCallBarHost { flex: 0 0 auto; min-width: 0; }
-#audioCallPanel.minimized { position: static; width: 100%; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap;
-  align-items: center; column-gap: 8px; row-gap: 0; padding: 0 18px; border: 0; border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+#audioCallBarHost:not(.hidden) { display: flex; justify-content: flex-end; padding: 8px 16px 0; }
+#audioCallPanel.minimized { position: static; width: auto; max-width: 100%; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap;
+  align-items: center; column-gap: 6px; row-gap: 0; padding: 2px 3px 2px 14px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: 21px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
 #audioCallPanel.minimized :is(.audio-call-head, .audio-call-asks, .audio-call-keys) { display: contents; }
 #audioCallPanel.minimized :is(.audio-call-head h2, .audio-call-stage, .audio-call-foot) { display: none; }
-#audioCallPanel.minimized .audio-call-line { position: relative; display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0;
-  min-height: 44px; margin: 0; white-space: nowrap; overflow: hidden; text-align: left; }
+#audioCallPanel.minimized .audio-call-line { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0;
+  min-height: 36px; margin: 0; white-space: nowrap; overflow: hidden; text-align: left; cursor: pointer; }
 #audioCallPanel.minimized :is(.audio-call-dot, .audio-call-elapsed) { margin: 0; }
+/* In the pill the time stays in the row: "Selin Kaya · 3:12". */
+#audioCallPanel.minimized .audio-call-elapsed { order: 0; flex: none; font-size: inherit; line-height: inherit; }
+#audioCallPanel.minimized .audio-call-elapsed::before { content: "· "; }
 /* The status gives way first, then the name; the time and the bars stay. */
 #audioCallPanel.minimized .audio-call-strip-peer { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 #audioCallPanel.minimized .audio-call-status { flex: 0 100 auto; overflow: hidden; text-overflow: ellipsis; }
@@ -126,9 +179,14 @@
    point: they wrap to a second line rather than give way. */
 #audioCallPanel.minimized:is(:not([data-stage="live"]), .asking) .audio-call-status { flex: 0 1 auto; padding: 4px 0; white-space: normal; overflow: visible; }
 #audioCallPanel.minimized #audioCallStripBars { display: inline-flex; flex: none; margin-left: 4px; }
+#audioCallPanel.minimized #audioCallStripWave { display: block; flex: none; margin-left: 2px; }
+/* Live, the light, the name, the time and the trace say it; the words stay
+   for a screen reader (the status is the panel's live region). */
+#audioCallPanel.minimized[data-stage="live"]:not(.asking) .audio-call-status { position: absolute; width: 1px; height: 1px;
+  margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #audioCallPanel.minimized :is(.audio-call-asks, .audio-call-keys) > * { flex: none; }
 #audioCallPanel.minimized .audio-call-asks .btn { padding: 4px 10px; font-size: 12px; }
-#audioCallPanel.minimized .audio-call-key { --key: 34px; border-radius: 50%; }
+#audioCallPanel.minimized .audio-call-key { --key: 32px; border-radius: 50%; }
 #audioCallPanel.minimized #audioCallRestore { display: inline-flex; }
 /* Accept and Decline keep their words in the strip too. */
 #audioCallPanel.minimized .audio-call-key:has(.audio-call-caption) { gap: 2px; margin: 4px 0; border-radius: 10px; }
@@ -136,26 +194,32 @@
 #audioCallPanel.minimized .audio-call-disc svg { width: 17px; height: 17px; }
 /* The warning is the strip's second line: drawn last, and not focusable, so
    this order changes nothing for Tab. */
-#audioCallPanel.minimized .audio-call-warning { order: 1; flex-basis: 100%; margin: -6px 0 0; padding-bottom: 8px; font-size: 12px; text-align: left; }
+#audioCallPanel.minimized .audio-call-warning { order: 1; flex-basis: 100%; margin: -4px 0 0; padding: 0 12px 6px 0; font-size: 12px; text-align: left; }
 #audioCallPanel.minimized .audio-call-warning:empty { margin: 0; padding: 0; }
 
+/* The header's phone, while its call rings: the waiting light's rhythm,
+   in the accent (no pulse with reduced motion, the colour stays). */
+.top #audioCallBtn.ringing { color: var(--accent); border-color: var(--accent); animation: audio-call-waiting 1.6s ease-in-out infinite; }
+/* So does the pill's edge. */
+#audioCallPanel.minimized:is([data-stage="incoming"], [data-stage="calling"]) { border-color: var(--accent); }
 body.audio-call-open #locaInfo { display: none !important; }
 @media (min-width: 1100px) {
   body.audio-call-open { grid-template-columns: 280px minmax(0, 1fr) 380px; }
-  body.audio-call-open #audioCallPanel { position: static; grid-column: 3; grid-row: 1 / -1; width: 380px; height: 100vh; height: 100dvh; }
+  body.audio-call-open #audioCallPanel { position: relative; grid-column: 3; grid-row: 1 / -1; width: 380px; height: 100vh; height: 100dvh; }
 }
 @media (max-width: 600px) {
   #audioCallPanel { width: 100vw; padding: 16px 20px 20px; border-left: 0; }
+  /* The whole screen: its title stays. */
+  #audioCallPanel:not(.minimized) .audio-call-head { justify-content: space-between; }
+  #audioCallPanel:not(.minimized) .audio-call-head h2 { position: static; width: auto; height: auto; margin: 0; overflow: visible;
+    clip-path: none; }
   /* A finger's size: every control is at least 44 px to touch. */
   #audioCallPanel button { min-height: 44px; }
   #audioCallPanel .audio-call-key { min-width: 44px; }
   #audioCallPanel .audio-call-keys .audio-call-key { --key: 56px; }
-  #audioCallPanel.minimized { padding: 0 12px; }
-  #audioCallPanel.minimized .audio-call-line { min-height: 52px; }
-  /* Live, the light, the name, the time and the bars say it; the words stay
-     for a screen reader (the status is the panel's live region). */
-  #audioCallPanel.minimized[data-stage="live"]:not(.asking) .audio-call-status { position: absolute; width: 1px; height: 1px;
-    margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #audioCallBarHost:not(.hidden) { padding: 6px 8px 0; }
+  #audioCallPanel.minimized { width: 100%; padding: 0 4px 0 12px; }
+  #audioCallPanel.minimized .audio-call-line { flex: 1 1 0; min-height: 52px; }
   #audioCallPanel.minimized .audio-call-key { --key: 44px; }
   #audioCallPanel .audio-call-details summary { padding: 12px 0; line-height: 20px; }
 }

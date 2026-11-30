@@ -449,7 +449,37 @@
         "candidate": "IceCandidate | null"
       },
       "when": "After the offer was sent; at most 128 from each side."
+    },
+    "connected": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Connected",
+      "fields": {
+        "call_id": "string"
+      },
+      "when": "Once, by each side's device in the call, when its audio connection first becomes connected. The first one after the answer passed starts the call's length; a call without one leaves no line."
     }
+  },
+  "call_line_texts": {
+    "$comment": "The texts of a `call` message (docs/protocol.md, Kinds). talked: seconds -> the line of a call whose audio connected (protocol::audio::talked_call_text); not_talked: texts that are not one, the two unanswered lines among them. The one list both sides are held to: crates/server/tests/protocol_frames.rs checks the server's functions, tests/browser/protocol-frames.spec.js the web client's callSignals.talkedLine.",
+    "talked": {
+      "0": "Audio call · 0:00",
+      "9": "Audio call · 0:09",
+      "192": "Audio call · 3:12",
+      "3599": "Audio call · 59:59",
+      "3600": "Audio call · 1:00:00",
+      "11107": "Audio call · 3:05:07"
+    },
+    "not_talked": [
+      "Audio call · not answered",
+      "Audio call · declined",
+      "Audio call · ",
+      "Audio call · 3",
+      "Audio call · 3:2",
+      "Audio call · :12",
+      "Audio call · 3:12 extra",
+      "Audio call · 1:2:03",
+      "audio call · 3:12"
+    ]
   },
   "types": {
     "Message": {

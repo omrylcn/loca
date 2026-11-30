@@ -26,6 +26,8 @@
     clearTimeout(call?.timer); clearTimeout(call?.disconnectTimer); clearTimeout(call?.levelTimer); clearInterval(call?.clockTimer);
     if (call) {
       call.asking = null; call.levelTimer = null; call.playRefused = false; call.blocked = false;
+      call.probes.mine.release(); call.probes.theirs.release();
+      call.probes = { mine: callWave.probe(null), theirs: callWave.probe(null) };
       stopStream(call.stream); call.stream = null;
       if (call.pc) {
         call.pc.onicecandidate = null; call.pc.ontrack = null; call.pc.onconnectionstatechange = null;
@@ -43,7 +45,12 @@
     eligibility_changed: "This conversation or membership no longer allows the call.",
     answered_elsewhere: "This call was answered on another device.",
   };
-  function finish(message = "Call ended.", notify = true) {
+  // `brief`: an attempt that ended without connecting (not reachable, busy,
+  // not answered, declined): its panel closes by itself after a few seconds
+  // (callSignals.linger). Anything else that ends a call stays until
+  // Dismiss: a call that was connected, and every failure that says what to
+  // do about it.
+  function finish(message = "Call ended.", notify = true, brief = false) {
     const previous = current;
     current = null; // late microphone/SDP promises cannot revive an ended call
     // Only the Decline button says no (it sends "decline" itself); every
@@ -52,13 +59,28 @@
     release(previous);
     if (previous?.connectedAt) callTones.play("ended");
     // The call's time is kept with how it ended: "Call ended. · 3:12".
-    if (previous) view = { peer: previous.peer, text: message, ended: true, lasted: previous.connectedAt ? Date.now() - previous.connectedAt : null };
+    if (previous) view = { peer: previous.peer, room: previous.room, text: message, ended: true,
+      lasted: previous.connectedAt ? Date.now() - previous.connectedAt : null,
+      linger: brief && !previous.connectedAt ? {} : null };
     // Two people who call each other at the same moment: the one whose
     // attempt lost now sees the other's call, instead of both seeing a refusal.
     const ring = waitingRing;
     waitingRing = null;
     if (ring && ready) { current = createCall(ring, "incoming"); view = null; minimized = false; }
     render();
+    lingerTick();
+  }
+  // The few seconds an ended attempt stays: they run only while nobody holds
+  // the panel (callpanel.js tells when a pointer or the focus is in it), and
+  // anything that replaces the view (a new call, Dismiss) ends them.
+  let lingerTimer = null, held = false;
+  function lingerTick() {
+    clearTimeout(lingerTimer); lingerTimer = null;
+    if (current || !view?.linger) return;
+    view.linger = callSignals.linger(view.linger, Date.now(), held);
+    const { left } = view.linger;
+    if (left <= 0) { view = null; render(); return; }
+    if (!held) lingerTimer = setTimeout(lingerTick, left);
   }
   function teardown() {
     clearTimeout(retry); retry = null;
@@ -72,7 +94,31 @@
     render();
   }
   function reset() { blockedScope = context(); teardown(); }
-  window.locaAudioCall = { busy: () => !!current && current.phase !== "incoming", reset };
+  // For the rest of the page: whether the microphone is the call's, and the
+  // phone for a person (personactions.js), which opens their Birebir and
+  // starts the call through startCall, as the header's phone does.
+  window.locaAudioCall = {
+    busy: () => !!current && current.phase !== "incoming", reset,
+    // Shown only once this page has a call channel at all; read-only as the
+    // header's would be in their Birebir (a closed one is known only once
+    // open: the server then refuses the call and the panel says so).
+    phone: (peer, kind) => {
+      const dm = (state.dms || []).find(b => b.peer_principal === peer);
+      const readOnly = !!dm?.read_only || (!!dm && dm.room === state.room && !!state.settings?.archived);
+      const phone = phoneFor({ peer, kind, readOnly });
+      return { ...phone, shown: phone.shown && !!owner };
+    },
+    // Open their Birebir (`open`), then call: only if what opened is the
+    // Birebir with `peer`. A refusal leaves the line openDm wrote, no call.
+    call: async (open, peer) => {
+      if (current && current.peer?.principal_id === peer) { returnToCall(); return; }
+      if (current || !ready || !peer) return;
+      await open();
+      if (current || dmOf(state.room)?.peer_principal !== peer) return;
+      if (isBuildingView()) switchTab("chat");
+      startCall(peer);
+    },
+  };
 
   // A call nobody hears is a missed call. While it rings both sides hear it
   // (calltones.js): the callee a ring, the caller a quieter ringback. A
@@ -166,6 +212,18 @@
   // nothing reported, and the next one is made: the watch must not stop.
   // The time has its own second (startClock), whatever the readings do.
   const STEADY_FOR = 30000;
+  // The levels themselves are measured on the streams (callwave.js): an
+  // analyser on your microphone and one on what arrives. Where one cannot
+  // be made (no audio context, a browser that refuses the stream), that
+  // side's level is the one getStats reports, if any; the packets always
+  // come from getStats, for the warnings. A probe follows its stream.
+  function measured(call) {
+    const { probes } = call;
+    if (probes.mine.stream !== call.stream) { probes.mine.release(); probes.mine = callWave.probe(call.stream); }
+    const heard = remote.srcObject || null;
+    if (probes.theirs.stream !== heard) { probes.theirs.release(); probes.theirs = callWave.probe(heard); }
+    return { mine: probes.mine.read(), theirs: probes.theirs.read() };
+  }
   function startClock(call) {
     clearInterval(call.clockTimer);
     call.clockTimer = setInterval(() => { if (live(call) && !document.hidden) render(); }, 1000);
@@ -189,6 +247,12 @@
     clearTimeout(limit);
     call.levelReading = false;
     if (!live(call) || call.phase !== "connected") return;
+    const heard = measured(call);
+    if (heard.mine !== null || heard.theirs !== null) {
+      reading = { ...(reading || { mine: null, theirs: null, packets: null }) };
+      if (heard.mine !== null) reading.mine = heard.mine;
+      if (heard.theirs !== null) reading.theirs = heard.theirs;
+    }
     const now = Date.now();
     watch(call, reading, now);
     if (!live(call)) return;
@@ -212,6 +276,25 @@
     call.lastSound = call.lastCheck = Date.now();
     render();
   }
+  // The trace under each face, drawn every frame while it can be seen: the
+  // call connected, its panel or pill shown, the tab in view, and motion not
+  // reduced (then the five bars show the level in steps instead). Fifteen
+  // bars a second, each the level measured at that moment, or the last one
+  // getStats reported where nothing can be measured.
+  const wave = callWave.frames(now => {
+    const call = current;
+    if (!call || call.phase !== "connected" || now - call.traceAt < 66) return;
+    call.traceAt = now;
+    const heard = measured(call);
+    const mine = heard.mine ?? call.levels?.mine ?? null, theirs = heard.theirs ?? call.levels?.theirs ?? null;
+    call.trace = { mine: callWave.remember(call.trace.mine, mine), theirs: callWave.remember(call.trace.theirs, theirs) };
+    callPanel.trace({ mine: call.trace.mine, theirs: call.trace.theirs, muted: call.muted });
+  });
+  const motionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  // Reduced motion: the profile's own setting (theme.js), or the device's.
+  function still() {
+    return document.documentElement.dataset.motion === "reduced" || !!motionQuery?.matches;
+  }
   let askingTitle = false;
   function peerOf(frame) { return frame.incoming ? frame.caller : frame.callee; }
   function createCall(frame, phase) {
@@ -220,6 +303,7 @@
       localIce: [], remoteIce: [], localSent: false, signals: Promise.resolve(), cancelled: false, acceptSent: false,
       watched: false, lastSound: 0, lastCheck: 0, asking: null,
       connectedAt: 0, levelTimer: null, levelReading: false, clockTimer: null, levels: null, history: {}, levelsChangedAt: 0, signalMemory: {}, warnings: [], blocked: false,
+      probes: { mine: callWave.probe(null), theirs: callWave.probe(null) }, trace: { mine: [], theirs: [] }, traceAt: 0,
       playRefused: false, playError: false };
   }
   // A person's card (people.js): their full name and avatar, for a face.
@@ -228,15 +312,32 @@
   // describe() says it in plain values, callPanel.paint() (callpanel.js) puts
   // it on the page. A restyled panel changes that file and the markup, never
   // the call.
+  // A phone for one person: the header's, in their Birebir, and the Call of
+  // a person card or a seat's menu (personactions.js). It starts a call, or
+  // returns to the one with them; it is an icon in the header, so its name
+  // says what a press does now. `peer` is their principal, `kind` theirs.
+  function phoneFor({ peer, kind, room = null, readOnly = false }) {
+    const returning = !!current && (room ? current.room === room : !!peer && current.peer?.principal_id === peer);
+    return {
+      shown: kind === "user" && !!peer && peer !== owner && signedIn(),
+      disabled: !returning && (!ready || !!current || readOnly),
+      on: returning,
+      name: returning ? "Return to call" : current ? "On another call" : "Audio call",
+      title: returning ? "Return to this call" : readOnly ? "This conversation is read-only."
+        : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : "Start an audio call",
+    };
+  }
   function describe() {
     const dm = isDm(state.room) ? dmOf(state.room) : null;
-    const returning = !!current && current.room === state.room;
     const call = current;
     const peer = call?.peer || view?.peer;
     const phase = call?.phase;
     const connected = phase === "connected";
-    const phases = { incoming: "Incoming audio call", microphone: "Waiting for microphone permission…",
-      requesting: "Starting call…", ringing: "Ringing…", connecting: "Connecting audio…",
+    // Pressing Call is answered at once: "Calling…", the other face pulsing,
+    // before the microphone or the server has said anything.
+    const phases = { incoming: "Incoming audio call",
+      microphone: call?.incoming ? "Waiting for microphone permission…" : "Calling…",
+      requesting: "Calling…", ringing: "Ringing…", connecting: "Connecting audio…",
       connected: call?.muted ? "Connected · your microphone is muted" : "Connected", cancelling: "Cancelling…" };
     const asking = !!call?.asking;
     const levels = connected && call.levels && (call.levels.mine !== null || call.levels.theirs !== null) ? call.levels : null;
@@ -244,21 +345,23 @@
     const side = key => levels[key] === null ? null : call.history[key] || [];
     const warnings = connected ? [...call.warnings] : [];
     // Where the call is, for the look: the faces, their rings and the light.
-    const stage = phase === "incoming" ? "incoming" : phase === "ringing" ? "calling" : connected ? "live"
+    const calling = phase === "ringing" || (!call?.incoming && (phase === "microphone" || phase === "requesting"));
+    const stage = phase === "incoming" ? "incoming" : calling ? "calling" : connected ? "live"
       : call ? "connecting" : view ? "ended" : "idle";
     if (call?.playError) warnings.push("Browser audio is blocked. Check this tab's sound permissions.");
+    const launch = dm ? phoneFor({ peer: dm.peer_principal, kind: dm.peer_kind, room: state.room,
+      readOnly: !!dm.read_only || !!state.settings?.archived }) : { shown: false, disabled: true, on: false, name: "Audio call", title: "Start an audio call" };
     return {
-      // The header's phone: it starts a call, or returns to this Birebir's
-      // call; it is an icon, so its name says what a press does now.
-      launch: {
-        shown: !!dm && dm.peer_kind === "user" && !!dm.peer_principal && dm.peer_principal !== owner && signedIn(),
-        disabled: !returning && (!ready || !!current || !!dm?.read_only || !!state.settings?.archived),
-        on: returning,
-        name: returning ? "Return to call" : current ? "On another call" : "Audio call",
-        title: returning ? "Return to this call" : dm?.read_only || state.settings?.archived ? "This conversation is read-only."
-          : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : "Start an audio call",
-      },
+      // The header's phone in a Birebir.
+      launch,
+      // The Call back of this Birebir's call lines (chat.js): where the
+      // header's phone would start a call now.
+      callBack: launch.shown && !launch.disabled && !launch.on,
+      // The trace under the faces, or with reduced motion the five bars.
+      meter: still() ? "bars" : "wave",
       stage,
+      // Which way the call travels between the faces: from you, or to you.
+      way: call?.incoming ? "in" : "out",
       me: { name: state.name || "", card: cardFor(owner, state.name) },
       them: { name: peer?.name || "", card: cardFor(peer?.principal_id, peer?.name) },
       status: asking ? "Still there? This call ends in a minute unless you answer." : phases[phase] || view?.text || "",
@@ -277,6 +380,8 @@
       dismiss: !call,
       shown: !!call || !!view,
       minimized,
+      // An attempt that will close by itself (the panel's hover and focus hold it).
+      lingering: !call && !!view?.linger,
       support: supported ? "" : "Audio calls need HTTPS or localhost, microphone access, and a browser with WebRTC audio support.",
       relay: connectivity !== "direct-only",
       connectivity: connectivity === "direct-only"
@@ -284,9 +389,22 @@
         : "This Building has a relay: calls also connect between networks that have no direct path.",
     };
   }
+  // Whether a call can start, and with whom one is open: what a person's
+  // card and a seat's menu offer (personactions.js). Those draw elsewhere,
+  // so they are told when it changes, rather than finding out from some
+  // other change of the page.
+  let offered = "";
+  function tellOffer() {
+    const now = JSON.stringify([ready, owner, signedIn(), current?.peer?.principal_id || null, !!current]);
+    if (now === offered) return;
+    offered = now;
+    document.dispatchEvent(new CustomEvent("loca-call-offer"));
+  }
   function render() {
     const model = describe();
+    tellOffer();
     callPanel.paint(model);
+    wave.run(model.meter === "wave" && model.live && model.shown && !document.hidden);
     if (model.asking !== askingTitle) { askingTitle = model.asking; document.title = model.asking ? "📞 Still there?" : "loca"; }
     ring();
   }
@@ -297,6 +415,25 @@
     render();
   }
   function minimize() { minimized = true; render(); }
+  // The pill (the minimized panel) and Show call panel bring back the call
+  // where it belongs: its Birebir, with the panel open, in one step.
+  function returnToCall() {
+    const room = current?.room || view?.room;
+    if (room && (room !== state.room || isBuildingView()) && typeof joinRoom === "function") {
+      if (isBuildingView()) switchTab("chat");
+      if (room !== state.room) joinRoom(room);
+    }
+    showPanel();
+  }
+  // Where the person is: a loca (any of its tabs), Home or People. Leaving
+  // the call's Birebir for anywhere else folds the panel into the pill, which
+  // then follows them on every screen; coming back leaves it as it is.
+  let lastScreen = null;
+  function screen() { return JSON.stringify([state.room, isBuildingView() ? state.tab : "loca"]); }
+  function onCallScreen() {
+    const room = current?.room || view?.room;
+    return !!room && room === state.room && !isBuildingView();
+  }
   function mediaFailure(error) {
     const messages = {
       NotAllowedError: "Microphone permission was denied. Allow access in browser settings to try again.",
@@ -331,16 +468,21 @@
     if (!call) return;
     if (!call.id && call.phase === "requesting") {
       call.cancelled = true; call.phase = "cancelling"; release(call); render();
-      call.timer = setTimeout(() => { if (live(call)) { finish("Call cancelled.", false); socket?.close(); } }, 10000);
+      call.timer = setTimeout(() => { if (live(call)) { finish("Call cancelled.", false, true); socket?.close(); } }, 10000);
       return;
     }
-    finish("Call ended.");
+    finish("Call ended.", true, !call.connectedAt);
   }
-  async function startCall() {
+  // `peer`: the principal this press means to call. The call starts only
+  // in the Birebir with exactly that person, so a Birebir that did not open
+  // (or another one still on screen) never rings someone else.
+  async function startCall(peer) {
+    const dm = isDm(state.room) ? dmOf(state.room) : null;
+    if (!peer || dm?.peer_principal !== peer) return;
     if (current?.room === state.room) { showPanel(); return; }
     if (current || !ready) return;
-    const dm = isDm(state.room) ? dmOf(state.room) : null;
-    if (!dm || dm.peer_kind !== "user" || !dm.peer_principal || dm.read_only || state.settings?.archived) return;
+    clearTimeout(lingerTimer); lingerTimer = null;
+    if (dm.peer_kind !== "user" || dm.read_only || state.settings?.archived) return;
     if (!supported) { view = { peer: { name: dm.peer }, text: "Audio calling is unavailable in this browser.", ended: true }; showPanel(); return; }
     current = createCall({ room: dm.room, incoming: false, callee: { principal_id: dm.peer_principal, name: dm.peer } }, "microphone");
     const call = current;
@@ -400,7 +542,12 @@
       clearTimeout(call.disconnectTimer);
       if (pc.connectionState === "connected") {
         clearTimeout(call.timer); call.phase = "connected";
-        if (!call.connectedAt) { call.connectedAt = Date.now(); callTones.play("connected"); startClock(call); }
+        // Once: the moment the panel's time starts is the moment the server
+        // is told, and the call's line measures from there (missed.rs).
+        if (!call.connectedAt) {
+          call.connectedAt = Date.now(); send({ t: "connected", call_id: call.id });
+          callTones.play("connected"); startClock(call);
+        }
         startWatch(call); render(); startLevels(call);
       } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
         finish("Could not connect the audio. This network may need a relay configured by the Building operator.");
@@ -495,8 +642,9 @@
         const codes = { busy: "The other person is already on a call.", peer_offline: away,
           offline: away, forbidden_call: "This call is not available to this browser.",
           not_allowed: "This conversation does not allow an audio call." };
-        if (answersInvite && ["busy", "offline", "peer_offline"].includes(frame.code)) callTones.play("unreachable");
-        finish(codes[frame.code] || (typeof frame.message === "string" ? frame.message.slice(0, 240) : "Could not start the call. Try again."), false);
+        const unreachable = answersInvite && ["busy", "offline", "peer_offline"].includes(frame.code);
+        if (unreachable) callTones.play("unreachable");
+        finish(codes[frame.code] || (typeof frame.message === "string" ? frame.message.slice(0, 240) : "Could not start the call. Try again."), false, unreachable);
       }
       return;
     }
@@ -504,7 +652,12 @@
     if (frame.t === "ended" && waitingRing && frame.call_id === waitingRing.call_id) { waitingRing = null; return; }
     const call = current;
     if (!call || frame.call_id !== call.id) return;
-    if (frame.t === "ended") { finish(terminal[frame.reason] || "Call ended.", false); return; }
+    // Declined, rang out, cancelled, answered elsewhere: an attempt, brief.
+    // A connection lost, or a right to the conversation, stays to be read.
+    if (frame.t === "ended") {
+      finish(terminal[frame.reason] || "Call ended.", false, !call.connectedAt && !["disconnected", "eligibility_changed"].includes(frame.reason));
+      return;
+    }
     if (frame.t === "accepted") {
       // The connection services of this call, with a relay credential made
       // for this person now. Without the field a call is direct only.
@@ -560,13 +713,18 @@
     // visible as a strip, rather than stacking two panels over each other.
     if (!minimized && (current || view) && (!$('personCard').classList.contains('hidden')
       || (typeof threadOpen === "function" && threadOpen()))) minimized = true;
+    const now = screen();
+    if (lastScreen !== null && now !== lastScreen && (current || view) && !onCallScreen()) minimized = true;
+    lastScreen = now;
     render();
   }
-  launch.addEventListener("click", startCall);
+  // The header's phone and Call back mean the person of the Birebir on screen.
+  const thisPeer = () => (isDm(state.room) ? dmOf(state.room)?.peer_principal : null);
+  launch.addEventListener("click", () => startCall(thisPeer()));
   $("audioCallAccept").addEventListener("click", acceptCall);
   $("audioCallReject").addEventListener("click", () => {
     if (current?.id) send({ t: "decline", call_id: current.id });
-    finish("Call declined.", false);
+    finish("Call declined.", false, true);
     callPanel.focus("left");
   });
   $("audioCallEnd").addEventListener("click", () => { cancelOrEnd(); callPanel.focus("left"); });
@@ -577,8 +735,15 @@
     render();
   });
   $("audioCallMinimize").addEventListener("click", () => { minimize(); callPanel.focus("folded"); });
-  $("audioCallRestore").addEventListener("click", () => { showPanel(); callPanel.focus("folded"); });
-  $("audioCallDismiss").addEventListener("click", () => { if (!current) { view = null; render(); callPanel.focus("left"); } });
+  $("audioCallRestore").addEventListener("click", () => { returnToCall(); callPanel.focus("folded"); });
+  // The pill itself is the way back too, for a pointer; its buttons keep
+  // their own presses, and Show call panel is the same for the keyboard.
+  $("audioCallLine").addEventListener("click", () => { if (minimized) returnToCall(); });
+  $("audioCallDismiss").addEventListener("click", () => { if (!current) { view = null; lingerTick(); render(); callPanel.focus("left"); } });
+  callPanel.onHold(on => { held = on; lingerTick(); });
+  // Call back, on a call line of this Birebir (chat.js): the same start as
+  // the header's phone.
+  $("feed").addEventListener("click", event => { if (event.target.closest("[data-call-back]")) startCall(thisPeer()); });
   $("audioCallPlay").addEventListener("click", () => {
     if (!current) return;
     const call = current;
@@ -610,7 +775,9 @@
   document.addEventListener("visibilitychange", seenOrLeft);
   window.addEventListener("blur", seenOrLeft);
   window.addEventListener("focus", seenOrLeft);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) tryAgain(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tryAgain(); else render(); });
+  motionQuery?.addEventListener?.("change", render);
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
   window.addEventListener("pagehide", reset);
   window.addEventListener("pageshow", () => { blockedScope = ""; tryAgain(); });
   // Observe the two stable context surfaces, not our own rendered text: this

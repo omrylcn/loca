@@ -189,6 +189,13 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
         ),
         ("speech.css", "text/css", ".speechpanel"),
         ("callsignals.js", "text/javascript", "const callSignals"),
+        ("callwave.js", "text/javascript", "const callWave"),
+        (
+            "personactions.js",
+            "text/javascript",
+            "function personActions",
+        ),
+        ("voicemeter.js", "text/javascript", "wireVoiceMeter"),
         ("callpanel.js", "text/javascript", "const callPanel"),
         ("calltones.js", "text/javascript", "const callTones"),
         ("chatprofiles.js", "text/javascript", "chatProfileAttrs"),

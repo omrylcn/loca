@@ -25,3 +25,22 @@
 .voicepanel fieldset input[type="checkbox"] { flex: 0 0 auto; }
 .voicepanel #voiceRecipientList { max-height: 120px; overflow-y: auto; margin-bottom: 8px; }
 .voicepanel #voiceRecipientNote { font-size: 12px; }
+/* The microphone and its settings are one control: the chevron is part of
+   the microphone's button, sharing its edge, and opens the panel. */
+.composer .voicegroup { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 8px; }
+/* Where the microphone stood: after emoji and Aa, which the redesign
+   orders as 5 (chatsurface.css). */
+:root:not([data-layout="classic"]) .composer .voicegroup { order: 5; }
+.composer .voicegroup button.tool { border: 0; border-radius: 7px 0 0 7px; }
+.composer .voicegroup button.tool.voicesettings { min-width: 14px; width: 16px; padding: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; color: var(--muted); }
+.composer .voicegroup:has(.listening) { border-color: var(--accent); }
+/* Dictation hears you: the live trace (or stepped bars) at the strip's
+   start, and the panel's level bar (voicemeter.js). */
+.voicelive .call-wave, .voicelive .call-bars { display: inline-block; margin-right: 8px; vertical-align: -3px; }
+.voicelive .call-bars { display: inline-flex; }
+.voicelevel { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--muted); }
+.voicelevel svg { flex: none; }
+.voicelevel.on { color: var(--accent); }
+.voicelevelbar { flex: 1; height: 4px; overflow: hidden; border-radius: 2px; background: var(--line); }
+#voiceLevelFill { display: block; width: 100%; height: 100%; transform: scaleX(var(--level, 0)); transform-origin: left;
+  background: var(--accent); transition: transform .08s linear; }
