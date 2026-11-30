@@ -169,6 +169,9 @@ html body.locked #connBox .signinadvanced input { height: 40px; min-height: 40px
   border-bottom: 1px solid var(--line); background: var(--panel); }
 #gsOverlay .gsheadtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 #gsOverlay .gskicker { font-size: 12px; color: var(--dim); }
+#gsOverlay .gsversion { margin-left: 8px; color: var(--dim); text-decoration: none; font-variant-numeric: tabular-nums; }
+#gsOverlay .gsversion::before { content: "· "; }
+#gsOverlay .gsversion:hover, #gsOverlay .gsversion:focus-visible { color: var(--txt); text-decoration: underline; }
 #gsOverlay #gsTitle { margin: 0; font-family: inherit; font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--txt); }
 #gsOverlay #gsClose { position: static; flex: none; width: 36px; height: 36px; margin-left: auto; padding: 0; border: 0;
   border-radius: 8px; background: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; }

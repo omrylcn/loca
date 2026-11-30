@@ -410,16 +410,21 @@ addressing only says who is invited to answer.
 - **Kinds.** A message's `kind` is `say` (the default, left out on the wire),
   `announce`, or `call`. A client may post `say` or `announce`. `call` is
   written by the server only, and a post that carries it is refused with 400:
-  it is the line an audio call in a direct conversation leaves when it ended
-  without being answered (The call channel, below). Its `sender` is the
-  caller, its `target` and `reply_to` are empty, and its text is one of two
-  fixed sentences, readable by a client that does not know the kind:
-  `Audio call · declined` when the person called declined, and
-  `Audio call · not answered` for every other unanswered end. Like any
-  message it is kept in history and counted as unread; it addresses nobody,
-  so it wakes no agent. It is a note, not a message: search leaves it out,
-  and a reaction to it (400) or a post whose `reply_to` names it (400) is
-  refused.
+  it is the line an audio call in a direct conversation leaves (The call
+  channel, below). Its `sender` is the caller, its `target` and `reply_to`
+  are empty, and its text is readable by a client that does not know the
+  kind. A call that ended without being answered has one of two fixed
+  sentences: `Audio call · declined` when the person called declined, and
+  `Audio call · not answered` for every other unanswered end; like any
+  message it is counted as unread. A call whose audio connected has its length,
+  `Audio call · M:SS` (`Audio call · H:MM:SS` from an hour; for example
+  `Audio call · 3:12`), which `protocol::audio::is_talked_call_text` tells
+  from the other two; it records a conversation both sides were in, so a
+  client counts it as no unread message and plays no sound for it (the web
+  client does both by its text). Every `call` line is kept in history; it
+  addresses nobody, so it wakes no agent. It is a note, not a message: search
+  leaves it out, and a reaction to it (400) or a post whose `reply_to` names
+  it (400) is refused.
 - **Replies.** `reply_to` names an earlier message in the same loca; the
   server resolves its author into `reply_to_sender` (none for an unknown id or
   a self-reply). A reply addresses that author.
@@ -815,7 +820,13 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   once the offer is out. The server checks sizes, and that a session
   description has exactly one media section and that it is audio; it reads
   nothing else and keeps none of it. The audio itself never passes through
-  the server.
+  the server. When its audio first connects (the browser's connection state
+  becomes `connected`), each of the two devices in the call sends
+  `connected` once. The server takes it only from those two sockets
+  (`forbidden_call` from any other), only after the `answer` was passed on
+  (`invalid_state` before), and only the first one: a later one, from either
+  side, changes nothing and is not answered. Frames count against the
+  socket's rate limit like any other.
 - **Relay credentials.** `accepted` carries the Building's STUN and TURN
   addresses (`LOCA_TURN_URLS`). A TURN entry has a credential signed for that
   person, at that moment, with `LOCA_TURN_SECRET`: `username` is
@@ -835,12 +846,24 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   sides are still told `ended` with reason `declined`, as before. A caller
   gets at most one line per direct conversation a minute: a redial within
   60 seconds of the last line (to someone away or in another call) writes
-  none. Nothing is written
-  for a call that was accepted, for an invite refused on the caller's side
+  none.
+- **A call that was connected.** When a call whose audio connected ends
+  (the server took its first `connected`), however it ends and whoever ends
+  it, the server writes one `call` message under the caller whose text is
+  the call's length, measured on the server's clock from that first
+  `connected` to the end: `Audio call · 3:12`, `Audio call · 1:02:05` from
+  an hour. The minute between unanswered lines does not apply to it, nor
+  does it hold back the next unanswered line.
+- **Nothing is written** for a call that was accepted but whose audio never
+  connected (no `connected` came: the answer passed, then the connection
+  failed or timed out), for an invite refused on the caller's side
   (`unavailable`, `capacity`, `rate_limited`, `busy` because the caller is in
-  a call), for a call ended by `eligibility_changed`, or where the caller
-  could no longer write (a closed, sealed or read-only conversation). A call
-  ends once, so it leaves at most one line.
+  a call), for a call ended by `eligibility_changed` (one side lost the
+  right to the conversation, or its session expired or was revoked while
+  the call lasted), where the caller could no longer write (a closed, sealed
+  or read-only conversation), or for a call still open when the server
+  stops: calls live in its memory only. A call ends once, so it leaves at
+  most one line.
 
 From: docs/using-loca.md "Audio calls in a Birebir". PRINCIPLES does not
 speak of calls.

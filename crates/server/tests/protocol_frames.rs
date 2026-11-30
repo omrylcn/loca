@@ -540,6 +540,7 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
         json!({"t": "offer", "call_id": "ac_0123", "sdp": "v=0"}),
         json!({"t": "answer", "call_id": "ac_0123", "sdp": "v=0"}),
         json!({"t": "ice", "call_id": "ac_0123", "candidate": candidate}),
+        json!({"t": "connected", "call_id": "ac_0123"}),
     ];
     let mut sampled = BTreeSet::new();
     for sample in samples {
@@ -552,6 +553,7 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
             F::End { call_id } => ("End", !call_id.is_empty()),
             F::Offer { call_id, sdp } => ("Offer", !call_id.is_empty() && !sdp.is_empty()),
             F::Answer { call_id, sdp } => ("Answer", !call_id.is_empty() && !sdp.is_empty()),
+            F::Connected { call_id } => ("Connected", !call_id.is_empty()),
             F::Ice { call_id, candidate } => (
                 "Ice",
                 !call_id.is_empty()
@@ -585,4 +587,31 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
     );
     // The channel refuses what it does not know, field by field.
     assert!(serde_json::from_value::<F>(json!({"t": "invite", "room": "bb", "extra": 1})).is_err());
+}
+
+/// The texts of a `call` line, listed once for the server and the web client.
+#[test]
+fn call_line_texts_match_the_list() {
+    use protocol::audio::{
+        is_talked_call_text, talked_call_text, DECLINED_CALL_TEXT, UNANSWERED_CALL_TEXT,
+    };
+    let list = frame_list();
+    let texts = &list["call_line_texts"];
+    let talked = texts["talked"].as_object().expect("talked");
+    assert!(!talked.is_empty());
+    for (seconds, text) in talked {
+        let text = text.as_str().unwrap();
+        assert_eq!(talked_call_text(seconds.parse().unwrap()), text);
+        assert!(is_talked_call_text(text), "{text}");
+    }
+    let not_talked: Vec<&str> = texts["not_talked"]
+        .as_array()
+        .expect("not_talked")
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    for text in &not_talked {
+        assert!(!is_talked_call_text(text), "{text}");
+    }
+    assert!(not_talked.contains(&UNANSWERED_CALL_TEXT) && not_talked.contains(&DECLINED_CALL_TEXT));
 }

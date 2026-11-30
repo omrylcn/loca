@@ -72,6 +72,10 @@
 .seatmenuitem:hover, .seatmenuitem:focus-visible { background: color-mix(in srgb, var(--txt) 5.5%, transparent);
   color: var(--txt); outline: none; }
 .seatmenuitem.danger, .seatmenuitem.danger:hover, .seatmenuitem.danger:focus-visible { color: var(--bad); }
+.seatmenuitem[aria-disabled="true"] { opacity: .5; cursor: default; }
+.seatmenuitem[aria-disabled="true"]:hover { background: transparent; color: var(--muted); }
+/* Kick and ban stay below a line, apart from Message and Call. */
+.seatmenusep { height: 1px; margin: 3px 4px; background: var(--line); }
 
 .seatask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 12px 6px; padding: 9px 10px;
   border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); border-radius: 8px;

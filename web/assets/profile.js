@@ -716,7 +716,20 @@ function personCardState() {
   const person = personCardProfile(personCardName);
   const id = personCardId || person?.principal_id || person?.id;
   return JSON.stringify([person, state.groups, (state.members || []).find(m => m.principal_id === id),
-    state.locaOperator, state.settings?.lead]);
+    state.locaOperator, state.settings?.lead, personCardActionsFor(person, id)]);
+}
+
+// Message and Call (personactions.js), with what they would do now: a call
+// starting or ending elsewhere changes Call.
+function personCardActionsFor(person, id) {
+  if (typeof personActions !== "function") return { message: false, call: null };
+  return personActions({ name: person?.display_name || person?.name || personCardName, id,
+    kind: person?.kind || person?.type, role: person?.role });
+}
+function personCardActionsHtml(name, actions) {
+  const call = actions.call;
+  return (actions.message ? `<button type="button" class="btn" data-card-action="message" aria-label="Message ${esc(name)}">Message</button>` : "")
+    + (call ? `<button type="button" class="btn" data-card-action="call" aria-label="${esc(personCallLabel(call) === "Call" ? `Call ${name}` : personCallLabel(call))}" title="${esc(call.title)}"${call.disabled ? " disabled" : ""}>${esc(personCallLabel(call))}</button>` : "");
 }
 
 function personCardScopeCurrent(scope = personCardScope) {
@@ -748,6 +761,12 @@ function renderPersonCard() {
     `<div class="personcardbadges">${kind ? `<span>${kind === "agent" ? "Agent" : "Human"}</span>` : ""}${rankBadge(role)}${tags}</div>` +
     `${seat ? `<p class="personcardpresence">${seat.away ? "Away from this loca" : "At the table in this loca"}</p>` : ""}</div>`;
   if ($("personCardHero").innerHTML !== hero) $("personCardHero").innerHTML = hero;
+  const actions = personCardActionsHtml(name, personCardActionsFor(person, id));
+  if ($("personCardActions").innerHTML !== actions) {
+    const focused = $("personCardActions").contains(document.activeElement) ? document.activeElement.dataset.cardAction : null;
+    $("personCardActions").innerHTML = actions;
+    if (focused) ($("personCardActions").querySelector(`[data-card-action="${focused}"]:not([disabled])`) || $("personCardClose")).focus({ preventScroll: true });
+  }
   // Memberships remain limited to floors returned to this viewer. Resolve by
   // principal where possible so a reused display name never gains a floor.
   const theirs = id
@@ -821,6 +840,7 @@ function closePersonCard(restoreFocus = true) {
   personCardScope = null;
   personCardSnapshot = "";
   $("personCardHero").innerHTML = "";
+  $("personCardActions").innerHTML = "";
   $("personCardBody").innerHTML = "";
   $("personCardError").textContent = "";
   if (restoreFocus && personCardReturnFocus && document.contains(personCardReturnFocus)) {
@@ -846,6 +866,20 @@ async function personCardClick(event) {
 }
 
 $("personCardBody").addEventListener("click", (event) => personCardClick(event));
+// A call became possible, started or ended (audiocall.js): Call says so now.
+document.addEventListener("loca-call-offer", () => {
+  if (personCardScope && personCardScopeCurrent() && personCardSnapshot !== personCardState()) renderPersonCard();
+});
+// Message and Call close the card and open the Birebir (personactions.js).
+$("personCardActions").addEventListener("click", (event) => {
+  const action = event.target.closest("[data-card-action]")?.dataset.cardAction;
+  if (!action || !personCardScopeCurrent()) return;
+  const person = personCardProfile(personCardName);
+  const name = person?.display_name || person?.name || personCardName;
+  const id = personCardId || person?.principal_id || person?.id;
+  if (action === "message") messagePerson(name);
+  else callPerson(name, id);
+});
 $("personCardClose").onclick = () => closePersonCard();
 $("personCardBackdrop").onclick = () => closePersonCard();
 document.addEventListener("keydown", (event) => {

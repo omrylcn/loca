@@ -1,6 +1,7 @@
 //! Ephemeral personal audio signaling. These frames never enter the loca or
 //! agent message stream, and contain no authentication credentials. The one
-//! trace a call can leave is the server's line for a call nobody answered.
+//! trace a call can leave is the server's line in its Birebir: who called,
+//! and either that nobody answered or how long the two talked.
 use serde::{Deserialize, Serialize};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
@@ -15,6 +16,34 @@ pub const NEGOTIATION_TIMEOUT_MS: u64 = 30_000;
 /// still read right: the sender says who called and the row says when.
 pub const UNANSWERED_CALL_TEXT: &str = "Audio call · not answered";
 pub const DECLINED_CALL_TEXT: &str = "Audio call · declined";
+
+/// The line a call that was connected leaves: `Audio call · 3:12`, its length
+/// from the moment the server passed the answer on to the moment it ended
+/// (`H:MM:SS` from an hour). It records a conversation that happened, not one
+/// that was missed: a client counts it as no unread message and plays no
+/// sound for it ([`is_talked_call_text`] tells it from the other two).
+pub fn talked_call_text(seconds: u64) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 {
+        format!("Audio call · {h}:{m:02}:{s:02}")
+    } else {
+        format!("Audio call · {m}:{s:02}")
+    }
+}
+
+/// Whether a `call` line's text is [`talked_call_text`]'s: a length, not
+/// one of the two unanswered sentences.
+pub fn is_talked_call_text(text: &str) -> bool {
+    let Some(length) = text.strip_prefix("Audio call · ") else {
+        return false;
+    };
+    let parts: Vec<&str> = length.split(':').collect();
+    (2..=3).contains(&parts.len())
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        && parts[1..].iter().all(|p| p.len() == 2)
+}
 
 /// One entry of the browser's `RTCConfiguration.iceServers`. A relay's entry
 /// carries a short-lived credential made for this person and this call.
@@ -72,6 +101,13 @@ pub enum AudioClientFrame {
     Ice {
         call_id: String,
         candidate: Option<IceCandidate>,
+    },
+    /// This side's audio connected (its connection state first became
+    /// `connected`). The first from either side of the call, after the
+    /// answer passed, is when the call connected: its line measures from
+    /// there. A call that never sends it leaves no line.
+    Connected {
+        call_id: String,
     },
 }
 
@@ -153,6 +189,40 @@ impl AudioServerFrame {
             | Self::Ice { call_id, .. }
             | Self::Ended { call_id, .. } => Some(call_id),
             Self::Ready { .. } | Self::Error { .. } => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_talked_call_reads_as_its_length_and_is_told_from_the_unanswered_lines() {
+        let cases = [
+            (0, "Audio call · 0:00"),
+            (9, "Audio call · 0:09"),
+            (192, "Audio call · 3:12"),
+            (3599, "Audio call · 59:59"),
+            (3600, "Audio call · 1:00:00"),
+            (3 * 3600 + 5 * 60 + 7, "Audio call · 3:05:07"),
+        ];
+        for (seconds, text) in cases {
+            assert_eq!(talked_call_text(seconds), text);
+            assert!(is_talked_call_text(text), "{text}");
+        }
+        for text in [
+            UNANSWERED_CALL_TEXT,
+            DECLINED_CALL_TEXT,
+            "Audio call · ",
+            "Audio call · 3",
+            "Audio call · 3:2",
+            "Audio call · :12",
+            "Audio call · 3:12 extra",
+            "Audio call · 1:2:03",
+            "audio call · 3:12",
+        ] {
+            assert!(!is_talked_call_text(text), "{text}");
         }
     }
 }

@@ -10,6 +10,8 @@
 //   remember the last five readings of one side, newest last
 //   bars     those readings as five bar heights
 //   ring     a level as the width of the speaking ring around a face
+//   linger   how long an attempt that ended without connecting stays in view
+//   talkedLine whether a message is a connected call's line (no unread, no chime)
 const callSignals = (() => {
   // Digital silence, not a quiet room: a microphone that works gives a small
   // level even in silence; a dead or muted device gives none at all.
@@ -98,5 +100,29 @@ const callSignals = (() => {
     return known(level) ? Math.round(meter(level).length * 60) / 10 : null;
   }
 
-  return { read, judge, elapsed, meter, remember, bars, ring };
+  /// An attempt that ended without connecting (not reachable, busy, not
+  /// answered, declined) stays in view for LINGER ms, then the panel closes
+  /// by itself. The time counts only while nobody holds the panel (a pointer
+  /// over it, focus inside it). Given the last state ({ left, at, held }, or
+  /// none for a new attempt), at every change of `held` and when its time is
+  /// due, it returns the next one; `left` is 0 when it is time to close.
+  const LINGER = 8000;
+  function linger(memory, now, held) {
+    const before = memory || {};
+    let left = typeof before.left === "number" ? before.left : LINGER;
+    if (typeof before.at === "number" && !before.held) left = Math.max(0, left - Math.max(0, now - before.at));
+    return { left, at: now, held: !!held };
+  }
+
+  /// Whether a message is the line of a call that connected ("Audio call ·
+  /// 3:12", protocol::audio::talked_call_text): a conversation both were
+  /// in, which raises no unread count and no sound. The kind must be the
+  /// server's `call`: anyone may type those words in a message. The texts
+  /// both sides are held to are listed once, in docs/protocol-frames.json
+  /// (call_line_texts), and checked against this and the server's own test.
+  function talkedLine(message) {
+    return message?.kind === "call" && /^Audio call · \d+:\d{2}(:\d{2})?$/.test(message.text || "");
+  }
+
+  return { read, judge, elapsed, meter, remember, bars, ring, linger, LINGER, talkedLine };
 })();

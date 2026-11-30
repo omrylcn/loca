@@ -2,10 +2,11 @@
 // The audio call panel's look (web/index.html #audioCallPanel): paint() puts
 // on the page what audiocall.js describe() says, and nothing here knows how a
 // call works. It is the only code that touches the panel: where it stands
-// (the right column, or the strip above the chat), what it shows, and where
-// focus goes after a press. audiocall.css draws both forms from the panel's
-// data-stage and classes. A design pass changes this file, the markup and
-// audiocall.css.
+// (the right column, or the pill at the top right of every screen), what it
+// shows, and where focus goes after a press. audiocall.css draws both forms
+// from the panel's data-stage and classes. A design pass changes this file,
+// the markup and audiocall.css. The traces under the faces are drawn every
+// frame (trace(), callwave.js draws); everything else when the model changes.
 const callPanel = (() => {
   // Text and values are written only when they change: the levels are read
   // ten times a second, and a status line rewritten each time would be read
@@ -26,10 +27,15 @@ const callPanel = (() => {
       bar.classList.toggle("unknown", heights[i] === null);
       prop(bar, "--h", (heights[i] ?? 0).toFixed(2));
     });
-    const { word } = callSignals.meter(history.at(-1));
+    paintWord(meter, history);
+  }
+  // The word a meter (bars or trace) gives a screen reader, for the newest
+  // level; muted, the microphone's meter says so.
+  function paintWord(meter, history) {
+    const { word } = history ? callSignals.meter(history.at(-1)) : { word: "muted" };
     if (meter.getAttribute("aria-valuetext") !== word) {
       meter.setAttribute("aria-valuetext", word);
-      meter.setAttribute("aria-valuenow", String({ silent: 0, quiet: 30, sound: 100 }[word]));
+      meter.setAttribute("aria-valuenow", String({ silent: 0, muted: 0, quiet: 30, sound: 100 }[word]));
     }
   }
   // A face: the person's own avatar (avatar.js), redrawn only when the card
@@ -47,12 +53,14 @@ const callPanel = (() => {
   // panel would drop the focus inside it to the page: it is put back.
   function place(panel, model) {
     const host = $("audioCallBarHost");
+    if (panel.classList.contains("hidden") === model.shown) recheck();
     shown(panel, model.shown);
     shown(host, model.shown && model.minimized);
     panel.classList.toggle("minimized", model.minimized);
     document.body.classList.toggle("audio-call-open", model.shown && !model.minimized);
     const parent = model.minimized ? host : document.body;
     if (panel.parentElement === parent) return;
+    recheck();
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     parent.appendChild(panel);
     if (visible(focused)) focused.focus();
@@ -63,18 +71,23 @@ const callPanel = (() => {
     launch.classList.toggle("hidden", !model.launch.shown);
     launch.disabled = model.launch.disabled;
     launch.classList.toggle("on", model.launch.on);
+    // While a call rings, either way, the header's phone pulses with the face.
+    launch.classList.toggle("ringing", model.launch.on && (model.stage === "calling" || model.stage === "incoming"));
     attr(launch, "aria-label", model.launch.name);
     attr(launch, "title", model.launch.title);
     const panel = $("audioCallPanel");
     attr(panel, "data-stage", model.stage);
+    attr($("audioCallLink"), "data-way", model.way);
     panel.classList.toggle("asking", model.asking);
 
-    // The two faces. Bars only while connected and for a side whose level
-    // the browser reports (null: unknown); muted, your bars give way to the
-    // word.
+    // The two faces. A meter only while connected and for a side whose
+    // level is measured or reported (null: unknown): the live trace, or with
+    // reduced motion the five bars. Muted, your meter gives way to the
+    // muted mark: a flat line would read as silence.
     const { me, them, levels } = model;
     const mine = levels && Array.isArray(levels.mine) ? levels.mine : null;
     const theirs = levels && Array.isArray(levels.theirs) ? levels.theirs : null;
+    const wave = model.meter === "wave";
     paintFace($("audioCallMine"), me, mine);
     paintFace($("audioCallTheirs"), them, theirs);
     $("audioCallMine").classList.toggle("muted", model.muted);
@@ -85,18 +98,26 @@ const callPanel = (() => {
     shown($("audioCallFullName"), !!fullName);
     put($("audioCallPeer"), handle);
     $("audioCallPeer").classList.toggle("alone", !fullName);
-    put($("audioCallStripPeer"), handle || "Audio call");
+    // The pill names them as people know them: the full name, else @name.
+    put($("audioCallStripPeer"), fullName || handle || "Audio call");
     for (const [id, history] of [["audioCallMineBars", mine], ["audioCallTheirsBars", theirs], ["audioCallStripBars", theirs]]) {
-      shown($(id), !!history);
-      if (history) paintBars($(id), history);
+      shown($(id), !wave && !!history);
+      if (!wave && history) paintBars($(id), history);
+    }
+    for (const [id, history] of [["audioCallMineWave", mine], ["audioCallTheirsWave", theirs], ["audioCallStripWave", theirs]]) {
+      shown($(id), wave && !!history);
+      if (wave && history) paintWord($(id), history);
     }
     const theirSound = handle ? `${handle}'s sound` : "Their sound";
-    attr($("audioCallTheirsBars"), "aria-label", theirSound);
-    attr($("audioCallStripBars"), "aria-label", theirSound);
+    for (const id of ["audioCallTheirsBars", "audioCallStripBars", "audioCallTheirsWave", "audioCallStripWave"]) attr($(id), "aria-label", theirSound);
+    // The call lines' Call back (chat.js) shows only where a call can start.
+    document.body.classList.toggle("audio-call-back", !!model.callBack);
 
     $("audioCallDot").classList.toggle("on", model.live);
     put($("audioCallStatus"), model.status);
-    put($("audioCallElapsed"), model.elapsed ? `· ${model.elapsed}` : "");
+    // The time alone: large on its own line in the panel, after a "·" in the
+    // pill (audiocall.css).
+    put($("audioCallElapsed"), model.elapsed);
     // A live region that is always there, empty when all is well: only its
     // text changes, so a new sentence is announced.
     put($("audioCallWarning"), model.warnings.join(" "));
@@ -104,7 +125,9 @@ const callPanel = (() => {
     shown($("audioCallStill"), model.asking);
     shown($("audioCallPlay"), model.play);
     shown($("audioCallDismiss"), model.dismiss);
-    shown($("audioCallAsks"), model.asking || model.play || model.dismiss);
+    // An ended call is closed with its ✕; there is nothing to fold away.
+    shown($("audioCallMinimize"), !model.dismiss);
+    shown($("audioCallAsks"), model.asking || model.play);
     shown($("audioCallAccept"), model.accept);
     $("audioCallAccept").disabled = !model.acceptable;
     shown($("audioCallReject"), model.reject);
@@ -140,5 +163,38 @@ const callPanel = (() => {
     const target = targets.map(id => $(id)).find(usable);
     if (target) target.focus();
   }
-  return { paint, focus };
+  // Every frame while the trace can be seen: each visible trace drawn from
+  // its levels (callwave.js); your own lies flat while muted.
+  function trace({ mine, theirs, muted }) {
+    for (const [id, levels, quiet] of [["audioCallMineWave", mine, muted], ["audioCallTheirsWave", theirs, false], ["audioCallStripWave", theirs, false]]) {
+      const canvas = $(id);
+      if (visible(canvas)) callWave.draw(canvas, levels, quiet);
+    }
+  }
+
+  // Whether the person holds the panel: a pointer over it, or the focus in
+  // it. An ended attempt waits while they do (audiocall.js lingerTick).
+  // A panel that hides or moves (into the pill, back) under a resting
+  // pointer gets no pointerleave: where it stands then, it is asked again,
+  // once the paint that moved it is over.
+  let recheck = () => {};
+  function onHold(listener) {
+    const panel = $("audioCallPanel");
+    let pointer = false, focused = false;
+    const tell = () => listener(pointer || focused);
+    panel.addEventListener("pointerenter", () => { pointer = true; tell(); });
+    panel.addEventListener("pointerleave", () => { pointer = false; tell(); });
+    panel.addEventListener("focusin", () => { focused = true; tell(); });
+    panel.addEventListener("focusout", event => { if (!panel.contains(event.relatedTarget)) { focused = false; tell(); } });
+    // Where the pointer last was, to ask whether the panel is under it now.
+    let at = null;
+    for (const type of ["pointermove", "pointerdown"]) document.addEventListener(type, event => { at = [event.clientX, event.clientY]; }, { capture: true, passive: true });
+    recheck = () => queueMicrotask(() => {
+      const box = visible(panel) ? panel.getBoundingClientRect() : null;
+      pointer = !!box && !!at && at[0] >= box.left && at[0] < box.right && at[1] >= box.top && at[1] < box.bottom;
+      focused = !!box && panel.contains(document.activeElement);
+      tell();
+    });
+  }
+  return { paint, focus, trace, onHold };
 })();

@@ -1,7 +1,8 @@
-//! The line an unanswered call leaves in its Birebir: one per call, for the
-//! ends where nobody answered, none where somebody did or where nothing was
-//! attempted from the other person's side. Kinds and texts are compared as
-//! the wire has them, so these tests read what a client would.
+//! The line a call leaves in its Birebir: one per call, for the ends where
+//! nobody answered and for a call that was connected (with its length), none
+//! for a call accepted that never connected or where nothing was attempted
+//! from the other person's side. Kinds and texts are compared as the wire
+//! has them, so these tests read what a client would.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -264,7 +265,8 @@ fn answered_calls_and_refused_invites_leave_nothing() {
     let hub = &b.hub;
     let mut master = connect(hub, &b.master);
     let mut p = connect(hub, &b.p);
-    // Answered, then hung up; answered, then the connection never came up.
+    // Accepted, then hung up before the answer passed (never connected);
+    // accepted, then the connection never came up.
     for end in ["ended", "negotiation_timeout"] {
         let id = invite(hub, &mut master, &b.mp).expect("it rings");
         hub.audio_frame(
@@ -622,4 +624,302 @@ fn search_leaves_call_lines_out() {
     // The caller's name matches the line's sender too; still left out.
     let (by_name, _) = hub.search(&b.mp, &b.master.name, 50).unwrap();
     assert!(by_name.is_empty(), "{by_name:?}");
+}
+
+const SDP: &str = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+
+/// Ring, accept, offer and answer: negotiated, not yet connected.
+fn answered_call(hub: &Hub, caller: &mut Socket, callee: &mut Socket, room: &str) -> String {
+    let id = invite(hub, caller, room).expect("it rings");
+    hub.audio_frame(
+        callee.id,
+        AudioClientFrame::Accept {
+            call_id: id.clone(),
+        },
+    );
+    hub.audio_frame(
+        caller.id,
+        AudioClientFrame::Offer {
+            call_id: id.clone(),
+            sdp: SDP.into(),
+        },
+    );
+    hub.audio_frame(
+        callee.id,
+        AudioClientFrame::Answer {
+            call_id: id.clone(),
+            sdp: SDP.into(),
+        },
+    );
+    drain(caller);
+    drain(callee);
+    assert!(
+        hub.audio.lock_or_recover().calls[&id].answered,
+        "the answer passed"
+    );
+    id
+}
+
+/// An answered call whose audio then connected: the caller's device says so.
+fn connected_call(hub: &Hub, caller: &mut Socket, callee: &mut Socket, room: &str) -> String {
+    let id = answered_call(hub, caller, callee, room);
+    hub.audio_frame(
+        caller.id,
+        AudioClientFrame::Connected {
+            call_id: id.clone(),
+        },
+    );
+    assert!(drain(caller).is_empty(), "connected is not answered");
+    assert!(
+        hub.audio.lock_or_recover().calls[&id]
+            .connected_at
+            .is_some(),
+        "connected"
+    );
+    id
+}
+
+/// The call has been connected for `secs` already, by the server's clock.
+fn talked_for(hub: &Hub, id: &str, secs: u64) {
+    let mut book = hub.audio.lock_or_recover();
+    let call = book.calls.get_mut(id).unwrap();
+    call.connected_at = Some(Instant::now() - Duration::from_secs(secs));
+}
+
+/// A call that was connected leaves one line under the caller with its
+/// length, however it ended and whoever ended it.
+#[test]
+fn a_connected_call_leaves_one_line_with_its_length() {
+    for (case, secs, text) in [
+        ("caller_ended", 192, "Audio call · 3:12"),
+        ("callee_ended", 5, "Audio call · 0:05"),
+        ("callee_disconnected", 59 * 60 + 59, "Audio call · 59:59"),
+        ("caller_disconnected", 3725, "Audio call · 1:02:05"),
+    ] {
+        let b = building();
+        let hub = &b.hub;
+        let mut master = connect(hub, &b.master);
+        let mut p = connect(hub, &b.p);
+        let id = connected_call(hub, &mut master, &mut p, &b.mp);
+        talked_for(hub, &id, secs);
+        match case {
+            "caller_ended" => hub.audio_frame(master.id, AudioClientFrame::End { call_id: id }),
+            "callee_ended" => hub.audio_frame(p.id, AudioClientFrame::End { call_id: id }),
+            "callee_disconnected" => hub.audio_disconnect(p.id),
+            "caller_disconnected" => hub.audio_disconnect(master.id),
+            _ => unreachable!(),
+        }
+        assert!(hub.audio.lock_or_recover().calls.is_empty(), "{case}");
+        assert_one_line(hub, &b.mp, &b.master, text, case);
+        assert!(protocol::audio::is_talked_call_text(text), "{case}");
+    }
+}
+
+/// The minute between unanswered lines is about redials; a conversation is
+/// always written, and does not hold back the next missed call's line.
+#[test]
+fn the_minute_between_lines_is_for_unanswered_calls_only() {
+    let b = building();
+    let hub = &b.hub;
+    let mut master = connect(hub, &b.master);
+    let mut p = connect(hub, &b.p);
+    // Not answered, then called again at once and connected.
+    let id = invite(hub, &mut master, &b.mp).expect("it rings");
+    expire(hub, &id);
+    let id = connected_call(hub, &mut master, &mut p, &b.mp);
+    talked_for(hub, &id, 70);
+    hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+    // Two short calls in a row are two lines.
+    let id = connected_call(hub, &mut master, &mut p, &b.mp);
+    hub.audio_frame(p.id, AudioClientFrame::End { call_id: id });
+    let texts: Vec<Value> = call_lines(hub, &b.mp)
+        .into_iter()
+        .map(|m| m["text"].clone())
+        .collect();
+    assert_eq!(
+        texts,
+        [NOT_ANSWERED, "Audio call · 1:10", "Audio call · 0:00"],
+        "{texts:?}"
+    );
+    // A conversation does not start the minute: p calls back within it,
+    // unanswered, and that line is written.
+    let b = building();
+    let hub = &b.hub;
+    let mut master = connect(hub, &b.master);
+    let mut p = connect(hub, &b.p);
+    let id = connected_call(hub, &mut p, &mut master, &b.mp);
+    hub.audio_frame(p.id, AudioClientFrame::End { call_id: id });
+    let id = invite(hub, &mut p, &b.mp).expect("it rings");
+    expire(hub, &id);
+    let lines = call_lines(hub, &b.mp);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["text"], "Audio call · 0:00");
+    assert_eq!(lines[1]["text"], NOT_ANSWERED);
+    assert!(lines.iter().all(|l| l["sender"] == b.p.name.as_str()));
+}
+
+/// One side lost the right to the conversation mid-call: the server writes
+/// nothing for them, connected or not.
+#[test]
+fn a_connected_call_that_lost_its_eligibility_leaves_nothing() {
+    let b = building();
+    let hub = &b.hub;
+    let mut master = connect(hub, &b.master);
+    let mut p = connect(hub, &b.p);
+    let id = connected_call(hub, &mut master, &mut p, &b.mp);
+    talked_for(hub, &id, 30);
+    hub.revoke_session(&b.p.token).unwrap();
+    hub.audio.lock_or_recover().last_socket_sweep = None;
+    expire_sweep_only(hub);
+    assert!(!hub.audio.lock_or_recover().calls.contains_key(&id));
+    assert!(
+        messages(hub, &b.mp).is_empty(),
+        "{:?}",
+        messages(hub, &b.mp)
+    );
+}
+
+/// A talked line is the server's record like the others: no reaction, no
+/// reply, not found by search, not the time of the last word.
+#[test]
+fn a_talked_line_is_a_record_not_speech() {
+    let b = building();
+    let hub = &b.hub;
+    let mut master = connect(hub, &b.master);
+    let mut p = connect(hub, &b.p);
+    let spoken_at = hub.rooms.lock_or_recover()[&b.mp].last_msg_ms;
+    let id = connected_call(hub, &mut master, &mut p, &b.mp);
+    hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+    let line = call_lines(hub, &b.mp)[0]["id"].as_u64().unwrap();
+    assert_eq!(
+        hub.set_reaction(&b.mp, line, &b.p.id, &b.p.name, "♥", true)
+            .err(),
+        Some(crate::hub::ReactionReject::CallLine)
+    );
+    assert_eq!(hub.rooms.lock_or_recover()[&b.mp].last_msg_ms, spoken_at);
+    let (found, _) = hub.search(&b.mp, "audio call", 50).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// The answer passed but the audio never connected (no relay, a network that
+/// needs one): the call leaves no line of any kind, however it ends.
+#[test]
+fn an_answered_call_that_never_connected_leaves_nothing() {
+    for end in ["caller_ended", "callee_ended", "disconnected"] {
+        let b = building();
+        let hub = &b.hub;
+        let mut master = connect(hub, &b.master);
+        let mut p = connect(hub, &b.p);
+        let id = answered_call(hub, &mut master, &mut p, &b.mp);
+        assert!(
+            hub.audio.lock_or_recover().calls[&id]
+                .connected_at
+                .is_none(),
+            "{end}"
+        );
+        match end {
+            "caller_ended" => hub.audio_frame(master.id, AudioClientFrame::End { call_id: id }),
+            "callee_ended" => hub.audio_frame(p.id, AudioClientFrame::End { call_id: id }),
+            _ => hub.audio_disconnect(p.id),
+        }
+        assert!(hub.audio.lock_or_recover().calls.is_empty(), "{end}");
+        assert!(
+            messages(hub, &b.mp).is_empty(),
+            "{end}: {:?}",
+            messages(hub, &b.mp)
+        );
+    }
+}
+
+/// Only the two devices in the call may say it connected, only after the
+/// answer passed, and only the first one counts.
+#[test]
+fn connected_is_taken_once_from_the_call_and_only_after_the_answer() {
+    let b = building();
+    let hub = &b.hub;
+    let mut master = connect(hub, &b.master);
+    let mut p = connect(hub, &b.p);
+    let mut laptop = connect(hub, &b.p);
+    let mut q = connect(hub, &b.q);
+    let id = invite(hub, &mut master, &b.mp).expect("it rings");
+    drain(&mut laptop);
+    hub.audio_frame(
+        p.id,
+        AudioClientFrame::Accept {
+            call_id: id.clone(),
+        },
+    );
+    drain(&mut master);
+    drain(&mut p);
+    drain(&mut laptop);
+    // Before the offer and the answer: not yet.
+    hub.audio_frame(
+        master.id,
+        AudioClientFrame::Connected {
+            call_id: id.clone(),
+        },
+    );
+    assert_eq!(error_code(&mut master), Some("invalid_state"));
+    let started = |hub: &Hub| hub.audio.lock_or_recover().calls[&id].connected_at;
+    assert!(started(hub).is_none());
+    hub.audio_frame(
+        master.id,
+        AudioClientFrame::Offer {
+            call_id: id.clone(),
+            sdp: SDP.into(),
+        },
+    );
+    hub.audio_frame(
+        p.id,
+        AudioClientFrame::Answer {
+            call_id: id.clone(),
+            sdp: SDP.into(),
+        },
+    );
+    drain(&mut master);
+    drain(&mut p);
+    // Another device of the person called, which did not take the call, and
+    // someone else entirely: refused, nothing starts.
+    hub.audio_frame(
+        laptop.id,
+        AudioClientFrame::Connected {
+            call_id: id.clone(),
+        },
+    );
+    assert_eq!(error_code(&mut laptop), Some("forbidden_call"));
+    hub.audio_frame(
+        q.id,
+        AudioClientFrame::Connected {
+            call_id: id.clone(),
+        },
+    );
+    assert_eq!(error_code(&mut q), Some("forbidden_call"));
+    assert!(started(hub).is_none());
+    // The first from a side of the call starts it; the other side's, later,
+    // does not move it.
+    hub.audio_frame(
+        p.id,
+        AudioClientFrame::Connected {
+            call_id: id.clone(),
+        },
+    );
+    assert!(drain(&mut p).is_empty());
+    talked_for(hub, &id, 100);
+    let first = started(hub);
+    hub.audio_frame(
+        master.id,
+        AudioClientFrame::Connected {
+            call_id: id.clone(),
+        },
+    );
+    hub.audio_frame(
+        p.id,
+        AudioClientFrame::Connected {
+            call_id: id.clone(),
+        },
+    );
+    assert!(drain(&mut master).is_empty() && drain(&mut p).is_empty());
+    assert_eq!(started(hub), first);
+    hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+    assert_one_line(hub, &b.mp, &b.master, "Audio call · 1:40", "one start");
 }

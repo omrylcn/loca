@@ -30,8 +30,11 @@ async function openAs(page, who, room = "lobby") {
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
   await expect.poll(() => page.evaluate(() => state.principalId)).toBe(who.id);
 }
-async function mockMedia(page, { unsupported = false } = {}) {
-  await page.addInitScript(({ unsupported }) => {
+// `voice`: the microphone and what arrives are real MediaStreams carrying a
+// tone (Web Audio oscillators), so the page's analysers measure a voice;
+// audioMock.remote() delivers the other side's.
+async function mockMedia(page, { unsupported = false, voice = false } = {}) {
+  await page.addInitScript(({ unsupported, voice }) => {
     window.audioMock = { requests: [], tracks: [], pcs: [], mode: "ok", pending: [], synthesis: 0, recognition: 0 };
     window.__soundLog = [];
     class Track {
@@ -75,14 +78,36 @@ async function mockMedia(page, { unsupported = false } = {}) {
       }
       close() { this.connectionState = "closed"; }
     }
-    Object.defineProperty(window, "MediaStream", { configurable: true, value: Stream });
+    // A tone as a real stream, made after the press that asked for it, so
+    // the browser lets its audio context run.
+    let tones = null;
+    const tone = (frequency, level) => {
+      tones ||= new AudioContext();
+      tones.resume().catch(() => {});
+      const oscillator = tones.createOscillator(), gain = tones.createGain(), out = tones.createMediaStreamDestination();
+      oscillator.frequency.value = frequency;
+      // Rising and falling like speech: the level swings between 0 and `level`.
+      gain.gain.value = level / 2;
+      const swing = tones.createOscillator(), depth = tones.createGain();
+      swing.frequency.value = 2.3; depth.gain.value = level / 2;
+      swing.connect(depth).connect(gain.gain); swing.start();
+      oscillator.connect(gain).connect(out); oscillator.start();
+      audioMock.tracks.push(...out.stream.getAudioTracks());
+      return out.stream;
+    };
+    audioMock.remote = (level = 0.3) => {
+      const stream = tone(330, level);
+      audioMock.pcs[0].ontrack({ track: stream.getAudioTracks()[0], streams: [stream] });
+    };
+    if (!voice) Object.defineProperty(window, "MediaStream", { configurable: true, value: Stream });
     Object.defineProperty(window, "RTCPeerConnection", { configurable: true, value: unsupported ? undefined : Peer });
+    const microphone = () => (voice ? tone(220, audioMock.micLevel ?? 0.3) : new Stream());
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { configurable: true, value: options => {
       audioMock.requests.push(options);
       (window.requestOrder ||= []).push("microphone");
       if (audioMock.mode === "denied") return Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
-      if (audioMock.mode === "defer") return new Promise(resolve => audioMock.pending.push(() => resolve(new Stream())));
-      return Promise.resolve(new Stream());
+      if (audioMock.mode === "defer") return new Promise(resolve => audioMock.pending.push(() => resolve(microphone())));
+      return Promise.resolve(microphone());
     } });
     Object.defineProperty(HTMLMediaElement.prototype, "srcObject", { configurable: true, get() { return this.__audioStream || null; }, set(value) { this.__audioStream = value; } });
     // Playing as far as the panel can tell: paused until play() succeeds.
@@ -92,17 +117,30 @@ async function mockMedia(page, { unsupported = false } = {}) {
     window.SpeechRecognition = class { constructor() { audioMock.recognition++; } start() { this.onstart?.(); } abort() { this.onend?.(); } };
     window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
     Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => [], speak() { audioMock.synthesis++; }, cancel() {}, addEventListener() {} } });
-  }, { unsupported });
+  }, { unsupported, voice });
 }
-async function mockSignaling(page, who, connectivity = "direct-only") {
+// `holdReady`: the channel opens but says ready only when the test calls
+// ready(), as a slow server would.
+async function mockSignaling(page, who, connectivity = "direct-only", { holdReady = false } = {}) {
   const connections = [], frames = [];
+  const readyFrame = () => JSON.stringify({ t: "ready", principal_id: who.id, ice_servers: [], connectivity, negotiation_timeout_ms: 45000 });
   await page.routeWebSocket("**/audio/ws", ws => {
     connections.push(ws);
     ws.onMessage(message => frames.push(JSON.parse(message)));
-    ws.send(JSON.stringify({ t: "ready", principal_id: who.id, ice_servers: [], connectivity, negotiation_timeout_ms: 45000 }));
+    if (!holdReady) ws.send(readyFrame());
   });
-  return { frames, connections, send: frame => connections.at(-1).send(JSON.stringify(frame)) };
+  return { frames, connections, send: frame => connections.at(-1).send(JSON.stringify(frame)), ready: () => connections.at(-1).send(readyFrame()) };
 }
+// A person card that can be opened: the page knows who they are (the list
+// it resolves them from has loaded), and the card shows them.
+async function openCard(page, person) {
+  await expect.poll(() => page.evaluate(id => !!personIdentityById(id), person.id)).toBe(true);
+  await page.evaluate(id => openPersonCardById(id), person.id);
+  await expect(page.locator("#personCard")).toBeVisible();
+  await expect(page.locator("#personCardHero")).toContainText(`@${person.name}`);
+}
+// This page's call channel is ready: a card offers Call.
+const callChannelReady = page => expect.poll(() => page.evaluate(() => !!locaAudioCall.phone("probe", "user").shown)).toBe(true);
 function ringing(p, incoming = false, id = "call-test") {
   return { t: "ringing", call_id: id, room: p.room, caller: { principal_id: p.caller.id, name: p.caller.name }, callee: { principal_id: p.callee.id, name: p.callee.name }, incoming };
 }
@@ -501,9 +539,12 @@ test("the notification follows the tab: it comes when a ringing tab is left and 
   await expect.poll(closedFlags).toEqual([true, true, true]);
 });
 
-// A connected call as the caller sees it, with the page's clock in the test's hands.
-async function connectedCall(page, request, levels) {
+// A connected call as the caller sees it, with the page's clock in the test's
+// hands. `meter`: "bars" (reduced motion: the five bars these tests read) or
+// "wave" (the live trace).
+async function connectedCall(page, request, levels, { meter = "bars" } = {}) {
   const p = await pair(request);
+  if (meter === "bars") await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install();
   await mockMedia(page);
   const signal = await mockSignaling(page, p.caller);
@@ -575,7 +616,7 @@ test("while connected: a green light, the time since it connected, two faces, an
   await page.evaluate(() => { audioMock.levels = [0.3, 0.02]; });
   // The time runs from the moment of connecting (1.7 s of it ran above).
   await page.clock.runFor(63_300);
-  await expect(page.locator("#audioCallElapsed")).toHaveText("· 1:05");
+  await expect(page.locator("#audioCallElapsed")).toHaveText("1:05");
   // Muted: a slashed microphone, and your face says so instead of moving.
   await page.getByRole("button", { name: "Mute microphone" }).click();
   await expect(page.getByRole("button", { name: "Unmute microphone" })).toHaveAttribute("aria-pressed", "true");
@@ -595,14 +636,14 @@ test("while connected: a green light, the time since it connected, two faces, an
   expect(signal.frames).toContainEqual({ t: "end", call_id: "call-test" });
   await expect(page.locator("#audioCallStatus")).toHaveText("Call ended.");
   await expect(page.locator("#audioCallPanel")).toHaveAttribute("data-stage", "ended");
-  await expect(page.locator("#audioCallElapsed")).toHaveText("· 1:05");
+  await expect(page.locator("#audioCallElapsed")).toHaveText("1:05");
   await expect(page.locator("#audioCallDot")).not.toHaveClass(/\bon\b/);
   await expect(page.locator("#audioCallMineBars")).toBeHidden();
   await expect(page.locator("#audioCallTheirsBars")).toBeHidden();
   const reads = await page.evaluate(() => audioMock.statsCalls);
   await page.clock.runFor(20_000);
   expect(await page.evaluate(() => audioMock.statsCalls)).toBe(reads);
-  await expect(page.locator("#audioCallElapsed")).toHaveText("· 1:05");
+  await expect(page.locator("#audioCallElapsed")).toHaveText("1:05");
   // One rising tone when it connected, one falling when it ended.
   expect(await tones(page, "connected")).toBe(1);
   expect(await tones(page, "ended")).toBe(1);
@@ -714,11 +755,11 @@ test("a browser that reports no levels shows no meters, but the light and the ti
   await expect(page.locator("#audioCallMineBars")).toBeHidden();
   await expect(page.locator("#audioCallTheirsBars")).toBeHidden();
   await expect(page.locator("#audioCallDot")).toHaveClass(/\bon\b/);
-  await expect(page.locator("#audioCallElapsed")).toHaveText("· 0:03");
+  await expect(page.locator("#audioCallElapsed")).toHaveText("0:03");
   // Nothing changes in the readings, so they slow down; the time does not.
   await page.clock.runFor(40_000);
-  await expect(page.locator("#audioCallElapsed")).toHaveText("· 0:43");
-  for (const shown of ["· 0:44", "· 0:45", "· 0:46"]) {
+  await expect(page.locator("#audioCallElapsed")).toHaveText("0:43");
+  for (const shown of ["0:44", "0:45", "0:46"]) {
     await page.clock.runFor(1_000);
     await expect(page.locator("#audioCallElapsed")).toHaveText(shown);
   }
@@ -748,12 +789,12 @@ test("a reading that never settles does not stop the call's time or its Still th
   await connectedCall(page, request, [0.2, 0.2]);
   await page.evaluate(() => { audioMock.hang = true; });
   await page.clock.runFor(10_000);
-  await expect(page.locator("#audioCallElapsed")).toHaveText("· 0:11");
+  await expect(page.locator("#audioCallElapsed")).toHaveText("0:11");
   const reads = await page.evaluate(() => audioMock.statsCalls);
   await page.clock.runFor(10_000);
   // Each read is given up after two seconds, and the next is made.
   expect(await page.evaluate(() => audioMock.statsCalls)).toBeGreaterThan(reads + 1);
-  await expect(page.locator("#audioCallElapsed")).toHaveText("· 0:21");
+  await expect(page.locator("#audioCallElapsed")).toHaveText("0:21");
   // Nothing is reported, so silence cannot be told: only the two-hour question.
   await page.clock.fastForward(119 * 60 * 1000);
   await page.clock.runFor(90_000);
@@ -972,6 +1013,8 @@ test("real WebRTC connects two browsers using fake audio devices, stays across n
   });
   await aContext.grantPermissions(["microphone"]); await bContext.grantPermissions(["microphone"]);
   const a = await aContext.newPage(), b = await bContext.newPage();
+  // The bars, read below, are the meter with reduced motion.
+  for (const page of [a, b]) await page.emulateMedia({ reducedMotion: "reduce" });
   await openAs(a, p.caller, p.room);
   await openAs(b, p.callee);
   await expect(a.locator("#audioCallBtn")).toBeEnabled();
@@ -999,4 +1042,314 @@ test("real WebRTC connects two browsers using fake audio devices, stays across n
   expect(await a.evaluate(() => $("audioCallRemote").srcObject)).toBeNull();
   expect(await b.evaluate(() => $("audioCallRemote").srcObject)).toBeNull();
   await aContext.close(); await bContext.close();
+});
+
+// A call with sound in it, as the caller sees it: the microphone and what
+// arrives carry a tone, and the page's own clock runs (the trace is drawn
+// every frame). `levels`: what getStats reports, if anything.
+async function liveCall(page, request, { reduced = false, levels = [null, null], micLevel = 0.3, remoteLevel = 0.3 } = {}) {
+  const p = await pair(request);
+  if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockMedia(page, { voice: true });
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await page.evaluate(([levels, micLevel]) => { audioMock.levels = levels; audioMock.micLevel = micLevel; }, [levels, micLevel]);
+  await page.locator("#audioCallBtn").click();
+  // Pressing Call is answered at once, before the server: "Calling…", the
+  // other face pulsing, the call travelling from you between the faces.
+  await expect(page.locator("#audioCallStatus")).toHaveText("Calling…");
+  await expect(page.locator("#audioCallPanel")).toHaveAttribute("data-stage", "calling");
+  await expect(page.locator("#audioCallLink")).toHaveAttribute("data-way", "out");
+  await expect.poll(() => signal.frames.some(f => f.t === "invite")).toBe(true);
+  signal.send(ringing(p));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Ringing…");
+  await expect(page.locator("#audioCallBtn")).toHaveClass(/\bringing\b/);
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: true });
+  await expect.poll(() => signal.frames.some(f => f.t === "offer")).toBe(true);
+  signal.send({ t: "answer", call_id: "call-test", sdp: "stub-answer" });
+  await page.evaluate(level => { audioMock.pcs[0].connected(); audioMock.remote(level); }, remoteLevel);
+  await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
+  await expect(page.locator("#audioCallBtn")).not.toHaveClass(/\bringing\b/);
+  return { p, signal };
+}
+const traceOf = (page, id) => page.locator(`#${id}`).getAttribute("data-flat");
+
+test("connected, the live trace under each face moves with what is measured on the streams, though the browser reports no level", async ({ page, request }) => {
+  const { p, signal } = await liveCall(page, request);
+  await expect(page.locator("#audioCallPanel")).toHaveAttribute("data-stage", "live");
+  // The server is told once that the audio connected: the call's line
+  // measures from here, as the panel's time does.
+  await expect.poll(() => signal.frames.filter(f => f.t === "connected")).toEqual([{ t: "connected", call_id: "call-test" }]);
+  await expect(page.locator("#audioCallElapsed")).toHaveText(/^0:0\d$/);
+  for (const id of ["audioCallMineWave", "audioCallTheirsWave"]) {
+    await expect(page.locator(`#${id}`)).toBeVisible();
+    await expect.poll(() => traceOf(page, id)).toBe("false");
+  }
+  await expect(page.locator("#audioCallTheirsWave")).toHaveAttribute("aria-label", `@${p.callee.name}'s sound`);
+  await expect(page.locator("#audioCallMineBars")).toBeHidden();
+  await expect(page.locator("#audioCallTheirsBars")).toBeHidden();
+  // The speaking ring follows the same measured level.
+  await expect.poll(() => ringOf(page, "audioCallTheirs")).toBeGreaterThan(0);
+  await expect.poll(() => ringOf(page, "audioCallMine")).toBeGreaterThan(0);
+  // Muted: your trace gives way to the muted mark; a flat line would read
+  // as silence. Theirs goes on.
+  await page.getByRole("button", { name: "Mute microphone" }).click();
+  await expect(page.locator("#audioCallMineWave")).toBeHidden();
+  await expect(page.locator("#audioCallMuted")).toBeVisible();
+  await expect(page.locator("#audioCallTheirsWave")).toBeVisible();
+  await page.getByRole("button", { name: "Unmute microphone" }).click();
+  await expect(page.locator("#audioCallMineWave")).toBeVisible();
+  // Minimized, the pill keeps a small trace of the other person.
+  await page.getByRole("button", { name: "Minimize call panel" }).click();
+  await expect(page.locator("#audioCallBarHost #audioCallStripWave")).toBeVisible();
+  await expect.poll(() => traceOf(page, "audioCallStripWave")).toBe("false");
+  await expect(page.locator("#audioCallBarHost #audioCallStripBars")).toBeHidden();
+  // Ended: no trace, and nothing is measured any more.
+  await page.getByRole("button", { name: "End call" }).click();
+  expect(signal.frames).toContainEqual({ t: "end", call_id: "call-test" });
+  for (const id of ["audioCallMineWave", "audioCallTheirsWave", "audioCallStripWave"]) await expect(page.locator(`#${id}`)).toBeHidden();
+  expect(await page.evaluate(() => audioMock.tracks.filter(t => t.readyState === "live" && t.kind === "audio").length)).toBeLessThanOrEqual(1);
+});
+
+test("with reduced motion the five bars stand in for the trace, from the same measured level", async ({ page, request }) => {
+  await liveCall(page, request, { reduced: true });
+  await expect(page.locator("#audioCallMineBars")).toBeVisible();
+  await expect(page.locator("#audioCallTheirsBars")).toBeVisible();
+  await expect(page.locator("#audioCallMineWave")).toBeHidden();
+  await expect(page.locator("#audioCallTheirsWave")).toBeHidden();
+  await expect.poll(async () => (await barsOf(page, "audioCallTheirsBars")).word).not.toBe("silent");
+  await page.getByRole("button", { name: "End call" }).click();
+});
+
+test("the call follows the person: the pill stays at the top right on every screen, and a press on it opens the Birebir with the panel", async ({ page, request }) => {
+  const { p } = await liveCall(page, request);
+  const pill = page.locator("#audioCallBarHost #audioCallPanel");
+  const atTopRight = async () => {
+    await expect(pill).toBeVisible();
+    await expect(pill).toBeInViewport();
+    const box = await pill.boundingBox();
+    const width = page.viewportSize().width;
+    expect(box.x + box.width).toBeGreaterThan(width - 40);
+    expect(box.y).toBeLessThan(60);
+    await expect(pill.locator("#audioCallStripPeer")).toHaveText(`@${p.callee.name}`);
+    await expect(pill.locator("#audioCallElapsed")).toBeVisible();
+    await expect(pill.locator("#audioCallStripWave")).toBeVisible();
+  };
+  // Another loca: the panel folds into the pill.
+  await page.evaluate(() => joinRoom("lobby"));
+  await expect(page.locator("#audioCallPanel")).toHaveClass(/minimized/);
+  await atTopRight();
+  // Home and People.
+  await page.evaluate(() => openHome());
+  await expect(page.locator("#homePanel")).toBeVisible();
+  await atTopRight();
+  await page.evaluate(() => switchTab("people"));
+  await atTopRight();
+  // A press on the pill: the Birebir, and the panel, in one step.
+  await pill.locator("#audioCallLine").click();
+  await expect.poll(() => page.evaluate(() => [state.room, state.tab])).toEqual([p.room, "chat"]);
+  await expect(page.locator("#audioCallPanel")).not.toHaveClass(/minimized/);
+  await expect(page.locator("#audioCallMine")).toBeVisible();
+  // Show call panel does the same from another loca, for the keyboard.
+  await page.evaluate(() => joinRoom("lobby"));
+  await expect(page.locator("#audioCallPanel")).toHaveClass(/minimized/);
+  await page.getByRole("button", { name: "Show call panel" }).press("Enter");
+  await expect.poll(() => page.evaluate(() => state.room)).toBe(p.room);
+  await expect(page.locator("#audioCallPanel")).not.toHaveClass(/minimized/);
+  await page.getByRole("button", { name: "End call" }).click();
+});
+
+test("an attempt that ended without connecting closes by itself after eight seconds; a pointer or the focus in it holds it", async ({ page, request }) => {
+  const p = await pair(request);
+  await page.clock.install();
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  const panel = page.locator("#audioCallPanel");
+  const attempt = async code => {
+    const invites = signal.frames.filter(f => f.t === "invite").length;
+    await page.locator("#audioCallBtn").click();
+    await expect.poll(() => signal.frames.filter(f => f.t === "invite").length).toBe(invites + 1);
+    signal.send({ t: "error", code });
+    await expect(page.locator("#audioCallPanel")).toHaveAttribute("data-stage", "ended");
+    await page.mouse.move(5, 300);
+  };
+  // Busy: the sentence, the ✕, then gone.
+  await attempt("busy");
+  await expect(page.locator("#audioCallStatus")).toHaveText("The other person is already on a call.");
+  await expect(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Minimize call panel" })).toBeHidden();
+  await page.clock.runFor(7_800);
+  await expect(panel).toBeVisible();
+  await page.clock.runFor(400);
+  await expect(panel).toBeHidden();
+  // Not reachable, with the pointer over it for a while: the time waits.
+  await page.clock.runFor(3_000); // past the two-second spacing of invites
+  await attempt("offline");
+  await page.clock.runFor(3_000);
+  await page.locator("#audioCallStatus").hover();
+  await page.clock.runFor(20_000);
+  await expect(panel).toBeVisible();
+  await page.mouse.move(5, 300);
+  await page.clock.runFor(4_800);
+  await expect(panel).toBeVisible();
+  await page.clock.runFor(400);
+  await expect(panel).toBeHidden();
+  // The focus in it holds it too; ✕ closes it at once.
+  await page.clock.runFor(3_000);
+  await attempt("busy");
+  await page.getByRole("button", { name: "Dismiss" }).focus();
+  await page.clock.runFor(20_000);
+  await expect(panel).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss" }).press("Enter");
+  await expect(panel).toBeHidden();
+  // A call that was connected stays until it is dismissed.
+  await page.clock.runFor(3_000);
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.filter(f => f.t === "invite").length).toBe(4);
+  signal.send(ringing(p));
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: true });
+  await expect.poll(() => signal.frames.some(f => f.t === "offer")).toBe(true);
+  await page.evaluate(() => audioMock.pcs.at(-1).connected());
+  await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
+  signal.send({ t: "ended", call_id: "call-test", reason: "ended" });
+  await expect(page.locator("#audioCallStatus")).toHaveText("Call ended.");
+  await page.mouse.move(5, 300);
+  await page.clock.runFor(20_000);
+  await expect(panel).toBeVisible();
+});
+
+test("a person card offers Message and Call: Call opens the Birebir and calls, Message lands in it with the box focused", async ({ page, request }) => {
+  const p = await pair(request);
+  const third = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, "lobby");
+  await callChannelReady(page);
+  const actions = page.locator("#personCardActions button");
+  // One's own card has neither.
+  await openCard(page, p.caller);
+  await expect(actions).toHaveCount(0);
+  await page.locator("#personCardClose").click();
+  // Another person: both, Call ready.
+  await openCard(page, p.callee);
+  await expect(actions).toHaveText(["Message", "Call"]);
+  await expect(page.getByRole("button", { name: `Call ${p.callee.name}` })).toBeEnabled();
+  await page.getByRole("button", { name: `Call ${p.callee.name}` }).click();
+  await expect(page.locator("#personCard")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => state.room)).toBe(p.room);
+  await expect.poll(() => signal.frames.filter(f => f.t === "invite")).toEqual([{ t: "invite", room: p.room }]);
+  await expect(page.locator("#audioCallStatus")).toHaveText("Calling…");
+  signal.send(ringing(p));
+  // While it is on: their card returns to it; anyone else's says another call is open.
+  await openCard(page, p.callee);
+  await expect(actions.nth(1)).toHaveText("Return to call");
+  await page.locator("#personCardClose").click();
+  await openCard(page, third.callee);
+  await expect(actions.nth(1)).toHaveText("On another call");
+  await expect(actions.nth(1)).toBeDisabled();
+  await expect(actions.nth(1)).toHaveAttribute("title", "An audio call is already open.");
+  await page.locator("#personCardClose").click();
+  await page.locator("#audioCallEnd").click();
+  // Message: the Birebir, ready to type in.
+  await page.evaluate(() => joinRoom("lobby"));
+  await expect.poll(() => page.evaluate(() => state.room)).toBe("lobby");
+  await openCard(page, p.callee);
+  await page.getByRole("button", { name: `Message ${p.callee.name}` }).click();
+  await expect.poll(() => page.evaluate(() => state.room)).toBe(p.room);
+  await expect(page.locator("#msg")).toBeFocused();
+  expect(signal.frames.filter(f => f.t === "invite")).toHaveLength(1);
+});
+
+test("silence on both sides is a calm row of dots under each face, measured, not unknown", async ({ page, request }) => {
+  await liveCall(page, request, { micLevel: 0, remoteLevel: 0 });
+  for (const id of ["audioCallMineWave", "audioCallTheirsWave"]) {
+    await expect(page.locator(`#${id}`)).toBeVisible();
+    await expect.poll(() => traceOf(page, id)).toBe("true");
+  }
+  await page.waitForTimeout(800);
+  for (const id of ["audioCallMineWave", "audioCallTheirsWave"]) expect(await traceOf(page, id)).toBe("true");
+  await expect(page.locator("#audioCallTheirsWave")).toHaveAttribute("aria-valuetext", "silent");
+  await page.getByRole("button", { name: "End call" }).click();
+});
+
+test("an ended attempt moved from under a resting pointer is not held by it: it closes on time", async ({ page, request }) => {
+  const p = await pair(request);
+  await page.clock.install();
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.some(f => f.t === "invite")).toBe(true);
+  signal.send({ t: "error", code: "busy" });
+  await expect(page.locator("#audioCallPanel")).toHaveAttribute("data-stage", "ended");
+  // The pointer rests on the panel: held.
+  await page.locator("#audioCallStatus").hover();
+  await page.clock.runFor(10_000);
+  await expect(page.locator("#audioCallPanel")).toBeVisible();
+  // Another loca folds it into the pill, away from the pointer, which does
+  // not move: the hold is asked again, and the time runs.
+  await page.evaluate(() => joinRoom("lobby"));
+  await expect(page.locator("#audioCallBarHost #audioCallPanel")).toBeVisible();
+  await page.clock.runFor(8_200);
+  await expect(page.locator("#audioCallPanel")).toBeHidden();
+});
+
+test("Call on a card rings only the person on it: a Birebir the server refuses sends no invite to the one left open", async ({ page, request }) => {
+  const p = await pair(request);
+  const other = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  // In the Birebir with one person, then on People with the other's card.
+  await openAs(page, p.caller, p.room);
+  await page.route("**/birebirs", route => (route.request().method() === "POST"
+    ? route.fulfill({ status: 403, body: "you share no table with them" }) : route.continue()));
+  await page.evaluate(() => switchTab("people"));
+  await callChannelReady(page);
+  await openCard(page, other.callee);
+  await page.getByRole("button", { name: `Call ${other.callee.name}` }).click();
+  // The refusal has been read and said (openDm's line) before anything
+  // more could be sent.
+  await expect(page.locator("#feed .sysline", { hasText: `could not open a conversation with ${other.callee.name}` })).toHaveCount(1);
+  await expect(page.locator("#personCard")).toBeHidden();
+  expect(signal.frames.filter(f => f.t === "invite")).toEqual([]);
+  expect((await stateOfMedia(page)).requests).toBe(0);
+  await expect(page.locator("#audioCallPanel")).toBeHidden();
+});
+
+test("Call on a card for a read-only Birebir is disabled and says why, as the header's phone does", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await mockSignaling(page, p.caller);
+  // The other side has left (or is suspended): the server marks it read-only.
+  await page.route("**/birebirs", async route => {
+    if (route.request().method() !== "GET") { await route.continue(); return; }
+    const response = await route.fetch();
+    const list = await response.json();
+    for (const b of list) if (b.peer_principal === p.callee.id) b.read_only = true;
+    await route.fulfill({ response, json: list });
+  });
+  await openAs(page, p.caller, "lobby");
+  // A read-only Birebir does not vouch for the person (profile.js); a
+  // Smaster finds them in the Building's list, as on People.
+  await page.evaluate(() => fetchGroups(false));
+  await callChannelReady(page);
+  await openCard(page, p.callee);
+  const call = page.locator("#personCardActions [data-card-action='call']");
+  await expect(call).toBeDisabled();
+  await expect(call).toHaveAttribute("title", "This conversation is read-only.");
+});
+
+test("a card opened before the call channel is ready offers Call as soon as it is", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller, "direct-only", { holdReady: true });
+  await openAs(page, p.caller, "lobby");
+  await expect.poll(() => signal.connections.length).toBe(1);
+  await openCard(page, p.callee);
+  const actions = page.locator("#personCardActions button");
+  await expect(actions).toHaveText(["Message"]);
+  signal.ready();
+  await expect(actions).toHaveText(["Message", "Call"]);
+  await expect(page.getByRole("button", { name: `Call ${p.callee.name}` })).toBeEnabled();
 });

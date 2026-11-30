@@ -376,7 +376,7 @@ function addMsg(m, { live = false } = {}) {
     state.msgs.push(m);          // keep the transcript so we can re-render
     if (state.msgs.length > 400) state.msgs.shift();
   }
-  // The server's line for a call nobody answered is not something said.
+  // The server's line for a call is not something said.
   if (m.kind === "call") { $("feed").appendChild(callLineEl(m)); return; }
   const mine = m.sender === state.name;
   const mentionsMe = new RegExp(`(^|\\s)@(${regexEsc(state.name)}|all)\\b`, "i").test(m.text) || m.target === state.name || m.target === "all";
@@ -469,20 +469,38 @@ function addMsg(m, { live = false } = {}) {
   if (mentionsMe && !mine && document.hidden) flashTitle(m.sender);
 }
 
-/* ---- the line of a call nobody answered ---- */
+/* ---- the line a call leaves ---- */
 // The server writes it (docs/protocol.md, kind `call`) under the caller's
-// name, with one of two fixed texts. It is drawn as a quiet note in the flow,
-// with the header's phone, and has no actions: there is nothing in it to
-// answer, react to, pin or read aloud.
+// name: one of two fixed texts for a call nobody answered, or the length of
+// a call that was connected ("Audio call · 3:12"). It is drawn as a quiet
+// note in the flow, with the header's phone, and nothing in it is to answer,
+// react to, pin or read aloud. Its one control is a quiet Call back (a phone,
+// seen on hover or focus, always on a touch screen), shown only where the
+// header's phone would start a call now (audiocall.js; callpanel.js sets
+// body.audio-call-back), and pressing it is pressing that phone.
 const CALL_LINE_GLYPH = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+// The other person in this Birebir, by their full name where known.
+function callLinePeerName() {
+  const dm = isDm(state.room) ? dmOf(state.room) : null;
+  if (!dm?.peer) return "";
+  const card = typeof personCardById === "function" ? personCardById(dm.peer_principal) : null;
+  return card?.full_name || `@${dm.peer}`;
+}
 // "Murat Kistan called · not answered", or "You called · declined" for the
-// caller.
+// caller; "You talked with Murat Kistan · 3:12" for a connected call, on
+// either side.
 function callLineWords(m) {
+  if (callSignals.talkedLine(m)) {
+    const length = m.text.slice("Audio call · ".length);
+    const peer = callLinePeerName();
+    return peer ? `You talked with ${peer} · ${length}` : `Audio call · ${length}`;
+  }
   const declined = m.text === "Audio call · declined";
   if (m.sender === state.name) return `You called · ${declined ? "declined" : "not answered"}`;
   const card = typeof personCardById === "function" ? personCardById(m.sender_principal) : null;
   return `${card?.full_name || "@" + m.sender} called · ${declined ? "you declined" : "not answered"}`;
 }
+const CALL_BACK_GLYPH = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
 function callLineEl(m) {
   const line = document.createElement("div");
   line.className = "sysline callline";
@@ -501,7 +519,12 @@ function callLineEl(m) {
   // A screen reader hears one sentence, with the clock time.
   const spoken = document.createElement("span");
   spoken.className = "visuallyhidden";
-  line.append(words, time, spoken);
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "callback";
+  back.dataset.callBack = "";
+  back.innerHTML = CALL_BACK_GLYPH;
+  line.append(words, time, spoken, back);
   fillCallLine(line, m);
   return line;
 }
@@ -512,6 +535,11 @@ function fillCallLine(line, m) {
   line.querySelector(".calltime").textContent = m.ts ? ` · ${fmtMessageTime(m.ts)}` : "";
   line.querySelector(".visuallyhidden").textContent = m.ts
     ? `${words.replace(" · ", ", ")}, at ${fmtTime(m.ts)}.` : `${words.replace(" · ", ", ")}.`;
+  const peer = callLinePeerName();
+  const back = line.querySelector(".callback");
+  const name = peer ? `Call ${peer} back` : "Call back";
+  back.setAttribute("aria-label", name);
+  back.title = name;
 }
 // A full name known only after the line was drawn (the conversation list
 // arrives after history): say it with the name.

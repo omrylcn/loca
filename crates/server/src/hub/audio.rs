@@ -1,7 +1,7 @@
 //! Human-to-human Birebir audio. No agent turn or notification is involved,
 //! and the audio is recorded nowhere. A call owns two particular personal
 //! sockets. The one trace a call leaves is the server's line in the Birebir
-//! for a call nobody answered (`missed`).
+//! (`missed`): that nobody answered, or how long the two talked.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use super::{Hub, PrincipalIdentity, RecoverMutex, SenderType, SessionIdentity};
 
 mod missed;
-use missed::Unanswered;
+use missed::{CallLine, Unanswered};
 
 const MAX_SOCKETS: usize = 512;
 const MAX_DEVICES: usize = 4;
@@ -41,6 +41,10 @@ struct AudioCall {
     deadline: Option<Instant>,
     offered: bool,
     answered: bool,
+    /// When a device in the call first said its audio connected (the
+    /// `connected` frame, after the answer passed): its line measures from
+    /// here. None: it never connected, and it leaves no line.
+    connected_at: Option<Instant>,
     ice: HashMap<u64, usize>,
 }
 
@@ -79,7 +83,20 @@ impl AudioBook {
         // Nobody accepted it: the person called learns of it in the Birebir.
         if call.callee_socket.is_none() {
             if let Some(how) = line {
-                hub.write_unanswered_call(self, &call.room, &call.caller, how);
+                hub.write_call_line(self, &call.room, &call.caller, CallLine::Unanswered(how));
+            }
+        } else if let Some(at) = call.connected_at {
+            // Its audio connected: the Birebir says the two talked, and how
+            // long, whoever ended it and however. Not where one side lost the
+            // right to the conversation (or its session ended): the server
+            // writes nothing for them. Accepted but never connected: nothing.
+            if reason != "eligibility_changed" {
+                hub.write_call_line(
+                    self,
+                    &call.room,
+                    &call.caller,
+                    CallLine::Talked(at.elapsed()),
+                );
             }
         }
         self.busy.remove(&call.caller.principal_id);
@@ -350,7 +367,12 @@ impl Hub {
                 // Only the other person being in a call is a call they
                 // missed; the caller's own call is not.
                 if !caller_busy {
-                    self.write_unanswered_call(&mut book, &room, &caller, Unanswered::NotAnswered);
+                    self.write_call_line(
+                        &mut book,
+                        &room,
+                        &caller,
+                        CallLine::Unanswered(Unanswered::NotAnswered),
+                    );
                 }
                 return;
             }
@@ -365,7 +387,12 @@ impl Hub {
                 .collect();
             if ringing.is_empty() {
                 book.deliver(socket, AudioServerFrame::error("offline", None));
-                self.write_unanswered_call(&mut book, &room, &caller, Unanswered::NotAnswered);
+                self.write_call_line(
+                    &mut book,
+                    &room,
+                    &caller,
+                    CallLine::Unanswered(Unanswered::NotAnswered),
+                );
                 return;
             }
             // Non-secret opaque identifier. Possessing it grants no authority.
@@ -385,7 +412,12 @@ impl Hub {
             }
             if delivered.is_empty() {
                 book.deliver(socket, AudioServerFrame::error("offline", None));
-                self.write_unanswered_call(&mut book, &room, &caller, Unanswered::NotAnswered);
+                self.write_call_line(
+                    &mut book,
+                    &room,
+                    &caller,
+                    CallLine::Unanswered(Unanswered::NotAnswered),
+                );
                 return;
             }
             book.deliver(socket, ring_frame(false));
@@ -403,6 +435,7 @@ impl Hub {
                     deadline: Some(now + Duration::from_millis(RING_TIMEOUT_MS)),
                     offered: false,
                     answered: false,
+                    connected_at: None,
                     ice: HashMap::new(),
                 },
             );
@@ -414,7 +447,8 @@ impl Hub {
             | AudioClientFrame::End { call_id }
             | AudioClientFrame::Offer { call_id, .. }
             | AudioClientFrame::Answer { call_id, .. }
-            | AudioClientFrame::Ice { call_id, .. } => call_id,
+            | AudioClientFrame::Ice { call_id, .. }
+            | AudioClientFrame::Connected { call_id } => call_id,
             AudioClientFrame::Invite { .. } => unreachable!(),
         }
         .clone();
@@ -565,6 +599,13 @@ impl Hub {
                 ) {
                     book.finish(self, &id, "disconnected");
                 }
+            }
+            // The audio connected on one side of the call. Passing the answer
+            // on is not a connection (ICE can still fail): only this frame,
+            // from a device in the call, starts the call's length, and only
+            // the first one; later ones change nothing.
+            AudioClientFrame::Connected { .. } if (caller || callee) && call.answered => {
+                call.connected_at.get_or_insert(now);
             }
             _ => {
                 book.deliver(socket, AudioServerFrame::error("invalid_state", Some(id)));

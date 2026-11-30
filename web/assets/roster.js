@@ -2,8 +2,10 @@
 // At the table (people.js renderMembers): one line per seat in the 320px
 // sidebar. The row carries the kind mark, the name and its badges; on the
 // right the actions a Building admin uses daily (release, one mute toggle),
-// the DM icon, and "⋯" for the rarer ones: kick and ban. The lead title is
-// not here: the chat header's @lead select names, moves and ends it.
+// the DM icon, and "⋯": Message and Call for anyone (personactions.js, the
+// same as a person card's), then, for an admin, the rarer kick and ban. The
+// lead title is not here: the chat header's @lead select names, moves and
+// ends it.
 // Kick and ban ask in words under the row before anything is sent. Every
 // action keeps its route: data-mod buttons go through moderate(), as before
 // (app.js). Who sees what follows
@@ -18,6 +20,8 @@ const SEAT_ICONS = {
   more: SEAT_ICON('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
   kick: SEAT_ICON('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
   ban: SEAT_ICON('<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>'),
+  message: SEAT_ICON('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
+  call: SEAT_ICON('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>'),
 };
 
 // The kick or ban waiting for a yes, and the seat whose menu is open.
@@ -60,7 +64,13 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
   const dm = !isMe && !isDm(state.room)
     ? `<button type="button" class="dmbtn" data-dm="${esc(m.name)}" aria-label="Message ${esc(m.name)} privately" data-tip="Message ${esc(m.name)}" data-tip-detail="A private conversation: only the two of you see it.">${DM_ICON}</button>`
     : slot;
-  let acts = dm;
+  // "⋯" wherever there is something behind it: Message and Call for anyone
+  // else, kick and ban for an admin who may moderate this seat.
+  const open = seatMenuFor === m.name;
+  const more = !isMe && seatMenuItemsHtml(m.name)
+    ? `<button type="button" class="seatbtn seatmore" data-seat-menu="${esc(m.name)}" aria-haspopup="menu" aria-expanded="${open}" aria-controls="seatMenu" aria-label="More for ${esc(m.name)}" data-tip="More" data-tip-detail="${mod ? "Message, call, kick and ban" : "Message and call"}">${SEAT_ICONS.more}</button>`
+    : slot;
+  let acts = dm + more;
   if (isAdmin()) {
     // Release first: finishing a job is the common case, and it must not
     // look like a punishment.
@@ -69,12 +79,6 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
       : "";
     const mute = mod
       ? `<button type="button" class="seatbtn mutebtn" data-mod="${muted ? "unmute" : "mute"}" data-n="${esc(m.name)}" aria-pressed="${muted}" aria-label="Mute ${esc(m.name)}" data-tip="${muted ? "Unmute" : "Mute"}" data-tip-detail="${muted ? `${esc(m.name)} is muted here; press to let them speak.` : `${esc(m.name)} stays seated but cannot speak here.`}">${muted ? SEAT_ICONS.muted : SEAT_ICONS.speaker}</button>`
-      : slot;
-    const open = seatMenuFor === m.name;
-    // Only where there is something behind it: a seat this viewer may not
-    // moderate (their own, or one up the ranks) has no menu.
-    const more = mod
-      ? `<button type="button" class="seatbtn seatmore" data-seat-menu="${esc(m.name)}" aria-haspopup="menu" aria-expanded="${open}" aria-controls="seatMenu" aria-label="More for ${esc(m.name)}" data-tip="More" data-tip-detail="Kick and ban">${SEAT_ICONS.more}</button>`
       : slot;
     acts = release + mute + dm + more;
   }
@@ -114,11 +118,21 @@ function seatMenuEl() {
   return menu;
 }
 
+// Message and Call first, as on the person's card; kick and ban below a
+// line, as before. A Call that cannot start now stays, disabled, saying why.
 function seatMenuItemsHtml(name) {
   const m = seatPerson(name);
-  if (!m || !isAdmin() || !seatMayModerate(m)) return "";
-  return `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="kick" data-n="${esc(name)}">${SEAT_ICONS.kick}<span>Kick…</span></button>`
-    + `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="ban" data-n="${esc(name)}">${SEAT_ICONS.ban}<span>Ban…</span></button>`;
+  if (!m || m.name === state.name) return "";
+  const actions = typeof personActions === "function"
+    ? personActions({ name, id: m.principal_id || null, kind: m.type, role: m.role }) : { message: false, call: null };
+  const call = actions.call;
+  const person = (actions.message ? `<button type="button" role="menuitem" class="seatmenuitem" data-seat-person="message" data-n="${esc(name)}">${SEAT_ICONS.message}<span>Message</span></button>` : "")
+    + (call ? `<button type="button" role="menuitem" class="seatmenuitem" data-seat-person="call" data-n="${esc(name)}" data-id="${esc(m.principal_id)}" title="${esc(call.title)}"${call.disabled ? ` aria-disabled="true"` : ""}>${SEAT_ICONS.call}<span>${esc(personCallLabel(call))}</span></button>` : "");
+  const moderation = isAdmin() && seatMayModerate(m)
+    ? `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="kick" data-n="${esc(name)}">${SEAT_ICONS.kick}<span>Kick…</span></button>`
+      + `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="ban" data-n="${esc(name)}">${SEAT_ICONS.ban}<span>Ban…</span></button>`
+    : "";
+  return person + (person && moderation ? `<div class="seatmenusep" role="separator"></div>` : "") + moderation;
 }
 
 function seatMenuTrigger() {
@@ -204,9 +218,11 @@ $("onlineList").addEventListener("click", (event) => {
 
 seatMenuEl().addEventListener("click", (event) => {
   const item = event.target.closest("[role='menuitem']");
-  if (!item) return;
+  if (!item || item.getAttribute("aria-disabled") === "true") return;
   closeSeatMenu();
   if (item.dataset.seatAsk) askSeat(item.dataset.seatAsk, item.dataset.n);
+  else if (item.dataset.seatPerson === "message") messagePerson(item.dataset.n);
+  else if (item.dataset.seatPerson === "call") callPerson(item.dataset.n, item.dataset.id);
 });
 
 seatMenuEl().addEventListener("keydown", (event) => {
@@ -223,6 +239,9 @@ seatMenuEl().addEventListener("keydown", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && seatMenuFor !== null) closeSeatMenu(true);
 });
+// A call became possible, started or ended (audiocall.js): an open menu's
+// Call says so now.
+document.addEventListener("loca-call-offer", syncSeatMenu);
 document.addEventListener("pointerdown", (event) => {
   if (seatMenuFor === null) return;
   if (event.target.closest("#seatMenu, [data-seat-menu]")) return;

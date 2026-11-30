@@ -20,6 +20,12 @@ test("Loca icon opens the public repository; Help keeps the embedded guide", asy
   await page.locator("#helpBtn").click();
   await expect(page.locator("#gsOverlay")).toBeVisible();
   await expect(page.locator("#gsOverlay a[href='/docs/getting-started.md']:visible")).toHaveCount(1);
+  // The guide says which Loca this is: the server's own version, linking to
+  // what that release changed.
+  const health = await (await page.request.get("/health")).json();
+  const version = page.locator("#gsVersion");
+  await expect(version).toHaveText(`v${health.version}`);
+  await expect(version).toHaveAttribute("href", `https://github.com/omrylcn/loca/releases/tag/v${health.version}`);
 });
 
 // Getting Started is audience-aware and TABBED. It AUTO-opens only in a Host
