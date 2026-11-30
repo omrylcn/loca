@@ -52,6 +52,12 @@ went wrong or who noticed:
 
 ### Fixed
 
+- A kit test (`test_session_expiry_e2e`) removed its temporary home in
+  `tearDown`, which runs before the cleanups that stop the server and the
+  listeners; a listener still writing made the removal fail ("Directory not
+  empty") and public CI turned red on the 0.29.1 export. The directory is now
+  removed by a cleanup registered first, so it goes after every process.
+
 - The web client reads `@name` the way the server does. Unread mention
   counts, the desktop notification and the mention sound used a
   case-sensitive substring test, so `@bobby` counted as a call to `bob` and
