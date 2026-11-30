@@ -1,5 +1,7 @@
-//! Human-to-human Birebir audio. No room bus, durable record, agent turn or
-//! notification is involved. A call owns two particular personal sockets.
+//! Human-to-human Birebir audio. No agent turn or notification is involved,
+//! and the audio is recorded nowhere. A call owns two particular personal
+//! sockets. The one trace a call leaves is the server's line in the Birebir
+//! for a call nobody answered (`missed`).
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -10,6 +12,9 @@ use protocol::audio::{
 use tokio::sync::mpsc;
 
 use super::{Hub, PrincipalIdentity, RecoverMutex, SenderType, SessionIdentity};
+
+mod missed;
+use missed::Unanswered;
 
 const MAX_SOCKETS: usize = 512;
 const MAX_DEVICES: usize = 4;
@@ -45,6 +50,9 @@ pub(crate) struct AudioBook {
     calls: HashMap<String, AudioCall>,
     busy: HashMap<String, String>,
     invites: HashMap<String, VecDeque<Instant>>,
+    /// When each (caller, Birebir) last got a call line: a redial within a
+    /// minute writes no second one. Pruned by the sweep.
+    call_lines: HashMap<(String, String), Instant>,
     last_sweep: Option<Instant>,
     last_socket_sweep: Option<Instant>,
     relay: crate::relay::CallRelay,
@@ -56,10 +64,24 @@ impl AudioBook {
             .get(&socket)
             .is_some_and(|s| s.tx.try_send(frame).is_ok())
     }
-    fn finish(&mut self, id: &str, reason: &'static str) {
+    /// The one place a call ends. Taking it out of the book under the lock
+    /// is what makes its end happen once: a second end for the same id (a
+    /// decline racing the ring timeout) finds nothing here.
+    fn finish(&mut self, hub: &Hub, id: &str, reason: &'static str) {
+        self.finish_as(hub, id, reason, Unanswered::from_reason(reason));
+    }
+    /// `finish`, with the line an unanswered call leaves given apart from
+    /// the reason the clients are told.
+    fn finish_as(&mut self, hub: &Hub, id: &str, reason: &'static str, line: Option<Unanswered>) {
         let Some(call) = self.calls.remove(id) else {
             return;
         };
+        // Nobody accepted it: the person called learns of it in the Birebir.
+        if call.callee_socket.is_none() {
+            if let Some(how) = line {
+                hub.write_unanswered_call(self, &call.room, &call.caller, how);
+            }
+        }
         self.busy.remove(&call.caller.principal_id);
         self.busy.remove(&call.callee.principal_id);
         let mut endpoints = call.ringing;
@@ -75,7 +97,7 @@ impl AudioBook {
             );
         }
     }
-    fn disconnect(&mut self, socket: u64, reason: &'static str) {
+    fn disconnect(&mut self, hub: &Hub, socket: u64, reason: &'static str) {
         self.sockets.remove(&socket);
         let mut ended = Vec::new();
         for (id, call) in &mut self.calls {
@@ -88,7 +110,7 @@ impl AudioBook {
             }
         }
         for id in ended {
-            self.finish(&id, reason);
+            self.finish(hub, &id, reason);
         }
     }
 }
@@ -170,7 +192,7 @@ impl Hub {
     pub(crate) fn audio_disconnect(&self, socket: u64) {
         self.audio
             .lock_or_recover()
-            .disconnect(socket, "disconnected");
+            .disconnect(self, socket, "disconnected");
     }
     pub(crate) fn audio_sweep(&self) {
         let mut book = self.audio.lock_or_recover();
@@ -202,7 +224,7 @@ impl Hub {
                 .map(|(id, _)| *id)
                 .collect();
             for id in dead {
-                book.disconnect(id, "eligibility_changed");
+                book.disconnect(self, id, "eligibility_changed");
             }
         }
         let ended: Vec<_> = book
@@ -237,12 +259,14 @@ impl Hub {
             })
             .collect();
         for (id, reason) in ended {
-            book.finish(&id, reason);
+            book.finish(self, &id, reason);
         }
         book.invites.retain(|_, times| {
             times.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
             !times.is_empty()
         });
+        book.call_lines
+            .retain(|_, at| now.duration_since(*at) < missed::LINE_GAP);
     }
     /// Re-check immediately before bytes leave a personal socket. Queued
     /// descriptions from a call that ended or lost eligibility are dropped.
@@ -288,7 +312,7 @@ impl Hub {
             .frames
             .retain(|t| now.duration_since(*t) < Duration::from_secs(10));
         if endpoint.frames.len() >= 160 {
-            book.disconnect(socket, "rate_limited");
+            book.disconnect(self, socket, "rate_limited");
             return;
         }
         endpoint.frames.push_back(now);
@@ -320,10 +344,14 @@ impl Hub {
                 return;
             }
             times.push_back(now);
-            if book.busy.contains_key(&caller.principal_id)
-                || book.busy.contains_key(&callee.principal_id)
-            {
+            let caller_busy = book.busy.contains_key(&caller.principal_id);
+            if caller_busy || book.busy.contains_key(&callee.principal_id) {
                 book.deliver(socket, AudioServerFrame::error("busy", None));
+                // Only the other person being in a call is a call they
+                // missed; the caller's own call is not.
+                if !caller_busy {
+                    self.write_unanswered_call(&mut book, &room, &caller, Unanswered::NotAnswered);
+                }
                 return;
             }
             let ringing: HashSet<_> = book
@@ -337,6 +365,7 @@ impl Hub {
                 .collect();
             if ringing.is_empty() {
                 book.deliver(socket, AudioServerFrame::error("offline", None));
+                self.write_unanswered_call(&mut book, &room, &caller, Unanswered::NotAnswered);
                 return;
             }
             // Non-secret opaque identifier. Possessing it grants no authority.
@@ -356,6 +385,7 @@ impl Hub {
             }
             if delivered.is_empty() {
                 book.deliver(socket, AudioServerFrame::error("offline", None));
+                self.write_unanswered_call(&mut book, &room, &caller, Unanswered::NotAnswered);
                 return;
             }
             book.deliver(socket, ring_frame(false));
@@ -404,7 +434,7 @@ impl Hub {
             return;
         }
         if self.audio_pair(&token, &call.room).is_none() {
-            book.finish(&id, "eligibility_changed");
+            book.finish(self, &id, "eligibility_changed");
             return;
         }
         match frame {
@@ -453,21 +483,23 @@ impl Hub {
                     },
                 );
                 if !a || !b {
-                    book.finish(&id, "disconnected");
+                    book.finish(self, &id, "disconnected");
                 }
             }
-            AudioClientFrame::Decline { .. } if ringing => book.finish(&id, "declined"),
+            AudioClientFrame::Decline { .. } if ringing => book.finish(self, &id, "declined"),
             AudioClientFrame::End { .. } => {
-                let reason = if call.callee_socket.is_none() {
-                    if caller {
-                        "cancelled"
-                    } else {
-                        "declined"
-                    }
+                if call.callee_socket.is_some() {
+                    book.finish(self, &id, "ended");
+                } else if caller {
+                    book.finish(self, &id, "cancelled");
                 } else {
-                    "ended"
-                };
-                book.finish(&id, reason);
+                    // A ringing device of the person called went away (its
+                    // page closed, it signed out, its microphone failed
+                    // after Accept): nobody said no. Clients are still told
+                    // `declined`, as before; the line says not answered.
+                    // Only a Decline frame is a refusal.
+                    book.finish_as(self, &id, "declined", Some(Unanswered::NotAnswered));
+                }
             }
             AudioClientFrame::Offer { sdp, .. } if caller && !call.offered => {
                 // Nobody has accepted yet: there is no device to offer to.
@@ -487,7 +519,7 @@ impl Hub {
                         sdp,
                     },
                 ) {
-                    book.finish(&id, "disconnected");
+                    book.finish(self, &id, "disconnected");
                 }
             }
             AudioClientFrame::Answer { sdp, .. } if callee && call.offered && !call.answered => {
@@ -505,7 +537,7 @@ impl Hub {
                         sdp,
                     },
                 ) {
-                    book.finish(&id, "disconnected");
+                    book.finish(self, &id, "disconnected");
                 }
             }
             AudioClientFrame::Ice { candidate, .. } if (caller || callee) && call.offered => {
@@ -531,7 +563,7 @@ impl Hub {
                         candidate,
                     },
                 ) {
-                    book.finish(&id, "disconnected");
+                    book.finish(self, &id, "disconnected");
                 }
             }
             _ => {

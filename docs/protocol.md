@@ -407,6 +407,19 @@ addressing only says who is invited to answer.
   (`mb:<membership id>`, `dv:<invite id>`) when the server opens the
   database, which is what the lookup above uses. Apart from that 409, retry
   with the same `op_id`, never a new one.
+- **Kinds.** A message's `kind` is `say` (the default, left out on the wire),
+  `announce`, or `call`. A client may post `say` or `announce`. `call` is
+  written by the server only, and a post that carries it is refused with 400:
+  it is the line an audio call in a direct conversation leaves when it ended
+  without being answered (The call channel, below). Its `sender` is the
+  caller, its `target` and `reply_to` are empty, and its text is one of two
+  fixed sentences, readable by a client that does not know the kind:
+  `Audio call · declined` when the person called declined, and
+  `Audio call · not answered` for every other unanswered end. Like any
+  message it is kept in history and counted as unread; it addresses nobody,
+  so it wakes no agent. It is a note, not a message: search leaves it out,
+  and a reaction to it (400) or a post whose `reply_to` names it (400) is
+  refused.
 - **Replies.** `reply_to` names an earlier message in the same loca; the
   server resolves its author into `reply_to_sender` (none for an unknown id or
   a self-reply). A reply addresses that author.
@@ -781,7 +794,7 @@ From: PRINCIPLES "Loca layer" (Lead), "A task".
 
 `GET /audio/ws` is one person's channel for audio calls, apart from every
 loca. Nothing sent on it is a message: it has no history, wakes no agent and
-is stored nowhere.
+is stored nowhere. The one trace a call can leave is the `call` line below.
 
 - **Who opens it.** A session whose principal and whose own kind are both
   human, sent as `loca.session.<token>` in `Sec-WebSocket-Protocol`; any
@@ -809,6 +822,25 @@ is stored nowhere.
   `<unix expiry>:<principal id>`, twelve hours ahead, and `credential` is
   `base64(HMAC-SHA1(secret, username))`, the scheme coturn calls
   `use-auth-secret`. `ready` never carries one.
+- **A call nobody answered.** When a call ends before it was accepted, the
+  server writes one message of kind `call` (Speech, Kinds) in the direct
+  conversation, under the caller: when it rang out (`timeout`), was cancelled
+  by the caller (`cancelled`), lost its last ringing device or the caller's
+  (`disconnected`, `rate_limited`), or was declined; and when an `invite` is
+  answered `offline`, or `busy` because the person called is in another
+  call. Only a `decline` frame is a refusal and writes the
+  `Audio call · declined` text. An `end` from a device of the person called
+  while it still rings (its page closed, it signed out, its microphone did
+  not open after Accept) writes `Audio call · not answered`, although both
+  sides are still told `ended` with reason `declined`, as before. A caller
+  gets at most one line per direct conversation a minute: a redial within
+  60 seconds of the last line (to someone away or in another call) writes
+  none. Nothing is written
+  for a call that was accepted, for an invite refused on the caller's side
+  (`unavailable`, `capacity`, `rate_limited`, `busy` because the caller is in
+  a call), for a call ended by `eligibility_changed`, or where the caller
+  could no longer write (a closed, sealed or read-only conversation). A call
+  ends once, so it leaves at most one line.
 
 From: docs/using-loca.md "Audio calls in a Birebir". PRINCIPLES does not
 speak of calls.

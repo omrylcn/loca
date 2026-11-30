@@ -1153,6 +1153,12 @@ pub enum PostReject {
     /// sender's operation under the same name. Nothing is posted and nobody
     /// else's message is returned.
     OperationUnclear,
+    /// A kind only the server writes (`call`, the line of an unanswered
+    /// audio call). Nobody may post the server's record as a message.
+    ServerKind,
+    /// `reply_to` names the server's line of an unanswered call, which
+    /// takes no replies.
+    ReplyToCallLine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1162,6 +1168,9 @@ pub enum ReactionReject {
     OwnMessage,
     ReadOnly,
     Storage,
+    /// The message is the server's line of an unanswered call: a note,
+    /// not a message, so nobody reacts to it.
+    CallLine,
 }
 
 /// Why a room delete was refused.
@@ -1208,6 +1217,12 @@ impl PostReject {
             PostReject::UnknownAttachment => {
                 "an attachment id is not an available upload in this loca".into()
             }
+            PostReject::ServerKind => {
+                "kind `call` is written by the server only; post `say` or `announce`".into()
+            }
+            PostReject::ReplyToCallLine => {
+                "a call line takes no replies; write a new message instead".into()
+            }
         }
     }
 
@@ -1220,7 +1235,10 @@ impl PostReject {
     pub fn is_bad_request(&self) -> bool {
         matches!(
             self,
-            PostReject::TooManyAttachments { .. } | PostReject::UnknownAttachment
+            PostReject::TooManyAttachments { .. }
+                | PostReject::UnknownAttachment
+                | PostReject::ServerKind
+                | PostReject::ReplyToCallLine
         )
     }
 }

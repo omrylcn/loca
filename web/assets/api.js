@@ -103,7 +103,8 @@ function pickMention(name) {
 /* ---- reply ---- */
 function startReply(id) {
   const m = msgById.get(Number(id));
-  if (!m) return;
+  // The server's line for an unanswered call is nothing to answer.
+  if (!m || m.kind === "call") return;
   state.replyTo = Number(id);
   $("replyText").textContent = `↩ replying to ${m.sender}: ${m.text.slice(0, 60)}`;
   $("replybar").classList.remove("hidden");

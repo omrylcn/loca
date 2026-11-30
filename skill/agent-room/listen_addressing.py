@@ -39,6 +39,14 @@ def mentions(text):
     return names
 
 
+def is_call_record(message):
+    """Is ``message`` the server's line for an audio call nobody answered
+    (kind ``call``)? It is a record between two people, said by nobody: it
+    calls no one, needs no reply, and is never a turn for an agent. An agent
+    meets it only reading the history of a conversation it may read."""
+    return isinstance(message, dict) and message.get("kind") == "call"
+
+
 def exact_mentions(message):
     return set(mentions(message.get("text")))
 
@@ -61,7 +69,7 @@ def calls(message, name, all_in_text=True, accepts_all=True):
     for a caretaker outside its home loca).
     """
     name = str(name or "")
-    if not name:
+    if not name or is_call_record(message):
         return None
     if message.get("target") == name or message.get("reply_to_sender") == name:
         return DIRECT
@@ -102,6 +110,8 @@ def hears(message, name, room=None, lead=False, mentat=False):
     here an ``@all`` there still calls a caretaker: its recovery keeps it,
     and so does ``--only-direct`` when Live or the Lead brought it.
     """
+    if is_call_record(message):
+        return None
     in_lobby = room == LOBBY_ROOM
     reason = calls(message, name, all_in_text=not in_lobby)
     if reason or in_lobby:
@@ -201,6 +211,9 @@ def should_deliver_message(message, skip_own, only_direct, current_lead,
     ``MENTAT_NO_EXTENSIONS``), so nothing kept there is Live traffic.
     """
     if skip_own and message.get("sender") == skip_own:
+        return False
+    # Not even the Lead's overview or Live: nothing in it is for an agent.
+    if is_call_record(message):
         return False
     if (
         only_direct

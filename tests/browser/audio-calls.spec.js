@@ -343,15 +343,24 @@ test("permission failure and busy/error states are readable, and generation/sign
   signal.send({ t: "error", code: "busy" });
   await expect(page.locator("#audioCallStatus")).toContainText("already on a call");
   expect((await stateOfMedia(page)).live).toBe(0);
+  // A call that could not ring is answered by a tone, never by silence.
+  expect(await tones(page, "unreachable")).toBe(1);
   await page.locator("#audioCallBtn").click();
-  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 3, live: 1, pcs: 0 });
+  await expect.poll(() => signal.frames.filter(f => f.t === "invite").length).toBe(2);
+  signal.send({ t: "error", code: "offline" });
+  await expect(page.locator("#audioCallStatus")).toContainText("Not reachable right now. They will see that you called.");
+  expect(await tones(page, "unreachable")).toBe(2);
+  expect(await tones(page, "ringback")).toBe(0);
+  expect((await stateOfMedia(page)).live).toBe(0);
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 4, live: 1, pcs: 0 });
   signal.send(ringing(p));
   await page.evaluate(() => moveBuildingOn());
   expect((await stateOfMedia(page)).live).toBe(0);
   await expect(page.locator("#audioCallPanel")).toBeHidden();
   await expect(page.locator("#audioCallBtn")).toBeEnabled();
   await page.locator("#audioCallBtn").click();
-  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 4, live: 1, pcs: 0 });
+  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 5, live: 1, pcs: 0 });
   await page.evaluate(() => signOutHere());
   expect((await stateOfMedia(page)).live).toBe(0);
   await expect(page.locator("#audioCallPanel")).toBeHidden();
@@ -913,7 +922,7 @@ test("unsupported incoming audio remains rejectable without requesting a microph
 // What a person needs now is in view; the explanation is one click away.
 const ABOUT = [
   "Only the two people in this Birebir join the audio.",
-  "Loca creates no recording, transcription or chat message from this call.",
+  "Loca creates no recording or transcription of a call.",
   "With browser notifications allowed, an incoming call is announced",
   "The call stays visible while you browse.",
 ];

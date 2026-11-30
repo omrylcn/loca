@@ -460,7 +460,7 @@
         "sender_type": "agent | user",
         "target": "string",
         "text": "string",
-        "kind": "say | announce",
+        "kind": "say | announce | call",
         "reply_to": "u64",
         "reply_to_sender": "string",
         "ts": "u64",

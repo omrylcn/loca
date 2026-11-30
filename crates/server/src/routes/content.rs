@@ -376,6 +376,9 @@ pub(crate) async fn set_reaction(
         Err(hub::ReactionReject::Storage) => {
             (StatusCode::SERVICE_UNAVAILABLE, "could not save reaction").into_response()
         }
+        Err(hub::ReactionReject::CallLine) => {
+            (StatusCode::BAD_REQUEST, "a call line takes no reactions").into_response()
+        }
     }
 }
 // ---- notes ----

@@ -319,6 +319,7 @@ function refreshFeedTimes() {
     const time = row.querySelector(".line .time");
     if (ts && time) time.textContent = fmtMessageTime(ts);
   }
+  if (typeof refreshCallLines === "function") refreshCallLines();
 }
 setInterval(() => {
   if (state.appearance?.time_format === "relative") refreshFeedTimes();

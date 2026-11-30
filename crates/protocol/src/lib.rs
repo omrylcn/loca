@@ -117,7 +117,8 @@ pub struct Member {
 /// Body of `POST /rooms/{id}/messages`. The server fills in `id`/`ts`/`room`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PostMessage {
-    /// `say` (default) or `announce`.
+    /// `say` (default) or `announce`. `call` is the server's own and is
+    /// refused here.
     #[serde(default)]
     pub kind: MessageKind,
     pub sender: String,
@@ -890,6 +891,11 @@ pub enum MessageKind {
     /// Rare by design — an announcement that arrives every few minutes stops
     /// being one.
     Announce,
+    /// The server's record that an audio call in a Birebir ended before it
+    /// was answered: the caller is its sender, and its text is one of
+    /// `audio::UNANSWERED_CALL_TEXT` and `audio::DECLINED_CALL_TEXT`. Only
+    /// the server writes it; a client that posts it is refused.
+    Call,
 }
 
 impl MessageKind {

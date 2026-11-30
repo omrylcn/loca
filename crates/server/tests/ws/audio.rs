@@ -372,6 +372,72 @@ async fn audio_decline_disconnect_and_agent_dm_are_bounded() {
     assert_eq!(next(&mut bob, "ended").await["reason"], "disconnected");
 }
 
+/// A call nobody could answer leaves one line in the Birebir, which both
+/// read back as history; no client may write such a line itself.
+#[tokio::test]
+async fn audio_unanswered_call_leaves_one_line_and_clients_cannot_write_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, _guard) = spawn_server_env(
+        ROOT,
+        &[
+            (
+                "DB_PATH",
+                dir.path().join("audio.db").to_string_lossy().into_owned(),
+            ),
+            ("REQUIRE_SESSIONS", "1".into()),
+        ],
+    )
+    .await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (a, _) = person(&base, "audio-miss-a", "user").await;
+    let (b, _) = person(&base, "audio-miss-b", "user").await;
+    let room = dm(&base, port, "audio-miss-a", "audio-miss-b", &a).await;
+    // The person called has no tab open at all.
+    let mut alice = socket(port, &a).await;
+    send(&mut alice, serde_json::json!({"t":"invite","room":room})).await;
+    assert_eq!(next(&mut alice, "error").await["code"], "offline");
+    let client = reqwest::Client::new();
+    let history = |session: String| {
+        let client = client.clone();
+        let url = format!("{base}/rooms/{room}/messages");
+        async move {
+            let value: Value = client
+                .get(url)
+                .header("x-session-token", session)
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            texts_for_audio(&value)
+        }
+    };
+    let seen = history(b.clone()).await;
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0]["kind"], "call");
+    assert_eq!(seen[0]["text"], "Audio call · not answered");
+    assert_eq!(seen[0]["sender"], "audio-miss-a");
+    assert!(seen[0].get("target").is_none(), "{}", seen[0]);
+    let posted = client
+        .post(format!("{base}/rooms/{room}/messages"))
+        .header("x-session-token", &a)
+        .json(&serde_json::json!({
+            "kind": "call",
+            "sender": "audio-miss-a",
+            "sender_type": "user",
+            "text": "Audio call · declined",
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(posted.status().as_u16(), 400);
+    assert!(posted.text().await.unwrap().contains("server only"));
+    assert_eq!(history(a.clone()).await.len(), 1);
+}
+
 /// The audio channel of a Building that names a relay, after its `ready`.
 async fn relayed_socket(port: u16, session: &str) -> Socket {
     let mut ws = connect_ws_protocols(

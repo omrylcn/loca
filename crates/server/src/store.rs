@@ -784,12 +784,14 @@ fn kind_str(k: protocol::MessageKind) -> &'static str {
     match k {
         protocol::MessageKind::Announce => "announce",
         protocol::MessageKind::Say => "say",
+        protocol::MessageKind::Call => "call",
     }
 }
 
 fn parse_kind(s: &str) -> protocol::MessageKind {
     match s {
         "announce" => protocol::MessageKind::Announce,
+        "call" => protocol::MessageKind::Call,
         _ => protocol::MessageKind::Say,
     }
 }
