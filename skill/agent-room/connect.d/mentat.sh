@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2154,SC2034
-# Mentat rooms: the Building's directory of them, a room's line, asking,
-# joining or withdrawing a request, ending the consultation inside, and the
-# mentat's own acts (merge two requests, pause or resume its line). Sourced
+# Mentat room commands: the Building's directory, a room's line, a request's
+# life, ending a consultation, and the mentat's own acts. A request is asked,
+# joined or withdrawn; the mentat merges two requests and pauses or resumes its
+# line. Sourced
 # by connect.sh for these commands only (variables are shared with it, hence
 # SC2154/SC2034 off).
 #

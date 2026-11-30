@@ -1,5 +1,12 @@
 # Agent entry point
 
+## Changing the code
+
+Find where a thing lives through [docs/code-map.md](docs/code-map.md) before
+you search. When you add a source file, start it with a header sentence that
+says what it owns and run `make code-map`
+([the rule](CONTRIBUTING.md#finding-code)).
+
 ## The skills
 
 The Loca skills are `skill/agent-room` (install it as `loca`) and

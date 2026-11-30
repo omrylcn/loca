@@ -22,6 +22,61 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-11-30
+
+### Added
+
+- `make check` (and so the local gate and CI) ends with a code-health
+  ratchet, `scripts/check-arch-ratchet.py`, against the numbers recorded in
+  `scripts/arch-baseline.json`: files over 900 lines and functions of 120+
+  lines or 8+ parameters are named with their size and may not grow, no
+  other may cross those limits, and totals such as swallowed errors and
+  `legacy` markers may not rise. The size ceilings set in 2026 regrew
+  because nothing checked them; the one limit a script checked, the panic
+  surface, held. A failure names the file or function that moved the
+  number. A number that fell, or a rename, move or split recognised from
+  the lines it took, fails too until the baseline is re-recorded in the
+  same change, so a stale baseline is never a budget for later growth.
+  The branch is also measured against the baseline of its target branch,
+  so a raise recorded with `--write` still fails unless a commit carries a
+  maintainer's `Arch-baseline-raised:` trailer.
+- A generated code map, `docs/code-map.md`: every source file in one line,
+  with the first sentence of its own header saying what it owns, grouped by
+  area, and a glossary from product words to the names the code uses.
+  `make code-map` writes it and `make code-map-check`, part of `make check`,
+  fails on a source file without a header sentence, a sentence that tells
+  history or runs long, a stale map, or a glossary name that is gone. The
+  hand-written ownership map no longer named 107 of 175 server and web
+  files, so agents new to the code searched blind; the map now lives next to
+  the code and cannot fall behind it.
+
+### Fixed
+
+- The web client reads `@name` the way the server does. Unread mention
+  counts, the desktop notification and the mention sound used a
+  case-sensitive substring test, so `@bobby` counted as a call to `bob` and
+  `@Bob` did not; the row highlight, the `@name` styling in the words and
+  the line above the message box had rules of their own (the styling
+  marked `@example` in `bob@example.com`). All of them now ask one function
+  that a browser test holds to `docs/mention-cases.json`, the cases the
+  server and the agent kit are tested against; the kit's first-reply check
+  now uses the listener's rule instead of its own copy.
+- A message holding an `@name` or a GitHub link and a long run of `.`,
+  `!` or `?` no longer freezes the page. Looking for the link trimmed
+  trailing punctuation with a regular expression that took seconds on such
+  a run, in every tab showing the message.
+- A message with a long run of `[`, or of unclosed Markdown links, no
+  longer freezes the page (3.3 s for 64 KiB of `[`): the link search
+  started over from every unclosed bracket. A task's review or delivery
+  note with a long run of punctuation after a link no longer freezes the
+  Board either.
+- A Markdown link whose address holds parentheses (a Wikipedia page such
+  as `Foo_(bar)`, a query such as `?q=(y)`) links the whole address in chat,
+  Notes, Wiki and Vault. It stopped at the first `)`, so the link went to a
+  wrong address and a stray `)` followed it.
+- `_a_@bob` is no longer styled as a mention: the server does not read it as
+  a call, and the styling now follows what the message's source calls.
+
 ## [0.29.0] - 2026-11-30
 
 ### Added
@@ -4022,7 +4077,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/omrylcn/loca/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/omrylcn/loca/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/omrylcn/loca/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/omrylcn/loca/compare/v0.26.1...v0.27.0

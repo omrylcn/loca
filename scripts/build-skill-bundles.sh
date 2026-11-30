@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compatibility entry point. Cargo invokes the platform-neutral Python builder
+# A shell entry point to the skill bundle builder (build_skill_bundles.py). Cargo invokes the platform-neutral Python builder
 # directly; existing Linux/Docker callers may keep using this command.
 set -euo pipefail
 

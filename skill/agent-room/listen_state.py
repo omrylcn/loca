@@ -1,5 +1,5 @@
-"""What the listener keeps on disk and in memory between frames: the cursor,
-room sessions, the membership claim, and each loca's invite and seat.
+"""The listener's state between frames: cursor, room sessions, membership
+claim, and each loca's invite and seat, on disk and in memory.
 """
 
 import hashlib

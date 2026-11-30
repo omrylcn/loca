@@ -44,8 +44,9 @@ def known_identities(paths: wake.WakePaths) -> set[str]:
     return names
 
 
-def legacy_cursor_files(paths: wake.WakePaths, name: str) -> list[tuple[Path, str]]:
-    """(file, room named by its suffix) for each retired per-room cursor.
+def _legacy_cursor_files(paths: wake.WakePaths, name: str):
+    """(found, skipped): ``found`` holds (file, room named by its suffix) for
+    each retired per-room cursor.
 
     ``NAME-x-y.json`` may instead belong to a longer identity: ``NAME-x``
     (its ``NAME-x-y`` Monitor cursor) or ``NAME-x-y`` (its runtime cursor).
@@ -60,10 +61,6 @@ def legacy_cursor_files(paths: wake.WakePaths, name: str) -> list[tuple[Path, st
     and calls the old bridge never delivered stay undelivered. So the skipped
     files are printed for a person to merge by hand.
     """
-    return _legacy_cursor_files(paths, name)[0]
-
-
-def _legacy_cursor_files(paths: wake.WakePaths, name: str):
     found: list[tuple[Path, str]] = []
     skipped: list[tuple[Path, list[str]]] = []
     directory = paths.listener_cursor.parent

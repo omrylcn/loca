@@ -1,3 +1,5 @@
+//! Tasks, goals and waits on disk.
+
 use super::{
     params, Connection, Goal, GoalCompletion, GoalStatus, Store, Task, TaskStatus, WaitState,
 };

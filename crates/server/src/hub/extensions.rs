@@ -1,4 +1,5 @@
-//! Loca extensions (PRINCIPLES "Loca extensions").
+//! Loca extensions (PRINCIPLES "Loca extensions"): the catalog check, which
+//! are on in a loca, and turning them on or off.
 //!
 //! A loca has a set of enabled extensions; chat is always on and is not one.
 //! The set lives in `RoomSettings::extensions`. An extension that is off is

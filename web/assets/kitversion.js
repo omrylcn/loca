@@ -1,7 +1,7 @@
 "use strict";
-// The agent kit version a connected agent runs: `kit_version` on a roster
-// seat or a Building list row, sent by the kit when it connects (display
-// only, never an authority; docs/protocol.md "Kit version"). Shown to the
+// The agent kit version on a roster seat or a Building list row
+// (`kit_version`): display only, never an authority. The kit sends it when it
+// connects (docs/protocol.md "Kit version"). Shown to the
 // Master, a Smaster and the loca's Operator only, as "kit 0.15.0", with a
 // plain mark when it is older than this server (its `/health` version).
 

@@ -1,0 +1,187 @@
+{
+  "about": "Glossary and web feature groups for docs/code-map.md (scripts/gen-code-map.py). Hand-kept on purpose and checked by make code-map-check: every identifier must still occur in a covered source file, every symbol must still be in its file, and every web asset must be in exactly one feature.",
+  "terms": [
+    {
+      "word": "loca",
+      "meaning": "a private, invite-only conversation space with its own seats; the wire, the store and most code say room, and table survives in the roster ('At the table')",
+      "identifiers": ["room", "Room", "/rooms/", "loca", "At the table"],
+      "homes": [
+        {"path": "crates/server/src/hub.rs", "symbol": "struct Room {"},
+        {"path": "crates/server/src/routes/rooms.rs", "symbol": "async fn create_loca_route("},
+        {"path": "crates/server/src/store/rooms.rs", "symbol": "pub fn save_room("}
+      ]
+    },
+    {
+      "word": "invite",
+      "meaning": "a bearer invitation for one member into one loca; davet is the older Turkish word, still in errors and kit variables",
+      "identifiers": ["invite", "InviteRecord", "davet", "DAVET_"],
+      "homes": [
+        {"path": "crates/server/src/hub/invites.rs", "symbol": "pub fn invite_member_to_room("},
+        {"path": "crates/server/src/store/identity.rs", "symbol": "pub struct InviteRecord"}
+      ]
+    },
+    {
+      "word": "seat",
+      "meaning": "one identity's active place in one loca; a loca has a seat count",
+      "identifiers": ["seat", "seats", "seats_of"],
+      "homes": [
+        {"path": "crates/server/src/hub/invites.rs", "symbol": "pub fn seats_of("},
+        {"path": "crates/server/src/hub/identity.rs", "symbol": "pub fn seat_numbers("}
+      ]
+    },
+    {
+      "word": "Birebir (Messages, a direct message)",
+      "meaning": "a private loca for exactly two people; code says dm, the API says birebirs, and its id starts with bb-",
+      "identifiers": ["Birebir", "/birebirs", "dm", "DmView", "isDm", "bb-"],
+      "homes": [
+        {"path": "crates/server/src/hub/dm.rs", "symbol": "pub fn open_dm("},
+        {"path": "crates/server/src/routes/dm.rs", "symbol": "async fn open_dm_route("}
+      ]
+    },
+    {
+      "word": "Care (İye)",
+      "meaning": "the ranks' own loca, where the Master, the Smasters and the caretaker sit; its id is iye and code calls it the home room",
+      "identifiers": ["iye", "home_room", "homeRoom", "RESERVED_LOCA"],
+      "homes": [
+        {"path": "crates/server/src/hub/lobby.rs", "symbol": "pub fn home_room("}
+      ]
+    },
+    {
+      "word": "Lobby",
+      "meaning": "where every member lands first and waits for a call; the Lobby room is the one chat open to all members",
+      "identifiers": ["lobby", "LOBBY_ROOM", "/lobby/ws"],
+      "homes": [
+        {"path": "crates/server/src/hub/lobby.rs", "symbol": "pub fn subscribe_lobby("},
+        {"path": "crates/server/src/routes/lobby.rs", "symbol": "async fn lobby_ws_handler("}
+      ]
+    },
+    {
+      "word": "Building",
+      "meaning": "one Loca server with its people, ranks, keys, floors and notifications; in memory it is the Hub",
+      "identifiers": ["Building", "Hub", "building_settings"],
+      "homes": [
+        {"path": "crates/server/src/hub.rs", "symbol": "pub struct Hub {"}
+      ]
+    },
+    {
+      "word": "floor",
+      "meaning": "a group of people with their own locas; the interface says Floor (Ground floor for the default), the code says group",
+      "identifiers": ["group", "Group", "floor", "floorColour"],
+      "homes": [
+        {"path": "crates/server/src/hub/groups.rs", "symbol": "pub fn create_group("},
+        {"path": "web/assets/groups.js", "symbol": "function floorColour("}
+      ]
+    },
+    {
+      "word": "key, code",
+      "meaning": "what proves who someone is; code says credential, a person may hold several, and a new key never makes a second identity",
+      "identifiers": ["credential", "CredentialSummary", "give_new_key"],
+      "homes": [
+        {"path": "crates/server/src/hub/credentials.rs", "symbol": "pub fn give_new_key("},
+        {"path": "crates/server/src/store/credentials.rs", "symbol": "pub fn issue_credential("},
+        {"path": "crates/server/src/store/keys.rs", "symbol": "pub struct KeyRecord"}
+      ]
+    },
+    {
+      "word": "Master, Smaster",
+      "meaning": "the Building's owner, who holds the admin token, and its deputies",
+      "identifiers": ["Master", "is_master", "admin", "ADMIN_TOKEN", "Smaster", "smaster"],
+      "homes": [
+        {"path": "crates/server/src/hub/authority.rs", "symbol": "pub fn is_master("},
+        {"path": "crates/server/src/hub/authority.rs", "symbol": "pub fn add_smaster("}
+      ]
+    },
+    {
+      "word": "Operator, Lead",
+      "meaning": "who runs a loca (mode, turns, moderation), and who advises it and may declare and assign tasks",
+      "identifiers": ["operator", "loca_operator", "Lead", "lead_principal"],
+      "homes": [
+        {"path": "crates/server/src/hub/moderation.rs", "symbol": "pub fn appoint_loca_operator("},
+        {"path": "crates/server/src/hub/room.rs", "symbol": "pub fn set_lead("}
+      ]
+    },
+    {
+      "word": "member, agent",
+      "meaning": "a person or an agent admitted to the Building; its permanent identity is a principal, and a message's sender type says which it is",
+      "identifiers": ["member", "principal", "SenderType", "agent"],
+      "homes": [
+        {"path": "crates/server/src/hub/members.rs", "symbol": "pub fn admit_member("},
+        {"path": "crates/protocol/src/lib.rs", "symbol": "pub enum SenderType"}
+      ]
+    },
+    {
+      "word": "Master Agent",
+      "meaning": "an automation the Master appoints, behind one Building-wide switch, that opens locas and admits agents into them",
+      "identifiers": ["master_agent", "MasterAgent"],
+      "homes": [
+        {"path": "crates/server/src/hub/master_agent.rs", "symbol": "pub fn appoint_master_agent("}
+      ]
+    },
+    {
+      "word": "caretaker",
+      "meaning": "the Building's caretaker agent (the loca-care skill), sitting only in Care",
+      "identifiers": ["caretaker", "LOCA_CARETAKERS", "loca-care"],
+      "homes": [
+        {"path": "crates/server/src/hub/lobby.rs", "symbol": "pub fn is_caretaker("}
+      ]
+    },
+    {
+      "word": "Loca Board, task, goal",
+      "meaning": "a loca's tasks with a review step (the board extension), and the goal they serve",
+      "identifiers": ["board", "Task", "task", "Goal"],
+      "homes": [
+        {"path": "crates/server/src/hub/work/task.rs", "symbol": "pub fn create_task("},
+        {"path": "crates/server/src/hub/work/board.rs", "symbol": "fn settle_board("},
+        {"path": "crates/protocol/src/lib.rs", "symbol": "pub struct Task {"}
+      ]
+    },
+    {
+      "word": "wait, Reminder, attention, Care signal",
+      "meaning": "a declared wait on someone, the reminder that follows it up, and the attention and Care signal that bring an agent back to it",
+      "identifiers": ["WaitState", "reminder", "attention", "Attention", "CareSignal"],
+      "homes": [
+        {"path": "crates/server/src/hub/work/wait.rs", "symbol": "pub fn set_wait("},
+        {"path": "crates/server/src/hub/attention/scheduler.rs", "symbol": "pub fn tick_care("},
+        {"path": "crates/protocol/src/lib.rs", "symbol": "pub struct CareSignal"}
+      ]
+    },
+    {
+      "word": "Vault",
+      "meaning": "a loca's rules document, one plain text that those who run the loca write (the vault extension)",
+      "identifiers": ["vault", "Vault", "VaultDoc"],
+      "homes": [
+        {"path": "crates/server/src/hub/vault.rs", "symbol": "pub fn write_vault("}
+      ]
+    },
+    {
+      "word": "lesson",
+      "meaning": "what went wrong once, proposed as a line for the Vault and written there when accepted",
+      "identifiers": ["lesson", "LessonProposal"],
+      "homes": [
+        {"path": "crates/server/src/hub/lessons.rs", "symbol": "pub fn lessons("},
+        {"path": "crates/protocol/src/lib.rs", "symbol": "pub struct LessonProposal"}
+      ]
+    },
+    {
+      "word": "mentat",
+      "meaning": "a loca founded around one expert agent, the mentat, consulted in turn through a line of requests",
+      "identifiers": ["mentat", "MentatRoom"],
+      "homes": [
+        {"path": "crates/server/src/hub/mentat.rs", "symbol": "pub fn found_mentat_room("}
+      ]
+    }
+  ],
+  "web_features": [
+    {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "session", "socket", "clipboard"]},
+    {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
+    {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "getstarted", "guide"]},
+    {"feature": "Chat", "stems": ["chat", "chatsurface", "chatprofiles", "feed", "composer", "addressing", "threads", "caretaker"]},
+    {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "speech", "speech-text"]},
+    {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave"]},
+    {"feature": "A loca's tabs: Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
+    {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "calldialog", "page-manage"]},
+    {"feature": "People, seats and Birebir", "stems": ["people", "roster", "personactions", "dm", "ranks", "kitversion", "avatar"]},
+    {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "keys", "personkeys", "groups", "floors", "notifications", "page-people"]},
+    {"feature": "Profile, looks and sounds", "stems": ["profile", "personal", "appearance", "theme", "themes", "sounds"]}
+  ]
+}

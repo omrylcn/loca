@@ -1,5 +1,5 @@
-//! Shared wire types for agent-room: messages, participants, and the WS/REST
-//! frames that the server, the web client, and the skill helper all speak.
+//! The wire types the server, the web client and the kit share: messages,
+//! participants, and every WS and REST frame.
 
 use serde::{Deserialize, Serialize};
 pub mod audio;

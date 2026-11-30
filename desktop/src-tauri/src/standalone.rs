@@ -1,3 +1,6 @@
+//! The Host flavor: starting, supervising and stopping the bundled
+//! room-server, and provisioning the Host owner's Master session.
+
 use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

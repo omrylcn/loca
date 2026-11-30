@@ -1,6 +1,7 @@
-/* A two-human Birebir call owns the right column; minimized, the same
-   elements are one pill at the top right of every screen (the call's
-   Birebir, another loca, Home, People, with a profile or thread open).
+/* The audio call panel's two forms: the right column during a Birebir call,
+   and the pill at the top right of every screen when minimized. The pill shows
+   over the call's Birebir, another loca, Home, People, or an open profile or
+   thread.
    callpanel.js paints both; this file draws them from the panel's
    data-stage (idle | incoming | calling | connecting | live | ended) and a
    few classes. Every colour is a theme token. The ink on the green and red

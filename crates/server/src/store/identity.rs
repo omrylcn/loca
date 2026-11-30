@@ -1,3 +1,4 @@
+//! Identity on disk: principals, members, suspensions, sessions, invites, bans.
 use super::{
     current_time_ms, hashed_id, new_principal_id, params, parse_sender_type, secret_hash,
     sender_type_str, BuildingRole, Connection, ModerationRecord, OptionalExtension,

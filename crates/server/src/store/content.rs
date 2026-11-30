@@ -1,3 +1,5 @@
+//! Notes, the Journal and message search on disk.
+
 use super::{
     attachments_from_json, params, parse_kind, parse_sender_type, search_fold, sender_type_str,
     Connection, Message, Note, Store,

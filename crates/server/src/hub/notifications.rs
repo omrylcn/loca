@@ -1,5 +1,6 @@
-//! Notifications: a Building-level announcement sent to people
-//! (docs/concepts.md "Notifications"). Not a chat message, not a loca message.
+//! Building notifications: who may send to whom, the send limit, a recipient's
+//! list and read marks (docs/concepts.md "Notifications"). Not a chat message,
+//! not a loca message.
 //!
 //! Who sends: the Master, to everyone, any group, the ranks or every agent;
 //! a Smaster, to groups it founded or belongs to and to the ranks (the

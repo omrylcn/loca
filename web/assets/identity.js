@@ -1,6 +1,7 @@
 "use strict";
-// A loca's identity (PRINCIPLES "A loca's identity"): what it is for, its own
-// number of seats, an icon and a colour from closed lists, and a few labels.
+// A loca's identity in the page (PRINCIPLES "A loca's identity"): purpose,
+// seat count, icon, colour and labels. The icon and colour come from closed
+// lists.
 // One panel sets it: the create screen (`+`, extensions.js) shows these
 // fields, and the same panel in its "Loca identity" mode edits them from
 // This Loca, read-only for whoever cannot manage the loca. The server

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Release consistency checks: one version across crates, kits, desktop and
+# CHANGELOG, the release workflows, and a signed tag on master.
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)

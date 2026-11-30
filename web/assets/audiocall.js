@@ -1,5 +1,6 @@
 "use strict";
-// One browser-owned audio controller. Signaling is personal and transient;
+// The audio call in the browser: placing, ringing, answering and ending a
+// Birebir call over WebRTC. Signaling is personal and transient;
 // neither SDP, ICE nor audio enters the loca's message/history path.
 (function wireAudioCalls() {
   const panel = $("audioCallPanel"), launch = $("audioCallBtn"), remote = $("audioCallRemote");

@@ -1,7 +1,7 @@
 "use strict";
-// The Master's key desk in the Building view: one place to issue a code, and
-// the ledger of every code ever issued — when, for whom, until when it can be
-// used, whether it was used, and what became of it. Secrets are shown once,
+// The Master's key desk in the Building view: issuing a code, and the ledger
+// of every code ever issued. The ledger says when, for whom, until when it can
+// be used, whether it was used, and what became of it. Secrets are shown once,
 // right after they are issued, and never again; the ledger keeps only a
 // fingerprint to recognise the code that was handed over.
 

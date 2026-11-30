@@ -103,6 +103,16 @@ function speechProseLines(source) {
 /// chat". Returns {text, lang, detected, truncated}: `detected` is "" when
 /// the language could not be told, and `lang` is then only the language of
 /// the few words this function adds.
+/// The punctuation that ends a link's text and is read, not part of it.
+/// A loop: `[.,…]+$` backtracks over a long run. Kept here, not shared with
+/// chat.js `withoutTrailingPunctuation`, because this file stays
+/// self-contained (pure, tested without the rest of the page).
+function speechLinkTail(url) {
+  let end = url.length;
+  while (end > 0 && ".,;:!?)]".includes(url[end - 1])) end--;
+  return url.slice(end);
+}
+
 function speechPlainText(markdown, options = {}) {
   const max = options.max || SPEECH_MAX_CHARS;
   const whole = String(markdown || "").split(SPEECH_CODE_MARK).join(" ");
@@ -118,7 +128,7 @@ function speechPlainText(markdown, options = {}) {
     .split(SPEECH_CODE_MARK).join(words.code)
     .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, " ")
     .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, "$1")
-    .replace(/(?:https?:\/\/|www\.)[^\s<>]+/g, url => ` ${words.link}${(url.match(/[.,;:!?)\]]+$/) || [""])[0]} `)
+    .replace(/(?:https?:\/\/|www\.)[^\s<>]+/g, url => ` ${words.link}${speechLinkTail(url)} `)
     // Tags a message may really carry; "Option<T>" is not one.
     .replace(/<\/?(?:a|b|blockquote|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|script|span|strong|style|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?:\s[^<>\n]{0,200})?\/?>/gi, " ")
     .replace(/`([^`\n]*)`/g, "$1")

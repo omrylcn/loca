@@ -1,3 +1,6 @@
+//! A loca's own rows on disk: saving and loading its state, renaming and
+//! sealing it, and the records an old Lobby left in it.
+
 use super::{
     attachments_from_json, current_time_ms, params, parse_kind, parse_sender_type, ChatMode,
     Connection, Message, Note, OptionalExtension, RoomSettings, RoomSnapshot, Store,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Fresh shipped ZIP -> approval -> Lobby -> recall -> room delivery, no mocks;
-and the invite door: setup claims a key of its own and a re-run claims nothing.
+"""Onboarding gate with no mocks: a fresh shipped ZIP through approval, Lobby,
+recall and room delivery, and the invite door. Setup claims a key of its own
+and a re-run claims nothing.
 
 With --legacy-archive ZIP, the installed older kit in that ZIP is run against
 this server instead (the older-kit column of the key-hashing design's

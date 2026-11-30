@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end smoke test: boots a fresh room-server on a temp DB and exercises
-# every REST surface (auth, messages, notes, modes, rate limit, settings,
-# persistence, reply, health/epoch) with curl, asserting status codes.
+# End-to-end smoke test of every REST surface with curl, on a fresh room-server
+# and a temporary database. It covers auth, messages, notes, modes, rate limit,
+# settings, persistence, reply and health/epoch, asserting status codes.
 #
 # Usage:  ./scripts/smoke.sh
 # Requires: cargo, curl, jq. Exits non-zero on the first failed assertion.

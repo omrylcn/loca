@@ -1,7 +1,7 @@
 "use strict";
-// Mentat rooms (docs: skill/agent-room/references/locas.md "Mentat room"):
-// a loca founded as the place where one expert agent, the mentat, is
-// consulted in turn. The server keeps the line and enforces every limit;
+// Mentat rooms in the page: a loca where one expert agent, the mentat, is
+// consulted in turn. See skill/agent-room/references/locas.md "Mentat room".
+// The server keeps the line and enforces every limit;
 // this file shows it and sends the acts: ask, join or withdraw a request,
 // end the consultation inside (saying whether it was answered), pause or
 // resume the line, and, for the Master or the Smaster who founded the room,

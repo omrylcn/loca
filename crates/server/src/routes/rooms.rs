@@ -1,3 +1,6 @@
+//! A loca over HTTP: the list, opening one, its Operator and Lead, mode,
+//! settings and identity, invites, messages, moderation and typing.
+
 use crate::{
     admin_token_of, extension_off, hub, is_admin_req, is_master_req, member_token_of, session_of,
     valid_identity_name, CreateInvite, HashMap, HeaderMap, Hub, IntoResponse, Json, LeadError,

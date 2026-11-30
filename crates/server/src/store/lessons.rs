@@ -1,7 +1,7 @@
 //! Lessons proposed for a loca's Vault (`protocol::LessonProposal`): one row
-//! per proposal, with who proposed it, where it came from and what became of
-//! it. Rows are inserted, then decided once; nothing is deleted. The text is
-//! stored as given and never read for meaning.
+//! per proposal, with its proposer, source and outcome. Rows are inserted,
+//! then decided once; nothing is deleted. The text is stored as given and
+//! never read for meaning.
 use super::{params, OptionalExtension, Store};
 use protocol::{LessonProposal, LessonSource, LessonStatus};
 

@@ -18,17 +18,12 @@ line and exits:
 Stdlib only; reads no credential and opens no connection.
 """
 import json
-import re
 import sys
 
-# The server's mention grammar (listen_addressing.py, docs/mention-cases.json).
-_MENTION = re.compile(r"(?<![\w.])@([\w.-]+)")
+# The server's mention grammar, read where the listener reads it.
+from listen_addressing import mentions
 
 PROVEN, WAITING, CALLED = 0, 2, 3
-
-
-def _mentions(text):
-    return {m.group(1).rstrip(".-").casefold() for m in _MENTION.finditer(str(text or ""))}
 
 
 def calls(message, name, hello_id=None):
@@ -38,7 +33,7 @@ def calls(message, name, hello_id=None):
     expected = name.casefold()
     if str(message.get("target") or "").casefold() == expected:
         return True
-    if expected in _mentions(message.get("text")):
+    if name.lower() in mentions(message.get("text")):
         return True
     if str(message.get("reply_to_sender") or "").casefold() == expected:
         return True

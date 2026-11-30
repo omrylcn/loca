@@ -1698,17 +1698,6 @@ class AttentionStore:
             ).fetchall()
             return any(row["attention_id"] not in covered for row in direct)
 
-    def turn_has_any_relay_kind(self, turn_id: str, relay_kind: str) -> bool:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT 1 FROM relay_items
-                WHERE turn_id = ? AND relay_kind = ? LIMIT 1
-                """,
-                (turn_id, relay_kind),
-            ).fetchone()
-        return row is not None
-
     def uncovered_final_attention_ids(self, turn_id: str) -> set[str]:
         """Reserve final coverage per accepted cohort, not once per turn.
 

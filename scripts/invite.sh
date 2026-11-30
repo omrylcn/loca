@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# invite.sh — issue an invite: the right to enter ONE loca, and no other.
+# Issue an invite: the right to enter ONE loca, and no other.
 #
 # Only the master runs this. It needs the admin token, and the admin token
 # comes from the building itself (.env) — nobody hands it out, nobody mints it.

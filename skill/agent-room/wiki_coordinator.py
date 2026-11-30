@@ -1,4 +1,5 @@
-"""Wiki coordinator contract. The delegated worker drafts; transport publishes.
+"""The Wiki maintenance coordinator: the delegated worker drafts and the
+transport publishes.
 
 No implicit fallback model, credential injection, chat broadcast or background
 thread is created here. Runtime-specific isolated delegation must be supplied

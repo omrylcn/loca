@@ -16,10 +16,10 @@
 //! - A row names a `Rule` (who may call it, with the paragraph it comes from)
 //!   and a few `Cell` exceptions. A cell is either the current behaviour where
 //!   the documents say nothing (`Why::Current`, marked
-//!   `// current behaviour, not stated in PRINCIPLES`), or a `KNOWN_GAP_*`
-//!   constant where the current behaviour contradicts a principle. A gap cell
-//!   asserts what happens today, so a fix makes the test fail until the gap
-//!   is removed.
+//!   `// current behaviour, not stated in PRINCIPLES`), or a `Gap` (`gap()`,
+//!   `Why::Gap`) where the current behaviour contradicts a principle; none is
+//!   open today. A gap cell asserts what happens today, so a fix makes the
+//!   test fail until the cell is removed.
 //! - `authority_matrix` builds a closed Building the real way (Master pairing,
 //!   Smaster codes, admit + invite, an invite-only holder, no credential; an
 //!   ordinary loca, a group loca, a direct message and Care) and calls every route.

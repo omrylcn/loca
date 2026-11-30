@@ -1,6 +1,6 @@
-//! The embedded loca / loca-care skill distribution bundles (see build.rs),
-//! shared by the server download endpoint (Web) and the Desktop local Skill
-//! Library. Both surfaces embed the SAME deterministic archives, so the bytes
+//! The embedded loca and loca-care skill bundles (built by build.rs), served
+//! by the server's download endpoint and the desktop Skill Library. Both
+//! surfaces embed the SAME deterministic archives, so the bytes
 //! the endpoint serves and the files the Desktop extracts are identical — the
 //! per-file and archive SHA-256 in each manifest verify from one build artifact.
 

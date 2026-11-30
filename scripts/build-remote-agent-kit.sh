@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Build dist/loca-remote-agent.zip: the installer, the loca and loca-care
+# bundles and SHA256SUMS, packed reproducibly.
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)

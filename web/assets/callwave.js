@@ -1,7 +1,7 @@
 "use strict";
-// The live trace of a voice: under each face of an audio call, in its
-// minimized pill, and wherever else a microphone's sound should be seen
-// (docs/using-loca.md "Audio calls in a Birebir"). Two parts:
+// The live trace of a voice, under each face of a call, in its minimized pill
+// and wherever a microphone should be seen. See docs/using-loca.md "Audio
+// calls in a Birebir". Two parts:
 //   the core, pure, checked with plain values (tests/browser/call-wave.spec.js)
 //     level     the loudness (RMS, 0..1) of one buffer of samples
 //     remember  the last POINTS levels, newest last; unknown is null

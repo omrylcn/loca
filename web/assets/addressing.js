@@ -5,17 +5,6 @@
 // Nobody named: everyone at the table reads it and nobody is asked to
 // answer. @all asks every agent.
 
-const ADDRESS_NAME = /(^|[^\w@.-])@([A-Za-z0-9][A-Za-z0-9_.-]*)/g;
-
-function namedInWords(text) {
-  const names = [];
-  for (const match of String(text || "").matchAll(ADDRESS_NAME)) {
-    const name = match[2].replace(/[.]+$/, "");
-    if (name) names.push(name);
-  }
-  return names;
-}
-
 function addressees() {
   const known = new Map((state.members || []).map(m => [String(m.name).toLowerCase(), m.name]));
   known.set("all", "all");
@@ -26,7 +15,7 @@ function addressees() {
   };
   const target = $("target")?.value || "";
   if (target) add(target);
-  for (const name of namedInWords($("msg")?.value)) add(name);
+  for (const name of mentionedNames($("msg")?.value)) add(name);
   const reply = state.replyTo != null && typeof msgById !== "undefined" ? msgById.get(Number(state.replyTo)) : null;
   if (reply?.sender) add(reply.sender);
   return named;

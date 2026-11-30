@@ -1,3 +1,6 @@
+//! Loca memory on disk, read-only: a loca's memory, its version and
+//! snapshot, and long-memory entries.
+
 use super::{params, MemoryReadError, OptionalExtension, Store};
 
 pub const LONG_MEMORY_ENTRY_MAX_BYTES: usize = 8 * 1024;

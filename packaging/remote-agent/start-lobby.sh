@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Start one agent's listener service from the installed loca skill (runtime.sh start).
 set -euo pipefail
 
 find_skill() {

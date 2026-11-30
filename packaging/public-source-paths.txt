@@ -49,6 +49,8 @@ docs/README.md
 docs/adr
 docs/architecture
 docs/backup-restore.md
+docs/code-map.md
+docs/code-terms.json
 docs/concepts.md
 docs/concepts-at-a-glance.svg
 docs/getting-started.md

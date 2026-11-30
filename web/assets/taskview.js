@@ -1,7 +1,7 @@
 "use strict";
-// Each task is an object with a view of its own: a dialog showing its
-// number, title, stage, holder, who declared and who assigned it, its
-// timestamps and source message, and only the actions this viewer may take.
+// One task's own view: a dialog with its number, title, stage, holder, source
+// message and the actions this viewer may take. It also shows who declared and
+// who assigned the task, and its timestamps.
 // It has a stable address, `#board/<loca>/<n>`, and opens from a card or a
 // row, a "task #N" in chat, a roster badge or the Focus line. The server
 // decides every action (the existing task routes); the view only offers

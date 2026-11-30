@@ -1,3 +1,6 @@
+//! How goals and tasks bind: a goal's task list, and closing a goal once all
+//! its tasks are done.
+
 use super::super::{Goal, GoalCompletion, GoalError, GoalStatus, Hub, Room, Task, TaskStatus};
 
 impl Hub {

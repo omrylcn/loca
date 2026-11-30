@@ -1,3 +1,6 @@
+//! Membership over HTTP: `whoami`, claiming a membership key with an invite,
+//! acknowledging the claim, and leaving the Building.
+
 use crate::{
     hub, member_token_of, session_of, HeaderMap, Hub, IntoResponse, Json, State, StatusCode,
     SESSION_HEADER,

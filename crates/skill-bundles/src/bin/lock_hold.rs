@@ -1,6 +1,6 @@
-//! Test helper: acquire the OS advisory install lock on the file given as the
-//! first argument and hold it until the process is killed, printing a "held"
-//! marker so the parent test knows the lock is taken. Used by the cross-process
+//! Test helper that holds the OS advisory install lock on a file until it is
+//! killed. It takes the file as its first argument and prints a "held" marker
+//! so the parent test knows the lock is taken. Used by the cross-process
 //! lock test to prove a live owner cannot be stolen and that the OS releases the
 //! lock when the holder dies.
 

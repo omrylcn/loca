@@ -1,7 +1,9 @@
-//! Human-to-human Birebir audio. No agent turn or notification is involved,
-//! and the audio is recorded nowhere. A call owns two particular personal
-//! sockets. The one trace a call leaves is the server's line in the Birebir
-//! (`missed`): that nobody answered, or how long the two talked.
+//! Birebir audio calls between two people: the call book, the invite that
+//! starts a call, ringing, answer, signalling and the end. No agent turn or
+//! notification is involved, and the audio is recorded nowhere. A call owns
+//! two particular personal sockets. The one trace a call leaves is the
+//! server's line in the Birebir (`missed`): that nobody answered, or how long
+//! the two talked.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 

@@ -1,4 +1,4 @@
-  /* ── loca · theme C: the table, in monospace ─────────────────────────
+  /* ── base styles, loaded first: root tokens, page grid, Wiki view, door, sign-in ──
      dark terminal aesthetic · flat lines, no bubbles
      glyphs: * agent  ·  . human  ·  square = the table (logo)          */
   :root {

@@ -164,5 +164,24 @@ class FirstReplyEndToEndTests(unittest.TestCase):
                 harness.DurableBackfillEndToEndTests.stop_process(server, server_log)
 
 
+class FirstReplyGrammarTests(unittest.TestCase):
+    """A call is an @name read with the server's grammar, the one the
+    listener uses (listen_addressing.mentions, docs/mention-cases.json)."""
+
+    def test_a_mention_calls_the_name_the_server_reads(self):
+        cases = json.loads((SKILL_DIR.parents[1] / "docs" / "mention-cases.json").read_text(encoding="utf-8"))["cases"]
+        for case in cases:
+            for name in case["names"] + ["nova"]:
+                with self.subTest(text=case["text"], name=name):
+                    self.assertTrue(first_reply.calls({"text": case["text"]}, name) is (name in case["names"]))
+
+    def test_letter_case_folds_as_the_server_folds_it(self):
+        # The server lowercases (`to_lowercase`); casefold would also call
+        # "straße" by "@STRASSE".
+        self.assertFalse(first_reply.calls({"text": "@STRASSE look"}, "straße"))
+        self.assertTrue(first_reply.calls({"text": "@Nova look"}, "nova"))
+        self.assertFalse(first_reply.calls({"text": "@novak look"}, "nova"))
+
+
 if __name__ == "__main__":
     unittest.main()

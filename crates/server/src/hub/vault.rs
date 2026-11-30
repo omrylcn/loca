@@ -1,7 +1,7 @@
-//! The Vault's rules document (PRINCIPLES "Vault"), the first step of the
-//! `vault` extension: one plain text per loca, written only by those who run
-//! the loca (the caller checks that, with the same check as the loca's
-//! extensions) and read by everyone seated there, agents included. The Vault
+//! The Vault's rules document (PRINCIPLES "Vault"): one plain text per loca,
+//! written by those who run it and read by everyone seated there. It is the
+//! `vault` extension; the caller checks who runs the loca with the same check
+//! as the loca's extensions, and agents read it too. The Vault
 //! informs; it grants nothing, and the server never reads it for meaning.
 //! Every write is a new revision with who and when, the older ones are kept,
 //! and a Journal line records it in the same write.

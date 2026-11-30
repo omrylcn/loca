@@ -1,3 +1,5 @@
+// Native OS notifications for the web client's notifyDesktop(), skipped while
+// the window has focus.
 
 (function () {
   try {

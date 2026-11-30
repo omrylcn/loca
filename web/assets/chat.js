@@ -1,4 +1,6 @@
 "use strict";
+// The chat feed: drawing a message (Markdown, attachments, call lines, sender
+// tags), reactions, pins and scrolling.
 const reactionByMessage = new Map();
 const locaReactionSet = ["✓", "✦", "!", "♥"];
 
@@ -76,7 +78,11 @@ function markdownHref(href) {
 
 function renderMarkdownInline(text) {
   const source = String(text);
-  const pattern = /(`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\))/g;
+  // A link's text holds no `[`, and its address may hold one level of
+  // balanced parentheses (`…/wiki/Foo_(bar)`). Each alternative starts with
+  // its own character, so a failed search does not backtrack: an unclosed
+  // `[` or `](` must not be searched again from every position.
+  const pattern = /(`[^`\n]+`|\[[^[\]\n]+\]\((?:[^()\s]|\([^()\s]*\))+\))/g;
   let html = "";
   let cursor = 0;
 
@@ -93,7 +99,7 @@ function renderMarkdownInline(text) {
     if (token.startsWith("`")) {
       html += `<code class="inline">${esc(token.slice(1, -1))}</code>`;
     } else {
-      const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const link = token.match(/^\[([^\]]+)\]\((.+)\)$/);
       if (link && markdownHref(link[2])) {
         html += `<a href="${esc(link[2])}" target="_blank" rel="noopener noreferrer">${esc(link[1])}</a>`;
       } else {
@@ -231,28 +237,32 @@ function renderChatMarkdown(text) {
     const parent = walker.currentNode.parentElement;
     if (!parent?.closest("code, pre, a")) textNodes.push(walker.currentNode);
   }
+  // The mentions are the grammar's (socket.js mentionSpans), so the words
+  // style what the server reads as a call.
+  // Markdown splits the text (`_a_@bob` renders as <em>a</em>@bob), so a
+  // span is styled only if the source calls that name.
+  const called = new Set(mentionedNames(text));
   const appendMentions = (fragment, text) => {
-    for (const part of text.split(/(@[\w-]+)/g)) {
-      if (!part) continue;
-      if (/^@[\w-]+$/.test(part)) {
-        const mention = document.createElement("span");
-        mention.className = "mention" + (part.toLowerCase() === "@lead" ? " leadkeyword" : "");
-        mention.textContent = part;
-        fragment.appendChild(mention);
-      } else {
-        fragment.appendChild(document.createTextNode(part));
-      }
+    let cursor = 0;
+    for (const span of mentionSpans(text).filter(span => called.has(span.name))) {
+      if (span.start > cursor) fragment.appendChild(document.createTextNode(text.slice(cursor, span.start)));
+      const mention = document.createElement("span");
+      mention.className = "mention" + (span.name === "lead" ? " leadkeyword" : "");
+      mention.textContent = text.slice(span.start, span.end);
+      fragment.appendChild(mention);
+      cursor = span.end;
     }
+    if (cursor < text.length) fragment.appendChild(document.createTextNode(text.slice(cursor)));
   };
   for (const node of textNodes) {
     const value = node.nodeValue;
-    if (!/@[\w-]|https:\/\/github\.com\//.test(value)) continue;
+    if (!value.includes("@") && !value.includes("https://github.com/")) continue;
     const fragment = document.createDocumentFragment();
     // A bare GitHub pull request, issue or commit address becomes a link
     // (its card is drawn under the message); everything else is as before.
     for (const piece of value.split(/(https:\/\/github\.com\/[^\s<>"'`]+)/g)) {
-      const url = piece.replace(/[.,;:!?)\]]+$/, "");
-      if (piece.startsWith("https://github.com/") && githubRef(url)) {
+      const url = piece.startsWith("https://github.com/") ? withoutTrailingPunctuation(piece) : "";
+      if (url && githubRef(url)) {
         const link = document.createElement("a");
         link.href = url;
         link.target = "_blank";
@@ -274,6 +284,13 @@ function renderChatMarkdown(text) {
 // any path, query or fragment after it. The card's own link is rebuilt from
 // the parsed parts, so only those characters ever reach it.
 const GITHUB_REF = /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})\/(?:(pull|issues)\/(\d{1,10})|commit\/([0-9a-fA-F]{7,40}))(?:[/?#]\S*)?$/;
+// A loop, not a regex: `[.,…]+$` backtracks over a long run of dots.
+function withoutTrailingPunctuation(text) {
+  let end = text.length;
+  while (end > 0 && ".,;:!?)]".includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
 function githubRef(url) {
   const m = GITHUB_REF.exec(String(url || ""));
   if (!m) return null;
@@ -307,10 +324,6 @@ function githubCardsHtml(body) {
     if (cards.length === 4) break;
   }
   return cards.length ? `<div class="linkcards">${cards.join("")}</div>` : "";
-}
-
-function regexEsc(text) {
-  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /* ---- pinned message (per-user, per-room, localStorage — no server state) ---- */
@@ -379,7 +392,9 @@ function addMsg(m, { live = false } = {}) {
   // The server's line for a call is not something said.
   if (m.kind === "call") { $("feed").appendChild(callLineEl(m)); return; }
   const mine = m.sender === state.name;
-  const mentionsMe = new RegExp(`(^|\\s)@(${regexEsc(state.name)}|all)\\b`, "i").test(m.text) || m.target === state.name || m.target === "all";
+  const called = mentionedNames(m.text);
+  const mentionsMe = called.includes(String(state.name || "").toLowerCase()) || called.includes("all")
+    || m.target === state.name || m.target === "all";
   const row = document.createElement("div");
   row.className = "row" + (mine ? " mine" : "") + (mentionsMe && !mine ? " mentioned" : "")
     + (m.kind === "announce" ? " announce" : "")
@@ -405,7 +420,7 @@ function addMsg(m, { live = false } = {}) {
   }
   let source = m.text;
   // In a direct message every word is to the other side; saying so on each line is noise.
-  const addressed = !!(m.target && m.target !== "all" && !isDm(m.room) && !m.text.includes("@" + m.target));
+  const addressed = !!(m.target && m.target !== "all" && !isDm(m.room) && !called.includes(m.target.toLowerCase()));
   if (addressed) {
     source = `@${m.target} ${source}`;
   }

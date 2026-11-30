@@ -1,8 +1,9 @@
-//! Lessons for a loca's Vault (`protocol::LessonProposal`): what went wrong
-//! once, proposed as a line, and written into the Vault only when those who
-//! run the loca accept it. A reviewer's no-go reason and a reopened task
-//! propose one by themselves; a person or an agent may propose one too. An
-//! accepted lesson becomes a line under the Vault's `## Lessons` heading, a
+//! Lessons for a loca's Vault (`protocol::LessonProposal`): proposing one, and
+//! writing it into the Vault when those who run the loca accept it. A lesson
+//! is what went wrong once, proposed as a line. A reviewer's no-go reason and
+//! a reopened task propose one by themselves; a person or an agent may propose
+//! one too. An accepted lesson becomes a line under the Vault's `## Lessons`
+//! heading, a
 //! new Vault revision like any other, so agents read it with the rest of the
 //! rules. Nothing is learned without acceptance, and the server never reads
 //! a lesson for meaning.

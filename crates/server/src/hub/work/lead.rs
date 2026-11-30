@@ -1,5 +1,5 @@
-//! The Lead's task authority: declare a task and assign one in its own loca,
-//! within the bounds the Operator keeps (PRINCIPLES "Loca layer", Lead).
+//! The Lead's task authority: declare and assign tasks in its loca, within the
+//! bounds the Operator keeps (PRINCIPLES "Loca layer", Lead).
 //!
 //! The Lead is recognised by the principal stored with the title
 //! (`RoomSettings::lead_principal`), never by the display name. Where no

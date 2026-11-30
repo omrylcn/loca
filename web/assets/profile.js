@@ -1,5 +1,5 @@
 "use strict";
-// Server-derived identity, composed Building/Loca roles, and personal access.
+// The Profile panel and person card: roles, appearance, the profile card, access, the account menu.
 
 function profileRoleLabel(role) {
   return String(role || "member").replaceAll("_", " ").toUpperCase();

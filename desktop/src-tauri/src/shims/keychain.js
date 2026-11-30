@@ -1,3 +1,5 @@
+// The desktop storage proxy: the two credential keys live in the OS keychain,
+// every other key in localStorage.
 
 (function () {
   try {

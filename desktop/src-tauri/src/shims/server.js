@@ -1,3 +1,5 @@
+// Which server the desktop web client talks to: the baked default, a saved
+// override, or the Host's own locked local server.
 
 (function () {
   try {

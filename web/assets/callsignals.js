@@ -1,7 +1,7 @@
 "use strict";
-// What a call can tell a person about its sound (docs/using-loca.md "Audio
-// calls in a Birebir"): pure functions over the browser's getStats reports
-// and the time, so each is checked with plain values. audiocall.js reads the
+// What a call can tell a person about its sound: pure functions over the
+// browser's getStats reports and the time. Each is checked with plain values
+// (docs/using-loca.md "Audio calls in a Birebir"). audiocall.js reads the
 // reports and shows what these say.
 //   read     the two levels (own microphone, the other side) and the packets in
 //   judge    the warnings a person should see, each once its condition held 5 s

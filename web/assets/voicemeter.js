@@ -1,8 +1,8 @@
 "use strict";
-// Voice typing shows that it hears you (docs/using-loca.md "Voice typing"):
-// while dictation listens, the live trace at the left of the strip above the
-// message box (#voiceLive) and a level bar at the top of the voice typing
-// panel move with the microphone; otherwise the bar lies flat and grey. With
+// The voice typing meters: the live trace above the message box (#voiceLive)
+// and the level bar of the voice typing panel. While dictation listens they
+// move with the microphone; otherwise the bar lies flat and grey
+// (docs/using-loca.md "Voice typing"). With
 // reduced motion the strip shows the five stepped bars instead of the trace.
 //
 // The browser's speech recognition gives a page no sound to measure, so this

@@ -1,7 +1,8 @@
-//! Ephemeral personal audio signaling. These frames never enter the loca or
-//! agent message stream, and contain no authentication credentials. The one
-//! trace a call can leave is the server's line in its Birebir: who called,
-//! and either that nobody answered or how long the two talked.
+//! The audio call frames of `/audio/ws` and the call's timeouts: personal,
+//! ephemeral signalling. These frames never enter the loca or agent message
+//! stream, and contain no authentication credentials. The one trace a call can
+//! leave is the server's line in its Birebir: who called, and either that
+//! nobody answered or how long the two talked.
 use serde::{Deserialize, Serialize};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
