@@ -1,7 +1,8 @@
 "use strict";
-// The page's session with the server: taking one (with a key, an invite,
-// the Master's pairing code or the Host's own), renewing a refused one,
-// ending one nobody holds, and what the door says while signed out. Loaded
+// The page's session with the server: taking, renewing and ending one, and
+// what the door says while signed out. A session is taken with a key, an
+// invite, the Master's pairing code or the Host's own; a refused one is
+// renewed, and one nobody holds is ended. Loaded
 // right after state.js (index.html), whose `state` it reads and writes; split
 // from state.js without changing a line of it.
 

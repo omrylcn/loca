@@ -1,3 +1,6 @@
+//! The Loca Wiki over HTTP: pages, settings, commits, review leases,
+//! maintenance status and context requests.
+
 use crate::store::WikiError;
 use crate::{
     admin_token_of, session_of, HashMap, HeaderMap, Hub, IntoResponse, Json, Path, RoomAccess,

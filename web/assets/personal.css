@@ -1,5 +1,5 @@
-/* Personal appearance (Profile → Appearance): the accent tokens, light
-   theme, density, text size and font family; and the full name beside an
+/* Personal appearance (Profile → Appearance): the accent tokens, light theme,
+   density, text size and font family. It also styles the full name beside an
    @name. */
 /* Part of the base styles, split from styles.css; index.html loads
    the parts in this order, so the cascade is the one styles.css had. */

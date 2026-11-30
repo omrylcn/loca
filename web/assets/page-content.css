@@ -1,5 +1,4 @@
-/* ── the content pages of the redesign: Notes, Journal, Loca Wiki, Vault
-   and Focus (the goal) ─────────────────────────────────────────────────
+/* ── the content pages: Notes, Journal, Loca Wiki, Vault and Focus ──────
    Read from the design boards. The page is var(--bg); a card is raised in
    var(--panel) with a var(--line) border and 12px corners. Agents are
    blue with a *, people green. Only the theme tokens are used, so Loca,

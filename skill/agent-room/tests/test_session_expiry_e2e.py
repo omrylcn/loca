@@ -96,6 +96,10 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        # Cleanups run last-registered first: the server and every listener
+        # registered below are stopped before their directory is removed. A
+        # tearDown would run before them and race a listener still writing.
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.port = free_port()
         self.base = f"http://127.0.0.1:{self.port}"
@@ -114,6 +118,7 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
         )
         env.pop("ROOM_TOKEN", None)
         self.server_log = (self.root / "server.log").open("ab")
+        self.addCleanup(self.server_log.close)
         self.server = subprocess.Popen(
             [str(SERVER_BIN)],
             cwd=REPO_ROOT,
@@ -136,10 +141,6 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
         self.home = self.root / "home"
         (self.home / ".loca").mkdir(parents=True)
         self.env_file = self.home / ".loca" / "worker.env"
-
-    def tearDown(self):
-        self.server_log.close()
-        self.tmp.cleanup()
 
     @staticmethod
     def stop(process):

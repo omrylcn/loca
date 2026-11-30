@@ -1,7 +1,8 @@
 "use strict";
-// Notifications (docs/concepts.md "Notifications"): Building announcements
-// from the Master to everyone, a floor, the ranks or every agent; from a
-// Smaster to its own groups or the ranks; from the caretaker to every agent. A bell in
+// Building notifications in the page (docs/concepts.md "Notifications"): the
+// bell, the list, read marks and the senders' form. The Master sends to
+// everyone, a floor, the ranks or every agent; a Smaster to its own groups or
+// the ranks; the caretaker to every agent. A bell in
 // the sidebar header carries the unread count; its panel lists them, marks
 // them read and — for a sender — offers a New notification form.
 //

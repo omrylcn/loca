@@ -1,6 +1,7 @@
 "use strict";
+// The loca WebSocket in the browser: joining a loca, reconnecting, frame
+// dispatch, typing, moderation and the Lead control.
 let joinedRoomNeedsBottom = false;
-// WebSocket lifecycle, frame dispatch, typing, moderation, and lead control.
 let connOn = false;
 function setStatus(txt, on) {
   connOn = !!on;
@@ -127,13 +128,6 @@ function rebuildReminderChatProjection() {
   // continued afterwards; addMsg places an older reminder at its timestamp
   // instead of falsely appending it as the newest message.
   if (latest) addReminderChatBubble(latest);
-}
-
-function reminderLifecycle(attention) {
-  if (attention.status === "resolved") return "FINISHED";
-  if (attention.owner === "loca-care") return "STALLED";
-  if (Number(attention.attempt || 0) > 1 || attention.escalated) return "OVERDUE";
-  return "RUNNING";
 }
 
 function goalChatReceipt(previous, goal) {
@@ -414,12 +408,37 @@ function notifyDesktop(kind, sender, loca, id) {
     }
   } catch (e) {}
 }
-// A message addressed to me: server-set target, or an @name in the body. Pure
-// (name passed in) so it is unit-testable without app state.
+// The names a text calls with @name, lowercased, in the order written: the
+// server's one mention grammar (crates/server/src/hub.rs `mentioned_names`),
+// which docs/mention-cases.json pins for the server, the agent kit and this
+// page. A name is letters, digits, `-`, `_` and `.` after an @ that does not
+// sit inside a word (an e-mail address is no mention); a trailing `.` or `-`
+// is punctuation. Every "is this @name" question in the page asks here.
+// Linear in the text: a message may be 64 KiB, and a regex trim of the
+// trailing punctuation backtracks over a long run of dots.
+const MENTION = /(?<![\p{Alphabetic}\p{N}_.])@([\p{Alphabetic}\p{N}_.-]+)/gu;
+// Each @name as {start, end, name}: from the @ to the end of the name as
+// written, and the name lowercased.
+function mentionSpans(text) {
+  const spans = [];
+  for (const match of String(text || "").matchAll(MENTION)) {
+    const raw = match[1];
+    let end = raw.length;
+    while (end > 0 && (raw[end - 1] === "." || raw[end - 1] === "-")) end--;
+    if (end) spans.push({ start: match.index, end: match.index + 1 + end, name: raw.slice(0, end).toLowerCase() });
+  }
+  return spans;
+}
+function mentionedNames(text) {
+  return mentionSpans(text).map(span => span.name);
+}
+
+// A message addressed to me: server-set target, or my @name in the words in
+// any letter case. Pure (name passed in) so it is testable without app state.
 function isMentionOfMe(m, myName) {
   if (!m || !myName || m.sender === myName) return false;
   if (m.target === myName) return true;
-  return !!(m.text && m.text.includes("@" + myName));
+  return mentionedNames(m.text).includes(String(myName).toLowerCase());
 }
 
 // What the browser does with every server frame in docs/protocol-frames.json

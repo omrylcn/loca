@@ -1,4 +1,6 @@
 "use strict";
+// The Notes tab: a loca's notes, editing them with kept drafts, and live note
+// frames.
 const noteDrafts = new Map();
 const noteSaves = new Set();
 function noteDraftKey(room, key) { return JSON.stringify([room, key]); }

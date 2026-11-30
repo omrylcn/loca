@@ -101,7 +101,7 @@ function noteWithLinks(text) {
   let last = 0;
   let match;
   while ((match = pattern.exec(text))) {
-    const url = match[0].replace(/[.,;:!?)\]]+$/, "");
+    const url = withoutTrailingPunctuation(match[0]);
     out.push(esc(text.slice(last, match.index)));
     out.push(`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`);
     last = match.index + url.length;

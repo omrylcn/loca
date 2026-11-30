@@ -1,4 +1,5 @@
-"""Bounded per-page context packets. No transport ACK is model injection.
+"""Wiki context packets for a model, bounded per page. No transport ACK is model
+injection.
 
 Transport supplies authorized snapshots; adapters must acknowledge a packet
 only after accepting it into the matching model context. This module never

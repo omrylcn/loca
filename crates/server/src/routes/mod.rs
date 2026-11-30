@@ -1,4 +1,5 @@
-//! HTTP ownership boundary.
+//! The HTTP handlers, one module per domain, and the request extraction and
+//! authorization they share.
 //!
 //! `router.rs` composes the router and `main.rs` the shared state; these modules own request
 //! extraction, authorization decisions, and domain-specific HTTP handlers.

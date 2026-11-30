@@ -1,7 +1,7 @@
 "use strict";
-// The audio call panel's look (web/index.html #audioCallPanel): paint() puts
-// on the page what audiocall.js describe() says, and nothing here knows how a
-// call works. It is the only code that touches the panel: where it stands
+// The audio call panel's look (#audioCallPanel): paint() shows what
+// audiocall.js describe() says and knows nothing of how a call works. It is
+// the only code that touches the panel: where it stands
 // (the right column, or the pill at the top right of every screen), what it
 // shows, and where focus goes after a press. audiocall.css draws both forms
 // from the panel's data-stage and classes. A design pass changes this file,

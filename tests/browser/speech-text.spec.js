@@ -83,3 +83,19 @@ test("a long message stops at a sentence end and says where the rest is; it is s
   expect(result.bounded).toBe(true);
   expect(result.none).toEqual([]);
 });
+
+// A link is read as "link" and its trailing punctuation kept. The trim is a
+// loop: a regex trim backtracks over a long run. speechPlainText caps its
+// input at a few times its limit, so this is tested on the trim itself.
+test("a link's trailing punctuation is found in linear time", async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const url = "https://example.com/" + ".".repeat(64 * 1024) + "x";
+    const start = performance.now();
+    const tail = speechLinkTail(url);
+    return { ms: performance.now() - start, tail, short: speechLinkTail("https://example.com/a)."), spoken: speechPlainText("See https://example.com/a). Next").text };
+  });
+  expect(result.ms).toBeLessThan(100);
+  expect(result.tail).toBe("");
+  expect(result.short).toBe(").");
+  expect(result.spoken).toBe("See link). Next");
+});

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Write a production compose .env with a random master secret, mode 0600, never
+# over an existing file.
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)

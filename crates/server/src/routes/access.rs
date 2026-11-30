@@ -1,3 +1,6 @@
+//! The fences every route shares: credentials read from headers, membership
+//! and ban checks, public paths, and the answer a hidden loca gets.
+
 use crate::{hub, HashMap, HeaderMap, Hub, IntoResponse, Path, SenderType, State, StatusCode};
 
 /// Middleware and handlers must authorize the same decoded room id. Return

@@ -1,4 +1,5 @@
-//! Who holds rank: the Master's key and sessions, Smasters, profile credentials and preferences.
+//! Who holds rank: the Master's key, sessions and pairing code, the Smasters, and
+//! each person's preferences.
 
 use super::{
     authority_from_principal, AdminSessionGrant, BuildingRole, Hub, LobbyEvent, NameClaimError,

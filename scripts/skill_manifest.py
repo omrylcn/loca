@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Emit a skill bundle manifest with a SAFE JSON serializer (no hand-built JSON,
-so a filename with a quote/backslash can never corrupt the output).
+"""Emit a skill bundle manifest with a SAFE JSON serializer. No hand-built JSON,
+so a filename with a quote/backslash can never corrupt the output.
 
 usage: skill_manifest.py <name> <app_version> <staged_dir> <zip_path>
 

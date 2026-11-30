@@ -1,4 +1,5 @@
-//! Synchronization policy for recoverable in-process state.
+//! Recovering a mutex that a panicked thread poisoned (`RecoverMutex`): report
+//! the call site, keep the value, clear the flag.
 
 use std::sync::{Mutex, MutexGuard};
 

@@ -1,6 +1,7 @@
-//! Groups HTTP (PRINCIPLES "Groups"): list, found, rename, archive, delete
-//! a group; add and remove its members; move a loca between groups; and the
-//! fence that keeps a group loca invisible to everyone outside it.
+//! Groups over HTTP (PRINCIPLES "Groups"): a group's life and members, moving
+//! a loca between groups, and the fence hiding a group loca. The routes list,
+//! found, rename, archive and delete a group and add and remove its members;
+//! the fence keeps a group loca invisible to everyone outside it.
 use crate::{
     admin_token_of, hub, room_decision_of, session_of, HashMap, HeaderMap, Hub, IntoResponse, Json,
     Path, Query, State, StatusCode,

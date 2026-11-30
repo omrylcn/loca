@@ -32,6 +32,8 @@ than restate them.
      release repository contract.
    - [`CONTRIBUTING.md`](../CONTRIBUTING.md) — setup, the branch flow, the
      pull request rules and the local gate (check, container, browser).
+   - [`code-map.md`](code-map.md) — generated: every source file and what it
+     owns, with a glossary from product words to code names (`make code-map`).
    - [`release-protocol.md`](release-protocol.md) — the merge, deployment and
      release gates, in order.
    - [Contributions to the public repository](public-contributions.md) — how

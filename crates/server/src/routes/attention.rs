@@ -1,3 +1,6 @@
+//! Attentions and Care over HTTP: list, create, claim and resolve a loca's
+//! attentions, acknowledge Care, and report runtime health.
+
 use crate::{
     actor_of, admin_token_of, hub, is_admin_req, member_token_of, room_decision_of, session_of,
     unexpected_answer, AttentionAction, AttentionError, CareAck, CreateAttention, HeaderMap, Hub,

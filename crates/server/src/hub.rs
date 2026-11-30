@@ -1,4 +1,4 @@
-//! In-memory room state: message history, live broadcast, and member tracking.
+//! The Hub and a loca's in-memory Room: state, lock order, errors, name rules.
 //!
 //! One [`Hub`] holds every room. Each [`Room`] keeps its backlog and a
 //! `tokio::sync::broadcast` channel that every connected client subscribes to.

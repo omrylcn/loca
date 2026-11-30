@@ -1,3 +1,6 @@
+//! Loca Operators on disk: opening a loca with its Operator, appointing one,
+//! and who may appoint.
+
 use rusqlite::{params, OptionalExtension, Row, Transaction};
 
 use super::{parse_sender_type, BuildingRole, LocaOperatorAssignment, LocaOperatorError, Store};

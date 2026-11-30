@@ -1,3 +1,6 @@
+//! Attentions and Care on disk: the Care queue, claiming and resolving an
+//! attention, and acknowledging a Care delivery.
+
 use super::{params, Attention, AttentionStatus, Connection, OptionalExtension, Store, WaitState};
 
 impl Store {

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# The remote-agent installer: the loca and loca-care skills for Claude Code or
+# Codex, onboarding one agent, upgrade and rollback.
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# agent-room helper — join a room, listen in the background, and post messages.
-#
+# The kit's command line: one `connect.sh <command>` per act (groups in connect.d/).
 # Usage:
 #   connect.sh health  <server>
 #   connect.sh status  <server> [name]              # lobby or invited locas

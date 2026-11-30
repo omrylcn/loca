@@ -1,7 +1,7 @@
-//! A Master Agent's third act: it admits an agent into a loca it opened, in
-//! one call — the agent member is created, put on the loca's floor and called
-//! into the loca, and its key comes back to the Master Agent once (the same
-//! claim collects the same key until acknowledged). It may also call an agent
+//! A Master Agent admitting an agent into a loca it opened, in one call. The
+//! agent member is created, put on the loca's floor and called into the loca,
+//! and its key comes back to the Master Agent once (the same claim collects
+//! the same key until acknowledged). It may also call an agent
 //! it admitted itself into another loca it opened. Never a human, never a
 //! loca it did not open, never on a floor taken off the Master's list, never
 //! past the Master's limits.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Report one agent's listener service from the installed loca skill (runtime.sh status).
 set -euo pipefail
 
 find_skill() {

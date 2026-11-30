@@ -1,3 +1,5 @@
+//! Tasks, goals and waits over HTTP, with who the caller acts as.
+
 use crate::{
     actor_of, admin_token_of, is_admin_req, session_of, unexpected_answer, ClearWait, CreateGoal,
     CreateTask, GoalError, HeaderMap, Hub, IntoResponse, Json, Path, RoomAccess, SetWait, State,

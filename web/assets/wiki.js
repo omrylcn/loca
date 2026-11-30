@@ -1,5 +1,6 @@
 "use strict";
-// Keep snapshots scoped to one room/context. Rendering uses textContent:
+// The Loca Wiki tab: reading and editing pages and the Wiki settings, with
+// snapshots kept to one room/context. Rendering uses textContent:
 // wiki prose and source-linked quotations are data, never executable markup.
 let wikiFetchSequence = 0;
 let wikiSnapshot = null;

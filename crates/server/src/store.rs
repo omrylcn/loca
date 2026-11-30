@@ -1,4 +1,5 @@
-//! SQLite persistence for rooms, messages, notes, mode, and settings.
+//! The SQLite store: opening the file (or memory-only mode), the shared record
+//! types, and the row helpers every store/ module uses.
 //!
 //! The [`Hub`](crate::hub::Hub) keeps everything in memory for speed and
 //! *writes through* to this store on every mutation; on boot the hub loads a

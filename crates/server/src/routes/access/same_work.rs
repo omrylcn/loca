@@ -1,7 +1,8 @@
-//! A direct message or group loca the caller may not enter must cost the door the
-//! same work as an id that names nothing, not only give the same answer
-//! (`tests/ws/hidden_locas.rs` pins the answer). A direct message id is a hash of
-//! two principal ids a Smaster can read from `GET /profiles`; if the hidden
+//! Equal door work for a hidden loca: a direct message or group loca the
+//! caller may not enter costs the same as an id that names nothing. The answer
+//! is the same too (`tests/ws/hidden_locas.rs` pins it). A direct message id
+//! is a hash of two principal ids a Smaster can read from `GET /profiles`; if
+//! the hidden
 //! case took one more SQLite read or one more middleware than the nothing
 //! case, timing would tell the Smaster who talks to whom.
 //!

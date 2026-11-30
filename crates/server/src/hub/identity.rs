@@ -1,6 +1,7 @@
-//! A loca's identity (PRINCIPLES "A loca's identity"): a title people see in
-//! place of its id, what it is for (a description), its own number of seats, an icon and a colour from closed
-//! lists, and a few labels. It is core, not an extension, and lives in
+//! A loca's identity (PRINCIPLES "A loca's identity"): its title, purpose,
+//! seat count, icon, colour and labels. The title is what people see in place
+//! of its id, the description says what it is for, and the icon and colour
+//! come from closed lists. It is core, not an extension, and lives in
 //! `RoomSettings` beside the extension set. Whoever may change the loca's
 //! extensions changes it; everyone who may enter reads it; a direct message has none.
 //! Every change is written to the loca's Journal with who made it.

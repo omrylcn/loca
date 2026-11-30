@@ -1,7 +1,7 @@
 "use strict";
-// Wait and Reminder are core: a loca follows up on declared waits and on an
-// enabled silence check whatever its extensions are (the server's sweep runs
-// in every loca but a direct message). Their home is the Focus tab, so that
+// Waits and Reminders in the page: a loca's follow-up on declared waits and on
+// an enabled silence check, whatever its extensions. The server's sweep runs
+// in every loca but a direct message. Their home is the Focus tab, so that
 // tab also shows where Focus is off, holding only "Waiting on" and
 // "Reminders": when the loca has a wait or the silence check on, and always
 // to whoever runs the loca, who sets the rules. The goal is Focus's and the

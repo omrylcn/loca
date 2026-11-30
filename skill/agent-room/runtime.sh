@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Start, stop and report one agent's runtime service: the supervised listener
+# (runtime_agent.py), as a user service or in the background.
 set -euo pipefail
 
 SKILL_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

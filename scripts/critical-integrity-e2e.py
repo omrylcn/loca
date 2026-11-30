@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Real restart/HTTP regression gate. Disposable loopback Building; no prod access."""
+"""Restart and HTTP integrity gate: authority, root rotation, seals, tasks, ids and retries.
+
+Real server on a disposable loopback Building; no prod access.
+"""
 import argparse
 import json
 import os

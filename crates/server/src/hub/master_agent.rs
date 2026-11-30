@@ -1,5 +1,5 @@
-//! The Master Agent rank: an automation the Master appoints, switched on and
-//! off for the whole Building by one Master-only setting (off by default).
+//! The Master Agent rank: an automation the Master appoints, under one
+//! Building-wide, Master-only switch (off by default).
 //!
 //! This module holds what the Master does with the rank (the setting, the
 //! appointment, the revocation) and the questions every door asks about it.

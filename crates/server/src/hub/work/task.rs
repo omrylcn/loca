@@ -1,3 +1,6 @@
+//! A loca's tasks: declaring, assigning and moving one through its stages,
+//! who may, and the lesson a no-go or a reopen proposes.
+
 use super::super::{CreateTask, Hub, Room, ServerFrame, Task, TaskError, TaskStatus, UpdateTask};
 use super::board;
 use crate::sync::RecoverMutex;

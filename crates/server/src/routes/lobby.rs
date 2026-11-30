@@ -1,3 +1,6 @@
+//! The Lobby: its WebSocket (`/lobby/ws`), calling a member into a loca, and a
+//! member releasing itself back to the Lobby.
+
 use crate::{
     admin_token_of, drain_before_close, hub, is_admin_req, legacy_ws_query_auth, member_token_of,
     session_of, websocket_credential, HashMap, HeaderMap, Hub, IntoResponse, Json, LobbyEvent,

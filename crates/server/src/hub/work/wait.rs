@@ -1,3 +1,6 @@
+//! Waits: declaring and clearing who in a loca waits on whom, and finding the
+//! cycles among them.
+
 use super::super::{Hub, Room, ServerFrame, SetWait, WaitError, WaitState};
 use crate::sync::RecoverMutex;
 

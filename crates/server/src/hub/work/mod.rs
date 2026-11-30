@@ -1,3 +1,6 @@
+//! Work in a loca: goals, tasks, the Loca Board, the Lead's task authority and
+//! waits, with their error types.
+
 mod board;
 mod board_off;
 pub(in crate::hub) use board::settle_board;

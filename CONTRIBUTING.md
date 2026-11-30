@@ -94,6 +94,54 @@ The benchmark creates fresh local credentials and a temporary database. It
 does not accept a remote URL, so it cannot send development credentials or
 benchmark traffic to a hosted Loca.
 
+## Code-health ratchet
+
+`make check` ends with `make arch-check`, which runs
+`scripts/check-arch-ratchet.py --check` against the numbers recorded in
+`scripts/arch-baseline.json`. The size ceilings written down in 2026 regrew
+because nothing checked them; the panic-surface limit, which a script
+checks, held. So the measured numbers are now checked the same way. They
+are counted over tracked non-test source, in about a second:
+
+- files over 900 lines, functions of 120 lines or more, and functions with
+  8 or more parameters: each one over the limit today is named in the
+  baseline with its size and may not grow, and no other file or function
+  may cross the limit;
+- totals that may not rise: swallowed errors (empty `catch`, no-op
+  `.catch`, `except: pass`), `typeof X === "function"` guards and raw
+  `fetch(` calls outside the request layer in `web/assets`, web files that
+  assign to the shared `state`, `legacy`/`compat` and TODO markers,
+  identity-prefix string literals in the server, `Hub` fields and locks, and
+  web assets not registered in both `index.html` and `static_assets.rs`.
+
+When it fails (exit 1), it names the files or functions that moved a
+number and says why that limit exists. Shrink or split what it names; do not
+move the code somewhere the check does not look. The rule, in five
+sentences:
+
+1. A file or function already over its limit may not grow, and no total may
+   rise.
+2. A new file or function over a limit is accepted only as a rename, move
+   or split of one baselined item that left or shrank in the same change:
+   nine in ten of its lines (compared without whitespace; blank and
+   bracket-only lines do not count) must be lines removed from that item,
+   and all the parts taken from it together may be no larger than what it
+   lost (a
+   function with 8 or more parameters also keeps its name and its source
+   leaves the table).
+3. Anything else new over a limit fails, whatever shrank elsewhere.
+4. When a number falls, or a rename, move or split is accepted, `--check`
+   fails with exit 3, "the code got better", until you run
+   `python3 scripts/check-arch-ratchet.py --write` and commit the baseline
+   in the same change, so a stale baseline is never a budget for later
+   growth.
+5. The baseline is raised only with a maintainer's word: the commit that
+   re-records a raise carries the trailer
+   `Arch-baseline-raised: <reason>`, and `make arch-check` and CI compare
+   the branch with the baseline at its merge base with the target branch
+   (`--against origin/master`, or the pull request's base) and fail on a
+   raise no commit of the branch gives that word for.
+
 ## Branch flow
 
 Follow the [mandatory merge, deployment and release protocol](docs/release-protocol.md).
@@ -183,6 +231,35 @@ Each rule is followed by its reason.
 9. **A timing bound relaxed in a test is stated as relaxed in the pull
    request, with what the test still proves.** A looser bound weakens a test
    silently unless someone says what it no longer checks.
+
+## Finding code
+
+Every source file starts with a header comment whose first sentence says what
+the file is the home of. [`docs/code-map.md`](docs/code-map.md) is generated
+from those sentences, one line per file, with a glossary from product words
+to code names kept in [`docs/code-terms.json`](docs/code-terms.json). Look
+there first to find where a thing lives, and to rule a file out.
+
+The sentence: one sentence of at most 140 characters, in the present tense,
+naming what the file owns ("Building notifications: who may send to whom, the
+send limit, a recipient's list and read marks."). No history ("now", "fixed",
+"previously", review rounds, pull request numbers, dates), no "This file ...",
+no restating the file name. A big file says honestly what it holds today.
+Rust writes it as `//!`, JavaScript as `//` after `"use strict";`, CSS as
+`/* */`, Python as the module docstring, shell as a `#` line after the
+shebang. Tests need no header; the map lists their directories.
+
+- `make code-map` regenerates the map. Commit it with any change that adds,
+  moves or removes a source file or changes the first sentence of a header.
+  On a merge conflict in `docs/code-map.md`, take either side and run
+  `make code-map`: the map is never resolved by hand.
+- `make code-map-check`, part of `make check`, fails on a missing or broken
+  sentence, a stale map, a glossary name or path that no longer exists, or a
+  web asset in no feature group; its message names the file and the fix.
+
+Why: the hand-written ownership map rotted. It no longer named 107 of 175
+server and web files, because nothing made it change with the code. The
+generated map is rebuilt from the code and checked, so it cannot fall behind.
 
 ## Change expectations
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal dependency-free WebSocket listener for loca.
+"""The agent's listener: Lobby and loca sockets, backfill, waking the runtime with each message and its role/Vault notices.
 
 Keeps a connection open (so the agent shows as ONLINE) and appends each incoming
 chat message as one JSON line to a log file. Pure stdlib — no websockets pkg.

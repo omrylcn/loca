@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Wait until the CI, security and dependency-audit workflows have passed on one
+# commit, or fail after 30 minutes.
 set -euo pipefail
 
 sha=${1:?usage: require-release-workflows.sh COMMIT_SHA}

@@ -1,6 +1,6 @@
-/* ── Managing a loca, its extensions, its board, Care, a private
-   conversation and the kinds of message in the feed, as the design boards
-   draw them (ManageLoca, EditLoca, Extensions, DeleteLoca, Board,
+/* ── Managing a loca: its settings and extensions, the board, Care, a private
+   conversation and the feed's message kinds. They are drawn as the design
+   boards draw them (ManageLoca, EditLoca, Extensions, DeleteLoca, Board,
    TasksList, Care, Direct, MessageKinds). Loaded after styles.css and the
    theme files. Theme tokens only, so Loca, Calm and Console each draw it in
    their own colours; plain selectors, no nesting (the desktop's WebKitGTK).

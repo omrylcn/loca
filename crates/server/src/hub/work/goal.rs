@@ -1,3 +1,6 @@
+//! A loca's goal: listing, creating and updating goals, one active at a time
+//! and only in a loca that has a Lead.
+
 use super::super::{
     CreateGoal, Goal, GoalCompletion, GoalError, GoalStatus, Hub, ServerFrame, UpdateGoal,
 };

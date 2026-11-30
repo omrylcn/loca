@@ -1,6 +1,6 @@
 //! Building settings (`GET/PUT /building/settings`): what the Building runs
-//! on, as the Master and Smasters may read it, and the one thing the Master
-//! changes here at runtime, the Building's display name.
+//! on, as the Master and Smasters read it, and its display name. The display
+//! name is the one thing the Master changes here at runtime.
 //!
 //! Everything else is the deployment's: it comes from the server's
 //! environment at start-up (`LOCA_CAPACITY`, `REQUIRE_INVITE`, …) and is shown

@@ -1,5 +1,5 @@
-//! Master Agent HTTP: the Master's switch and floor list, the Master Agents
-//! it appointed, and the fence that keeps a Master Agent to its few routes.
+//! Master Agent HTTP: the Master's switch and floor list, the appointed Master
+//! Agents, and the fence keeping one to its few routes.
 use crate::{
     admin_token_of, hub, member_token_of, no_such_loca, session_of, HeaderMap, Hub, IntoResponse,
     Json, Path, State, StatusCode,

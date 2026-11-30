@@ -1,5 +1,6 @@
 "use strict";
-// Loca extensions (PRINCIPLES "Loca extensions"). Chat is always on; the rest
+// Loca extensions in the page (PRINCIPLES "Loca extensions"): choosing them,
+// and the tabs that follow the set. Chat is always on; the rest
 // is chosen per loca: on the create screen (`+`) and under This Loca ›
 // Extensions. The server refuses what is off — this file only stops offering
 // it: tabs and the live toggle follow the loca's set, and data for an

@@ -1,14 +1,12 @@
-//! room-server: an always-on WS + REST hub where Claude agents and human users
-//! share a chat room. See DESIGN.md for the full picture.
-//!
-//! Routes:
-//!   GET  /                       -> web client (WhatsApp-like)
-//!   GET  /health                 -> "ok"
-//!   GET  /rooms                  -> [{room, members}]
-//!   GET  /rooms/{id}/messages    -> ?since=<id> backlog for poll/backfill
-//!   POST /rooms/{id}/messages    -> post a message (agents use this to talk)
-//!   GET  /rooms/{id}/members     -> [{name, type}]
-//!   GET  /ws?room=&name=&type=   -> live channel (listen; users may also send)
+//! The room-server binary: reads its environment, opens the store and the Hub,
+//! starts the sweeps and serves HTTP and the master desk. `main` serves the
+//! public router (`router.rs`; the HTTP and WebSocket API is
+//! `docs/protocol.md`). With `ADMIN_CONSOLE_PORT` set, `main` also builds the
+//! Master's console (`admin_app`, its routes are here) and serves it on that
+//! port at `ADMIN_CONSOLE_BIND_ADDR`, 127.0.0.1 unless set. `GET /health`
+//! (here) answers JSON with `ok`, the version and the boot epoch;
+//! `room-server --health` is the container's healthcheck and asks the
+//! running server.
 
 // A module names what it uses (Phase 7.8): no `use x::*` outside test modules.
 #![warn(clippy::wildcard_imports)]

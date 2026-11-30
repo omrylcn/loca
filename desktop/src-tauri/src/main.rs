@@ -1,3 +1,6 @@
+//! The desktop app's shell: a Tauri window over the shared web client, with
+//! keychain-held secrets, downloads, notifications and zoom.
+
 // Loca desktop — thin Tauri wrapper.
 //
 // It bundles and loads the SAME web UI (../../web) and lets that UI talk to a

@@ -1,3 +1,6 @@
+//! A loca's words over HTTP: posting a message, reactions, notes, the
+//! Journal, loca memory and search in the loca.
+
 use super::access::mutation_actor;
 use crate::{
     actor_of, admin_token_of, caretaker_viewer, hub, is_admin_req, is_master_req, member_token_of,

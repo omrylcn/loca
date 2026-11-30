@@ -1,3 +1,6 @@
+//! Messages on disk: saving a message (and the wait it wakes), reactions,
+//! and finding one by its operation id.
+
 use super::{
     attachments_from_json, attachments_to_json, kind_str, params, parse_kind, parse_sender_type,
     sender_type_str, ChatMode, Connection, Message, MessageReaction, OptionalExtension,

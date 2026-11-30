@@ -1,7 +1,7 @@
 "use strict";
-// Sounds: four short chimes for what arrives, each person's own choice in
-// Profile → Sounds (saved in GET/PUT /profile/preferences beside the look,
-// cached on this device the way theme.js caches the look).
+// Sounds: four short chimes for what arrives, as each person chooses in
+// Profile → Sounds. The choice is saved in GET/PUT /profile/preferences beside
+// the look and cached on this device the way theme.js caches the look.
 //
 // Every sound is made here with the Web Audio API: a few sine oscillators
 // under a soft envelope, none longer than 300 ms. No audio file, no request.

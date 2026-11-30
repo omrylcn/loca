@@ -27,7 +27,7 @@
   function apply() {
     const oldLength = managed && input.value.startsWith(managed) ? managed.length : 0;
     const rest = input.value.slice(oldLength);
-    const named = new Set(namedInWords(rest).map(n => n.toLowerCase()));
+    const named = new Set(mentionedNames(rest));
     const names = everyone ? ["all"] : Array.from(selected.values());
     const missing = names.filter(n => !named.has(n.toLowerCase()));
     const prefix = missing.length ? missing.map(n => `@${n}`).join(" ") + " " : "";

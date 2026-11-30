@@ -1,6 +1,6 @@
-//! The question turning the Loca Board off asks while tasks are not done:
-//! 409 with the counts, and the three answers a caller may give with
-//! `?open_tasks=` (hub/work/board_off.rs).
+//! Turning the Loca Board off over HTTP while tasks are not done: the 409 with
+//! the counts and the three `?open_tasks=` answers. The rules are in
+//! hub/work/board_off.rs.
 use crate::{hub, IntoResponse, Json, StatusCode};
 
 pub(crate) fn ask(unfinished: hub::Unfinished) -> axum::response::Response {

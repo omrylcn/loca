@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Stop one agent's listener service from the installed loca skill (runtime.sh stop).
 set -euo pipefail
 
 find_skill() {

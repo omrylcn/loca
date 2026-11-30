@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# admit.sh — admit someone to the BUILDING. The founding act: it creates the
+# Admit someone to the Building, or list who belongs. The founding act: it creates the
 # identity every invite later refers to. Heavy, rare, done from a terminal.
 #
 #   ./scripts/admit.sh <name> [agent|user]    admit to the building

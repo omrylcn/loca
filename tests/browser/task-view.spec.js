@@ -129,3 +129,22 @@ test("the address #board/<loca>/<n> opens the loca's board and the task", async 
   await expect(page.locator("#feed")).toContainText("There is no task #999 in this loca.");
   await page.close();
 });
+
+// A review or delivery note may be long; finding its links must take linear
+// time on the worst runs (a trailing-punctuation regex backtracked).
+test("a note's links are found in linear time and keep their punctuation outside", async ({ page }) => {
+  await page.goto("/");
+  const result = await page.evaluate(() => {
+    const n = 64 * 1024;
+    const took = {};
+    for (const mark of [".", "!", "?", ")", "]", ","]) {
+      const text = "see https://example.com/" + mark.repeat(n) + "x";
+      const start = performance.now();
+      noteWithLinks(text);
+      took[mark] = Math.round(performance.now() - start);
+    }
+    return { took, html: noteWithLinks("done: https://example.com/pr/1). Thanks") };
+  });
+  for (const [mark, ms] of Object.entries(result.took)) expect(ms, `a run of ${mark}`).toBeLessThan(100);
+  expect(result.html).toBe('done: <a href="https://example.com/pr/1" target="_blank" rel="noopener noreferrer">https://example.com/pr/1</a>). Thanks');
+});

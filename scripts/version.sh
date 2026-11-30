@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Print the workspace version from Cargo.toml's [workspace.package].
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)

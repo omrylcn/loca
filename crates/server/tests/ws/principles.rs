@@ -9,11 +9,10 @@
 //! - "Loca extensions › Boundaries": an extension that is off is not merely
 //!   hidden; the server refuses it.
 //!
-//! Where today's behaviour falls short of the principle, the assertion is
-//! guarded by a `KNOWN_GAP_*` constant that states what happens now. Closing
-//! the gap means flipping the constant, which turns on the principle's own
-//! assertion. Where a boundary was decided instead (a direct reply restarts a
-//! declared wait's reminder clock), the test pins exactly what may change.
+//! Each test asserts the principle itself. Where a boundary was decided
+//! instead (a reply whose `target` names a waiter restarts that declared
+//! wait's reminder clock; docs/adr/0003-recorded-decisions.md, entry 9), the
+//! test pins exactly what may change (`WAIT_CLOCK_COLUMNS`).
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::io::AsyncWriteExt;
@@ -616,7 +615,8 @@ async fn speech_creates_no_work_record_and_explicit_acts_do() {
         for (name, token, peer) in [("ayse", &ayse, "bot"), ("bot", &bot, "ayse")] {
             let plain = format!("{name}: TODO fix the login bug, task: deploy, I'll wait for you");
             // ayse addressing bot with a structured target in `talk` is the
-            // known gap below, tested on its own; here she mentions in text.
+            // decided boundary (`WAIT_CLOCK_COLUMNS`), checked below; here she
+            // mentions in text.
             let target = (room != "talk" || name != "ayse").then_some(peer);
             let mut bodies = vec![
                 serde_json::json!({"text": plain}),

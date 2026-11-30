@@ -1,4 +1,5 @@
-//! Session-authenticated personal channel for explicit human Birebir calls.
+//! The `/audio/ws` socket: a person's session-authenticated channel for
+//! Birebir calls, carrying call frames to and from the Hub.
 //! Signaling is transient. Media travels between browsers, not this server.
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};

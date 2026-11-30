@@ -17,7 +17,6 @@ SHELL_SCRIPTS := \
 	packaging/remote-agent/stop-lobby.sh \
 	packaging/remote-agent/status.sh \
 	scripts/build-remote-agent-kit.sh \
-	scripts/architecture-baseline.sh \
 	scripts/check-release.sh \
 	scripts/require-release-workflows.sh \
 	scripts/init-self-host.sh \
@@ -26,11 +25,12 @@ SHELL_SCRIPTS := \
 
 .PHONY: help check rust-check python-check shell-check docs-check \
 	compose-check smoke package-check container-check browser-check benchmark-local \
-	runtime-v2-soak delivery-check onboarding-check
+	runtime-v2-soak delivery-check onboarding-check arch-check
 
 help:
 	@printf '%s\n' \
 		'make check           Run the same non-container gates as CI' \
+		'make arch-check      Code-health ratchet (last step of make check; exit 3: run --write)' \
 		'make container-check Build the production container' \
 		'make browser-check   Run the Chromium identity/reconnect gate' \
 		'make delivery-check  Run real all/lead reminder delivery gates' \
@@ -41,12 +41,35 @@ help:
 		'make wiki-native-check WIKI_RUNTIME=codex|claude Opt-in real model Wiki worker/reader gate' \
 		'make runtime-v2-soak Historical test-fixture comparison (not a supported v1 runtime)'
 
-check: rust-check python-check shell-check docs-check compose-check smoke package-check onboarding-check wiki-protocol-check critical-integrity-check
+check: rust-check python-check shell-check docs-check compose-check smoke package-check onboarding-check wiki-protocol-check code-map-check critical-integrity-check arch-check
 
 .PHONY: critical-integrity-check
 critical-integrity-check:
 	cargo build -p server
 	$(PYTHON) scripts/critical-integrity-e2e.py
+
+.PHONY: code-map code-map-check
+# docs/code-map.md is generated from the first header sentence of every source
+# file (scripts/gen-code-map.py). code-map writes it; code-map-check refuses a
+# missing or bad header, a stale map and a stale glossary. Stdlib Python only.
+code-map:
+	$(PYTHON) scripts/gen-code-map.py
+
+code-map-check:
+	$(PYTHON) scripts/gen-code-map.py --check
+
+# Measured code-health numbers may fall but not rise (CONTRIBUTING.md,
+# Code-health ratchet). Last in `make check`, so its "re-record" exit (3)
+# never hides a failing test. Then the branch against its target: a raise
+# recorded with --write still fails there without the maintainer's word.
+ARCH_AGAINST ?= origin/master
+arch-check:
+	$(PYTHON) scripts/check-arch-ratchet.py --check
+	@if git rev-parse --verify -q "$(ARCH_AGAINST)^{commit}" >/dev/null; then \
+		$(PYTHON) scripts/check-arch-ratchet.py --against "$(ARCH_AGAINST)"; \
+	else \
+		echo "arch-check: no $(ARCH_AGAINST) in this checkout; the comparison with the target branch is skipped"; \
+	fi
 
 rust-check:
 	cargo fmt --all -- --check

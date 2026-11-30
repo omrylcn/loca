@@ -1,6 +1,7 @@
-//! The connection services a call's two browsers are told about: STUN, so
-//! each can learn its own public address, and TURN, a relay for the networks
-//! where no direct path exists. Loca runs neither; the Building's operator
+//! The STUN and TURN services a call's two browsers are told about, as the
+//! Building's operator names them. STUN lets each learn its own public
+//! address; TURN relays for the networks where no direct path exists. Loca
+//! runs neither; the Building's operator
 //! does (docs/self-host.md "Audio calls"), and names them here:
 //!
 //!   LOCA_TURN_URLS    comma-separated `stun:` / `turn:` / `turns:` addresses
