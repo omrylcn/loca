@@ -250,6 +250,7 @@ pub(crate) async fn list_profile_credentials(
                 "last_used_at": credential.last_used_at,
                 "revoked_at": credential.revoked_at,
                 "root_recovery": credential.root_recovery,
+                "issued_by_master": credential.issued_by_master,
                 "current": is_current,
             })
         })
@@ -308,7 +309,11 @@ pub(crate) async fn revoke_profile_credential_route(
             "root recovery credential cannot be revoked here",
         )
             .into_response(),
-        Err(crate::store::CredentialError::Storage) => (
+        Err(
+            crate::store::CredentialError::Storage
+            | crate::store::CredentialError::NotLive
+            | crate::store::CredentialError::RateLimited { .. },
+        ) => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not revoke credential — try again",
         )

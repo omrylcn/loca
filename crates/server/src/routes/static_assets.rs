@@ -33,6 +33,7 @@ pub(crate) const WEB_VOICE_METER: &str = include_str!("../../../../web/assets/vo
 pub(crate) const WEB_PERSON_ACTIONS: &str = include_str!("../../../../web/assets/personactions.js");
 pub(crate) const WEB_CALL_PANEL: &str = include_str!("../../../../web/assets/callpanel.js");
 pub(crate) const WEB_CALL_TONES: &str = include_str!("../../../../web/assets/calltones.js");
+pub(crate) const WEB_PERSON_KEYS: &str = include_str!("../../../../web/assets/personkeys.js");
 pub(crate) const WEB_AUDIO_CALL_STYLES: &str = include_str!("../../../../web/assets/audiocall.css");
 pub(crate) const WEB_VOICE_RECIPIENTS: &str =
     include_str!("../../../../web/assets/voicerecipients.js");
@@ -199,6 +200,7 @@ pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
         "personactions.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_ACTIONS)),
         "callpanel.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_PANEL)),
         "calltones.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_TONES)),
+        "personkeys.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_KEYS)),
         "audiocall.css" => Some(("text/css; charset=utf-8", WEB_AUDIO_CALL_STYLES)),
         "voicerecipients.js" => Some(("text/javascript; charset=utf-8", WEB_VOICE_RECIPIENTS)),
         "speech.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH)),

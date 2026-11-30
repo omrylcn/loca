@@ -588,6 +588,19 @@ async function doConnect(room) {
     return;
   }
   document.body.classList.remove("auth-pending");
+  // The server refused the key itself (a reload with a remembered key that
+  // was ended since, or a key typed wrong): the door, saying so. Going on
+  // would wait for a loca list that key can never read. On a page still
+  // loading (a reload's own connect) the door waits for the rest of the page:
+  // what it clears is defined by the scripts after this one.
+  if (state.authStatus === "unauthenticated" && state.roomToken && !state.pairing) {
+    if (document.readyState === "loading") {
+      await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+      if (buildingStale(gen)) return;
+    }
+    lockRefusedSession();
+    return;
+  }
   // A Smaster's key names it; the name typed at sign-in is the name it
   // wants to be called. Apply it as a profile rename before taking a seat,
   // so it is the name the table sees. Empty keeps the current name.

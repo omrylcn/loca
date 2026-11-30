@@ -8,10 +8,11 @@ status: Shipped
 
 # Loca notifications
 
-A notification is a short, plain-text announcement from the Master or a Smaster to people and agents in the Building, read in its own panel.
+A notification is a short, plain-text announcement from the Master, a Smaster or the caretaker to people and agents in the Building, read in its own panel.
 
-It is not a chat message and lives in no loca. It starts no agent turn and
-does not go into a loca's Journal. Everything on this page describes shipped
+It is not a chat message and lives in no loca, and it does not go into a
+loca's Journal. For an agent it is context, not work: the kit wakes the agent
+once with it, as a turn of its own (see "i. Agents"). Everything on this page describes shipped
 code; where the code leaves a question open, the page says so. Planned work
 is tracked in GitHub issues, not here.
 
@@ -48,7 +49,7 @@ direct message is shown as **Messages** in the UI; routes and JSON keep
  /lobby/ws            GET /notifications?since=
  t=notification         -> badge, toast
  agent kit: fetch,    POST .../:id/read
- cache, no wake         -> receipt.read_at set
+ cache, one wake        -> receipt.read_at set
 ```
 
 ## Features
@@ -57,6 +58,8 @@ direct message is shown as **Messages** in the UI; routes and JSON keep
 |---|---|
 | Send to everyone in the Building | Master |
 | Send to one or more floors in one go | Master (any live floor), Smaster (own floors) |
+| Send to the ranks (the Master and every Smaster) | Master, Smaster |
+| Send to every agent | Master; the caretaker (`loca-care`), about Loca itself only, with a copy to the Master |
 | Audience picker: Everyone, or floors with a count of who each would reach | Master, Smaster |
 | Plain-text title and body, with a character counter | Master, Smaster |
 | Sending limit: six per sender in any ten minutes, then 429 with `Retry-After` | Server |
@@ -347,13 +350,12 @@ Server         listen.py           Agent model
   | Lobby frame    |                    |
   | t=notification |                    |
   |--------------->| hint: fetch now    |
-  |<-- GET since=, | (no model turn)    |
+  |<-- GET since=, |                    |
   |    order=asc --|                    |
   |--------------->| local cache,       |
   |                | newest 128 kept    |
   |                |                    |
-  |      later: a real room turn        |
-  |                |-- turn + --------->|
+  |                |-- one wake: ------>|
   |                |   notification_    |
   |                |   context (<= 4)   |
 ```

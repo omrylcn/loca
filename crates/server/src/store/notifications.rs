@@ -191,29 +191,18 @@ impl Store {
                 .max(1);
             return Ok(Some(NotificationSend::Limited { retry_after_ms }));
         }
-        tx.execute(
-            "INSERT INTO notifications
-                (sender_principal, sender_name, audience, title, body, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
+        let id = insert_notification(
+            &tx,
+            &NewNotification {
                 sender_principal,
                 sender_name,
                 audience,
                 title,
                 body,
-                created_at as i64
-            ],
+                created_at,
+            },
+            recipients,
         )?;
-        let id = tx.last_insert_rowid();
-        {
-            let mut st = tx.prepare(
-                "INSERT OR IGNORE INTO notification_receipts
-                    (notification_id, principal_id, read_at) VALUES (?1, ?2, NULL)",
-            )?;
-            for principal in recipients {
-                st.execute(params![id, principal])?;
-            }
-        }
         let (written, agents): (i64, i64) = tx.query_row(
             "SELECT COUNT(*), COALESCE(SUM(p.kind = 'agent'), 0)
                FROM notification_receipts r
@@ -442,4 +431,48 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// One notification as `insert_notification` writes it.
+pub(super) struct NewNotification<'a> {
+    pub sender_principal: &'a str,
+    pub sender_name: &'a str,
+    /// The audience as stored (JSON text).
+    pub audience: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub created_at: u64,
+}
+
+/// Write a notification and one unread receipt per recipient inside the
+/// caller's transaction; its id. The one way a notification row is written:
+/// a send (`create_notification`) and a notice the server gives a person
+/// together with what it tells them about (a new key, `issue_credential`).
+pub(super) fn insert_notification(
+    tx: &rusqlite::Transaction<'_>,
+    note: &NewNotification<'_>,
+    recipients: &[String],
+) -> rusqlite::Result<i64> {
+    tx.execute(
+        "INSERT INTO notifications
+            (sender_principal, sender_name, audience, title, body, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            note.sender_principal,
+            note.sender_name,
+            note.audience,
+            note.title,
+            note.body,
+            note.created_at as i64
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    let mut st = tx.prepare(
+        "INSERT OR IGNORE INTO notification_receipts
+            (notification_id, principal_id, read_at) VALUES (?1, ?2, NULL)",
+    )?;
+    for principal in recipients {
+        st.execute(params![id, principal])?;
+    }
+    Ok(id)
 }

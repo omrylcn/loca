@@ -30,6 +30,7 @@ Claude Code session's background task, or an exact validated PID.
 | `send failed — message restored` | Post/session | HTTP response and session refresh; do not repeatedly press send until ambiguity is resolved |
 | UI loses rooms after restart | Browser admin session | Re-pair through the private master desk; do not expose the root key |
 | Lobby member cannot enter loca | Invitation | Use **call** or issue a fresh invite; setup/membership is not the room door |
+| API answers 503 | Storage | Disk space, permissions, a SQLite lock, database integrity; the failed write changed nothing, so fix the cause first and do not build an automatic retry loop |
 
 ## Wrong identity or origin
 

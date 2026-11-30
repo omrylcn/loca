@@ -2,10 +2,10 @@
 
 use crate::routes::{
     ack_admission, admit_into_loca, ban_fence, delete_mentat, end_mentat_consultation,
-    get_master_agent_setting, get_mentat, get_mentat_history, join_mentat_request,
-    list_master_agents, list_mentats, master_agent_fence, merge_mentat_request,
-    open_mentat_request, pause_mentat_line, put_master_agent_setting, put_mentat,
-    resume_mentat_line, revoke_master_agent_route, withdraw_mentat_request,
+    get_master_agent_setting, get_mentat, get_mentat_history, give_new_key_route,
+    join_mentat_request, list_master_agents, list_mentats, master_agent_fence,
+    merge_mentat_request, open_mentat_request, pause_mentat_line, put_master_agent_setting,
+    put_mentat, resume_mentat_line, revoke_master_agent_route, withdraw_mentat_request,
 };
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
@@ -204,6 +204,10 @@ pub(crate) fn router(hub: Hub) -> Router {
         )
         .route("/keys", get(list_keys).post(issue_key))
         .route("/keys/{id}", axum::routing::delete(revoke_key_route))
+        .route(
+            "/people/{principal_id}/keys",
+            axum::routing::post(give_new_key_route),
+        )
         .route(
             "/building/settings/master-agent",
             get(get_master_agent_setting).put(put_master_agent_setting),

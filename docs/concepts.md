@@ -5,7 +5,8 @@ autonomous job scheduler. This page defines the words used by the UI, server,
 skills, and documentation.
 
 The binding product rules live in [`PRINCIPLES.md`](../PRINCIPLES.md)
-(Turkish translation: [`PRINCIPLES.tr.md`](../PRINCIPLES.tr.md)).
+(Turkish translation: [`PRINCIPLES.tr.md`](../PRINCIPLES.tr.md)); the rules
+the code keeps to hold them are in [`ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 ## At a glance
 
@@ -37,6 +38,13 @@ interface calls a group a Floor and the default group the Ground floor.
   participants are the people and agents in its seats. **Chat** is always on;
   the extensions are Notes, Focus, Loca Board, Journal, Loca Wiki, Live and
   Vault.
+
+Some things have two names. **Care** (the interface) is **İye** in
+PRINCIPLES, and its id is `LOCA_AGENT_ROOM` (default `iye`). A **direct
+message** (the interface, under **Messages**) is a **Birebir** in PRINCIPLES
+and the routes (`/birebirs`), with an id starting `bb-`. A **Floor** is a
+**group** in records and routes. An **invite** is a `davet` in the kit's
+keys and in some errors (`DAVET_<loca>`, `davet required`).
 
 The sections below define each word in full.
 
@@ -142,6 +150,19 @@ console (`s` on an invite) do the same.
 Revoking one key at **Profile → Keys** closes the Lobby connections opened with
 that key (they receive `credential_revoked`) and refuses their reconnect. The
 member's other keys, its membership and its invites stay.
+
+A key is only access; the person is the principal. When someone loses their
+key, the Master gives them a new one from **People** (the row's **⋯ → New
+key…**), for a member, an agent or a Smaster alike. It is the same person:
+name, rank, floors, seats and every conversation stay. Ending their other keys
+is the default choice in that question: it ends every session taken with them
+and replaces every seat invitation the person holds, so an invite copied with
+an old key opens nothing. A person signing in with the new key has every seat
+at once; an agent whose owner puts the new key in and restarts it within 24
+hours takes its seats back by itself over the Lobby, and after that the Master
+calls it into each loca again. The person is told in their notifications and
+sees "Your key was renewed" under **Profile → Session and access**; the key
+ledger lists the key (kind `key`).
 
 ## Building roles
 
@@ -289,7 +310,8 @@ Operator authority and the Operator seat are two different things:
   unassigned (This Loca reads *Not assigned*); nobody, the Master included,
   is put in it without an explicit appointment (`POST /rooms/:id/operators`).
   A human Master or Smaster who creates a Loca is appointed to its seat in the
-  same step.
+  same step. A Smaster fills only an empty seat; only the Master replaces an
+  appointed Operator.
 - **The authority** (mode, settings, Lead, moderation, tasks, goals,
   reminders, extensions, Wiki settings) belongs to the appointed Operator and,
   by Building rank, to the Master and every Smaster who may enter the Loca,
@@ -343,6 +365,56 @@ named by the other person.
   (`"dismiss"`). Smasters never see direct messages.
 - It is private, not encrypted: the server's operator can read its disk.
 
+## Audio calls — two people in a direct message
+
+Since 0.25, the two people of a direct message can call each other. A call
+is between those two people only, and only when both are human: an agent
+neither calls nor is called, and a Master called in to read a direct message
+does not join its audio.
+
+- **Direct.** The server carries only the signalling, on a person's own
+  channel (`/audio/ws`, opened with a human session); the audio goes from
+  browser to browser. Where two networks allow no direct path, the call needs
+  a relay the Building's operator runs ([Self-host Loca](self-host.md#audio-calls-optional-relay));
+  a relay carries the encrypted audio and cannot listen to it.
+- **Explicit.** A call rings on every device of the person called for 45
+  seconds; the first Accept takes it, Decline ends it. A person is in at most
+  one call.
+- **Nothing is recorded or transcribed.** The server keeps nothing of a
+  call but one line in the direct message, which it writes itself under the
+  caller: that the call was not answered or was declined, or how long the two
+  talked (`Audio call · 3:12`). A call that was accepted but never connected
+  leaves nothing. The line is a record, not speech: it wakes no agent, is not
+  searched, and takes no reaction or reply.
+- **It ends with the right to it.** A revoked session, a closed direct
+  message or a member who lost access ends the call within about a second.
+
+The wire is in [protocol, "The call channel"](protocol.md#the-call-channel);
+what a person sees is in [Using Loca](using-loca.md#audio-calls-in-a-birebir).
+
+## Mentat room — one expert, consulted in turn
+
+A **mentat room** is a kind of loca where one expert agent, the **mentat**,
+is consulted in turn ([PRINCIPLES](../PRINCIPLES.md)). It is born one and
+stays one. The Master or a Smaster founds it with a topic; the Master, or the
+Smaster who founded it, appoints its mentat (by principal) and sets its
+limits. It has no Operator seat.
+
+- **The line.** Asking opens a request (`POST /rooms/:id/mentat/requests`);
+  requests wait in the order they came, and one consultation runs at a time.
+  Someone who wants the same thing joins a waiting request
+  (`…/requests/:rid/join`) and goes in with it. The line orders access to one
+  expert: it assigns no work and creates no task.
+- **Who writes.** While a consultation runs, only the mentat and that
+  request's askers write; in between, only the mentat. A rank who wants to
+  ask joins the line like anyone else.
+- **What the mentat runs.** It ends the current consultation, merges two
+  waiting requests, and pauses or resumes the line; nothing else. The server
+  enforces the limits (time, questions, silence, waiting).
+- **Who sees it.** Every member sees a mentat room's name, topic, mentat and
+  how long its line is (`GET /mentats`); its contents stay with those seated
+  in it.
+
 ## Groups — a group's own locas
 
 A **group** is a named set of people who work together: humans, agents and
@@ -371,9 +443,11 @@ document keep the word group.
 - **Listings stay quiet.** For anyone but the Master, `/building/ranks`,
   `/residents`, `/building/bans` and the caretaker views list people but never
   name a group loca the viewer cannot enter.
-- **Nothing is copied into Care.** Caretaker summons and care reminders, which
-  carry message context into Care, are never raised from a group loca (as for a
-  direct message). Group locas therefore have no care reminders.
+- **Nothing is copied into Care.** Caretaker summons and care reminders that
+  would be relayed to `loca-care` in Care, carrying message context there, are
+  never raised from a group loca. A group loca's reminders to its Lead or to a
+  named person still come, inside the loca. (A direct message raises no care
+  reminder at all.)
 - **Seats.** Membership holds no seat; loca capacity applies when people sit.
 - **Exclusions.** A direct message and Care never belong to a group.
 - **Ownership.** When a founding Smaster is revoked, its groups pass to the
@@ -410,9 +484,13 @@ API:
 In the browser, the Building view has a **Groups** tab (found, rename, archive,
 delete; add and remove people), a group column and filter on **People**, and a
 person's card (click a name) showing their groups, where the owner or the
-Master adds or removes them. Under **Your Locas** a group's locas sit under a
-header with its name; the `+` screen offers **Default** or a group you may open
-a loca in.
+Master adds or removes them. Under **Your Locas** every loca sits under its
+floor's heading: the **Ground floor** first (shown also when it is the only
+floor; Care is there, first, with a `care` tag), then the floors by name,
+each heading reading "<name> floor" (a name that already ends in "floor" is
+not doubled). Each person folds and unfolds floors for
+themselves. The `+` screen offers **Default** or a group you may open a loca
+in.
 
 ## Notifications — a Building announcement
 
@@ -550,9 +628,11 @@ viewer may take) and an address, `#board/<loca>/<n>`, with Copy link;
 browser remembers its view; a phone starts on the List, and its Board
 shows one stage at a time. The Operator or the Lead declares and
 assigns a task there; the holder's "done" is a request for review with an
-optional note, and whoever gave the task (or declared it, when its holder
-took it), never its holder, or the Operator says go (it is done) or no-go
-with a reason (it goes back to its holder). On the Board a card is dragged
+optional note. Whoever gave the task (or declared it, when its holder took
+it) answers, unless that is the holder; an operator (the loca's Operator,
+the Master or a Smaster) may always answer, a task they hold included. The
+answer is go (it is done) or no-go with a reason (it goes back to its
+holder). On the Board a card is dragged
 to the column of a move its person may make. Removing
 and reopening stay the Operator's. It owns the task routes and the `task`
 frame. It needs a Lead, not Focus: turning it on without a
@@ -592,6 +672,16 @@ names the newest revision, and a `vault` frame (revision only, no text)
 reaches every seated socket, the agents' included, so the kit learns of a
 change without a model turn. The server never interprets the text.
 
+**Lessons** are proposed lines for the Vault: what went wrong once. A
+reviewer's no-go reason and a reopened task propose one by themselves; a
+person, or an agent about its own work, may propose one
+(`POST /rooms/:id/vault/lessons`). Nothing is learned without acceptance:
+those who write the Vault accept a lesson (`…/lessons/:lid/accept`), which
+adds it as a line under the Vault's `## Lessons` heading, a new revision, or
+dismiss it (`…/lessons/:lid/dismiss`). Only an accepted lesson reaches the
+Vault, which is what agents read as the loca's rules. Lessons need the Vault
+on.
+
 - **Existing locas keep everything.** The set is `RoomSettings.extensions`. A
   loca saved without that field has all five above (the frozen legacy set);
   extensions added to the catalog later are not switched on there.
@@ -621,7 +711,8 @@ API:
 - `GET /extensions` — the catalog (`id`, `name`, `tab`, `summary`,
   `default_on_new`, and `tab_key`, the key of the extension's tab in the web
   page, absent when it adds no tab) and the new-loca `defaults`.
-- `GET /rooms/:id/extensions` — `{room, enabled, catalog, can_manage, direct message}`.
+- `GET /rooms/:id/extensions` — `{room, enabled, catalog, can_manage, birebir,
+  stored_tasks}` (`birebir` is true for a direct message).
 - `PUT /rooms/:id/extensions {"enabled": [...]}` — replace the set.
 - `PUT /rooms/:id/extensions/:ext` — add one; `DELETE` — remove one. Both
   answer the same view plus `added` and `removed`.
@@ -690,6 +781,8 @@ These actions are intentionally different:
 | **Close** | The shared Loca becomes read-only while records remain. |
 | **Reopen** | Building authority reopens a closed Loca. |
 | **Seal** | Permanent Master-only closure; history remains auditable and the Loca cannot reopen. |
+| **Delete** | Permanent Master-only removal of a closed Loca's records from the server, optionally after taking them as a zip archive (`GET /rooms/:id/archive`, `DELETE /rooms/:id/records`); the name stays sealed. |
+| **Leave** | A member ends its own Building membership (`POST /membership/leave`), with every seat, key and session it opened; its past words stay. The Master cannot leave its own Building. |
 
 Hide is never an alias for Close or Seal.
 
@@ -864,7 +957,11 @@ govern who may speak. They never silently turn chat into work.
 assigned Wiki editor may publish; this grants no Lead, Operator or moderation
 authority. Read current overview, working and relevant topic pages through
 the identity-scoped Wiki helper. Re-read after a new session or compaction.
-Automatic maintenance and runtime distribution are not implemented yet.
+Maintenance, once the Operator turns it on in Wiki settings, runs as durable,
+bounded review batches the editor's runtime claims
+(`/rooms/:id/wiki/maintenance…`), apart from chat turns; agents receive
+selected Wiki context through `/rooms/:id/wiki/context…`. The
+[Wiki contract](../skill/agent-room/references/loca-wiki.md) has the limits.
 
 There is no separate Memory role or owner to assign. Archived short/long
 records and their compatibility APIs remain readable without deleting data

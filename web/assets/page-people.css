@@ -173,7 +173,7 @@
 #keyLedger .keygenhead { margin: 4px 0 6px; }
 #keyLedger .keygenhead b { font-size: 14px; font-weight: 600; color: var(--txt); }
 #keyLedger .keygenhead small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
-#keyLedger .keyform select, #keyLedger .keyform input { height: 34px; padding: 0 10px; border-radius: 8px; background: var(--panel);
+:is(#keyLedger, #peoplePanel) .keyform select, :is(#keyLedger, #peoplePanel) .keyform input { height: 34px; padding: 0 10px; border-radius: 8px; background: var(--panel);
   font-family: inherit; font-size: 14px; color-scheme: var(--scheme); }
 #keyLedger .keylisthead { margin-top: 18px; padding-top: 14px; font-size: 15px; }
 #keyLedger .keylisthead small { font-size: 13px; }
@@ -192,22 +192,38 @@
 #keyLedger .keyrow .btn.danger { height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
 
 /* The one-time key: shown once, in a dark block, with a plain warning. */
-#keyLedger .keyissued { display: flex; flex-direction: column; gap: 14px; margin: 10px 0 14px; padding: 22px 24px;
+:is(#keyLedger, #peoplePanel) .keyissued { display: flex; flex-direction: column; gap: 14px; margin: 10px 0 14px; padding: 22px 24px;
   border: 1px solid var(--line); border-radius: 16px; background: var(--panel);
   box-shadow: 0 16px 44px color-mix(in srgb, var(--txt) 16%, transparent); font-size: 15px; line-height: 1.55; color: var(--txt); }
-#keyLedger .keyissued.hidden { display: none; }
-#keyLedger .keyonce { font-size: 13px; color: var(--muted); }
-#keyLedger .keyfor { font-size: 22px; font-weight: 600; line-height: 1.3; }
-#keyLedger .keyfor b { font-family: var(--mono); color: var(--agent); }
-#keyLedger .keyissued .keydim { color: var(--muted); font-size: 15px; }
-#keyLedger .keysecret { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
-#keyLedger .keysecret code { flex: 1 1 auto; min-width: 0; padding: 14px; border-radius: 10px; background: var(--txt);
+:is(#keyLedger, #peoplePanel) .keyissued.hidden { display: none; }
+:is(#keyLedger, #peoplePanel) .keyonce { font-size: 13px; color: var(--muted); }
+:is(#keyLedger, #peoplePanel) .keyfor { font-size: 22px; font-weight: 600; line-height: 1.3; }
+:is(#keyLedger, #peoplePanel) .keyfor b { font-family: var(--mono); color: var(--agent); }
+:is(#keyLedger, #peoplePanel) .keyissued .keydim { color: var(--muted); font-size: 15px; }
+:is(#keyLedger, #peoplePanel) .keysecret { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
+:is(#keyLedger, #peoplePanel) .keysecret code { flex: 1 1 auto; min-width: 0; padding: 14px; border-radius: 10px; background: var(--txt);
   color: var(--bg); font: 15px var(--mono); word-break: break-all; overflow-wrap: anywhere; }
-#keyLedger .keysecret .btn { flex: 0 0 auto; height: auto; min-height: 40px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
-#keyLedger .keywarn { padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 32%, var(--line)); border-radius: 10px;
+:is(#keyLedger, #peoplePanel) .keysecret .btn { flex: 0 0 auto; height: auto; min-height: 40px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
+:is(#keyLedger, #peoplePanel) .keywarn { padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 32%, var(--line)); border-radius: 10px;
   background: color-mix(in srgb, var(--warn) 8%, var(--panel)); color: var(--txt); font-size: 14px; }
-#keyLedger .keydone { display: flex; justify-content: flex-end; }
-#keyLedger .keydone .btn { height: 40px; padding: 0 16px; font-size: 14px; }
+:is(#keyLedger, #peoplePanel) .keydone { display: flex; justify-content: flex-end; }
+:is(#keyLedger, #peoplePanel) .keydone .btn { height: 40px; padding: 0 16px; font-size: 14px; }
+
+/* A new key for a person: the question under their row (People) or in the
+   key desk (Keys), then the key shown once, as the generator shows it. */
+.newkey { display: flex; flex-direction: column; gap: 10px; }
+.newkey .newkeyhead { font-size: 15px; color: var(--txt); }
+.newkey .newkeyend { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--txt); }
+.newkey .newkeyend input { width: 16px; height: 16px; accent-color: var(--bad); }
+.newkey .newkeywhat { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.newkey .bad { color: var(--bad); font-size: 13px; }
+.newkey .newkeyacts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+#peoplePanel .ptable .newkeybox { margin: 0 16px 12px; padding: 14px 16px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel); }
+/* The key shown once inside a box that is already a card (a People row's
+   box, the key desk's own slot) is not a second card. */
+#peoplePanel .ptable .newkeybox .keyissued, #keyIssued .keyissued.newkey { margin: 0; padding: 0; border: 0;
+  box-shadow: none; background: none; }
 
 /* ---- Add people: the call list beside the table ----------------------- */
 #callList { border-radius: 10px; background: var(--panel); }
@@ -368,9 +384,9 @@
   #peoplePanel .buildingpane { padding: 14px; }
   #keyLedger .keyhead { display: none; }
   #keyLedger .keyrow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "kind state" "who who" "dates acts"; }
-  #keyLedger .keyissued { padding: 16px; }
-  #keyLedger .keysecret { flex-wrap: wrap; }
-  #keyLedger .keysecret .btn { min-height: 36px; }
+  :is(#keyLedger, #peoplePanel) .keyissued { padding: 16px; }
+  :is(#keyLedger, #peoplePanel) .keysecret { flex-wrap: wrap; }
+  :is(#keyLedger, #peoplePanel) .keysecret .btn { min-height: 36px; }
   #notifPanel { width: auto; }
   #notifPanel.notiffull { width: var(--notif-width, 100vw); }
   #notifPanel.notiffull .notifhead { padding: 18px 16px 10px; }
@@ -382,7 +398,7 @@
 }
 
 /* Console: the key sits in a dark well rather than a bright bar. */
-:root[data-theme="console"] #keyLedger .keysecret code, :root[data-theme="console"] #addPeople .apcmd { background: var(--bg); color: var(--txt);
+:root[data-theme="console"] :is(#keyLedger, #peoplePanel) .keysecret code, :root[data-theme="console"] #addPeople .apcmd { background: var(--bg); color: var(--txt);
   box-shadow: inset 0 0 0 1px var(--line); }
 @media (max-width: 760px) {
   #peoplePanel .prow .pacts:empty { display: none; }

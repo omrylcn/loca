@@ -332,7 +332,21 @@ async function clearWait(name) {
 // The views that are not a loca's: the Building (People) and Home (home.js).
 // The loca that was open stays connected behind them.
 function isBuildingView(tab = state.tab) { return tab === "people" || tab === "home"; }
+// A key shown once lives only in the slot it is shown in: never in `state`,
+// never drawn again by a refresh. It goes on "I've sent it", on a tab switch,
+// on sign-out and when someone else signs in.
+function forgetShownKeys() {
+  for (const id of ["peopleKeyIssued", "keyIssued"]) {
+    const box = $(id);
+    if (!box?.querySelector(".keysecret")) continue;
+    box.innerHTML = "";
+    box.classList.add("hidden");
+  }
+}
+
 function switchTab(tab) {
+  // Leaving the Building view takes a key shown once off the page.
+  if (tab !== "people") forgetShownKeys();
   state.tab = tab;
   const global = isBuildingView(tab);
   const main = document.querySelector(".main");

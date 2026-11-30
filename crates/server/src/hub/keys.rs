@@ -1,7 +1,7 @@
 //! The key ledger and what the Master does with it.
 
-use super::{BuildingRole, Hub, ProfileRenameError, RequestAuthority};
-use crate::store::{KeyRecord, PrincipalIdentity};
+use super::{BuildingRole, Hub, LobbyEvent, ProfileRenameError, RequestAuthority};
+use crate::store::{CodeExpiry, KeyRecord, PrincipalIdentity};
 use crate::sync::RecoverMutex;
 use protocol::SenderType;
 
@@ -29,29 +29,59 @@ impl Hub {
 
     /// Take back unused Smaster codes past their use-by. Called by the
     /// background sweep; a code that was used once is never touched here.
+    /// A code nobody stands behind yet (no other key, never signed in) is
+    /// not a person, and the rank it would open is removed with it. A code
+    /// whose principal is already a person (it signed in with another key,
+    /// or holds one: a new key from the Master) ends alone: the sweep closes
+    /// a key, never a person.
     pub fn expire_unused_smasters(&self) {
         let cutoff = self.now().saturating_sub(Self::SMASTER_USE_MS);
-        let unused = match self.store.unused_smasters_issued_before(cutoff) {
+        let unused = match self.store.unused_smaster_codes(cutoff) {
             Ok(unused) => unused,
             Err(error) => {
                 tracing::error!(%error, "could not read unused Smaster codes; none expired");
                 return;
             }
         };
-        for hash in unused {
-            if self.smasters.lock_or_recover().contains_key(&hash) {
-                match self.revoke_smaster_hash(&hash) {
-                    Ok(_) => tracing::info!("an unused Smaster code expired"),
-                    Err(error) => {
-                        tracing::error!(%error, "could not expire an unused Smaster code")
-                    }
-                }
-            }
+        for code in unused {
+            self.expire_unused_code(&code);
         }
     }
 
-    /// Revoke one ledger entry by its id.
-    pub fn revoke_key(&self, id: &str) -> Result<(), KeyRevokeError> {
+    /// End one unused code as the sweep does. What ends is decided in the
+    /// store transaction that ends it (`Store::expire_unused_code`): the list
+    /// the sweep read may be stale by then.
+    pub(crate) fn expire_unused_code(&self, code: &crate::store::UnusedSmasterCode) {
+        match self.store.expire_unused_code(code, self.now()) {
+            Ok(CodeExpiry::Nothing) => {}
+            Ok(CodeExpiry::CodeEnded { sessions }) => {
+                self.sessions
+                    .lock_or_recover()
+                    .retain(|hash, _| !sessions.contains(hash));
+                let _ = self.lobby_tx.send(LobbyEvent::CredentialRevoked {
+                    credential_id: code.credential_id.clone(),
+                });
+                tracing::info!("an unused Smaster code expired; its holder keeps their other key");
+            }
+            Ok(CodeExpiry::RankRemoved(ended)) => {
+                let name = self
+                    .smasters
+                    .lock_or_recover()
+                    .get(&code.principal_id)
+                    .map(|record| record.name.clone())
+                    .unwrap_or_default();
+                self.forget_removed_smaster(&code.principal_id, name, &ended);
+                tracing::info!("an unused Smaster code expired");
+            }
+            Err(error) => tracing::error!(%error, "could not expire an unused Smaster code"),
+        }
+    }
+
+    /// Revoke one ledger entry by its id, and say what that did. A ledger row
+    /// is one key: revoking a Smaster's code ends that code (a code nobody
+    /// ever stood behind takes its rank with it, as the sweep does), and a key
+    /// the Master gave ends alone. Removing the person is People's Remove.
+    pub fn revoke_key(&self, id: &str) -> Result<String, KeyRevokeError> {
         if id.starts_with("pl_") {
             let mut current = self.admin_pairing.lock_or_recover();
             if current.log_id.as_deref() != Some(id) {
@@ -65,18 +95,17 @@ impl Hub {
                 expires_at_ms: now.saturating_add(Self::ADMIN_PAIRING_TTL_MS),
                 log_id: None,
             };
-            return Ok(());
+            return Ok("The unused Master key stopped working.".into());
         }
         if id.starts_with("smid_") {
-            return match self.revoke_smaster_ref(id) {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(KeyRevokeError::NotFound),
-                Err(_) => Err(KeyRevokeError::Storage),
-            };
+            return self.revoke_smaster_code(id);
+        }
+        if id.starts_with("cr_") {
+            return self.revoke_given_key(id);
         }
         if id.starts_with("ivid_") {
             return match self.revoke_invite_ref(id) {
-                Ok(true) => Ok(()),
+                Ok(true) => Ok("The invite stopped working.".into()),
                 Ok(false) => Err(KeyRevokeError::NotFound),
                 Err(_) => Err(KeyRevokeError::Storage),
             };
@@ -85,6 +114,74 @@ impl Hub {
             return Err(KeyRevokeError::NotHere);
         }
         Err(KeyRevokeError::NotFound)
+    }
+
+    /// The ledger's Revoke on a Smaster code (see `revoke_key`).
+    fn revoke_smaster_code(&self, smid: &str) -> Result<String, KeyRevokeError> {
+        let (principal, code) = self
+            .store
+            .smaster_code(smid)
+            .map_err(|_| KeyRevokeError::Storage)?
+            .ok_or(KeyRevokeError::NotFound)?;
+        let name = self
+            .smasters
+            .lock_or_recover()
+            .get(&principal)
+            .map(|record| record.name.clone())
+            .unwrap_or_default();
+        let standing = self
+            .store
+            .key_standing(&code)
+            .map_err(|_| KeyRevokeError::Storage)?
+            .ok_or(KeyRevokeError::NotFound)?;
+        if standing.others_live == 0 && !standing.ever_used {
+            return match self.remove_smaster(&principal) {
+                Ok(Some(_)) => Ok(format!(
+                    "The unused Smaster code for {name} ended. Nobody had signed in with it, so {name} is no longer a Smaster."
+                )),
+                Ok(None) => Err(KeyRevokeError::NotFound),
+                Err(_) => Err(KeyRevokeError::Storage),
+            };
+        }
+        self.end_one_key(&principal, &code)?;
+        Ok(if standing.others_live > 0 {
+            format!("{name}'s Smaster code ended. They stay a Smaster with their other keys.")
+        } else {
+            format!(
+                "{name}'s Smaster code ended. It was their last key: they cannot sign in, and stay a Smaster until you remove them under Members or give them a new key."
+            )
+        })
+    }
+
+    /// The ledger's Revoke on a key the Master gave a person: that key alone.
+    fn revoke_given_key(&self, credential_id: &str) -> Result<String, KeyRevokeError> {
+        let standing = self
+            .store
+            .key_standing(credential_id)
+            .map_err(|_| KeyRevokeError::Storage)?
+            .filter(|standing| standing.given_by_master)
+            .ok_or(KeyRevokeError::NotFound)?;
+        let name = self
+            .store
+            .active_principal(&standing.principal_id)
+            .map(|person| person.display_name)
+            .unwrap_or_default();
+        self.end_one_key(&standing.principal_id, credential_id)?;
+        Ok(if standing.others_live > 0 {
+            format!("{name}'s key ended. Their other keys still work.")
+        } else {
+            format!(
+                "{name}'s key ended. It was their last key: they cannot sign in until you give them a new one."
+            )
+        })
+    }
+
+    fn end_one_key(&self, principal: &str, credential_id: &str) -> Result<(), KeyRevokeError> {
+        self.revoke_profile_credential(principal, credential_id)
+            .map_err(|error| match error {
+                crate::store::CredentialError::NotFound => KeyRevokeError::NotFound,
+                _ => KeyRevokeError::Storage,
+            })
     }
 
     /// Has this rank ever signed in? An issued but never-used Smaster code is

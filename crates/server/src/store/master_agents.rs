@@ -153,11 +153,15 @@ pub(crate) struct MasterAgentIds {
 }
 
 impl MasterAgentIds {
-    pub(crate) fn from_code(code: &str) -> Self {
+    /// The ids of a Master Agent key minted now: the management id, the
+    /// credential and the hash come from the key; the principal is new and
+    /// random, so it cannot be computed from the key. No Master Agent was
+    /// ever migrated, so there is nothing older to reproduce.
+    pub(crate) fn minted(code: &str) -> Self {
         let source = format!("master_agent:{code}");
         Self {
             secret_hash: secret_hash(code),
-            principal_id: hashed_id("pr_", &source),
+            principal_id: super::new_principal_id(),
             management_id: hashed_id("maid_", &source),
             credential_id: hashed_id("cr_", &source),
             fingerprint: super::keys::fingerprint(code),
@@ -238,19 +242,23 @@ impl Store {
         appointed_by: &str,
         at: u64,
     ) -> rusqlite::Result<MasterAgentRecord> {
-        let ids = MasterAgentIds::from_code(code);
+        let ids = MasterAgentIds::minted(code);
         let Some(mut c) = self.conn() else {
             return Err(rusqlite::Error::InvalidQuery);
         };
         let tx = c.transaction()?;
         super::identity::insert_principal_credential(
             &tx,
-            "master_agent",
+            &super::identity::NewPrincipal {
+                id: &ids.principal_id,
+                credential_id: &ids.credential_id,
+                role: "master_agent",
+                kind: "agent",
+                name,
+                label: "Master Agent access",
+                at,
+            },
             code,
-            name,
-            "agent",
-            at,
-            "Master Agent access",
         )?;
         tx.execute(
             "INSERT INTO master_agents
@@ -288,9 +296,10 @@ impl Store {
         };
         let mut st = c.prepare(
             "SELECT m.management_id, m.principal_id, m.name, m.fingerprint,
-                    m.appointed_by, m.appointed_at, m.revoked_at, cr.last_used_at
+                    m.appointed_by, m.appointed_at, m.revoked_at,
+                    (SELECT MAX(cr.last_used_at) FROM credentials cr
+                     WHERE cr.principal_id = m.principal_id AND cr.revoked_at IS NULL)
              FROM master_agents m
-             LEFT JOIN credentials cr ON cr.id = m.credential_id
              ORDER BY m.appointed_at DESC, m.management_id",
         )?;
         let rows = st.query_map([], |r| {

@@ -1,0 +1,1018 @@
+# Loca architecture
+
+This is the binding architecture document. It lists the **invariants**: the
+things in Loca's code and system that must stay true, why, where they live
+and what checks them. It replaces `DESIGN.md`.
+
+- [`PRINCIPLES.md`](PRINCIPLES.md) says what Loca is and is not. It wins
+  over this file: an invariant here exists to keep a principle, never to
+  widen one.
+- [`docs/protocol.md`](docs/protocol.md) is the wire contract and
+  [`docs/concepts.md`](docs/concepts.md) the vocabulary. The Rust server is
+  the reference implementation: where a document and the server disagree,
+  the document has a bug, unless the disagreement is recorded as a known
+  divergence ([protocol](docs/protocol.md#known-divergences),
+  [ADR 0003](docs/adr/0003-recorded-decisions.md)).
+
+## What an invariant is here
+
+An invariant is a rule the code keeps today and must keep after every
+change. It is not a plan and not a wish: a rule the code does not keep yet is
+not listed as an invariant. Where an invariant holds with an exception, its
+text names the exception; where the code breaks a rule the project holds to,
+the break is listed under [Known violations](#known-violations) with the code
+that breaks it. Each one has a stable id (`DATA-3`), and an id is never reused
+for another rule. Each says:
+
+- **Rule**: one or two plain sentences.
+- **Why**: what breaks without it.
+- **Where**: the module or function that keeps it (no line numbers).
+- **Enforced by**: the test or check that fails when the rule is broken, or
+  `not enforced: review only`. A check that guards only part of the rule
+  says which part.
+
+Source paths without a directory in front (`hub/door.rs`) are under
+`crates/server/src/`. Test names are written as `ws/<file>::<test>` for
+`crates/server/tests/ws/<file>.rs`, and as a path for anything else; `…::`
+repeats the file named just before.
+
+**Adding or changing one.** A pull request that adds, changes or removes an
+invariant edits this file in the same pull request, says which id and why,
+and, where it can, adds or changes the test named under "Enforced by". An
+invariant that rests on review is also listed in
+[Not yet enforced](#not-yet-enforced). A change that would weaken a rule
+PRINCIPLES.md states needs the owner's word first (see
+[CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## The system at a glance
+
+```text
+                          ┌─────────────────────┐
+                          │  Browser web client │
+                          └─────────┬───────────┘
+                                    │ HTTP + 3 WebSockets
+┌──────────────────┐      ┌─────────▼───────────┐
+│ Agent kit and    │◄────►│ room-server (axum)  │
+│ runtime adapters │      │ routes, ws, router  │
+│ (Codex, Claude,  │      └─────────┬───────────┘
+│ generic command) │                │
+└──────────────────┘      ┌─────────▼───────────┐
+                          │ Hub (memory, locks, │
+                          │ broadcast) + Store  │
+                          │ (one SQLite file)   │
+                          └─────────────────────┘
+```
+
+One `room-server` binary serves the REST API, the three WebSockets (`/ws`
+for a loca, `/lobby/ws` for Building presence, `/audio/ws` for one person's
+calls), the embedded web client and, on a second loopback port, the master
+desk. Anything model- or runtime-specific lives in the agent kit and its
+adapters, never in the server.
+
+```text
+crates/server/      server: routes, ws, Hub, Store
+crates/protocol/    wire and domain types, the extension catalog
+crates/admin/       terminal administration client
+web/                browser client, embedded in the binary
+skill/agent-room/   the agent kit (installed as `loca`)
+skill/loca-care/    the caretaker kit
+adapters/           runtime-agnostic bridges
+packaging/          remote-agent kit, public/private path lists
+scripts/            gates, export, backup and packaging tools
+docs/               guides, protocol, ADRs, architecture pages
+```
+
+## Authority and identity
+
+**AUTH-1. Where a credential names a principal, authority comes from it.**
+- Rule: when the credential the server checked names a principal (a
+  session, an invite, a membership key, a profile key, a Smaster or Master
+  Agent code, the root key as the Master), the speaker and authority are
+  resolved from that principal. A body field (`name`, `sender`, `by`) never
+  overrides it, and a display name alone grants no role. A principal's id is
+  minted once, at random (`store::new_principal_id`), is never derived from
+  a secret and never recomputed: a new key for a person is a new credential
+  of the same principal (`store/credentials.rs::issue_credential`). Ids
+  minted before 0.29.0 were derived from the first secret and stay as they
+  are; `rederived_for_migration` reproduces them for migrations only. A
+  credential is resolved to its principal through `credentials.secret_hash`.
+- Narrower today: under the legacy shared `ROOM_TOKEN` and in the open
+  sandbox no credential names a person, so the `?name=` hint is the seat
+  identity (`seat_identity` falls back to `name:<name>`) and operations are
+  keyed by name and kind. Several records are keyed by the display name a
+  credential resolved to ([V-3](#known-violations)).
+- Why: otherwise anyone can speak or act as anyone.
+- Where: `routes/access.rs` (the session, room, admin and pairing headers;
+  `RoomAccess` is the extractor for a loca's routes), `routes/join.rs`
+  (`x-join-secret`) and `routes/membership.rs` (`x-claim-id`), which read
+  their own headers; `hub/door.rs` (`seat_identity`, `enter_decision`,
+  `operation_scope`); `store/identity.rs`.
+- Enforced by: `ws/access::sessions_bind_identity_and_can_be_required`,
+  `ws/authority_matrix::authority_matrix`.
+
+**AUTH-2. Every route states who may call it.**
+- Rule: every route the router serves has exactly one row in the authority
+  matrix, which calls it as every kind of caller against every kind of
+  loca.
+- Why: a route added without a stated authority is an unreviewed door.
+- Where: `crates/server/src/router.rs`,
+  `crates/server/tests/ws/authority_matrix.rs`. 61 rows are marked
+  `.current()`: they pin today's behaviour where PRINCIPLES says nothing,
+  so their authority is tested but written nowhere else. The master desk's
+  routes (`CONSOLE_ROUTES`) are listed, not called as every caller.
+- Enforced by: `ws/authority_matrix::every_router_route_has_exactly_one_row`,
+  `ws/authority_matrix::authority_matrix`.
+
+**AUTH-3. One Operator seat, human, bound to a principal.**
+- Rule: a loca has at most one appointed Operator; it must be an active
+  human principal and is stored by `principal_id`. A human Master or Smaster
+  who founds a loca is appointed in the same write. Otherwise a vacant seat
+  stays vacant until someone is appointed explicitly; it is never silently
+  given to the Master. A Smaster fills only an empty seat; only the Master
+  replaces an appointed Operator. Old name-only operator records migrate
+  only when they resolve to exactly one human principal.
+- Why: a name is not a person; an agent or a guessed Master in the seat
+  would hold moderation nobody gave it.
+- Where: `store/operators.rs` (`create_room_with_operator`,
+  `appoint_loca_operator`: `EmptySeatRequired` for a Smaster),
+  `hub/locas.rs` (`open_loca`), `hub/moderation.rs`.
+- Enforced by: `crates/server/tests/ws_roundtrip.rs::loca_operator_is_one_human_principal_scoped_to_one_room`,
+  `crates/server/tests/ws_roundtrip.rs::legacy_operator_names_migrate_only_when_one_human_principal_is_unambiguous`.
+
+**AUTH-4. A rank's decision cannot be undone from below.**
+- Rule: a mute, ban or invite keeps the authority it was issued with, across
+  restarts. A lower rank cannot lift or overwrite it, and kick, ban, release
+  or revocation cannot end a higher rank's invite. Provenance that is
+  unknown is treated as the Master's.
+- Why: the hierarchy in PRINCIPLES is only real if the server keeps it.
+- Where: `hub/moderation.rs`, `hub/invites.rs`.
+- Enforced by: `ws/review_regressions::moderation_and_opaque_revoke_cannot_end_a_superior_invite`
+  (invites), `ws/review_regressions::moderation_preserves_superior_decisions_across_restart`,
+  `ws/review_regressions::legacy_moderation_without_provenance_migrates_fail_closed`,
+  `ws/rank_restrictions::who_may_restrict_whom_is_unchanged`; partly (see
+  [Not yet enforced](#not-yet-enforced)).
+
+**AUTH-5. The Lead's task authority is its principal's, and a task is
+reviewed by whoever gave it or by an operator.**
+- Rule: the Lead's task authority is bound to `RoomSettings.lead_principal`:
+  someone who later wears the name declares, assigns and reviews nothing.
+  On the Loca Board a task in review is answered by whoever gave it to its
+  holder (or, when the holder took it, whoever declared it), unless that is
+  the holder; an operator (the loca's Operator, the Master or a Smaster) may
+  always answer, a task they hold included. The Lead's delivery filter
+  still compares names ([V-3](#known-violations)).
+- Why: a Lead reviewing work it did not give, or anyone reviewing their own,
+  makes the review meaningless.
+- Where: `hub/work/board.rs` (`transition`: `who.operator || (who.reviewer
+  && !who.mine)`; `task_reviewer`), `hub/work/lead.rs` (`is_task_lead`).
+- Enforced by: `ws/lead_tasks::the_lead_is_its_principal_not_its_name`,
+  `ws/lead_tasks::a_participant_who_is_not_the_lead_is_refused`,
+  `ws/task_board::whoever_gave_the_task_reviews_it_not_any_lead`.
+
+**AUTH-6. Membership and invitation stay separate.**
+- Rule: an invite is issued only to an existing member and never creates an
+  identity; admit-and-invite leaves two records.
+- Why: membership born inside an invitation would be an identity nobody
+  admitted.
+- Where: `hub/members.rs`, `hub/invites.rs`.
+- Enforced by: `ws/membership::invite_does_not_create_identity`,
+  `ws/membership::admit_and_invite_creates_two_distinct_records`.
+
+**AUTH-7. A seat belongs to an identity.**
+- Rule: a seat is keyed by identity, not by name, and capacity counts
+  identities. A new connection on the same agent identity takes the seat
+  over (`evicted`); two human connections with the same name and kind are
+  two readers of one seat (recorded as a divergence in
+  [protocol](docs/protocol.md#known-divergences)).
+- Why: one key under two names must not become two people, and retaking
+  one's own seat must not overflow a loca.
+- Where: `hub/door.rs` (`seat_identity`), `hub/room.rs`.
+- Enforced by: `ws/membership::capacity_counts_identities_not_names`.
+
+**AUTH-8. A direct message (Birebir) belongs to its two people.**
+- Rule: its id is derived from the two principals under the reserved `bb-`
+  prefix, which no ordinary loca may use. Its door admits only those two
+  principals: no rank and no other key enters it; the Master sees only that
+  it exists, and reads it only after one of the two called the Master in. A
+  credential issued for one of the two passes the door as that person, and
+  an invite can today be exchanged for such a credential
+  ([V-2](#known-violations)): this invariant holds for the door, not yet for
+  credential issuance.
+- Why: a private word must stay between the two who said it.
+- Where: `hub/dm.rs` (`DM_PREFIX`), `hub/door.rs`.
+- Enforced by: `ws/dm::a_dm_belongs_to_its_two_people_and_the_master_sees_only_that_it_exists`,
+  `ws/dm::nobody_else_learns_a_dm_by_any_route`.
+
+**AUTH-9. A Master Agent is bounded and off by default.**
+- Rule: the `master_agent` role is not a Building rank. The feature is off
+  until the Master turns it on; a Master Agent enters only locas it opened,
+  on the floors the Master named, and never admits a human.
+- Why: automation must not hold a person's authority (a Smaster key is a
+  person's).
+- Where: `hub/master_agent.rs`, `hub/master_agent_admissions.rs`,
+  `store/master_agents.rs`.
+- Enforced by: `ws/master_agent::the_switch_is_off_by_default_and_only_the_master_turns_it`,
+  `ws/master_agent::a_master_agent_enters_no_loca_it_did_not_open`.
+
+**AUTH-10. A mentat room has no Operator and nobody writes past the line.**
+- Rule: a mentat room is born one and stays one, has no Operator seat, and
+  only the mentat and the askers whose turn it is write; `post` does not let
+  a rank through there.
+- Why: the line orders access to one expert; a rank writing past it would
+  make it a queue with privileges.
+- Where: `hub/mentat.rs`, `hub/post.rs`.
+- Enforced by: `ws/mentat::a_mentat_room_is_founded_waits_for_its_mentat_and_has_no_operator`,
+  `ws/mentat::askers_take_turns_through_the_api_and_only_the_right_people_act`.
+
+**AUTH-11. Notifications have fixed senders and a frozen audience.**
+- Rule: the Master sends to everyone, a group, the ranks or every agent; a
+  Smaster to groups it founded or belongs to and to the ranks; the
+  configured caretaker to every agent only, with a copy to the Master;
+  nobody else sends. The audience is resolved when it is sent, one receipt
+  per recipient. One sender sends at most `NOTIFICATION_RATE_LIMIT` (6) in
+  any ten minutes, however it signs in.
+- Why: a Building-wide channel must not become a chat anyone can write to.
+- Where: `hub/notifications.rs`, `store/notifications.rs`.
+- Enforced by: `ws/notifications::the_master_notifies_everyone_and_reads_are_per_person`,
+  `ws/notifications::a_smaster_notifies_only_its_own_groups_and_audiences_freeze`,
+  `ws/notifications::the_caretaker_notifies_every_agent_and_the_master_sees_whom_it_reached`,
+  `ws/notifications::the_seventh_notification_in_ten_minutes_is_refused_with_retry_after`.
+
+**AUTH-12. A reserved Care takes invites only for the caretaker.**
+- Rule: when `RESERVED_LOCA` names the Building's own loca (Care in the
+  interface, İye in PRINCIPLES, id `LOCA_AGENT_ROOM`, default `iye`), no
+  invite into it is issued to anyone but a configured caretaker
+  (`LOCA_CARETAKERS`), and at start-up any other invite into it is removed;
+  the Master and Smasters enter by rank. Without `RESERVED_LOCA` nothing
+  restricts Care ([V-7](#known-violations)); with it, two other doors into
+  Care remain ([V-8](#known-violations)).
+- Why: care signals carry message context there.
+- Where: `hub/invites.rs` (the `InviteError::Reserved` refusals),
+  `hub/build.rs` (the start-up clean-up), `hub/lobby.rs`
+  (`is_reserved_room`); `main.rs` reads `RESERVED_LOCA` (default empty).
+- Enforced by: `ws/authority_matrix::authority_matrix` (its Care loca kind,
+  with `RESERVED_LOCA=iye` set by the test itself).
+
+**AUTH-13. The Lobby room is every member's and nobody's to run.**
+- Rule: every Building member enters the Lobby room by membership alone; it
+  has no seat limit and no Lead, an agent there wakes when named, and only a
+  rank's `@all` calls everyone.
+- Why: it is where people meet before any loca; it must not become one.
+- Where: `hub/lobby.rs`.
+- Enforced by: `ws/lobby_room::every_member_reaches_the_lobby_room_and_nobody_else_does`,
+  `ws/lobby_room::the_lobby_room_has_no_seat_limit`,
+  `ws/lobby_room::the_lobby_room_has_no_lead`,
+  `ws/lobby_room::in_the_lobby_room_an_agent_wakes_by_name_and_only_a_rank_calls_everyone`.
+
+**AUTH-14. Suspend, resume and revoke are the Master's.**
+- Rule: only the Master suspends, resumes or revokes another's Building
+  membership. Suspension ends sessions and invitations; resume restores
+  sign-in only. A member may end its own membership with Leave
+  (`POST /membership/leave`); the Master cannot leave its own Building.
+- Why: PRINCIPLES reserves membership lifecycle to the Master.
+- Where: `hub/members.rs`, `routes/members.rs`.
+- Enforced by: `ws/authority_matrix::authority_matrix` (the suspension and
+  revoke rows), `ws/suspension::a_suspended_members_own_key_is_told_suspended_until_resume`,
+  `ws/suspension::a_revoked_suspended_membership_is_answered_like_any_revoked_one`.
+
+**AUTH-15. The Vault is written by those who run the loca; a lesson enters
+it only when accepted.**
+- Rule: only the loca's appointed Operator, the Master and Smasters write
+  the Vault; everyone seated reads it. A proposed lesson becomes a Vault line
+  only when one of them accepts it.
+- Why: the Vault informs agents with the weight of the people who run the
+  loca; nothing is learned without acceptance.
+- Where: `hub/vault.rs`, `hub/lessons.rs`.
+- Enforced by: `ws/vault::the_vault_is_written_by_those_who_run_the_loca_and_read_by_everyone_seated`,
+  `ws/lessons::a_no_go_and_a_reopen_propose_and_only_an_accepted_lesson_reaches_the_vault`.
+
+## Data and durability
+
+**DATA-1. Persist before broadcast; a failed write never reports success.**
+- Rule: a message, and a Goal, Task or Wait change, is written to the store
+  before it is broadcast; if the write fails, the request answers 503 and
+  memory is unchanged. A loca socket (`/ws`) that falls behind the broadcast
+  is closed, so its client re-reads history; the Lobby socket instead
+  re-sends what is owed from the store and stays open. Join requests break
+  this rule today ([V-1](#known-violations)).
+- Why: a client must never see, or be told about, something the server
+  will not have after a restart.
+- Where: `hub/post.rs` (`post`: authorization, durable insert, wake
+  derivation, attention resolution and broadcast are one sequence that is
+  not reordered), the write-through calls from `Hub` into `store`;
+  `ws.rs` and `routes/lobby.rs` (`RecvError::Lagged`).
+- Enforced by: `ws/work::storage_failures_are_503_and_do_not_mutate_memory`,
+  `scripts/critical-integrity-e2e.py` (in `make check`).
+
+**DATA-2. One operation is one message.**
+- Rule: a post's `op_id` is scoped by the verified sender
+  (`Hub::operation_scope`), on both transports, in the durable store and in
+  memory; a re-send returns the original and changes nothing.
+- Why: "a message received twice does not produce the same side effect
+  twice" (PRINCIPLES).
+- Where: `hub/door.rs` (`operation_scope`), `hub/post.rs`,
+  `store/messages.rs`.
+- Enforced by: `ws/principles::a_resend_after_a_dropped_connection_lands_exactly_once`,
+  `ws/principles::one_operation_is_one_message_across_transports_sessions_and_a_restart`,
+  `ws/principles::an_acknowledged_word_survives_a_restart_and_reaches_the_absent_reader`.
+
+**DATA-3. Speech creates no work record.**
+- Rule: posting a message never creates or changes a task, goal, wait or
+  other work record (a goal's or task's `progress_at`, from which reminders
+  measure a stall, included); only an explicit act does. Every table is classified
+  as speech or work, so a new table fails the test until someone classifies
+  it.
+- Why: "a mention is not a task" (PRINCIPLES).
+- Where: `hub/post.rs`, `hub/work/`.
+- Enforced by: `ws/principles::speech_creates_no_work_record_and_explicit_acts_do`
+  (with its `assert_every_table_classified`).
+
+**DATA-4. One SQLite connection, one transaction boundary.**
+- Rule: the store holds one connection behind one mutex
+  (`Store.conn`). No connection pool, second database, ORM or async
+  database layer.
+- Why: ordering and atomicity are trivially correct with one writer; a
+  second path makes partial commits possible.
+- Where: `crates/server/src/store.rs` (`Store::open_at`, `Store::conn`).
+- Enforced by: not enforced: review only.
+
+**DATA-5. Atomic compound store operations are never split.**
+- Rule: `insert_message_with_wait_wake`, `upsert_task_with_goal_progress`,
+  `upsert_goal_with_care_reset` and `replace_wait_with_care` each commit
+  their tables in one transaction and are not decomposed into separately
+  committed calls.
+- Why: a crash between the halves leaves a wake without its message, or a
+  goal's progress without its task.
+- Where: `store/messages.rs`, `store/work.rs`.
+- Enforced by: not enforced: review only.
+
+**DATA-6. Every table keyed by a loca's name moves with the loca.**
+- Rule: a table with a `room` column is listed in `ROOM_KEYED_TABLES`
+  (renamed and deleted with the loca) or, with a reason, in
+  `ROOM_TABLES_NEVER_RENAMED`.
+- Why: a rename or deletion that leaves rows behind under the old name
+  loses records or hands them to the next loca of that name.
+- Where: `store/rooms.rs` (`ROOM_KEYED_TABLES`, `rename_room`),
+  `store/loca_removal.rs`.
+- Enforced by: `crates/server/src/store/tests.rs::every_table_keyed_by_a_loca_name_is_classified_for_rename`.
+
+**DATA-7. A loca's archive leaves out the tables listed as secret.**
+- Rule: the zip the Master may take before deleting a loca leaves out every
+  table in `NOT_ARCHIVED`: invites, the Vault and proposed lessons, and
+  runtime bookkeeping. One table that can hold a clear-text key,
+  `master_agent_admissions`, is not in that list today
+  ([V-4](#known-violations)).
+- Why: an archive is handed out; credentials must not travel with it.
+- Where: `store/loca_removal.rs` (`NOT_ARCHIVED`), `hub/loca_removal.rs`.
+- Enforced by: `ws/loca_delete::a_closed_loca_is_deleted_with_its_records_after_its_zip`
+  (checks invites and the Vault; the other entries rest on review).
+
+**DATA-8. Turning an extension off deletes nothing.**
+- Rule: an extension that is off is refused by the server, reads and writes
+  alike, and its records stay; turning it back on shows them unchanged.
+- Why: an operator's toggle must never be a silent delete.
+- Where: `routes/extensions.rs` (`extension_fence`), `hub/extensions.rs`.
+- Enforced by: `ws/principles::turning_an_extension_off_closes_it_at_once_and_back_on_resurrects_nothing`.
+
+**DATA-9. A sealed loca stays sealed.**
+- Rule: Seal is the Master's alone, permanent, survives a restart, and no
+  post, invite, watcher or settings change reopens it.
+- Why: Seal is the one irreversible lifecycle decision PRINCIPLES gives the
+  Master.
+- Where: `store/rooms.rs` (`seal_room`, `require_unsealed_room`),
+  `hub/locas.rs`.
+- Enforced by: `ws/rooms::only_the_master_can_seal_an_archived_loca`,
+  `ws/rooms::a_sealed_loca_stays_sealed_against_posts`,
+  `ws/rooms::a_sealed_loca_survives_restart_sealed`,
+  `crates/server/src/hub/tests.rs::critical_sealed_room_cannot_be_revived_by_invitation`.
+
+**DATA-10. Hub locks are taken in one order.**
+- Rule: the hub's mutexes that nest are taken outermost first:
+  `master_agent_admitting`, `name_claims`, `member_lifecycle`,
+  `moderation_ranks`, `sessions` (then `invites`, `members`), `rooms` (then
+  `groups`), and the store's connection last. A door decision takes `rooms`
+  itself, so callers decide reachability before taking `rooms`. They are
+  plain, non-re-entrant `std::sync::Mutex`es.
+- Why: two paths taking two locks in opposite orders deadlock the server.
+- Where: the `# Lock order` comment on `pub struct Hub` in
+  `crates/server/src/hub.rs`. The list names 9 of the Hub's 24 mutexes;
+  the others are meant to be taken alone, and nothing checks that
+  (`tick_care` takes `dms` while holding `rooms`).
+- Enforced by: not enforced: review only.
+
+**DATA-11. A poisoned lock degrades; it does not cascade.**
+- Rule: production code takes a hub mutex with `lock_or_recover`, which
+  logs the call site and recovers the value; `.lock().unwrap()` and
+  `.lock().expect(` are banned there.
+- Why: one worker's panic would otherwise make every later request on the
+  same state panic.
+- Where: `crates/server/src/sync.rs` (`RecoverMutex`).
+- Enforced by: `scripts/check-panic-surface.py` (in `make rust-check`),
+  `crates/server/src/sync.rs::poisoned_mutex_is_recovered_and_cleared`.
+
+**DATA-12. Live database snapshots use `VACUUM INTO`.**
+- Rule: a snapshot of a database that a running server writes is taken with
+  `VACUUM INTO` on a read-only connection, then checked with
+  `pragma integrity_check`. The sqlite `.backup` command is never run on a
+  live database, and a live database file is never copied with `cp`. A
+  complete backup (database and attachment files) is the offline snapshot
+  in [Backup and restore](docs/backup-restore.md).
+- Why: `.backup` restarts on every page another writer changes and can
+  hang for many minutes on a busy server; a copied file can be torn.
+- Where: [Backup and restore](docs/backup-restore.md) and the
+  maintainers' deployment procedure.
+- Enforced by: not enforced: review only.
+
+## Protocol and compatibility
+
+**PROTO-1. One list of frames, kept true by four checks.**
+- Rule: every WebSocket frame either side may send is in
+  `docs/protocol-frames.json`. A new server frame is four edits: the
+  server, the list, the kit's table (`listen_frames.py`) and the web's
+  (`WEB_FRAME_HANDLING` in `socket.js`). A frame a client reads before the
+  server sends it is listed under `not_sent_yet`.
+- Why: a frame a client "falls through" on is a silent loss.
+- Where: `docs/protocol-frames.json`, `crates/protocol/src/lib.rs`
+  (`ServerFrame`, `ClientFrame`), `crates/protocol/src/audio.rs`.
+- Enforced by:
+  `crates/server/tests/protocol_frames.rs::every_server_frame_variant_is_listed_with_its_fields`,
+  `…::every_hand_built_server_frame_is_listed`,
+  `…::every_client_frame_variant_is_listed_with_its_fields`,
+  `…::every_audio_server_frame_is_listed_with_its_fields`,
+  `…::not_sent_yet_frames_are_not_emitted`; `wait_for` in
+  `crates/server/tests/ws_roundtrip.rs`;
+  `skill/agent-room/tests/test_protocol_frames.py`
+  (`ProtocolFrameTableTests`); `tests/browser/protocol-frames.spec.js`.
+
+**PROTO-2. Server frames are built in a form the check can see.**
+- Rule: a server frame is a `ServerFrame` variant or a
+  `serde_json::json!({"t": "<literal>", …})`; never `format!` or a tag in a
+  variable.
+- Why: the static check in PROTO-1 cannot see any other form.
+- Where: `crates/server/src`.
+- Enforced by: not enforced: review only (the check sees only the two
+  allowed forms, so it cannot flag a third).
+
+**PROTO-3. The extension catalog is the one registry.**
+- Rule: `protocol::EXTENSIONS` holds every extension's id, name, tab,
+  default, owned `/rooms/:id/…` routes and frames. Every `/rooms/:id/…`
+  route is owned by an extension or listed as core; the browser builds its
+  tabs and create screen from the catalog, and the table in
+  [concepts](docs/concepts.md#loca-extensions) mirrors it.
+- Why: a route nobody claims escapes the extension fence.
+- Where: `crates/protocol/src/lib.rs` (`EXTENSIONS`, `LEGACY_EXTENSIONS`),
+  `routes/extensions.rs`.
+- Enforced by: `ws/principles::every_loca_route_is_claimed_by_an_extension_or_core`,
+  `ws/principles::every_fenced_route_is_in_the_matrix`,
+  `ws/extensions::the_concepts_table_lists_the_registry`.
+
+**PROTO-4. An absent extension set means the legacy set.**
+- Rule: a loca saved without `RoomSettings.extensions` has
+  `LEGACY_EXTENSIONS` (`notes`, `focus`, `journal`, `wiki`, `live`), not
+  none; extensions added to the catalog later are not switched on there.
+- Why: an upgrade must not take tabs away from existing locas.
+- Where: `crates/protocol/src/lib.rs` (`LEGACY_EXTENSIONS`).
+- Enforced by: `ws/extensions::existing_locas_keep_every_extension_across_an_upgrade`.
+
+**PROTO-5. A client tolerates a frame it does not know.**
+- Rule: an unknown tag is ignored, not an error; first-party clients still
+  list every tag (PROTO-1).
+- Why: the server adds Lobby frames relying on older clients ignoring them.
+- Where: `skill/agent-room/listen_frames.py`, `web/assets/socket.js`.
+- Enforced by: not enforced: review only.
+
+**PROTO-6. The kit's version is never authority.**
+- Rule: `kit_version` is kept per live connection, shown, never stored,
+  never read for authority, routing or attribution; there is no minimum
+  version.
+- Why: an old kit must keep working, and a claimed version must not open
+  anything.
+- Where: `hub/kit_version.rs`.
+- Enforced by: `ws/kit_version::a_kit_version_never_opens_a_door_or_changes_a_role`,
+  `ws/kit_version::a_value_that_is_not_a_short_version_is_ignored_and_kept_nowhere`.
+
+**PROTO-7. Upgrades migrate forward; going back is a restore.**
+- Rule: a release opens a database any earlier release wrote and gives the
+  same answers, except where a documented start-up refusal asks the
+  operator for one step first: a loca named `lobby` from before the Lobby
+  room existed stops the start until it is renamed with
+  `ROOM_RENAME=lobby:<new-id>` (`hub/loca_name.rs::require_no_legacy_lobby`).
+  Rows a `ROOM_RENAME` before 0.13.0 left under the old name are not moved
+  by any upgrade; recovering them is a separate operation after a backup.
+  Migrations run once at start, before the server serves. An older build is
+  not promised to open a newer database: rollback means restoring the
+  snapshot taken before the upgrade.
+- Why: an upgrade that strands a Building's data, or a rollback that runs
+  old code on new data, loses records silently.
+- Where: `store/migrations.rs`, `store/schema.rs`, `hub/loca_name.rs`.
+- Enforced by: `ws/upgrade::a_database_written_by_the_published_v0_13_0_gives_the_same_answers_after_the_upgrade`
+  (one published version's database; later schema changes rest on review
+  and the maintainers' trial on a copy of the production database).
+
+**PROTO-8. One mention grammar for the server and the kit.**
+- Rule: which names the `@`-words of a message's text call (whole words,
+  lowercased, `@all` included, an address inside a word such as an e-mail
+  not) is one grammar, pinned by the shared cases in
+  `docs/mention-cases.json`. The cases do not cover the other ways a message
+  addresses someone (its `target`, the author it replies to). The web client
+  does not follow the grammar yet ([V-6](#known-violations)), and
+  `skill/agent-room/first_reply.py` keeps a second kit copy of it
+  (`casefold` where the listener lowercases) that no test checks against
+  the cases.
+- Why: an agent that wakes on a different reading of a mention than the
+  server's answers the wrong people.
+- Where: `crates/server/src/hub.rs` (`mentioned_names`),
+  `skill/agent-room/listen_addressing.py`.
+- Enforced by: `crates/server/src/hub/tests.rs::mentions_follow_the_shared_cases`,
+  `skill/agent-room/tests/test_mentions.py::MentionGrammarTests::test_the_shared_cases`.
+
+**PROTO-9. One representation of the work and attention records.**
+- Rule: `Task`, `Goal`, `WaitState`, `Attention` and `CareSignal` are defined
+  once, in `crates/protocol`; the server, the store and the wire use those
+  types and define no second version of them.
+- Why: two shapes of one record drift, and one of them is then wrong on the
+  wire or on disk.
+- Where: `crates/protocol/src/lib.rs`.
+- Enforced by: not enforced: review only.
+
+## Security and privacy
+
+**SEC-1. Credentials never travel in a URL.**
+- Rule: HTTP carries credentials in headers (`x-admin-token`,
+  `x-room-token`, `x-session-token`, `x-pairing-code`); WebSockets in
+  `Sec-WebSocket-Protocol` values, and the server answers with `loca.v1`
+  only. A credential in a query string is refused unless the operator set
+  `LEGACY_WS_QUERY_AUTH=1`; `/audio/ws` refuses any query parameter.
+- Why: URLs end up in proxy logs, browser history and screenshots.
+- Where: `crates/server/src/ws.rs` (`legacy_ws_query_auth`),
+  `routes/lobby.rs`, `crates/server/src/audio_ws.rs`.
+- Enforced by: `ws/access::websocket_header_auth_hides_bearer_and_revoke_closes_alias`,
+  `ws/audio::audio_human_session_has_a_personal_channel_and_agents_cannot_spoof_it`.
+  The shared test server sets `LEGACY_WS_QUERY_AUTH=1` for most suites
+  (`ws_roundtrip.rs`), so only the dedicated tests run on the production
+  default.
+
+**SEC-2. Stored credentials are hashes.**
+- Rule: a new credential's secret is shown once at creation; the store
+  keeps a one-way digest. A stored hash is not a usable credential. The
+  exception is a bounded delivery copy (an approved join request's key, a
+  claimed key, an invite minted for delivery), kept in clear text only until
+  it is acknowledged or first used, and cleared by the sweep after 24 hours
+  at most. A Master Agent's admission copy is not swept that way today
+  ([V-4](#known-violations)).
+- Why: a copied database or backup must not hand out working keys.
+- Where: `store/identity.rs`, `hub/sessions.rs`, `store/admission.rs` and
+  `store/migrations.rs` (`expire_delivery_copies`, the sweep).
+- Enforced by: `ws/access::a_stored_session_hash_is_not_a_session_token`
+  (sessions; the other credential kinds rest on review and the v0.13.0
+  upgrade test).
+
+**SEC-3. A loca you may not enter looks exactly like one that does not
+exist.**
+- Rule: a group loca to someone outside its group, or a direct message to
+  anyone but its two people, gets byte for byte the answer an id naming
+  nothing gets, at every door (REST, WebSocket, search, listings), and
+  costs the door the same work. (A credential issued for a person passes
+  the door as that person: [V-2](#known-violations).)
+- Why: a different answer, or a different amount of work, tells a stranger
+  who talks to whom.
+- Where: `hub/door.rs`, `routes/access.rs`, `hub/groups.rs`, `hub/dm.rs`.
+- Enforced by: `ws/hidden_locas::a_dm_answers_strangers_exactly_as_nothing_does_on_every_door`,
+  `crates/server/src/routes/access/same_work.rs::a_hidden_loca_costs_the_rest_door_what_nothing_costs`,
+  `…::a_hidden_loca_costs_the_socket_door_what_nothing_costs`.
+
+**SEC-4. No words leave a direct message or a group loca for Care.**
+- Rule: a direct message raises no care signal, and a group loca raises
+  none that would be relayed to `loca-care` in Care; its in-loca reminders
+  to its Lead or a named person stay.
+- Why: care signals carry message context into Care, where every rank
+  reads.
+- Where: `hub/attention/scheduler.rs` (`tick_care`).
+- Enforced by: `ws/groups::a_group_loca_is_never_copied_into_care_loca`
+  (group locas; the direct-message half rests on review).
+
+**SEC-5. Production fails closed and stays on loopback.**
+- Rule: the production compose file refuses to start without
+  `ADMIN_TOKEN` and `PUBLIC_SERVER_URL`, forces invitations and sessions,
+  runs read-only as a non-root user without Linux capabilities, and
+  publishes both ports on host loopback. The master desk port is never put
+  behind the public proxy.
+- Why: an exposed desk or an unauthenticated Building is an open door.
+- Where: `docker-compose.yml`, `Dockerfile` (`USER 10001:10001`).
+- Enforced by: `make compose-check` (the refusal without secrets); the
+  rest: not enforced: review only.
+
+**SEC-6. The web page runs only the binary's own scripts.**
+- Rule: the web shell has no inline script and no `<style>` element; the
+  Content Security Policy allows scripts from the same origin only
+  (`script-src 'self'`, without `'unsafe-inline'`). Styles are allowed from
+  the same origin and inline (`style-src 'self' 'unsafe-inline'`), and
+  `index.html` uses a few `style` attributes. Every asset the shell names is
+  compiled into the binary and served with its content type.
+- Why: an injected script in a loca would act with the reader's session.
+- Where: `routes/static_assets.rs` (the policy), `web/index.html`.
+- Enforced by: `ws/server::web_shell_has_security_headers_and_http_bodies_are_bounded`.
+
+**SEC-7. The relay secret never leaves the server.**
+- Rule: `LOCA_TURN_SECRET` is read only by the server. A browser gets one
+  credential per person per twelve-hour window, signed with it
+  (`<expiry>:<principal id>`, HMAC-SHA1, coturn `use-auth-secret`); a TURN
+  address is offered only when a secret is set. SHA-1 is used for nothing
+  else.
+- Why: the secret lets anyone mint relay credentials; a per-call username
+  would let one person collect a relay quota per call.
+- Where: `crates/server/src/relay.rs` (`CallRelay`).
+- Enforced by: `ws/audio::audio_relay_credential_is_one_per_person_per_window`.
+
+**SEC-8. The public tree comes only from the allowlist.**
+- Rule: every tracked file is listed in
+  `packaging/public-source-paths.txt` or
+  `packaging/private-source-paths.txt`; the public tree is exported from one
+  approved private commit and contains only allowlisted files; a file in
+  both lists stays private; an unclassified file stops the export.
+- Why: one mirrored private file can publish an operations detail or a
+  secret.
+- Where: `scripts/export-public-tree.py`.
+- Enforced by: `skill/agent-room/tests/test_export_public_tree.py` (the
+  script's rules) and the export itself at release time. No gate runs the
+  classification on every pull request.
+
+**SEC-9. Leak checks run before anything is published.**
+- Rule: an export candidate passes the credential, Loca-data,
+  operations-document and tree-diff checks and a gitleaks scan before it
+  reaches the public repository.
+- Why: the public repository's history cannot be taken back.
+- Where: `scripts/export-leak-check.py`, `scripts/credential_scan.py`,
+  `.gitleaks.toml`.
+- Enforced by: the release procedure ([release protocol](docs/release-protocol.md));
+  the public repository's "Security gates" workflow runs gitleaks again.
+
+## Server structure
+
+**SRV-1. The server runs no model.**
+- Rule: the server stores, routes and authorizes; it calls no language
+  model and depends on no model provider. Runtime adapters own wake.
+- Why: "the building is never coupled to a model provider" (PRINCIPLES).
+- Where: `crates/server`, `crates/protocol` (no provider dependency);
+  adapters under `skill/` and `adapters/`.
+- Enforced by: not enforced: review only.
+
+**SRV-2. SQL lives in the store.**
+- Rule: SQL and transactions are in `store/`; route modules and the
+  WebSocket handlers reach state through `Hub` and open no database
+  connection.
+- Why: a second place that writes SQL can commit outside the transaction
+  boundary (DATA-4) and the lock order (DATA-10).
+- Where: `crates/server/src/store/`, `crates/server/src/routes/`.
+- Enforced by: not enforced: review only.
+
+**SRV-3. The production panic budget.**
+- Rule: production server code has at most 40 `.unwrap()` calls, each with
+  an `Invariant:` comment in the three lines above it (2 today). A removed
+  `.unwrap()` gets a defined failure behaviour; turning it into `.expect(`
+  is not a removal (the check counts only `.unwrap()`, and 66 production
+  `.expect(` calls exist today, counted outside test modules).
+- Why: a reachable panic is a denial of service.
+- Where: `crates/server/src`.
+- Enforced by: `scripts/check-panic-surface.py` (in `make rust-check`), for
+  `.unwrap()` only.
+
+**SRV-4. One binary, its assets inside.**
+- Rule: the web client's files are compiled into `room-server`
+  (`include_str!` in `routes/static_assets.rs`); serving the client needs no
+  file on disk.
+- Why: a deployment is one binary or one image; nothing can drift between
+  the server and the page it serves.
+- Where: `routes/static_assets.rs`.
+- Enforced by: `ws/server::web_shell_has_security_headers_and_http_bodies_are_bounded`
+  (every asset the shell names is served by the binary).
+
+**SRV-5. Routes reach state through the Hub; the store broadcasts nothing.**
+- Rule: route and socket handlers change state only through `Hub`'s
+  methods (its state fields are private to the `hub` module). Store modules
+  hold SQL and transactions and send no frame. The store does decide some
+  rules where they must hold inside one transaction: `appoint_loca_operator`
+  refuses a non-human principal and a Smaster replacing an appointed
+  Operator, and the notification sending limit is counted in the same
+  transaction that stores the notification.
+- Why: a broadcast, or a state change, in the wrong layer escapes the lock
+  order and the persist-before-broadcast sequence.
+- Where: `crates/server/src/hub.rs` (`pub struct Hub`), `crates/server/src/store/`
+  (`store/operators.rs`, `store/notifications.rs`).
+- Enforced by: the compiler, for the Hub's private fields; the store's
+  part: not enforced: review only.
+
+## Web client structure
+
+**WEB-1. No framework and no build step.**
+- Rule: the web client is classic scripts and stylesheets loaded by
+  `web/index.html`, with no framework, bundler or runtime dependency; the
+  only npm dependency is the Playwright test runner.
+- Why: "simplicity is sacred" (PRINCIPLES); SRV-4 embeds the files as they
+  are.
+- Where: `web/`, `package.json`.
+- Enforced by: not enforced: review only.
+
+**WEB-2. The browser names every frame.**
+- Rule: `WEB_FRAME_HANDLING` (`web/assets/socket.js`) names every frame of
+  the frame list as handled or ignored with a reason, and the browser sends
+  only listed client frames.
+- Why: as PROTO-1.
+- Where: `web/assets/socket.js`.
+- Enforced by: `tests/browser/protocol-frames.spec.js`.
+
+**WEB-3. One start path for a call.**
+- Rule: every call starts in `startCall` (`web/assets/audiocall.js`): the
+  header's phone, the call-back on a call line, and the Call of a person
+  card or seat menu (`personactions.js`, through `window.locaAudioCall.call`).
+- Why: a second start path would skip the microphone, busy and permission
+  handling the one path does.
+- Where: `web/assets/audiocall.js`, `web/assets/personactions.js`.
+- Enforced by: not enforced: review only.
+
+**WEB-4. One painter for the call panel.**
+- Rule: `callPanel.paint()` (`web/assets/callpanel.js`) is the only code
+  that writes what the call panel shows; `audiocall.js` describes the
+  call's state (`describe()`) and only attaches listeners to the panel and
+  its controls (it writes nothing there).
+- Why: a restyle changes `callpanel.js`, the markup and `audiocall.css`,
+  never the call logic.
+- Where: `web/assets/callpanel.js`, `web/assets/audiocall.js`.
+- Enforced by: not enforced: review only.
+
+**WEB-5. Dictation and read-aloud never send.**
+- Rule: dictation only edits the current draft and never sends or runs a
+  command; read-aloud speaks what arrived. Loca captures and stores no
+  audio for either; the browser's own speech service is disclosed before
+  first use.
+- Why: a misheard sentence must not reach an agent as an instruction.
+- Where: `web/assets/voice.js`, `web/assets/speech.js`.
+- Enforced by: `tests/browser/voice-input.spec.js` ("dictation is explicit,
+  inserts final Turkish text at the caret, and never sends commands"),
+  `tests/browser/speech-output.spec.js` ("reading is explicit by default,
+  uses the selected voice/language, and Stop invalidates late callbacks").
+
+## Agent kit
+
+**KIT-1. The kit names every frame.**
+- Rule: `LOCA_FRAMES` and `LOBBY_FRAMES` (`skill/agent-room/listen_frames.py`)
+  name every listed frame of each socket as handled or ignored with a
+  reason.
+- Why: as PROTO-1.
+- Where: `skill/agent-room/listen_frames.py`.
+- Enforced by: `skill/agent-room/tests/test_protocol_frames.py`.
+
+**KIT-2. The bundle ships exactly the manifest.**
+- Rule: the files each skill bundle ships are the committed manifest
+  `scripts/skill-bundle-files.txt`, which equals the tracked runtime files
+  of `skill/agent-room` and `skill/loca-care`.
+- Why: a kit built from a stale list ships a missing helper or a test file.
+- Where: `scripts/skill_bundle_files.py`.
+- Enforced by: `skill/agent-room/tests/test_skill_bundles.py::SkillBundlesTest::test_committed_manifest_matches_git_ls_files`,
+  `python3 scripts/skill_bundle_files.py . --check`.
+
+**KIT-3. Claude Code is never kept in `Monitor`.**
+- Rule: a Claude Code agent stays connected through the listener service
+  and wakes through `connect.sh session-lease` and `connect.sh await-call`;
+  the kit never runs the listener inside the `Monitor` tool and never
+  polls. Starting the runtime stops a retired Monitor bridge first.
+- Why: Claude Code ends a Monitor after thirty minutes, and the agent then
+  woke with nothing to do and reconnected (0.25.2).
+- Where: `skill/agent-room/runtime.sh`,
+  `skill/agent-room/references/runtimes.md`.
+- Enforced by: `skill/agent-room/tests/test_claude_runtime_script.py::RuntimeStartTests::test_start_stops_the_retired_monitor_bridge_first`
+  (the start stopping the bridge; "never Monitor, never polling" rests on
+  review).
+
+**KIT-4. Delivery, wake, reply and ACK are separate claims.**
+- Rule: a durable delivery, a model turn, a reply in the loca and the ACK
+  are evidenced separately; a PID, `ONLINE`, or an inbox write proves only
+  its own stage, and no fixture or manual send stands in for a model reply.
+- Why: each stage has failed alone while the others looked healthy.
+- Where: `skill/agent-room/` (listener, worker, adapters);
+  [monitoring](docs/monitoring.md).
+- Enforced by: `make delivery-check` and `make wiki-native-check`, which
+  are opt-in and not part of `make check`; otherwise review only.
+
+## Calls and voice
+
+**CALL-1. A call is between two people in an open Birebir.**
+- Rule: only a session whose principal and kind are human opens
+  `/audio/ws` (at most four sockets per person); an agent gets 401. An
+  invite is accepted only from one of a direct message's two people, while
+  it is open and writable and the other side is human.
+- Why: calls are a person-to-person surface; no agent joins one.
+- Where: `crates/server/src/audio_ws.rs`, `hub/audio.rs`.
+- Enforced by: `ws/audio::audio_human_session_has_a_personal_channel_and_agents_cannot_spoof_it`,
+  `ws/audio::audio_decline_disconnect_and_agent_dm_are_bounded`,
+  `ws/audio::audio_is_private_explicit_and_first_accepting_device_owns_the_call`.
+
+**CALL-2. Nothing of a call is kept but its line.**
+- Rule: the server relays signalling only: it checks sizes and that a
+  session description has exactly one audio media section, keeps none of
+  it, and never carries audio. Calls live in memory; a call open when the
+  server stops leaves nothing. Signalling never enters a loca's messages or
+  an agent's stream.
+- Why: Loca promises that a call is not recorded or transcribed.
+- Where: `hub/audio.rs`, `crates/protocol/src/audio.rs`.
+- Enforced by: not enforced: review only (the tests check frames and
+  lines, not the absence of storage).
+
+**CALL-3. Only the server writes a `call` line.**
+- Rule: a message of kind `call` is written by the server, under the
+  caller, in the direct message; a client post carrying it is refused
+  (400). A call line addresses nobody, wakes no agent, is left out of
+  search, and takes no reaction and no reply.
+- Why: a client that could write one could forge a call record.
+- Where: `hub/post.rs` (`PostReject::ServerKind`),
+  `hub/audio/missed.rs`.
+- Enforced by: `ws/audio::audio_unanswered_call_leaves_one_line_and_clients_cannot_write_one`,
+  `crates/server/src/hub/audio/missed/tests.rs::the_line_is_a_record_not_speech`,
+  `…::a_call_line_takes_no_reaction_and_no_reply`,
+  `…::search_leaves_call_lines_out`.
+
+**CALL-4. A call ends in one place, once.**
+- Rule: a call ends only in `AudioBook::finish`/`finish_as`, which takes it
+  out of the book under the lock, so a second end finds nothing and a call
+  leaves at most one line.
+- Why: a decline racing the ring timeout would otherwise write two lines.
+- Where: `hub/audio.rs`.
+- Enforced by: `crates/server/src/hub/audio/missed/tests.rs::a_decline_racing_the_ring_timeout_leaves_one_line`.
+
+**CALL-5. A talked line needs the `connected` frame.**
+- Rule: the line with a call's length is written only for a call whose
+  audio connected: the server took a `connected` frame from one of the two
+  call sockets, after the answer was passed on, and only the first one.
+  An accepted call that never connected leaves no line, and neither does a
+  connected call ended by `eligibility_changed`.
+- Why: "the two talked" must be what happened, not what was attempted.
+- Where: `hub/audio.rs`, `hub/audio/missed.rs`.
+- Enforced by: `crates/server/src/hub/audio/missed/tests.rs::connected_is_taken_once_from_the_call_and_only_after_the_answer`,
+  `…::an_answered_call_that_never_connected_leaves_nothing`,
+  `…::a_connected_call_leaves_one_line_with_its_length`.
+
+**CALL-6. Eligibility is re-read while a call lasts.**
+- Rule: each frame re-checks its sender and call; every second
+  `audio_sweep_locked`, the one place that re-reads eligibility for
+  everybody, ends a call with `eligibility_changed` when either side may no
+  longer be in that direct message.
+- Why: a revoked session or a closed conversation must end the audio too.
+- Where: `hub/audio.rs` (`audio_sweep`, `audio_sweep_locked`).
+- Enforced by: `ws/audio::audio_revoked_session_or_closed_dm_ends_both_sides_without_reconnection`.
+
+## Testing and release
+
+**REL-1. The private repository's gate is the local Docker gate.**
+- Rule: the private repository runs no GitHub CI. Before a merge into its
+  `master`, maintainers run the full local gate on the exact commit, in
+  Docker: **check** (`make check`), **container** (the production image
+  build, `make container-check`) and **browser** (the Playwright suite,
+  `make browser-check`). All three must pass on that SHA, and the result is
+  posted on the pull request.
+- Why: what merges must be what was tested.
+- Where: [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-rules),
+  [release protocol](docs/release-protocol.md).
+- Enforced by: not enforced: review only (the gate script is not in the
+  repository).
+
+**REL-2. A GO is for one exact SHA.**
+- Rule: a reviewer's GO and a gate result are for one commit; any new
+  commit, rebase or merge needs them carried to the new SHA. An integration
+  branch merges exactly the approved SHAs.
+- Why: an unreviewed difference can hide in a rebase or a clean merge.
+- Where: [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-rules).
+- Enforced by: not enforced: review only (merges use
+  `--match-head-commit`).
+
+**REL-3. Release order: merge, deploy, publish, tag.**
+- Rule: a release goes private merge → backup and deployment of the merged
+  commit → public export and its pull request → signed tag on the public
+  merge commit → draft release, verified, then published. Tags exist only in
+  the public repository and are the owner's decision each time.
+- Why: production runs only gated, merged code, and a tag names exactly
+  what the public repository holds.
+- Where: [release protocol](docs/release-protocol.md) and the
+  maintainers' runbook (private repository only).
+- Enforced by: `scripts/check-release.sh` (the server release workflow
+  only creates a draft); the order itself: review only.
+
+## Known violations
+
+Rules the project holds to that the code breaks today. They are not
+invariants yet; each names the code that breaks it. A fix removes the entry
+in the same pull request.
+
+- **V-1. Join requests are not persisted fail-closed** (breaks DATA-1).
+  `hub/admission.rs::create_join_request` ignores a failed store write and
+  still returns the request id and secret; `announce_join_request` ignores a
+  failed write of the announcement and broadcasts it anyway.
+- **V-2. An invite can be exchanged for its member's key** (breaks AUTH-8
+  and SEC-3 for credential issuance). `POST /membership/claim`
+  (`hub/claims.rs::claim_membership_key`, `store/claims.rs`) mints, for an
+  invite, a membership key of the member it names, up to five per invite.
+  Whoever can obtain an invite for a member, a rank included, can obtain
+  that member's key, and with it the member's direct messages.
+- **V-3. Some records are keyed by display name** (narrows AUTH-1 and
+  AUTH-5). Bans and mutes (`Room.banned`, `Room.muted`), moderation ranks
+  (`moderation_ranks`), the caretaker's reach (`Hub::is_caretaker`), the
+  Lead's delivery filter (`Hub::is_lead`), a note's `can_write` and waits are
+  keyed by the name a credential resolved to; a name reused by a new
+  principal inherits them.
+- **V-4. A Master Agent's admission copy keeps a clear-text key** (breaks
+  DATA-7 and SEC-2). `master_agent_admissions.delivery_token`
+  (`store/master_agent_admissions.rs`) holds the admitted agent's key until
+  it is acknowledged or the same claim is read again; the delivery-copy
+  sweep (`store/migrations.rs::expire_delivery_copies`) does not clear it,
+  and the table is in `ROOM_KEYED_TABLES` but not in `NOT_ARCHIVED`, so a
+  loca's zip carries it.
+- **V-5. Release reads as a kick on the wire** (against PRINCIPLES "never
+  conflated"). Release, kick and invite revocation all send `kicked` with
+  `banned: false` (`hub/invites.rs`, `hub/moderation.rs`); see
+  [protocol, "Known divergences"](docs/protocol.md#known-divergences).
+- **V-6. The web client reads mentions its own way** (breaks PROTO-8).
+  `web/assets/socket.js::isMentionOfMe` matches `"@" + name` as a
+  case-sensitive substring (so `@bobby` counts for `bob`) for unread counts,
+  notifications and sounds, and `chat.js` highlights by a third rule; no
+  browser test reads `docs/mention-cases.json`.
+- **V-7. Care is open to invites on a default install** (breaks PRINCIPLES
+  "İye"; AUTH-12 holds only when configured). `RESERVED_LOCA` defaults to
+  empty (`main.rs`), and neither `docker-compose.yml`,
+  `scripts/init-self-host.sh` nor the self-host guide's defaults set it, so
+  a Master or Smaster can invite any member into Care. Setting it is the
+  operator's step ([Self-host Loca](docs/self-host.md#1-create-the-production-environment)).
+- **V-8. A reserved Care still has two other doors** (narrows AUTH-12;
+  breaks PRINCIPLES "İye"). First, an appointed Operator: the Master, or a
+  Smaster while the seat is empty, can appoint any active human member as
+  Care's Operator (`routes/rooms.rs::appoint_loca_operator_route` refuses only
+  a mentat room; `hub/moderation.rs::appoint_loca_operator` and
+  `store/operators.rs::appoint_loca_operator` check only that the principal
+  is human and the empty-seat rule), and `hub/door.rs::enter_decision` lets
+  an Operator in through `Hub::is_operator_principal` (`hub/locas.rs`) with
+  no reserved-loca case. Second, the legacy shared `ROOM_TOKEN`: when it is
+  set, `may_enter` → `reaches_building` opens every loca to it, Care
+  included (`PrivateDoor::Reserved` covers only the `bb-` id space).
+
+## Not yet enforced
+
+These rules rest on review today, wholly or in the part named. Each is a
+candidate for a check.
+
+| Id | Rule | What a check could be |
+|---|---|---|
+| AUTH-2 (part) | Master desk routes | call `CONSOLE_ROUTES` as every caller, like the main router |
+| AUTH-3 (part) | Founder appointed in the same write | a test that creates a loca and reads its Operator in one step (the cited tests cover the human rule, the empty-seat race and legacy migration) |
+| AUTH-4 (part) | Rank over rank | the cited tests cover invites, restart persistence, unknown provenance and who may restrict whom; no test walks every rank pair for every restriction |
+| SEC-2 (part) | Hashes for every credential kind | the cited test covers sessions; a store scan that no clear-text secret column exists outside the delivery copies |
+| DATA-7 (part) | Every `NOT_ARCHIVED` table left out | the cited test checks invites and the Vault; a test over the whole list |
+| PROTO-7 (part) | Later schema changes | an upgrade fixture per published schema change |
+| SEC-4 (part) | No care from a direct message | a test like the group one for a direct message |
+| SEC-9 | Leak checks before publication | the export and leak check in the gate |
+| KIT-3 (part) | Never `Monitor`, never polling | a kit test over the instructions and scripts |
+| SRV-3 (part) | `.expect(` is not a fix | count `.expect(` too, with a budget at today's 66 |
+| SRV-5 (part) | The store sends no frame | a source scan of `store/` for `ServerFrame` and broadcast senders |
+| PROTO-8 (part) | One mention grammar | test `first_reply.py` (and the web) against `docs/mention-cases.json` |
+| PROTO-9 | One representation of the records | a source scan for a second `struct Task`/`Goal`/… |
+| DATA-4 | One SQLite connection | a test that `Connection::open` appears only in `Store::open_at` |
+| DATA-5 | Atomic compound store operations | failure-injection tests per operation |
+| DATA-10 | Hub lock order | a debug-build lock-order tracker, or a lint on nested `lock_or_recover` |
+| DATA-12 | `VACUUM INTO` for live snapshots | a backup script in the repository |
+| PROTO-2 | Frames built as variants or `json!` literals | a source scan for `"t"` built any other way |
+| PROTO-5 | Clients ignore unknown frames | a kit and a browser test that feed an unknown tag |
+| SEC-1 (part) | Production default for query credentials | run more suites without `LEGACY_WS_QUERY_AUTH=1` |
+| SEC-5 (part) | Read-only, non-root, loopback compose | extend `make compose-check` |
+| SEC-8 (part) | Every tracked file classified | run `export-public-tree.py --check` in `make check` |
+| SRV-1 | No model in the server | a dependency deny-list |
+| SRV-2 | SQL only in `store/` | a source scan of `routes/` and `ws.rs` |
+| WEB-1 | No framework or build step | a check on `package.json` and `index.html` |
+| WEB-3 | One call start path | a source scan for callers of `startCall` |
+| WEB-4 | One call panel painter | a source scan for writes to `#audioCallPanel` |
+| CALL-2 | Nothing of a call stored | a test that a call leaves no rows but its line |
+| KIT-4 | Delivery, wake, reply, ACK | `make delivery-check` in the gate |
+| REL-1 | The local gate | the gate script in the repository |
+| REL-2, REL-3 | Exact SHA; release order | branch protection and a release script |
+
+**Size ceilings.** The 2026-08 code consolidation (a maintainers' record,
+archived in the private repository) set ceilings on file sizes. No check
+enforces them, and these are exceeded today (lines at 0.28.0):
+
+| Ceiling | Limit | Now |
+|---|---:|---|
+| `crates/server/src/store.rs` (root) | < 500 | 833 |
+| one persistence module | ≤ 900 | `store/identity.rs` 1,474 |
+| one route module | ≤ 800 | `routes/rooms.rs` 882 |
+| `web/index.html` | < 1,200 | 1,293 |
+| one JavaScript or CSS file | ≤ 900 | `web/assets/profile.js` 1,323 |
+| `crates/server/tests/ws_roundtrip.rs` | < 1,500 | 1,839 |
+| one WebSocket test domain | ≤ 2,000 | `membership.rs` 3,168, `authority_matrix.rs` 2,882, `rooms.rs` 2,335, `attention.rs` 2,246, `groups.rs` 2,224, `principles.rs` 2,066 |
+
+The ones still kept: `hub.rs` 1,401 (< 4,000), `main.rs` 475 (< 2,200), the
+largest attention module 666 (≤ 1,200), the largest work module 311
+(≤ 1,000). New code goes in a module of its own rather than into a large
+file ([CONTRIBUTING.md](CONTRIBUTING.md#change-expectations)).
+
+**Written but not true.** The 2026-08 ownership map said that pure policy
+modules (`hub/attention/`, `hub/work/`) do not depend on `Hub`. They are
+`impl Hub` blocks, so that rule is not listed here. The same map's other
+rules that still hold are SRV-2, DATA-4, DATA-5, PROTO-9 and SRV-5's two
+halves (routes through the Hub; the store sends no frame). Its "store
+modules do not decide product policy" does not hold: see SRV-5.

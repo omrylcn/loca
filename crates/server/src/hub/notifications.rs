@@ -477,27 +477,23 @@ impl Hub {
             }
         };
         let id = created.id;
-        // Agents hear it on their Lobby line. The frame carries no credential
-        // and no group name: one frame goes to every recipient's socket.
         let scope = if stored_audience.get("groups").is_some() {
             "group"
         } else {
             "building"
         };
-        let frame = serde_json::json!({
-            "t": "notification",
-            "id": id,
-            "title": title,
-            "body": body,
-            "from": sender_name,
-            "scope": scope,
-            "created_at": created_at,
-        })
-        .to_string();
-        let _ = self.lobby_tx.send(LobbyEvent::Notification {
-            recipients: Arc::new(recipients.iter().cloned().collect::<HashSet<_>>()),
-            frame: Arc::new(frame),
-        });
+        self.announce_notification(
+            &recipients,
+            &serde_json::json!({
+                "t": "notification",
+                "id": id,
+                "title": title,
+                "body": body,
+                "from": sender_name,
+                "scope": scope,
+                "created_at": created_at,
+            }),
+        );
         // Nothing after the commit can fail: the counts were taken in the
         // transaction that stored it.
         Ok(SentNotificationView {
@@ -534,6 +530,17 @@ impl Hub {
         keys
     }
 
+    /// Agents hear a stored notification on their Lobby line; browsers pick
+    /// it up with the health poll. The frame (`t: notification`) carries no
+    /// credential and no group name: one frame goes to every recipient's
+    /// socket.
+    pub(super) fn announce_notification(&self, recipients: &[String], frame: &serde_json::Value) {
+        let _ = self.lobby_tx.send(LobbyEvent::Notification {
+            recipients: Arc::new(recipients.iter().cloned().collect::<HashSet<_>>()),
+            frame: Arc::new(frame.to_string()),
+        });
+    }
+
     fn reader_of(viewer: &RequestAuthority) -> Result<String, NotificationError> {
         viewer
             .principal_id
@@ -552,6 +559,11 @@ impl Hub {
             if audience.get(whole).is_some() {
                 return serde_json::json!({ whole: true });
             }
+        }
+        // A notice to one person (a new key from the Master): its reader is
+        // that person.
+        if audience.get("person").is_some() {
+            return serde_json::json!({ "person": true });
         }
         let names: Vec<serde_json::Value> = audience
             .get("groups")

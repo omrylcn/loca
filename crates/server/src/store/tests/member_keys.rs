@@ -1011,7 +1011,9 @@ fn a_new_database_is_created_hashed_and_owes_no_clean_up() {
         .unwrap();
     assert_eq!(member.id, hashed_id("mbid_", &format!("member:{key}")));
     assert_eq!(member.secret_hash, secret_hash(&key));
-    assert_eq!(
+    // A principal minted now is not derived from its key; only the
+    // management id and the hash are (see `random_principals.rs`).
+    assert_ne!(
         member.principal_id,
         Some(hashed_id("pr_", &format!("member:{key}")))
     );

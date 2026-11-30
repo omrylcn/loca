@@ -86,16 +86,15 @@ pub(crate) async fn issue_key(
                         .into_response()
                 }
             };
-            if hub
-                .smasters()
-                .iter()
-                .any(|record| record.name.eq_ignore_ascii_case(name))
-                || hub
-                    .profiles()
-                    .iter()
-                    .any(|p| p.display_name.eq_ignore_ascii_case(name))
-            {
-                return (StatusCode::CONFLICT, "someone already wears that name").into_response();
+            // Who wears the name is told to a Master who is someone; an open
+            // sandbox's anonymous caller gets the plain refusal.
+            let identified = hub
+                .resolve_authority(admin_token_of(&headers), session_of(&headers))
+                .principal_id
+                .is_some();
+            let wearing = |name: &str| identified.then(|| hub.person_wearing(name)).flatten();
+            if let Some(same) = wearing(name) {
+                return name_worn(Some(same));
             }
             match hub.add_smaster(name) {
                 Ok(token) => (
@@ -109,9 +108,7 @@ pub(crate) async fn issue_key(
                     })),
                 )
                     .into_response(),
-                Err(hub::NameClaimError::Worn) => {
-                    (StatusCode::CONFLICT, "someone already wears that name").into_response()
-                }
+                Err(hub::NameClaimError::Worn) => name_worn(wearing(name)),
                 Err(hub::NameClaimError::Storage) => {
                     (StatusCode::SERVICE_UNAVAILABLE, "could not save — try again").into_response()
                 }
@@ -149,6 +146,27 @@ pub(crate) async fn issue_key(
     }
 }
 
+/// 409 for a name someone already wears. When a person wears it (not only a
+/// configured caretaker's name), the answer says who, so the Master can give
+/// that person a new key instead of making a second identity. Only the
+/// Master generates keys, so only the Master reads it.
+fn name_worn(same: Option<hub::SamePerson>) -> axum::response::Response {
+    match same {
+        Some(same) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": format!(
+                    "@{} is already someone in this Building: give them a new key, or choose another name",
+                    same.name
+                ),
+                "same_person": same,
+            })),
+        )
+            .into_response(),
+        None => (StatusCode::CONFLICT, "someone already wears that name").into_response(),
+    }
+}
+
 /// `DELETE /keys/:id` — Master only.
 pub(crate) async fn revoke_key_route(
     State(hub): State<Hub>,
@@ -158,8 +176,18 @@ pub(crate) async fn revoke_key_route(
     if !is_master_req(&hub, &headers) {
         return (StatusCode::FORBIDDEN, "only the Master revokes codes").into_response();
     }
+    // Ending one person's key needs a Master who is someone: an open sandbox
+    // (no root key) has none, and never ends a person's key on anyone's say.
+    if id.starts_with("cr_")
+        && hub
+            .resolve_authority(admin_token_of(&headers), session_of(&headers))
+            .principal_id
+            .is_none()
+    {
+        return (StatusCode::FORBIDDEN, hub::NewKeyError::NoMaster.message()).into_response();
+    }
     match hub.revoke_key(&id) {
-        Ok(()) => (StatusCode::OK, "revoked").into_response(),
+        Ok(message) => Json(serde_json::json!({ "message": message })).into_response(),
         Err(hub::KeyRevokeError::NotFound) => {
             (StatusCode::NOT_FOUND, "no live code with that id").into_response()
         }
@@ -212,5 +240,87 @@ pub(crate) async fn rename_smaster_route(
             "could not save — try again",
         )
             .into_response(),
+    }
+}
+
+/// `POST /people/:principal_id/keys {"revoke_others": true|false}` — the
+/// Master gives a person (a member, an agent, a Smaster, a Master Agent) a new
+/// key: the same principal, so their name, rank, floors, seats and
+/// conversations stay. With `revoke_others` every other key of that person,
+/// and every session taken with one, ends now. The key is answered once, here;
+/// the person is told with a notification, and the ledger lists the key.
+pub(crate) async fn give_new_key_route(
+    State(hub): State<Hub>,
+    Path(principal_id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
+    if !actor.is_master() {
+        return (
+            StatusCode::FORBIDDEN,
+            hub::NewKeyError::MasterOnly.message(),
+        )
+            .into_response();
+    }
+    let Some(end_others) = body.get("revoke_others").and_then(|v| v.as_bool()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "say whether their other keys end: {\"revoke_others\": true} or false",
+        )
+            .into_response();
+    };
+    match hub.give_new_key(&actor, &principal_id, end_others) {
+        Ok(given) => {
+            let name = given.person.display_name.clone();
+            let ended = if end_others {
+                format!(
+                    "{} and {} ended, and {} replaced",
+                    hub::counted(given.keys_ended, "key"),
+                    hub::counted(given.sessions_ended, "session"),
+                    hub::counted(given.invites_replaced, "seat invitation"),
+                )
+            } else {
+                "their other keys still work".to_string()
+            };
+            (
+                StatusCode::CREATED,
+                Json(serde_json::json!({
+                    "principal_id": given.person.id,
+                    "name": name,
+                    "kind": if given.person.kind == protocol::SenderType::Agent { "agent" } else { "human" },
+                    "role": given.person.role,
+                    "credential_id": given.credential.id,
+                    "label": given.credential.label,
+                    "secret": given.secret,
+                    "keys_ended": given.keys_ended,
+                    "sessions_ended": given.sessions_ended,
+                    "invites_replaced": given.invites_replaced,
+                    "told": true,
+                    "message": format!(
+                        "New key for {name}: {ended}. They were told in their notifications. Hand the key to them yourself; it is shown only now."
+                    ),
+                })),
+            )
+                .into_response()
+        }
+        Err(error) => {
+            let status = match error {
+                hub::NewKeyError::MasterOnly | hub::NewKeyError::NoMaster => StatusCode::FORBIDDEN,
+                hub::NewKeyError::NoSuchPerson => StatusCode::NOT_FOUND,
+                hub::NewKeyError::TheMaster | hub::NewKeyError::NotLive => StatusCode::CONFLICT,
+                hub::NewKeyError::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
+                hub::NewKeyError::NeedsDatabase | hub::NewKeyError::Storage => {
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
+            };
+            let mut response = (status, error.message()).into_response();
+            if let hub::NewKeyError::RateLimited { retry_after_secs } = error {
+                if let Ok(value) = retry_after_secs.to_string().parse() {
+                    response.headers_mut().insert("retry-after", value);
+                }
+            }
+            response
+        }
     }
 }

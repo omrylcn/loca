@@ -37,8 +37,9 @@ before details are published.
 
 ## Credential exposure
 
-Treat every `mb_`, `dv_`, `sm_`, `st_`, `pair_`, `ROOM_TOKEN`, and
-`ADMIN_TOKEN` value as a bearer secret. If one appears in a log, screenshot,
+Treat every `mb_`, `dv_`, `sm_`, `ma_`, `st_`, `pair_`, `ROOM_TOKEN`,
+`ADMIN_TOKEN`, and `LOCA_TURN_SECRET` value as a bearer secret (the full map
+is in [docs/security.md](docs/security.md#credential-map)). If one appears in a log, screenshot,
 room, issue, or commit:
 
 1. revoke or rotate it immediately;

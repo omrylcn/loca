@@ -15,7 +15,8 @@ use super::{hashed_id, Store};
 pub struct KeyRecord {
     /// Opaque id used to act on it (revoke); never the secret.
     pub id: String,
-    /// master | smaster | member | invite | admission
+    /// master | smaster | member | davet | admission | key (a new key the
+    /// Master gave a person)
     pub kind: &'static str,
     /// The first characters of the code, enough to recognise the one handed
     /// over, never enough to use it.
@@ -43,6 +44,23 @@ pub fn fingerprint(code: &str) -> String {
     } else {
         format!("{prefix}_{head}…")
     }
+}
+
+/// The label of a key the Master gave a person: who gave it and the key's
+/// fingerprint, so the person (Profile → Keys) and the Master (the ledger)
+/// can tell which key was handed over. `given_key_fingerprint` reads it back.
+pub fn given_key_label(secret: &str) -> String {
+    format!("{GIVEN_KEY_LABEL}{}", fingerprint(secret))
+}
+
+const GIVEN_KEY_LABEL: &str = "From the Master · ";
+
+/// The fingerprint `given_key_label` wrote into a label.
+fn given_key_fingerprint(label: &str) -> String {
+    label
+        .strip_prefix(GIVEN_KEY_LABEL)
+        .unwrap_or(label)
+        .to_string()
 }
 
 /// Last use of a member by any of its keys: its original one, the keys its
@@ -141,29 +159,6 @@ impl Store {
         Ok(())
     }
 
-    /// Live Smaster codes issued before `cutoff` that were never used, by
-    /// their `secret_hash`. "Used" is the last use of the code's own
-    /// credential, the one bound when it was minted.
-    pub fn unused_smasters_issued_before(&self, cutoff: u64) -> rusqlite::Result<Vec<String>> {
-        let Some(c) = self.conn() else {
-            return Ok(Vec::new());
-        };
-        let rows: Vec<(String, String)> = c
-            .prepare(
-                "SELECT secret_hash, credential_id FROM smasters
-                 WHERE revoked_at IS NULL AND issued_at < ?1",
-            )?
-            .query_map(params![cutoff as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        // Reuse the connection already held: the store mutex is not
-        // re-entrant, and taking it again here would deadlock the sweep.
-        Ok(rows
-            .into_iter()
-            .filter(|(_, credential)| credential_id_last_used_on(&c, credential).is_none())
-            .map(|(hash, _)| hash)
-            .collect())
-    }
-
     /// Has any credential of this principal ever been used?
     pub fn principal_ever_used(&self, principal_id: &str) -> bool {
         let Some(c) = self.conn() else { return true };
@@ -223,9 +218,13 @@ impl Store {
             });
         }
 
+        // A code is revoked when its registry row closed (the rank was
+        // removed) or when its own credential was revoked (the person ended
+        // that key and went on with another).
         let mut st = c.prepare(
-            "SELECT management_id, credential_id, fingerprint, name, issued_at, revoked_at
-             FROM smasters",
+            "SELECT s.management_id, s.credential_id, s.fingerprint, s.name, s.issued_at,
+                    COALESCE(s.revoked_at, c.revoked_at)
+             FROM smasters s LEFT JOIN credentials c ON c.id = s.credential_id",
         )?;
         let rows: Vec<SmasterRow> = st
             .query_map([], |r| {
@@ -345,6 +344,44 @@ impl Store {
                     "revoked"
                 } else {
                     "active"
+                },
+            });
+        }
+
+        // A new key the Master gave a person: for whom (the person's name
+        // now), its fingerprint, its use.
+        let mut st = c.prepare(
+            "SELECT c.id, c.label, p.display_name, c.created_at, c.last_used_at, c.revoked_at
+             FROM credentials c JOIN principals p ON p.id = c.principal_id
+             WHERE c.issued_by_principal IS NOT NULL",
+        )?;
+        for r in st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)? as u64,
+                opt(r.get(4)?),
+                opt(r.get(5)?),
+            ))
+        })? {
+            let (id, label, name, issued, last, revoked) = r?;
+            out.push(KeyRecord {
+                id,
+                kind: "key",
+                fingerprint: given_key_fingerprint(&label),
+                for_name: Some(name),
+                loca: None,
+                issued_by: Some("Master".into()),
+                issued_at: issued,
+                use_by: None,
+                used_at: last,
+                last_used_at: last,
+                revoked_at: revoked,
+                state: match (revoked, last) {
+                    (Some(_), _) => "revoked",
+                    (None, Some(_)) => "active",
+                    (None, None) => "unused",
                 },
             });
         }

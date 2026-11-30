@@ -184,6 +184,24 @@ function offerAdmitAndInvite(name) {
     `<button type="button" class="callrow" data-call-cancel="1"><span>cancel</span></button>`;
 }
 
+/// The name is someone's already: never a second identity. The same agent
+/// gets a new key (People, its row's New key); another needs another name.
+function offerSameAgent(same) {
+  const box = $("callList");
+  box.classList.remove("hidden");
+  const agent = same.kind === "agent";
+  box.innerHTML =
+    `<div class="callnone">@${esc(same.name)} is already ${agent ? "an agent" : "someone"} in this building. ` +
+    `${agent ? "The same agent? Give it a new key. Another agent? Choose another name." : "The same person? Give them a new key. Someone else? Choose another username."}</div>` +
+    `<button type="button" class="callrow" data-same-agent="1"><span>give @${esc(same.name)} a new key</span></button>` +
+    `<button type="button" class="callrow" data-call-cancel="1"><span>cancel</span></button>`;
+  box.querySelector("[data-same-agent]").onclick = () => {
+    box.classList.add("hidden");
+    switchTab("people");
+    openNewKey({ principal_id: same.principal_id, name: same.name, full_name: same.full_name, kind: same.kind, role: same.role }, "people");
+  };
+}
+
 async function admitAndInvite(name) {
   // Two steps of one person's decision: the second is not taken, into
   // whatever loca is open then, for whoever signed in after the first.
@@ -196,6 +214,9 @@ async function admitAndInvite(name) {
     });
     if (buildingStale(gen)) return;
     if (!a.ok) { const why = await a.text(); if (!buildingStale(gen)) addSys(`could not admit ${name}: ${why}`); return; }
+    const admitted = await a.json().catch(() => ({}));
+    if (buildingStale(gen)) return;
+    if (admitted.already && admitted.same_person) { offerSameAgent(admitted.same_person); return; }
     addSys(`${name} admitted to the building`);
     await callIn(name);
   } catch (e) { if (!buildingStale(gen)) addSys("admit failed to send"); }
@@ -544,7 +565,8 @@ function renderPeople() {
     // after a yes in words under the row (keys.js removeSmaster).
     const manage = state.profile?.building_role === "master" && r.role === "smaster";
     const remove = manage
-      ? `<button type="button" class="btn danger" data-remove-smaster="${esc(r.name)}" title="Remove this Smaster from the Building">Remove</button>`
+      ? `<button type="button" class="btn danger" data-remove-smaster="${esc(r.name)}" title="Remove this Smaster from the Building">Remove</button>` +
+        `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(r.name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(r.name)}" title="More">⋯</button></span>`
       : "";
     const ask = manage && state.removingSmaster?.name === r.name && state.removingSmaster.gen === state.buildingGen
       ? removeSmasterAskHtml(r) : "";
@@ -553,7 +575,8 @@ function renderPeople() {
     return `<div class="prow rankrow${r.unused ? " unusedcode" : ""}"><span class="pname">${kindMark("human")}${personNameHtml(r.name, cardOf(r))}</span>` +
       `<span class="prank">${rankBadge(r.role)}<span class="pgroups">${groups}</span></span>` +
       `<span class="pwhere">${where}<span class="pstatuses">${status}</span></span>` +
-      `<span class="pkit pkitnone"><span class="pnokit">—</span></span><span class="pacts">${remove}</span></div>` + ask;
+      `<span class="pkit pkitnone"><span class="pnokit">—</span></span><span class="pacts">${remove}</span></div>` + ask +
+      newKeyRowHtml(r.principal_id);
   });
   const isMaster = state.profile?.building_role === "master";
   const shown = [...names].filter(personInGroupFilter).filter(name => {
@@ -593,7 +616,8 @@ function renderPeople() {
       `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span></span>` +
       `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
       `<span class="pkit${kit ? "" : " pkitnone"}">${kit || `<span class="pnokit">—</span>`}</span>` +
-      `<span class="pacts">${name !== state.name ? `<button type="button" class="btn" data-dm="${esc(name)}" title="Write to ${esc(name)} privately">Message</button>` : ""}${unban}${manage}${more}</span></div>`;
+      `<span class="pacts">${name !== state.name ? `<button type="button" class="btn" data-dm="${esc(name)}" title="Write to ${esc(name)} privately">Message</button>` : ""}${unban}${manage}${more}</span></div>` +
+      newKeyRowHtml(p?.principal_id);
   });
   const empty = !names.size && !ranks.length
     ? "no members in the building yet"

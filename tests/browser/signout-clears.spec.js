@@ -84,7 +84,9 @@ test("signing out without a reload leaves no key, witnessed direct message or Bu
   expect(before.dmOverview).toBeGreaterThan(0);
   expect(before.groups).toBeGreaterThan(0);
   expect(before.profilesList).toBeGreaterThan(0);
-  expect(before.keyIssued).toContain(key);
+  // A key shown once leaves the screen with its tab: switching to Private
+  // messages already took it away, before any sign-out.
+  expect(before.keyIssued).not.toContain(key);
   expect(before.bbWitness).toContain(PRIVATE);
 
   // Sign out. The page is not reloaded.
@@ -415,3 +417,42 @@ test(`Building answers whose body is held across ${end} and the next sign-in bri
   await sa.context().close();
 });
 }
+
+// A key on screen when the person signs out leaves with them: the key desk's
+// own key and a new key given from a People row, with no tab switch first.
+test("signing out with a key on screen leaves no key in the page", async ({ browser, request }) => {
+  const master = await openAs(browser, await rankSession(request, "MASTER"), "Master");
+  await master.evaluate(() => switchTab("people"));
+  await master.locator("#btabKeys").click();
+  await master.locator("#keyKind").selectOption("smaster");
+  await master.locator("#keyName").fill(`so-shown-${Date.now().toString(36)}`);
+  await master.locator("#keyForm button[type=submit]").click();
+  const generated = (await master.locator("#keySecret").textContent()).trim();
+  expect(generated.length).toBeGreaterThan(8);
+  await master.evaluate(() => { window.__sameDocument = true; });
+  await signOut(master);
+  await expect(master.locator("body")).toHaveClass(/locked/);
+  expect(await master.evaluate(() => window.__sameDocument)).toBe(true);
+  expect(await master.evaluate(() => document.documentElement.outerHTML)).not.toContain(generated);
+  await master.close();
+});
+
+test("a new key shown under People leaves the page on sign-out and on leaving the Building view", async ({ browser, request }) => {
+  const name = `so-given-${Date.now().toString(36)}`;
+  const admitted = await (await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } })).json();
+  const principal = (await (await request.get("/whoami", { headers: { "x-room-token": admitted.token } })).json()).principal_id;
+  for (const leave of ["home", "signout"]) {
+    const master = await openAs(browser, await rankSession(request, "MASTER"), "Master");
+    await master.evaluate(() => switchTab("people"));
+    await expect(master.locator("#peopleList")).toContainText(name);
+    // The row's New key question, given through the page's own control.
+    await master.evaluate(p => openNewKey({ principal_id: p, name: "x", kind: "agent" }, "people"), principal);
+    await master.locator("#peopleList [data-newkey-end]").uncheck();
+    await master.locator("#peopleList [data-newkey-give]").click();
+    const secret = (await master.locator("#peopleKeyIssued .keysecret code").textContent()).trim();
+    if (leave === "home") await master.evaluate(() => switchTab("home"));
+    else await signOut(master);
+    expect(await master.evaluate(() => document.documentElement.outerHTML)).not.toContain(secret);
+    await master.close();
+  }
+});

@@ -47,10 +47,8 @@ fn older_database(path: &std::path::Path) {
             .add_member("old-member-key", "worker", "agent", 1, "master")
             .unwrap();
         store.add_smaster("sm_old-smaster", "deputy", 2).unwrap();
-        store.add_smaster("sm_gone-smaster", "former", 3).unwrap();
-        store
-            .revoke_smaster(&super::super::secret_hash("sm_gone-smaster"), 4)
-            .unwrap();
+        let gone = store.add_smaster("sm_gone-smaster", "former", 3).unwrap();
+        store.remove_smaster(&gone.principal_id, 4).unwrap();
     }
     // This version's own table (with every column added since), its role
     // list put back to what every earlier version wrote. A later column

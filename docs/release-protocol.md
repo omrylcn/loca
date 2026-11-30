@@ -6,12 +6,15 @@ Passing source tests or checksums alone does not prove installed functionality.
 ## Merge gate
 
 - Review the diff, compatibility, credential handling and regression tests.
-- Require successful quality, container, browser and secret-scan CI on the
-  current PR head. Missing, skipped or stale required results are not passes.
-  GitHub CI runs only in the public repository; in the private repository
-  these are the same gates run locally in Docker, posted on the pull request
-  with the tested SHA (see the pull request rules in
-  [CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-rules)).
+- Require a green gate on the current PR head. Missing, skipped or stale
+  required results are not passes. GitHub CI runs only in the public
+  repository (quality, container, browser and secret-scan jobs). The private
+  repository has no GitHub CI: its gate is the full local gate in Docker on
+  the exact commit, in three parts (check, container, browser), posted on the
+  pull request with the tested SHA (see the pull request rules in
+  [CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-rules)). The secret scan
+  runs on the public export candidate before the gate (below), and again in
+  the public repository's CI.
 - Run `make check`; it includes `make onboarding-check`. The onboarding gate
   builds the ZIP, installs it in empty Codex and Claude homes and uses a real,
   disposable loopback server to verify approval, idempotent onboarding, Lobby
@@ -44,10 +47,11 @@ These suites hold the boundaries. All of them run in the quality job through
 | What the browser shows and allows | `tests/browser/` |
 
 This paragraph is about GitHub CI, which runs in the public repository only;
-in the private repository the same gates run locally in Docker (see "Pull
-request rules" in `CONTRIBUTING.md`). The quality, container, browser and
+in the private repository the local gate takes its place (see "Pull request
+rules" in `CONTRIBUTING.md`). The quality, container, browser and
 secret-scan jobs start by themselves only
-for a pull request into `master` or `dev`. The dependency audit has its own
+for a pull request into `master` (the workflows also still name a `dev`
+branch, which is not part of any flow). The dependency audit has its own
 triggers: any pull request that changes a Cargo manifest or lockfile, pushes
 to `master`, and a weekly run. A pull request stacked on another branch
 therefore lacks the required quality, container, browser and secret-scan
@@ -71,6 +75,37 @@ publication of affected runtime functionality.
 
 ## Release and deployment gates
 
+Merge, deployment and tag are separate decisions; each is taken only when the
+owner asked for it. A release that is also deployed goes in this order, and
+each stage stops on the first red result:
+
+1. **Version commit and gate** on a branch from private `master`: the version
+   surfaces, the CHANGELOG entry, the path classification and kit manifest
+   checks, and the secret scan of the export candidate, then the full local
+   gate on that exact commit.
+2. **Private merge** of exactly the gated SHA (`--match-head-commit`); the
+   merged tree must equal the gated tree, or the merged commit is gated again.
+3. **Production**, for the merged commit: a verified database snapshot first
+   (`VACUUM INTO` on a read-only connection, `pragma integrity_check`, a
+   message count; never sqlite `.backup` on a live database), then the
+   deployment of that SHA and the check of live health, version and record
+   counts. A commit that changes the database schema is first started on a
+   copy of the production database with the container's environment and
+   limits.
+4. **Public sync**: the export of the merged commit, the leak checks, and a
+   pull request in the public repository whose CI, Security gates and
+   Dependency security audit must pass on the first attempt. A red check is
+   never re-run: the fix is a new private commit through stages 1 to 3.
+5. **Signed tag** on the public merge commit, then the **release** (below).
+
+Before each stage, fetch and check that private `master` has not moved since
+the gate and that production serves the version you expect: someone else may
+have merged or deployed in between. A documentation-only change goes through
+the gate, the private pull request and a public sync; it needs no deployment
+and no tag, and is noted under `[Unreleased]` in the CHANGELOG.
+
+The gates on the candidate:
+
 1. Verify required workflow success for the exact source SHA, version surfaces,
    public/private runtime-content parity and rollback readiness.
 2. Test the exact candidate artifact, not a newly rebuilt substitute: ZIP
@@ -89,8 +124,9 @@ publication of affected runtime functionality.
    that would publish directly. The desktop workflow creates a draft, gates
    the packages on it and then publishes it itself in its last job; a desktop
    tag is therefore a decision to publish if those gates pass.
-4. Deploy only the tested artifact/SHA, retain rollback and verify live health,
-   version and SHA. A release approval does not automatically authorize deploy.
+4. Deploy only the tested SHA, retain rollback (the previous image and the
+   snapshot) and verify live health, version and SHA. A release approval does
+   not automatically authorize deploy.
 5. Re-download published assets, verify checksums and repeat installation
    checks. Report source, artifact, installed code and live service separately.
 

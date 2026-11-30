@@ -32,6 +32,30 @@ They have private file permissions; encrypt off-site copies and restrict who
 can read them. Checksums detect corruption, not malicious modification by a
 person who can replace both data and manifest.
 
+## A database snapshot while the server runs
+
+When the server cannot be stopped (a deployment takes one right before the
+new image starts), snapshot the database alone with SQLite's `VACUUM INTO`,
+on a read-only connection, into a new file:
+
+```bash
+sqlite3 "file:/var/lib/loca/loca.db?mode=ro" "VACUUM INTO '/var/backups/loca-pre-upgrade.db'"
+chmod 600 /var/backups/loca-pre-upgrade.db
+sqlite3 /var/backups/loca-pre-upgrade.db "pragma integrity_check"   # ok
+```
+
+Under the shipped `docker-compose.yml` the database is `/data/agent-room.db`
+inside the named volume (`DB_PATH`); run the command against that file,
+found on the host with `docker volume inspect`, or inside a container that
+mounts the volume. The output file must not already exist.
+
+Never run the sqlite `.backup` command on a live database: it restarts each
+time another connection changes a page, and on a server that is being
+written it can run for many minutes. Never copy the database file with `cp`
+while the server runs. This snapshot holds the database only, not the
+attachment files; the complete, verified snapshot above is the backup to
+keep, and the one to restore from.
+
 ## Restore into a separate empty location
 
 ```bash

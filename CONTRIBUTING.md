@@ -6,7 +6,8 @@ translation [`PRINCIPLES.tr.md`](PRINCIPLES.tr.md).
 
 ## Before opening a change
 
-1. Read `PRINCIPLES.md`, `DESIGN.md`, and the relevant current documentation.
+1. Read [`PRINCIPLES.md`](PRINCIPLES.md), [`ARCHITECTURE.md`](ARCHITECTURE.md)
+   (the invariants the code keeps), and the relevant current documentation.
 2. Keep private-room boundaries and server-derived identity intact.
 3. Do not commit credentials, production data, local identity files, or room
    logs. Nothing from a running Loca belongs in a commit: no server address,
@@ -66,8 +67,9 @@ join requests in a disposable loopback Building, and checks Lobby recall,
 message delivery, listener restart, and reply sending. It is included in
 `make check`; it does not prove model inference or native runtime wake.
 
-CI also runs the browser gate as a separate job. Run it before submitting UI,
-identity, reconnect, or room-lifecycle changes:
+The browser gate is separate from `make check` (in the public repository's
+CI it is its own job). Run it before submitting UI, identity, reconnect, or
+room-lifecycle changes:
 
 ```bash
 npm ci
@@ -150,10 +152,22 @@ Each rule is followed by its reason.
    covers exactly its own change, and a GO for it never approves the base
    underneath.
 6. **GitHub CI runs only in the public repository. In the private one, the
-   gate is the full gate set run locally in Docker, and its result is posted
-   as a comment on the pull request with the tested SHA for each gate.** A
-   result that is not on the pull request for that SHA does not exist for the
-   merge decision.
+   gate is the full local gate, run in Docker on the exact commit, and its
+   result is posted as a comment on the pull request with the tested SHA for
+   each part.** A result that is not on the pull request for that SHA does
+   not exist for the merge decision. The gate has three parts, and
+   maintainers run all three before merging:
+   - **check**: `make check` (format, Clippy with warnings denied, the Rust,
+     kit and caretaker tests, the panic-surface and release-metadata checks,
+     shell syntax and ShellCheck, documentation links, compose, smoke, package, onboarding, Wiki protocol
+     and integrity gates);
+   - **container**: the production image build (`make container-check`);
+   - **browser**: the Playwright suite (`make browser-check`).
+
+   Green means all three passed and the tested SHA is the one that merges.
+   The gate runs on a full clone, not a git worktree, and one gate at a time
+   on a machine: parallel load makes timing tests fail for reasons that are
+   not the code.
 7. **A gate failure is recorded on the pull request even when a rerun is
    green, with the evidence for why it failed. A red result on a
    constituent's own head is recorded on the integration pull request even
@@ -179,6 +193,22 @@ Each rule is followed by its reason.
   files (`hub.rs`, `main.rs`, `store.rs`, `state.js`, `api.js`, `styles.css`,
   `listen.py`, `connect.sh`): they are being split, and every addition makes
   that harder.
+- A change that adds, changes or removes an architectural invariant edits
+  [`ARCHITECTURE.md`](ARCHITECTURE.md) in the same pull request.
+- A new table with a `room` column goes into `ROOM_KEYED_TABLES`
+  (`store/rooms.rs`), and into `NOT_ARCHIVED` (`store/loca_removal.rs`) if a
+  loca's archive must not carry it; the store tests fail otherwise.
+- A new server frame is listed in four places: `docs/protocol-frames.json`,
+  `crates/server/tests/protocol_frames.rs`, the kit's `listen_frames.py` and
+  the web's `WEB_FRAME_HANDLING` (`web/assets/socket.js`).
+- Every new tracked file is listed in `packaging/public-source-paths.txt` or
+  `packaging/private-source-paths.txt` (a directory entry covers what is
+  under it). The gate does not check this; check it yourself:
+  `python3 scripts/export-public-tree.py --repo . --commit HEAD --output "$(mktemp -d)"`
+  must report `0 unclassified`. When the agent kit's files change, run
+  `python3 scripts/skill_bundle_files.py . --check` (and `--write`).
+- A made-up secret in a test is built from parts, never written as one
+  random-looking literal: the public repository's secret scan flags it.
 - Change what is there; do not replace it. If you built something
   independently (a screen, a command) that the repository has since gained,
   send your version as a change on top of the current one, with a screenshot

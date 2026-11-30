@@ -41,6 +41,12 @@ function setConnOpen(open) {
 // server typed in over a live one all come through here.
 function clearBuildingData() {
   if (typeof closePersonCard === "function") closePersonCard(false);
+  // A key shown once is the signed-out person's: it leaves with them.
+  forgetShownKeys();
+  // Feature scripts loaded after this one drop what they hold of the last
+  // person when they hear this. An event, not a call: the page is locked
+  // during its first load, before those scripts exist.
+  document.dispatchEvent(new CustomEvent("loca-building-cleared"));
   moveBuildingOn();
   closeLocaPanel();   // a loca's identity on screen, or a new one half typed
   state.keyLedger = []; state.keyLedgerError = false;

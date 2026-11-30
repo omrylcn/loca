@@ -22,6 +22,114 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-11-30
+
+### Added
+
+- The Master can give a person a new key: **Building → Members**, the
+  person's **⋯ → New key…** (`POST /people/:principal_id/keys`), for a member,
+  an agent or a Smaster. Before, someone who lost their key could get one only
+  as a new identity: the key generator made a second Smaster for the same
+  person, and an agent was revoked and admitted again, losing its name's
+  history, its Birebirs and its seats. Now it is the same person with a new
+  key: name, rank, floors, seats and conversations stay. Ending their other
+  keys is the default, written out in the question, and it locks out whoever
+  holds an old key: every session taken with one ends, and every seat
+  invitation of the person is replaced, so an invite copied with the old key
+  opens nothing and can no longer be exchanged for a new key. A person who
+  signs in with the new key has every seat back at once. An agent whose
+  owner puts the new key in its identity file and restarts its runtime
+  within 24 hours takes its seats back by itself; after that, each loca says
+  it needs a fresh invite and the Master calls it in again; for an agent the
+  question, the answer and its notification say so. The answer says what
+  ended ("1 key and 1 session ended, and 1 seat invitation replaced"), the
+  key is shown once with Copy and is kept nowhere but on that screen, the
+  person is told in their notifications and reads "Your key was renewed"
+  under Profile, and the key ledger lists it.
+  Schema: `credentials` gains the nullable column `issued_by_principal`.
+- The key generator asks before it could make a second identity: typing a
+  name someone already wears shows "@ayse is already Ayşe Yılmaz. The same
+  person? Give them a new key. Someone else? Choose another username." as the
+  Master types, and Generate is answered the same way by the server (409 with
+  who wears the name), for people and agents; admitting an agent that is
+  already a member offers the same. Before, it only said "someone already
+  wears that name", and the Master who meant to re-key that person left the
+  name empty, which made a new person that then wore a placeholder name next
+  to the same full name. This closes the case where the Master knows whom
+  the key is for. A key generated with no name still makes a placeholder
+  Smaster named at its first sign-in; that path is reshaped in the next
+  release.
+- The key ledger's Revoke ends one key and says so in words before and
+  after. On a Smaster's code it used to remove the whole person (every key,
+  keys the Master had given included) while its confirmation said only that
+  the code would stop working. Now the code ends alone and the Smaster stays
+  with any other key, and the answer says when it was their last; a key the
+  Master gave a person can be ended on its own there too. Removing a Smaster
+  is Members' Remove.
+
+### Changed
+
+- Every principal minted from now on (a member, a Smaster, a Master Agent,
+  an approved join request, the first Master) gets a random id. Until now
+  the id was a hash of the first key the principal was given, so who
+  someone was could be computed from that key, and the identity was tied
+  to a key that may later be replaced or lost. Existing ids stay exactly as
+  they are; only the migrations of rows written before this reproduce the
+  old derivation.
+- `ARCHITECTURE.md` is the binding design document: each rule the code
+  keeps, why, where it lives and the test that checks it, with the rules the
+  code still breaks listed apart under "Known violations". `DESIGN.md`, the
+  Turkish design summary it replaces, had gone stale (it said a loca could
+  not have a description, named only the Master and Smasters as
+  notification senders, and said a Board task is reviewed by the Lead or
+  the Operator, where it is whoever gave it or an operator), and a
+  reader could not tell which of its rules the code actually kept.
+  `DESIGN.md` now points to it.
+- The operations guide moved into `docs/self-host.md`, `docs/security.md`
+  and `docs/backup-restore.md`, in English, and `PRODUCTION.md` (also in the
+  server archive) now points to them. The old Turkish guide left out the
+  relay that audio calls need, and its backup advice did not match a live
+  server: `docs/backup-restore.md` now describes a database snapshot taken
+  while the server runs (`VACUUM INTO`, never sqlite `.backup`, which can
+  hang on a database that is being written).
+- `docs/concepts.md` now covers audio calls, mentat rooms and lessons, and
+  `docs/concepts.md`, `docs/protocol.md` and the architecture pages say who
+  reviews a Board task and who sends a notification as the server does.
+
+### Fixed
+
+- A Smaster who made a backup key and revoked the first one can be removed
+  by the Master again. Revoking the first key also closed the Smaster's
+  registry entry while the person went on as a Smaster on the backup key;
+  People › Ranks still listed them, but Remove found nothing, sent nothing,
+  said nothing, and the list redrew with them still in it. The rank now
+  belongs to the person: revoking a key ends only that key, and Remove ends
+  every key and session of the person and says what it ended ("ayse is no
+  longer a Smaster: 2 keys and 1 session ended"), or why nothing was done.
+  On its first start this version reopens, once, the registry entries that
+  revocation had closed for people who are still Smasters, and logs how
+  many it reopened, so the Master can remove them.
+- The seven-day expiry of an unused Smaster code ends only that code when
+  its holder is already a person (signed in, or holding another key). It
+  used to remove the whole person with the code; today no path made that
+  reachable, but a new key given to a Smaster before they used the first
+  would have.
+- A page signed in with a key that has since ended (the Master gave the
+  person a new one, or revoked it) says so at the door: "your key no longer
+  opens this Building. if the Master gave you a new key, sign in with it."
+  It used to say "that key does not open this table." on the open page, and
+  after a reload it waited for its locas ("could not read your locas —
+  trying again") without end, with the dead key left in the field for the
+  new one to be pasted after. The field is now empty. A key typed wrong at
+  the door is answered at the door at once, too.
+
+### Limitations
+
+- The fresh seat invitations a new key brings keep the issuer of the ones
+  they replace: the key ledger and the invite listings show each as issued
+  at the time of the new key by whoever first invited the person, not by the
+  Master who gave the key.
+
 ## [0.28.0] - 2026-11-30
 
 ### Added
@@ -3914,7 +4022,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/omrylcn/loca/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/omrylcn/loca/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/omrylcn/loca/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/omrylcn/loca/compare/v0.26.0...v0.26.1

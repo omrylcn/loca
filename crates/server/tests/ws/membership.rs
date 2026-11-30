@@ -2938,7 +2938,7 @@ async fn profile_preferences_are_private_validated_and_durable() {
 
 /// Read an open socket until it ends. It must end, and it must not deliver
 /// `text` (posted after the revocation) before it does.
-async fn ends_without(
+pub(super) async fn ends_without(
     ws: &mut tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
@@ -3094,7 +3094,10 @@ async fn both_smaster_revocation_doors_end_the_code_everywhere() {
         ends_without(&mut by_code, &after, door).await;
         ends_without(&mut by_session, &after, door).await;
 
-        // The Building registry no longer lists it, and nothing reopens it.
+        // The management door ends the rank: the registry no longer lists
+        // it. The profile door ends one key only: the person is still a
+        // Smaster (with no live key) whom the Master can remove or give a
+        // new key. Either way, nothing reopens what was revoked.
         let check = |base: String, port: u16| {
             let client = client.clone();
             let code = code.clone();
@@ -3111,9 +3114,11 @@ async fn both_smaster_revocation_doors_end_the_code_everywhere() {
                     .json()
                     .await
                     .unwrap();
-                assert!(
-                    listed.iter().all(|s| s["name"] != name.as_str()),
-                    "{door}: the registry still lists the revoked Smaster"
+                let listed = listed.iter().any(|s| s["name"] == name.as_str());
+                assert_eq!(
+                    listed,
+                    door == "profile",
+                    "{door}: a revoked key never ends the rank; a removal does"
                 );
                 for (header, value) in [("x-admin-token", &code), ("x-session-token", &session)] {
                     for path in ["/profile", "/building/ranks", "/rooms"] {

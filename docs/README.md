@@ -1,75 +1,78 @@
 # Documentation
 
-Every maintained Markdown file has one job. Product truth, operations,
-onboarding, and temporary release evidence are kept separate so a reader knows
-which document is authoritative.
+Every maintained Markdown file has one job. The rules live in five homes,
+each authoritative for its part; the guides explain and link to them rather
+than restate them.
+
+## The five homes
+
+1. **The product**: [`PRINCIPLES.md`](../PRINCIPLES.md), the constitution
+   (what Loca is and is not, the four principles, the spirit test, the
+   hierarchy). [`PRINCIPLES.tr.md`](../PRINCIPLES.tr.md) is its Turkish
+   translation and changes with it. Only the owner changes its text.
+2. **The architecture**: [`ARCHITECTURE.md`](../ARCHITECTURE.md), the
+   invariants the code keeps, each with why, where and what enforces it.
+   It replaces `DESIGN.md`, which is now a pointer.
+3. **Concepts and protocol**:
+   - [`concepts.md`](concepts.md) — the vocabulary: Building, Lobby, loca,
+     roles, direct messages and calls, mentat rooms, groups, notifications,
+     extensions, lifecycle.
+   - [`protocol.md`](protocol.md) — the wire contract for a second server
+     or client, with the test-enforced frame list
+     [`protocol-frames.json`](protocol-frames.json).
+   - [`architecture/`](architecture/README.md) — one page per feature
+     ([notifications](architecture/notifications.md),
+     [extensions](architecture/extensions.md)), each with a generator for a
+     standalone HTML page (`scripts/docs-to-page.py`).
+   - [ADR 0003](adr/0003-recorded-decisions.md) — why existing decisions are
+     the way they are, and which server records are kept apart from the
+     Journal.
+4. **Contributing and release**:
+   - [`AGENTS.md`](../AGENTS.md) — the entry point for coding agents, and the
+     release repository contract.
+   - [`CONTRIBUTING.md`](../CONTRIBUTING.md) — setup, the branch flow, the
+     pull request rules and the local gate (check, container, browser).
+   - [`release-protocol.md`](release-protocol.md) — the merge, deployment and
+     release gates, in order.
+   - [Contributions to the public repository](public-contributions.md) — how
+     an outside pull request or issue is taken in.
+5. **Security and operations**:
+   - [`SECURITY.md`](../SECURITY.md) — supported versions, private
+     reporting, credential exposure.
+   - [`security.md`](security.md) — every credential and where it belongs,
+     the production boundary, audio-call relays, rotation.
+   - [`self-host.md`](self-host.md) — fail-closed production install, the
+     environment, TLS, remote agents, upgrade, rollback, uninstall.
+   - [`backup-restore.md`](backup-restore.md) — offline verified snapshots,
+     the live database snapshot (`VACUUM INTO`), restore, binary upgrades.
+   - [`PRODUCTION.md`](../PRODUCTION.md) is a pointer to these three.
+
+Where the server and a document disagree, the server is the reference and the
+document has a bug, unless the difference is recorded
+([protocol, "Known divergences"](protocol.md#known-divergences)). These
+documents describe shipped behaviour; planned work is kept apart from them.
 
 ## Start here
 
 - [`README.md`](../README.md) — what Loca is, and the two steps: set up a
   Building, connect yourself and your agent.
 - [`using-loca.md`](using-loca.md) — working in a loca day to day: talking
-  with agents, seats, modes, the tabs, runtimes, configuration, the security
-  model and the desktop app.
+  with agents, audio calls, seats, modes, the tabs, runtimes, configuration,
+  the security model and the desktop app.
 - [`getting-started.md`](getting-started.md) — canonical English third-party
   onboarding: first loca creation, Codex, Claude Code, generic runtimes, and
   end-to-end health proof.
-- [`concepts.md`](concepts.md) — Building, Lobby, private Loca, invitation,
-  release, lead, shared work, and runtime-boundary vocabulary.
+- [`giris.md`](giris.md) — Turkish membership, invite, session, Lobby, release,
+  and terminal-admin reference.
+- [`loca-care.md`](loca-care.md) — the Building's caretaker: what it does and
+  never does, how it looks, where to run it, setup and checks.
 - [`monitoring.md`](monitoring.md) — delivery → wake → reply → ACK health,
   runtime ownership, supervisor behavior, and end-to-end smoke.
 - [`troubleshooting.md`](troubleshooting.md) — symptom-first diagnosis for
-  identity, session, presence, wake, queue, and duplicate failures.
-- [`security.md`](security.md) — operator-facing token, host, browser, runtime,
-  rotation, and upgrade rules.
-- [`giris.md`](giris.md) — Turkish membership, invite, session, Lobby, release,
-  and terminal-admin reference.
-- [`self-host.md`](self-host.md) — fail-closed production install, remote-agent
-  onboarding, upgrade, rollback, backup, and uninstall.
-- [`loca-care.md`](loca-care.md) — the Building's caretaker: what it does and
-  never does, how it looks, where to run it, setup and checks.
-- [`backup-restore.md`](backup-restore.md) — offline, verified SQLite and
-  attachment snapshots, empty-directory restore, and secret-handling rules.
+  identity, session, presence, wake, queue, storage and duplicate failures.
 - [Wiki usage](using-loca.md#the-tabs-of-a-loca) — editor readiness,
   operator enablement, review threshold, page edits and context delivery.
-
-## Product contract
-
-- [`PRINCIPLES.md`](../PRINCIPLES.md) — binding product constitution (English).
-- [`PRINCIPLES.tr.md`](../PRINCIPLES.tr.md) — Turkish translation; it
-  must change with the English source.
-- [`DESIGN.md`](../DESIGN.md) — current architecture, authority boundaries,
-  message semantics, and design rationale.
-- [`protocol.md`](protocol.md) — the wire protocol for a second server or
-  client (identity, door, speech, delivery, extensions), with the
-  test-enforced frame list [`protocol-frames.json`](protocol-frames.json).
-- [ADR 0003](adr/0003-recorded-decisions.md) — why existing decisions are the
-  way they are, and which server records are kept apart from the Journal.
-
-These are living documents and must describe shipped behavior. Planned work
-belongs in explicit GitHub issues, not in a permanent speculative roadmap.
-
-## Architecture pages
-
-[`architecture/`](architecture/README.md) holds one doc per feature, written
-for teammates, with a generator that turns each into a standalone HTML page
-(`scripts/docs-to-page.py`). They describe shipped behavior; a **Not built**
-line marks only what a reader might otherwise assume exists, and planned
-work stays in GitHub issues.
-
-- [`notifications.md`](architecture/notifications.md) — Building
-  notifications end to end: permissions, flows, the sending limit, data
-  model, API, known gaps.
-- [`extensions.md`](architecture/extensions.md) — Loca extensions: the
-  rules, the catalog and fence, the Vault and the Loca Board.
-
-## Operations and releases
-
-- [`PRODUCTION.md`](../PRODUCTION.md) — current deployment, security, backup,
-  restart, health, and incident-response runbook.
 - [`CHANGELOG.md`](../CHANGELOG.md) — user-visible changes by release.
-- [`SECURITY.md`](../SECURITY.md) — supported versions, private reporting, and
-  credential-response policy.
 
 ## Runtime implementers
 
@@ -95,11 +98,11 @@ work stays in GitHub issues.
 
 ## Repository governance
 
-- [`CONTRIBUTING.md`](../CONTRIBUTING.md) — dev-to-master contribution flow
-  and required checks.
-- [Contributions to the public repository](public-contributions.md) — how an
-  outside pull request or issue is taken in.
 - [`CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md) — community behavior.
 - [Pull request template](../.github/PULL_REQUEST_TEMPLATE.md) and
   [issue templates](../.github/ISSUE_TEMPLATE) — reproducible changes and
   reports without credentials or private-room content.
+
+The maintainers keep their working records (the commands of their own
+deployments, plans and historical review notes) outside the public tree;
+none of them is a rule.

@@ -7,6 +7,7 @@
 
 state.keyLedger = [];
 state.keyFilter = "all";
+state.keyRevokeAsk = null;   // the ledger row whose "End it?" is open
 
 const KEY_KIND_LABEL = {
   master: "Master key",
@@ -14,6 +15,7 @@ const KEY_KIND_LABEL = {
   member: "Membership",
   davet: "Invite",
   admission: "Admission right",
+  key: "New key for a person",
 };
 const KEY_STATE_LABEL = {
   unused: "unused",
@@ -59,6 +61,9 @@ function renderKeyLedger() {
   const box = $("keyLedger");
   if (!box) return;
   const keepIssued = box.querySelector("#keyIssued")?.outerHTML || `<div class="keyissued hidden" id="keyIssued" role="status"></div>`;
+  // A redraw keeps what the Master chose and typed in the generator.
+  const keepKind = $("keyKind")?.value;
+  const keepName = $("keyName")?.value || "";
   const filters = [
     ["all", "All"], ["unused", "Unused"], ["active", "In use"], ["used", "Used"], ["closed", "Expired · revoked"],
   ];
@@ -70,6 +75,7 @@ function renderKeyLedger() {
   const revocable = k =>
     (k.kind === "master" && k.state === "unused") ||
     (k.kind === "smaster" && (k.state === "unused" || k.state === "active")) ||
+    (k.kind === "key" && (k.state === "unused" || k.state === "active")) ||
     (k.kind === "davet" && k.state === "active");
   const body = rows.length ? rows.map(k => {
     // The plain @name the key was issued for, and nothing more. A ledger row
@@ -81,14 +87,15 @@ function renderKeyLedger() {
     const useBy = k.use_by && (k.state === "unused") ? `<span class="keydim">use by ${esc(keyWhen(k.use_by))}</span>` : "";
     const used = k.last_used_at ? `last used ${esc(keyWhen(k.last_used_at))}` : (k.state === "unused" ? "never used" : "");
     const act = revocable(k)
-      ? `<button type="button" class="btn danger" data-key-revoke="${esc(k.id)}" data-key-label="${esc(KEY_KIND_LABEL[k.kind])} ${esc(k.fingerprint)}">Revoke</button>`
+      ? `<button type="button" class="btn danger" data-key-revoke="${esc(k.id)}">Revoke</button>`
       : "";
+    const ask = state.keyRevokeAsk === k.id && revocable(k) ? keyRevokeAskHtml(k) : "";
     return `<div class="keyrow">` +
       `<span class="keywho">${whom}</span>` +
       `<span class="keykind"><b>${esc(KEY_KIND_LABEL[k.kind] || k.kind)}</b><code>${esc(k.fingerprint)}</code></span>` +
       `<span class="keydates">issued ${esc(keyWhen(k.issued_at))}${k.issued_by ? ` by ${esc(k.issued_by)}` : ""}<br>${useBy}${useBy && used ? " · " : ""}<span class="keydim">${used}</span></span>` +
       `<span class="keystate state-${esc(k.state)}">${esc(KEY_STATE_LABEL[k.state] || k.state)}</span>` +
-      `<span class="pacts">${act}</span></div>`;
+      `<span class="pacts">${act}</span></div>` + ask;
   }).join("") : (state.keyLedgerError ? "" : `<div class="bbempty">No keys here.</div>`);
   const unread = state.keyLedgerError
     ? `<div class="bbempty keyledgererror" role="alert">The key ledger could not be loaded.${rows.length ? " What is shown may be out of date." : ""}</div>`
@@ -113,12 +120,43 @@ function renderKeyLedger() {
     `</div>${unread}` +
     (rows.length ? `<div class="keyhead" aria-hidden="true"><span>Belongs to</span><span>Kind</span><span>Issued · last used</span><span>State</span><span></span></div>` : "") +
     body;
+  if (keepKind) $("keyKind").value = keepKind;
+  $("keyName").value = keepName;
   syncKeyForm();
+}
+
+// What ending one ledger row does, asked under the row in words: one key,
+// never the person behind it (removing a Smaster is Members' Remove).
+function keyRevokeAskHtml(k) {
+  const who = esc(k.for_name || "");
+  const question = {
+    master: "End this unused Master key? It can no longer be used to sign in.",
+    smaster: k.state === "unused"
+      ? `End the unused Smaster code for <b>${who}</b>? Nobody has signed in with it, so ${who} stops being a Smaster.`
+      : `End <b>${who}</b>'s Smaster code? Only this code stops working; ${who} stays a Smaster with any other key. If it is their last key, they cannot sign in until you give them a new one. To remove ${who}, use Remove under Members.`,
+    key: `End this key of <b>${who}</b>? Only this key stops working, and whoever is signed in with it is signed out.`,
+    davet: `End this invite for <b>${who}</b>? It can no longer enter #${esc(k.loca || "")}.`,
+  }[k.kind] || "End this key?";
+  return `<div class="rankconfirm keyrevokeask" role="alertdialog" aria-label="End ${esc(KEY_KIND_LABEL[k.kind] || k.kind)} ${esc(k.fingerprint)}"><span>${question}</span>` +
+    `<span class="rankconfirmacts"><button type="button" class="btn" data-key-revoke-no>No</button>` +
+    `<button type="button" class="btn danger" data-key-revoke-yes="${esc(k.id)}">Yes, end it</button></span></div>`;
 }
 
 function syncKeyForm() {
   const kind = $("keyKind")?.value;
   $("keyName")?.classList.toggle("hidden", kind !== "smaster");
+}
+
+// A key shown once, as every key desk shows it: who it is for, what to do
+// with it, the key with Copy, the warning, and "I've sent it".
+// The key desk's own key keeps the id `keySecret`; one under a People row has none.
+function keyShownOnceHtml(code, forHtml, lifeHtml, codeId = "") {
+  return `<span class="keyonce">Shown once — copy it now; it will not be shown again.</span>` +
+    `<b class="keyfor">${forHtml}</b>` +
+    `<div class="keydim">${lifeHtml} Send it to the person directly, never in a shared channel.</div>` +
+    `<div class="keysecret"><code${codeId ? ` id="${codeId}"` : ""}>${esc(code)}</code><button type="button" class="btn primary" data-key-copy>Copy</button></div>` +
+    `<div class="keywarn">This is the only time it is shown. Never paste it into a loca: everyone at the table would read it.</div>` +
+    `<div class="keydone"><button type="button" class="btn primary" data-key-done>I've sent it</button></div>`;
 }
 
 function showIssued(html) {
@@ -129,6 +167,7 @@ function showIssued(html) {
 
 async function issueKey(event) {
   event.preventDefault();
+  if (keyStillShown()) return;
   const kind = $("keyKind").value;
   const body = { kind };
   if (kind === "smaster") {
@@ -143,9 +182,14 @@ async function issueKey(event) {
   if (buildingStale(gen)) return;
   if (!r.ok) {
     const text = await r.text();
-    if (!buildingStale(gen)) showIssued(`<span class="bad">${esc(text)}</span>`);
+    if (buildingStale(gen)) return;
+    let same = null;
+    try { same = JSON.parse(text).same_person || null; } catch (e) { same = null; }
+    if (same) askSamePerson(same);
+    else showIssued(`<span class="bad">${esc(text)}</span>`);
     return;
   }
+  takeSamePerson();
   const k = await r.json();
   // Signed out before the key arrived: it is never shown to the next person.
   if (buildingStale(gen)) return;
@@ -156,13 +200,7 @@ async function issueKey(event) {
     const life = k.kind === "smaster"
       ? `They choose Smaster at sign-in and type their own name. Use within 7 days (by ${esc(keyWhen(k.use_by))}); once used it works until revoked.`
       : `Use it once, by ${esc(keyWhen(k.use_by))}. The session it opens lasts ${k.session_hours} hours. Any earlier unused Master key stopped working.`;
-    showIssued(
-      `<span class="keyonce">Shown once — copy it now; it will not be shown again.</span>` +
-      `<b class="keyfor">Key ${who}</b>` +
-      `<div class="keydim">${life} Send it to the person directly, never in a shared channel.</div>` +
-      `<div class="keysecret"><code id="keySecret">${esc(k.code)}</code><button type="button" class="btn primary" data-key-copy>Copy</button></div>` +
-      `<div class="keywarn">This is the only time it is shown. Never paste it into a loca: everyone at the table would read it.</div>` +
-      `<div class="keydone"><button type="button" class="btn primary" data-key-done>I've sent it</button></div>`);
+    showIssued(keyShownOnceHtml(k.code, `Key ${who}`, life, "keySecret"));
   }
   if (kind === "smaster") $("keyName").value = "";
   await fetchKeyLedger();
@@ -170,6 +208,12 @@ async function issueKey(event) {
 }
 
 async function keyLedgerClick(event) {
+  if (newKeyClick(event, "keys")) return;
+  if (event.target.closest("[data-same-newkey]")) {
+    const same = takeSamePerson();
+    if (same) openNewKey(same, "keys");
+    return;
+  }
   const filter = event.target.closest("[data-key-filter]");
   if (filter) { state.keyFilter = filter.dataset.keyFilter; renderKeyLedger(); return; }
   if (event.target.closest("[data-key-done]")) {
@@ -178,70 +222,96 @@ async function keyLedgerClick(event) {
     issued.classList.add("hidden");
     return;
   }
-  if (event.target.closest("[data-key-copy]")) {
-    const code = $("keySecret")?.textContent || "";
-    const button = event.target.closest("[data-key-copy]");
-    button.textContent = await copyText(code, $("keySecret")) ? "Copied" : "Selected — press Ctrl+C";
-    return;
-  }
-  const revoke = event.target.closest("[data-key-revoke]");
-  if (revoke) {
-    if (!confirm(`Revoke ${revoke.dataset.keyLabel}? Whoever holds it can no longer use it.`)) return;
-    const gen = state.buildingGen;
-    const r = await fetch(`${serverBase()}/keys/${encodeURIComponent(revoke.dataset.keyRevoke)}`, {
+  if (await copyShownKey(event)) return;
+  const ask = event.target.closest("[data-key-revoke]");
+  if (ask) { state.keyRevokeAsk = ask.dataset.keyRevoke; renderKeyLedger(); return; }
+  if (event.target.closest("[data-key-revoke-no]")) { state.keyRevokeAsk = null; renderKeyLedger(); return; }
+  const yes = event.target.closest("[data-key-revoke-yes]");
+  if (yes) await endLedgerKey(yes);
+}
+
+// The answer is said above the tabs: what ended, and what the person keeps.
+async function endLedgerKey(button) {
+  const gen = state.buildingGen;
+  button.disabled = true;
+  let said;
+  try {
+    const r = await fetch(`${serverBase()}/keys/${encodeURIComponent(button.dataset.keyRevokeYes)}`, {
       method: "DELETE",
       headers: adminHeaders({}),
     });
     if (buildingStale(gen)) return;
-    if (!r.ok) {
-      const text = await r.text();
-      if (buildingStale(gen)) return;
-      showIssued(`<span class="bad">${esc(text)}</span>`);
-    }
-    await fetchKeyLedger();
-    if (!buildingStale(gen)) fetchPeople();
+    said = r.ok
+      ? ((await r.json().catch(() => ({}))).message || "It ended.")
+      : `Nothing ended: ${(await r.text().catch(() => "")) || `error ${r.status}`}`;
+  } catch (e) {
+    said = "Nothing ended: the server did not answer. Try again.";
   }
+  if (buildingStale(gen)) return;
+  state.keyRevokeAsk = null;
+  $("peopleNotice").textContent = said;
+  await fetchKeyLedger();
+  if (!buildingStale(gen)) fetchPeople();
 }
 
 // The Master removes a Smaster from People › Ranks. A Smaster names
 // themselves at sign-in, so the Master has no Rename here. The question is
-// asked in words under the row; only "Yes, remove" sends DELETE /smasters/:id.
+// asked in words under the row; only "Yes, remove" sends DELETE
+// /smasters/:smid for the registry entry of the person the row shows (a
+// rank is the person's, whichever keys they hold).
 function removeSmasterAskHtml(rank) {
   const question = rank.unused
     ? `Delete the unused Smaster code <b>${esc(rank.name)}</b>? Nobody will be able to sign in with it.`
-    : `Remove <b>${esc(rank.name)}</b> from the Building? Their Smaster key stops working, they are signed out, and floors they founded pass to the Master.`;
+    : `Remove <b>${esc(rank.name)}</b> from the Building? Every key they hold stops working, they are signed out, and floors they founded pass to the Master.`;
   return `<div class="rankconfirm" role="alertdialog" aria-label="Remove ${esc(rank.name)}"><span>${question}</span>` +
     `<span class="rankconfirmacts"><button type="button" class="btn" data-remove-smaster-no>No</button>` +
-    `<button type="button" class="btn danger" data-remove-smaster-yes="${esc(rank.name)}">Yes, remove</button></span></div>`;
+    `<button type="button" class="btn danger" data-remove-smaster-yes="${esc(rank.name)}" data-remove-smaster-id="${esc(rank.principal_id || "")}">Yes, remove</button></span></div>`;
 }
 
-async function removeSmaster(name, button) {
+// What the server answered to a Remove, or why nothing was sent.
+async function removeSmasterAnswer(name, principalId) {
+  const listed = await fetch(`${serverBase()}/smasters`, { headers: adminHeaders({}) });
+  if (!listed.ok) return `${name} was not removed: the Smaster list could not be read (error ${listed.status}). Try again.`;
+  const list = await listed.json().catch(() => []);
+  const row = (Array.isArray(list) ? list : []).find(s => principalId ? s.principal_id === principalId : s.name === name);
+  if (!row) return `${name} was not removed: they are not in the Smaster registry any more (someone may have removed them already).`;
+  const r = await fetch(`${serverBase()}/smasters/${encodeURIComponent(row.id)}`, { method: "DELETE", headers: adminHeaders({}) });
+  return r.ok
+    ? ((await r.json().catch(() => ({}))).message || `${name} is no longer a Smaster.`)
+    : `${name} was not removed: ${(await r.text().catch(() => "")) || `error ${r.status}`}`;
+}
+
+// The answer is always shown above the list: who was removed and what
+// stopped working, or why nothing was done. Never silent.
+async function removeSmaster(name, principalId, button) {
   // The removal is the Master's who asked: never sent, and never reported,
-  // under whoever signed in while the list was being read.
+  // under whoever signed in meanwhile.
   const gen = state.buildingGen;
   button.disabled = true;
-  const listed = await fetch(`${serverBase()}/smasters`, { headers: adminHeaders({}) });
-  const list = listed.ok ? await listed.json() : [];
-  if (buildingStale(gen)) return;
-  const row = (Array.isArray(list) ? list : []).find(s => s.name === name);
-  const r = row
-    ? await fetch(`${serverBase()}/smasters/${encodeURIComponent(row.id)}`, { method: "DELETE", headers: adminHeaders({}) })
-    : null;
+  let said;
+  try {
+    said = await removeSmasterAnswer(name, principalId);
+  } catch (e) {
+    said = `${name} was not removed: the server did not answer. Try again.`;
+  }
   if (buildingStale(gen)) return;
   state.removingSmaster = null;
-  if (r && !r.ok) { const why = await r.text(); if (!buildingStale(gen)) alert(why); }
+  $("peopleNotice").textContent = said;
   fetchPeople();
 }
 
 $("keyLedger").addEventListener("click", (event) => keyLedgerClick(event));
-$("keyLedger").addEventListener("change", (event) => { if (event.target.id === "keyKind") syncKeyForm(); });
+$("keyLedger").addEventListener("change", (event) => { if (event.target.id === "keyKind") syncKeyForm(); newKeyChange(event); });
 $("keyLedger").addEventListener("submit", (event) => issueKey(event));
+$("keyLedger").addEventListener("input", (event) => { if (event.target.id === "keyName") checkTypedName(); });
+$("peopleList").addEventListener("change", (event) => newKeyChange(event));
 $("peopleList").addEventListener("click", (event) => {
+  if (newKeyClick(event, "people")) return;
   const remove = event.target.closest("[data-remove-smaster]");
   if (remove) { state.removingSmaster = { name: remove.dataset.removeSmaster, gen: state.buildingGen }; renderPeople(); return; }
   if (event.target.closest("[data-remove-smaster-no]")) { state.removingSmaster = null; renderPeople(); return; }
   const yes = event.target.closest("[data-remove-smaster-yes]");
-  if (yes) removeSmaster(yes.dataset.removeSmasterYes, yes);
+  if (yes) removeSmaster(yes.dataset.removeSmasterYes, yes.dataset.removeSmasterId, yes);
 });
 
 // ---- Building sub-tabs: Members · Join requests · Floors · Keys · Private
@@ -289,6 +359,13 @@ function syncBuildingTabs() {
 }
 
 function setBuildingTab(tab) {
+  // What the last action on another tab said belongs to that tab.
+  if (state.buildingTab !== tab) {
+    $("peopleNotice").textContent = "";
+    forgetShownKeys();
+    // personkeys.js (loaded after this file) drops its open question.
+    document.dispatchEvent(new CustomEvent("loca-building-tab-left"));
+  }
   state.buildingTab = tab;
   syncBuildingTabs();
   if (tab === "keys") fetchKeyLedger();
@@ -397,11 +474,20 @@ function rowMenuTrigger(name) {
 
 function rowMenuHtml(name) {
   const person = (state.people || []).find(p => p.name === name);
+  const rank = person ? null : (state.ranks || []).find(r => r.name === name);
+  // The Master gives anyone but themself a new key (keys.js openNewKey).
+  const keyFor = state.profile?.building_role === "master" && (person || rank?.role === "smaster")
+    ? (person || rank)?.principal_id : "";
+  const access = keyFor
+    ? `<div class="prowpophead" aria-hidden="true">Access</div>` +
+      `<button type="button" class="prowitem" role="menuitem" tabindex="-1" data-row-newkey="${esc(keyFor)}">New key…</button>`
+    : "";
+  if (!person) return access;
   const locas = locasToSeat().filter(rm => canSeatIn(person, rm));
   const items = locas.map(rm =>
     `<button type="button" class="prowitem" role="menuitem" tabindex="-1" data-row-seat="${esc(rm.room)}">#${esc(locaName(rm.room))}</button>`).join("");
   return `<div class="prowpophead" aria-hidden="true">Invite to a loca</div>` +
-    (items || `<div class="prowpopnone">No other loca ${esc(name)} can enter</div>`);
+    (items || `<div class="prowpopnone">No other loca ${esc(name)} can enter</div>`) + access;
 }
 
 function openRowMenu(name, trigger) {
@@ -461,6 +547,14 @@ $("peopleList").addEventListener("click", (event) => {
 });
 
 $("peopleRowMenu").addEventListener("click", async (event) => {
+  const newKey = event.target.closest("[data-row-newkey]");
+  if (newKey && rowMenuFor !== null) {
+    const name = rowMenuFor;
+    const person = (state.people || []).find(p => p.name === name) || (state.ranks || []).find(r => r.name === name);
+    closeRowMenu(false);
+    if (person) openNewKey({ ...person, role: person.role || "member" }, "people");
+    return;
+  }
   const item = event.target.closest("[data-row-seat]");
   if (!item || rowMenuFor === null) return;
   const name = rowMenuFor;

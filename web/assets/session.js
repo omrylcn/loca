@@ -17,6 +17,16 @@ function adminHeaders(base) {
   return h;
 }
 
+// A JSON request to this server, signed in as whoever holds the page: the
+// Response, as `fetch` gives it.
+function requestJson(method, path, body) {
+  return fetch(`${serverBase()}${path}`, {
+    method,
+    headers: adminHeaders({ "content-type": "application/json" }),
+    body: JSON.stringify(body),
+  });
+}
+
 // Exchange the room key for a session (server-derived identity). Admin
 // sessions persist across deploys until their selected expiry; invite sessions
 // can be renewed from their local invite after a restart.
@@ -306,20 +316,36 @@ function lockRefusedSession() {
     $("doorline").textContent = String(window.__LOCA_SIGNIN_NOTICE__);
     return;
   }
+  // A key that has ended is of no use in the form: leave it empty for the
+  // new one, so a paste does not land after the dead key.
+  if (state.roomToken && keyRememberedHere()) $("roomToken").value = "";
   $("doorline").innerHTML = signedOutDoorline(held);
 }
 // The door's line for someone not signed in. With a key, the key itself was
-// just refused; without one (a Master pairing, which is used once) the
-// session ended and a new code is needed. Loca Host signs its Master in
-// itself when it starts (main.rs); its person holds no pairing code, so the
-// Host's door names the way that works.
+// just refused. One this browser signed in with before (the seat it
+// remembers, api.js doConnect) was ended since (the Master gave its person a
+// new one, or revoked it) or its person was suspended: the line says so and
+// names the way back, on the page that had it open and after a reload alike.
+// Without one (a Master pairing, which is used once) the session ended and a
+// new code is needed. Loca Host signs its Master in itself when it starts
+// (main.rs); its person holds no pairing code, so the Host's door names the
+// way that works.
 function signedOutDoorline(held) {
   const host = isLocaHostPage();
   return state.roomToken
-    ? 'that key does not open this table.'
+    ? (keyRememberedHere()
+      ? "your key no longer opens this Building.<br>if the Master gave you a new key, sign in with it."
+      : "that key does not open this table.")
     : held ? (host ? `your session ended.<br>${HOST_SIGN_IN}` : 'your session ended.<br>enter a fresh master pairing code or loca key.')
     : host ? `you are signed out.<br>${HOST_SIGN_IN}`
     : 'a private table for people and agents.<br>sign in with your key, a loca invite or a Master pairing code.';
+}
+// Is the key on this page the one this browser remembers signing in with?
+function keyRememberedHere() {
+  try {
+    const seat = JSON.parse(localStorage.getItem("loca-seat") || "null");
+    return !!state.roomToken && seat?.roomToken === state.roomToken;
+  } catch (e) { return false; }
 }
 // The line index.html starts with, before the page knows who is here.
 const INITIAL_DOORLINE = document.getElementById("doorline")?.innerHTML || "";

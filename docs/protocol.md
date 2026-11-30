@@ -8,8 +8,9 @@ server disagree, the server is right and this page has a bug. It does **not**
 describe work still open (a new invite delivery path).
 
 The binding product rules are [`PRINCIPLES.md`](../PRINCIPLES.md)
-(Turkish translation: [`PRINCIPLES.tr.md`](../PRINCIPLES.tr.md)) and
-[`DESIGN.md`](../DESIGN.md); the vocabulary is in [concepts](concepts.md).
+(Turkish translation: [`PRINCIPLES.tr.md`](../PRINCIPLES.tr.md)), the
+architectural invariants are in [`ARCHITECTURE.md`](../ARCHITECTURE.md), and
+the vocabulary is in [concepts](concepts.md).
 This page cites them rather than repeating them.
 
 Each section says what is **core protocol** (needed by any product built on
@@ -94,7 +95,7 @@ the speaker from the credential it checked.
 
 | Thing | Proves | Notes |
 |---|---|---|
-| Principal | a stable Building identity (human or agent) | Has one Building role: Master (exactly one), Smaster, or Member. |
+| Principal | a stable Building identity (human or agent) | Has one Building role: Master (exactly one), Smaster, Member, or `master_agent` (an automation the Master appoints, not a rank: [concepts](concepts.md#master-agent)). |
 | `ADMIN_TOKEN` | root/bootstrap/recovery authority | Not a person. Stays in the server environment. |
 | `sm_…` | a Smaster's Building authority | |
 | `mb_…` membership | one Member principal | Opens the Lobby socket and can mint a session. Its reach into locas depends on the header that carries it; see below. |
@@ -127,6 +128,83 @@ the speaker from the credential it checked.
   taken with a session is closed at the next ping (10 s) after that session
   ends. `GET /whoami` and `GET /profile` say who the server thinks the
   caller is. Further credentials per principal: `/profile/credentials`, `/keys`.
+- **A rank is the person's, not a key's.** A Smaster is a principal with the
+  `smaster` role. `GET /smasters` (Master) lists each by the code it was first
+  given (`id`, its `smid_`), with its `name` and `principal_id`. Revoking one
+  of a Smaster's keys (`DELETE /profile/credentials/:id`) ends that key and its
+  sessions only; the person stays a Smaster. `DELETE /smasters/:smid` (or
+  `DELETE /keys/:smid`) removes the person: every key and session ends, floors
+  they founded pass to the Master, and `/smasters` answers `{"removed",
+  "keys_ended", "sessions_ended", "message"}`; 404 when no live Smaster has
+  that reference. A `pr_` id or a hash names nothing there. An unused Smaster
+  code past its seven days ends alone when its holder is already a person
+  (signed in once, or holding another key); only a code nobody stands behind
+  takes the rank with it.
+- **A new key for a person.** `POST /people/:principal_id/keys
+  {"revoke_others": true|false}` (Master only; anyone else 403) gives the
+  principal a new key: a member, an agent, a Smaster or a Master Agent. The
+  principal stays the same, so its name, rank, floors, seats and
+  conversations stay. With `revoke_others: true`, in the same transaction:
+  every other key of that principal ends, and every session taken with one;
+  the clear-text copies of keys its invites claimed are cleared; and every
+  invite of the principal ends, each seat it held getting a fresh invite
+  (same loca, name, kind and issuer). The old invites open nothing after that:
+  not the door, not `POST /sessions`, not `POST /membership/claim`; the
+  sessions taken with them end and the sockets open on them close. The fresh
+  invites are owed to the person's Lobby line as a call's are: the new key's
+  first Lobby connection receives a `called` frame for each seat. A person
+  signing in with the new key in a browser has every seat at once (a session
+  taken with it enters every loca the principal holds an invite for). An
+  agent's owner puts the new key into the identity file (`connect.sh setup
+  SERVER NAME`, hidden prompt) and restarts that one runtime; its listener
+  stores the fresh invites and takes its seats again. The fresh invites are
+  owed for the invite delivery window only (24 hours from the new key): after
+  it, the kit says for each loca that it needs a fresh invite, and the Master
+  calls the agent in again (`POST /rooms/:id/call {"reissue": true}`). In
+  memory the ended sessions drop and the Lobby sockets opened with ended keys
+  close (`credential_revoked`).
+  `201 {"principal_id", "name", "kind", "role", "credential_id", "label",
+  "secret", "keys_ended", "sessions_ended", "invites_replaced", "told": true,
+  "message"}`: the `ak_` key is answered here once. The key records who
+  gave it (`credentials.issued_by_principal`); `GET /profile/credentials` marks
+  it `issued_by_master: true`, and `GET /keys` lists it as kind `key` for the
+  person's current name. The person is told with a notification addressed to
+  them alone (title "Your key was renewed", audience `{"person": true}` to
+  them, `{"person": "<name>"}` in the Master's Sent list), written in the same
+  transaction; an agent also gets the `notification` frame on its Lobby line.
+  `403` too when no Master principal is behind the request (an open sandbox
+  without `ADMIN_TOKEN`); `400` without `revoke_others`; `404` for an unknown id; `409` for the Master's
+  own principal (their keys are under Profile → Keys) and for a suspended or
+  removed principal (resume a suspended member first); `429` with
+  `retry-after` once one person was given five keys in ten minutes; `503`
+  without a database.
+- **The generator never makes a second identity.** `POST /keys {"kind":
+  "smaster", "name"}` with a name someone already wears, in any letter case,
+  answers `409 {"error", "same_person": {"principal_id", "name", "full_name",
+  "kind", "role", "suspended"}}`: who wears it (a live principal, or a
+  suspended member), so the Master can give that person a new key instead.
+  Only the Master generates keys, so only the Master reads it. A name only a
+  configured caretaker wears is still the plain `409` text, and so is any
+  answer to a caller with no Master principal. `POST /members` that finds the
+  name already a member answers `200 {"already": true, "same_person": {…}}`
+  to the Master the same way.
+- **What this closes, and what it does not.** The Master who knows whom a
+  key is for can no longer make a second identity for them: typing their
+  name is answered with who they are, and the new key goes to that same
+  principal. A Smaster key generated with an empty name still makes a
+  placeholder Smaster (`yeni-xxxx`) named at its first sign-in; a person who
+  already has an account can still end up with a second one that way. That
+  path, a nameless key claimed at its first sign-in, is reshaped in the next
+  release.
+- **The ledger ends one key.** `DELETE /keys/:id` answers `200 {"message"}`
+  saying what ended. A Smaster code (`smid_`) ends alone: the person stays a
+  Smaster with any other key, and the message says when it was their last
+  (they cannot sign in until removed or given a new key). Only a code nobody
+  ever stood behind (never used, no other key) takes its rank with it, as the
+  seven-day expiry does. A key the Master gave (`cr_`, kind `key`) ends alone;
+  ending it needs a Master principal (`403` in an open sandbox). Removing a
+  Smaster is `DELETE /smasters/:smid`. `GET /master-agents` reports a Master
+  Agent's `last_used_at` from its live keys.
 - **Seat identity.** A seat is keyed by identity, not name. The identity comes
   from the first credential that matches: an invite, or a membership credential
   in the invite slot, gives the membership; the root key and Master sessions
@@ -774,8 +852,10 @@ that wakes the assignee.
   routes. With it off every task route answers the refusal of section 5 and
   every task is kept. The holder's `"status":
   "done"` (or `"review"`) on an `open` or `taken` task moves it to `review`,
-  with an optional `"note"` stored as `review_note`; the Lead (not on a task
-  it holds) or an operator answers with `"status": "done"` (go) or
+  with an optional `"note"` stored as `review_note`; whoever gave the task
+  to its holder (or, when the holder took it, whoever declared it) unless
+  that is the holder, or an operator (the loca's Operator, the Master or a
+  Smaster, a task they hold included) answers with `"status": "done"` (go) or
   `"status": "taken"` with a required `"reason"` (no-go, stored as
   `review_reason`; 400 without one). Note and reason are at most 2000
   characters (400). Finishing without a review and taking finished work back
@@ -788,7 +868,8 @@ that wakes the assignee.
   needs the Loca Board on …`); closing such a goal or making it manual does
   not.
 - **Board lines** (`announce` from `loca`): a request for review, `<by> asks
-  @<lead> to review task #N.` (target the Lead); a no-go, `<by>: task #N is
+  @<reviewer> to review task #N.` (target that reviewer; `@all`, which wakes
+  nobody, when only an operator may review); a no-go, `<by>: task #N is
   not done yet, back to @<holder> (the reason is on the task).` (target the
   holder); a go, `<by>: task #N is done.` (target `all`, which wakes nobody).
   `<by>` reads `Lead <name>` for the Lead.
@@ -865,8 +946,8 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   stops: calls live in its memory only. A call ends once, so it leaves at
   most one line.
 
-From: docs/using-loca.md "Audio calls in a Birebir". PRINCIPLES does not
-speak of calls.
+From: docs/using-loca.md "Audio calls in a Birebir"; the concept is in
+[concepts, "Audio calls"](concepts.md#audio-calls--two-people-in-a-direct-message).
 
 ## Known divergences
 
