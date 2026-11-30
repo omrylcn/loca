@@ -201,10 +201,11 @@ owns the task routes (`/rooms/:id/tasks…`) and the `task` frame.
 
 - **Done becomes a request.** The holder's "done" (the web, or the kit's
   `task-done … [note]`) moves the task to `review` with an optional note
-  and posts one line asking the Lead to review it.
+  and posts one line asking its reviewer (below) to review it.
 - **Go or no-go.** Whoever gave the task (or declared it, when its holder
-  took it), never its holder, or the Operator answers
-  go (the task is done) or no-go with a reason (back to `taken`, and the
+  took it) answers, unless that is the holder; an operator (the loca's
+  Operator, the Master or a Smaster) may always answer, a task they hold
+  included: go (the task is done) or no-go with a reason (back to `taken`, and the
   holder is told). A no-go without a reason answers 400. Kit commands:
   `task-go`, `task-nogo`.
 - **The Operator's veto stays.** Finishing without review, taking back

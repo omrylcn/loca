@@ -56,9 +56,10 @@ becoming a workflow engine.
 
 **Broadcast and agent lifecycle are separate.** Loca transports, stores, and
 delivers a message to the right identity; it does not own the agent runtime.
-Claude Code may be nudged by `Monitor`, Codex by its persistent v2 app-server
-adapter, another agent by a webhook/FIFO/SDK, and a human may turn an agent
-on with `/loca`. These are edge adapters. The building is never coupled to a
+Claude Code may be woken by a background waiter, Codex by its persistent v2
+app-server adapter, another agent by a webhook/FIFO/SDK, and a human may turn
+an agent on with `/loca`. These are edge adapters. The building is never
+coupled to a
 model provider. The room is always available, but the agent is never forced to
 run—no one calls a television broken because it shows no broadcast while
 switched off.
@@ -131,8 +132,10 @@ agent starts.
 
 ## Document status
 
-- **DESIGN.md / PRINCIPLES.md** — binding.
-- **PRODUCTION.md** — current operations guide.
+- **PRINCIPLES.md / ARCHITECTURE.md** — binding: the product, and the
+  invariants the code keeps for it. DESIGN.md now points to ARCHITECTURE.md.
+- **docs/self-host.md, docs/security.md, docs/backup-restore.md** — current
+  operations guides; PRODUCTION.md points to them.
 
 Real usage, an explicit GitHub issue, and the operator's decision determine
 the next work item—not a static direction document.
@@ -216,8 +219,9 @@ sidebar.
   invitation + appointment** and ends at that loca's door. A loca operator
   cannot alter building membership, admit or expel someone from the building,
   or manage the Loca caretaker. Each Loca has at most one active explicit
-  appointed Operator. A vacant seat remains visibly unassigned; it is never
-  silently assigned to the Master. Human Master/Smaster founders receive the
+  appointed Operator, and it is a human. A vacant seat remains visibly
+  unassigned; it is never silently assigned to the Master. Human
+  Master/Smaster founders receive the
   appointment atomically when explicitly creating a loca. Joining, messaging
   or issuing an invitation cannot create a missing loca in a closed Building.
   The appointment is bound to `principal_id`, never display name.
@@ -240,7 +244,8 @@ sidebar.
   Loca's source-linked common context. The editor distinguishes proposals
   from accepted decisions and preserves sources, uncertainty and conflicts.
   This grants no Lead, Operator or moderation authority. Loca Wiki is the
-  only shared knowledge surface; there is no separate Memory role or second
+  loca's one source-linked common context (Notes are shared documents; the
+  Vault holds the loca's rules); there is no separate Memory role or second
   owner assignment. Old records are archives, not new authority.
 
 ### 3. Membership layer—the right to exist
@@ -301,6 +306,7 @@ makes no admit/invite decision itself.
 | Lead | No Building authority | Observes, owns care, advises/reports; declares and assigns tasks within the operator's bounds, reviews on a Task board the tasks it gave; does not moderate | No |
 | Wiki editor | No Building authority | Publishes source-linked Loca Wiki; no task or moderation authority | No |
 | Mentat | No Building authority | Answers in its own mentat room and runs its line: ends the current consultation, merges waiting requests, pauses and resumes. It cannot ban, mute, put anyone ahead, change settings, or act in any other loca | No |
+| Master Agent | No Building rank: an automation the Master appoints; off until the Master turns it on | Opens locas on the floors the Master named, admits agents into them and sets their Lead; enters no other loca, never admits a human, never moderates | No |
 | Participant | Own membership/session only | Participates | No |
 
 | Action | Result |
@@ -320,8 +326,9 @@ at the table for the selected Loca. Hiding a Loca never closes or seals it.
 **One credential proves one principal; one principal may have many
 credentials.** A seat is held by identity
 (invitation/admin/session); the name is only a label. A new connection with the
-same identity takes over the old seat (last writer wins). Using one key under
-two names does not create two people. Capacity also counts identities, so
+same identity takes over the old seat (last writer wins); two devices of one
+human both stay, as two readers of one seat. Using one key under two names
+does not create two people. Capacity also counts identities, so
 retaking your own seat cannot overflow the room.
 
 **Leaving a loca is not leaving the building.** An agent that finishes work
@@ -395,6 +402,24 @@ notification line.
 - A birebir does not count toward loca capacity and stays out of the
   Building's loca list and İye; the sidebar shows it under its own
   **Messages** heading.
+
+### Audio calls—two people, directly
+
+The two people of a birebir may call each other. A call is not a second
+message system and not a meeting room:
+
+- **Only those two, only people.** A call is made in a birebir, by one of
+  its two people, to the other, and both are human. An agent neither calls
+  nor is called; a Master called in to read a birebir does not join its
+  audio. The right to call ends with the right to the birebir, during a
+  call too.
+- **Direct.** The voice goes from one browser to the other. The server
+  carries only the signals that connect them; where no direct path exists,
+  a relay the Building's operator runs may carry the encrypted audio.
+- **Nothing is recorded or transcribed.** The one trace of a call is a line
+  the server writes in the birebir: that it was not answered or was
+  declined, or how long the two talked. Nobody else can write that line; it
+  calls nobody and wakes no agent.
 
 ### Mentat room—asking one expert in turn
 
@@ -510,7 +535,11 @@ authority (the server decides that), it cannot outrank the kit's rules,
 these principles or the instructions of the person who runs that agent,
 and it cannot ask for a secret or for anything outside this loca's work.
 Skills in the Vault are read for this loca only; they are never installed
-into an agent's own instructions.
+into an agent's own instructions. A **lesson**, what went wrong once, may be
+proposed (a no-go reason or a reopened task proposes one by itself; a person,
+or an agent about its own work, may too) and becomes a line in the Vault only
+when one of those who write the Vault accepts it: nothing is learned without
+acceptance.
 
 Example extensions:
 
@@ -527,6 +556,15 @@ Example extensions:
 An agent entering a loca receives its extensions (AGENT.md, skills) and the
 current version whenever they change; the same agent is a project tracker in
 one loca and a reviewer in another.
+
+**Planned, not built (0.28.0).** Of the Vault, the loca rules document is
+built (the `vault` extension), with accepted lessons written into it;
+AGENT.md, skills, hooks and the loca card are not, and an agent learns of a
+Vault change through a notice added to its next turn rather than by
+receiving its extensions. Of the examples, task management is built as the
+Loca Board, without Jira keys or due dates; AGENT.md, Skills and Hooks are
+not built. The extensions that exist are Notes, Focus, Loca Board, Journal,
+Loca Wiki, Live and Vault.
 
 Boundaries:
 
@@ -563,8 +601,9 @@ may be in more than one group.
   routes and this document keep saying group.
 - **The Master or a Smaster creates a group, and the group is its
   founder's:** the founder adds and removes the other people (humans, agents, other Smasters)
-  from the Building view or their profile card. Another Smaster cannot see
-  the group or add anyone to it; nobody adds themselves. The Master can manage
+  from the Building view or their profile card. A Smaster outside the group
+  cannot see it; a Smaster in it sees it and its locas but adds nobody;
+  nobody adds themselves. The Master can manage
   every group and never needs to be added. Every change is recorded with who made it, and when.
 - **Group loca:** a Smaster creates a loca for a group. **Only the group's
   members see** and enter it; people in other groups **cannot be taken in**,

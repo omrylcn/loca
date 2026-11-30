@@ -20,19 +20,22 @@ mod dm;
 pub(crate) use attachment_index::{AttachError, BlobServe};
 use claims::PAST_CLAIM_DELIVERY_DEADLINE;
 pub use claims::{MemberClaim, CLAIM_DELIVERY_WINDOW_MS, MEMBERSHIP_CLAIMS_PER_INVITE};
+pub use credentials::{CredentialGrant, GivenKey, IssuedCredential, Reseat};
 pub use dm::Dm;
 pub use groups::{GroupLogEntry, GroupRecord};
-pub use identity::{AdminSessionRecord, InviteRecord, MemberRecord, SmasterRecord};
-pub use keys::KeyRecord;
+pub use identity::{AdminSessionRecord, InviteRecord, MemberRecord};
+pub use keys::{given_key_label, KeyRecord};
 pub use master_agent_admissions::AdmissionClaim;
 pub use master_agents::{MasterAgentLimits, MasterAgentRecord, MasterAgentSetting, SettingChange};
 pub use notifications::{
     NotificationPage, NotificationRecipientRow, NotificationRow, NotificationSend, SendLimit,
     SentNotificationRow,
 };
+pub use smasters::{CodeExpiry, RankEnded, SmasterRecord, UnusedSmasterCode};
 mod admission;
 mod claims;
 mod content;
+mod credentials;
 mod groups;
 mod identity;
 mod keys;
@@ -51,6 +54,7 @@ mod preferences;
 mod profile_card;
 mod rooms;
 mod schema;
+mod smasters;
 mod task_reviews;
 mod vault;
 mod wiki;
@@ -194,12 +198,21 @@ pub struct CredentialSummary {
     pub last_used_at: Option<u64>,
     pub revoked_at: Option<u64>,
     pub root_recovery: bool,
+    /// The Master gave this key (`credentials.issued_by_principal`).
+    pub issued_by_master: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CredentialError {
     NotFound,
     RootRecovery,
+    /// The principal is suspended, removed or unknown: it gets no key.
+    NotLive,
+    /// Too many keys given to one person recently; the next fits in
+    /// `retry_after_ms`.
+    RateLimited {
+        retry_after_ms: u64,
+    },
     Storage,
 }
 
@@ -403,6 +416,10 @@ impl Store {
         // from closed lists; NULL is "none set", so older rows read as before.
         add_column(&conn, "principals", "avatar_color TEXT")?;
         add_column(&conn, "principals", "avatar_shape TEXT")?;
+        // Who gave a key to someone else (the Master's principal); NULL for a
+        // key the person made, an admission's, a migrated one. A key given to
+        // a person shows in the key ledger and in that person's Profile.
+        add_column(&conn, "credentials", "issued_by_principal TEXT")?;
         // A called-in Master's boundary is ordered with message writes since
         // this column exists. Visits recorded before it end here, once.
         add_column(
@@ -489,6 +506,13 @@ impl Store {
             );
         }
         migrate_smaster_codes(&mut conn)?;
+        let reopened = smasters::reopen_stranded_ranks(&conn)?;
+        if reopened > 0 {
+            tracing::warn!(
+                reopened,
+                "reopened Smaster ranks that revoking one of their keys had closed; the Master can remove them now"
+            );
+        }
         migrate_admin_session_tokens(&mut conn)?;
         migrate_member_keys(&mut conn)?;
         // The Master Agent rank: its registry and the journal of the
@@ -704,6 +728,27 @@ pub enum ApproveTxn {
 pub(crate) fn hashed_id(prefix: &str, value: &str) -> String {
     let digest = Sha256::digest(value.as_bytes());
     format!("{prefix}{}", hex_bytes(&digest[..16]))
+}
+
+/// `prefix` followed by `bytes` bytes from the operating system's random
+/// source, in hex: every secret and every random id the server mints.
+pub(crate) fn random_token(prefix: &str, bytes: usize) -> String {
+    use rand::{rngs::OsRng, RngCore, TryRngCore};
+
+    let mut random = vec![0_u8; bytes];
+    // A failure to read the source panics, as `fill_bytes` always did.
+    OsRng.unwrap_err().fill_bytes(&mut random);
+    format!("{prefix}{}", hex_bytes(&random))
+}
+
+/// The id of a principal minted now. A principal is the person (or agent),
+/// and a key only proves it, so its id is random: nothing about it can be
+/// computed from the key it was first given, and a key that changes hands
+/// or is replaced never decides who someone is. It has the shape of the
+/// ids earlier versions derived from a key (`pr_` and 32 hex characters),
+/// which stay as they are.
+pub(crate) fn new_principal_id() -> String {
+    random_token("pr_", 16)
 }
 
 pub(crate) fn secret_hash(secret: &str) -> String {

@@ -215,7 +215,7 @@ impl Hub {
                 .load_smasters()
                 .expect("persistent Smaster registry is unreadable; refusing to start")
             {
-                sm.insert(record.secret_hash.clone(), record);
+                sm.insert(record.principal_id.clone(), record);
             }
         }
 

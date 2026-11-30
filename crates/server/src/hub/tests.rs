@@ -98,6 +98,7 @@ mod notification_limit;
 mod profile_card;
 mod reissue;
 mod session_lifetime;
+mod smaster_rank;
 mod task_assignment;
 
 static TEST_NOW: AtomicU64 = AtomicU64::new(0);
@@ -426,7 +427,7 @@ fn restored_admin_sessions_are_keyed_by_hash_and_still_end() {
         .is_building_admin());
 
     // Revoking the Smaster ends its restored session.
-    assert!(hub.revoke_smaster_ref("sm_deputy").unwrap());
+    assert!(hub.revoke_smaster_ref("sm_deputy").unwrap().is_some());
     assert!(!hub
         .resolve_authority(None, Some(&smaster))
         .is_building_admin());

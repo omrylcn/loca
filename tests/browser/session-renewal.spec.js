@@ -150,7 +150,7 @@ test(`a member ${end} while signed in is locked out once, with a true sentence, 
   expect(ended.ok()).toBeTruthy();
 
   await expect(page.locator("body")).toHaveClass(/locked/, { timeout: 30_000 });
-  await expect(page.locator("#doorline")).toHaveText("that key does not open this table.");
+  await expect(page.locator("#doorline")).toHaveText("your key no longer opens this Building.if the Master gave you a new key, sign in with it.");
   await settle(page, 12_000);   // two polls and several reconnect periods
   expect(exchanges.length - before).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.body.classList.contains("locked"))).toBe(true);

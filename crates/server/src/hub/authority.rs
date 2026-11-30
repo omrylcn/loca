@@ -1,8 +1,8 @@
 //! Who holds rank: the Master's key and sessions, Smasters, profile credentials and preferences.
 
 use super::{
-    authority_from_principal, AdminSessionGrant, BuildingRole, CredentialError, CredentialSummary,
-    Hub, LobbyEvent, NameClaimError, RecoverMutex, RequestAuthority, SenderType,
+    authority_from_principal, AdminSessionGrant, BuildingRole, Hub, LobbyEvent, NameClaimError,
+    RecoverMutex, RequestAuthority, SenderType,
 };
 
 impl Hub {
@@ -144,10 +144,6 @@ impl Hub {
         }
     }
 
-    pub fn credentials_for(&self, principal_id: &str) -> Vec<CredentialSummary> {
-        self.store.list_credentials(principal_id)
-    }
-
     /// The principal's own appearance preferences (defaults when unsaved).
     pub fn preferences_for(&self, principal_id: &str) -> crate::store::Preferences {
         self.store.principal_preferences(principal_id)
@@ -163,77 +159,22 @@ impl Hub {
             .merge_principal_preferences(principal_id, patch, self.now())
     }
 
-    pub fn credential_id_for_request(
-        &self,
-        credential: Option<&str>,
-        session: Option<&str>,
-    ) -> Option<String> {
-        session
-            .and_then(|secret| self.store.credential_id_for_session(secret, self.now()))
-            .or_else(|| credential.and_then(|secret| self.store.credential_id_for_secret(secret)))
-    }
-
-    pub fn credential_is_revoked(&self, credential: &str) -> bool {
-        self.store.credential_is_revoked(credential)
-    }
-
-    /// The id (`cr_`) of the live credential this secret is, if any.
-    pub fn credential_id_for_secret(&self, credential: &str) -> Option<String> {
-        self.store.credential_id_for_secret(credential)
-    }
-
-    pub fn create_profile_credential(
-        &self,
-        principal_id: &str,
-        label: &str,
-    ) -> Result<(CredentialSummary, String), CredentialError> {
-        let secret = Self::secure_token("ak_", 32);
-        let summary = self
-            .store
-            .create_credential(principal_id, label, &secret, self.now())?;
-        Ok((summary, secret))
-    }
-
-    pub fn revoke_profile_credential(
-        &self,
-        principal_id: &str,
-        credential_id: &str,
-    ) -> Result<(), CredentialError> {
-        let legacy = self
-            .store
-            .legacy_credential_source(principal_id, credential_id);
-        self.store
-            .revoke_credential(principal_id, credential_id, self.now())?;
-        self.sessions.lock_or_recover().retain(|session_hash, _| {
-            !self
-                .store
-                .session_uses_credential_by_hash(session_hash, credential_id)
-        });
-        // Door B: the Lobby sockets opened with this credential close. Its
-        // reconnect is refused at the handshake (the credential is revoked).
-        let _ = self.lobby_tx.send(LobbyEvent::CredentialRevoked {
-            credential_id: credential_id.to_string(),
-        });
-        // v2 authority is DB-backed, but a legacy Smaster key also lives in
-        // the in-memory compatibility map. Retire that fallback only after the
-        // credential transaction commits, so "revoked" cannot still mean
-        // "Smaster through the old path".
-        if let Some((role, hash)) = legacy {
-            if role == "smaster" {
-                self.smasters.lock_or_recover().remove(&hash);
-            }
-        }
-        Ok(())
-    }
-
-    /// The live Smaster a presented code belongs to. The code is hashed and
-    /// looked up by its hash; nothing else (the hash itself, a `pr_` or a
-    /// `smid_`) is a code.
+    /// The live Smaster a presented key belongs to: any live key of that
+    /// person, not only the code it was first given. A persistent Building
+    /// finds the key's principal through `credentials`; a memory-only one
+    /// knows only the first code, by its hash. Nothing else (a hash, a `pr_`
+    /// or a `smid_`) is a key.
     pub fn smaster_for_code(&self, code: Option<&str>) -> Option<crate::store::SmasterRecord> {
         let code = code.filter(|code| !code.is_empty())?;
+        if self.store.is_persistent() {
+            let principal = self.store.principal_holding(code)?;
+            return self.smasters.lock_or_recover().get(&principal.id).cloned();
+        }
+        let hash = crate::store::secret_hash(code);
         self.smasters
             .lock_or_recover()
-            .get(&crate::store::secret_hash(code))
+            .values()
+            .find(|record| record.secret_hash == hash)
             .cloned()
     }
 
@@ -256,25 +197,61 @@ impl Hub {
         let record = self.store.add_smaster(&code, name, now)?;
         self.smasters
             .lock_or_recover()
-            .insert(record.secret_hash.clone(), record);
+            .insert(record.principal_id.clone(), record);
         Ok(code)
     }
 
-    /// Take one back, by its code's hash. The row survives, so "who could
-    /// act, and when" stays answerable.
-    pub(in crate::hub) fn revoke_smaster_hash(&self, secret_hash: &str) -> rusqlite::Result<bool> {
-        let Some(record) = self.smasters.lock_or_recover().get(secret_hash).cloned() else {
-            return Ok(false);
+    /// Remove the Smaster `principal_id` from the Building: the rank, every
+    /// key it holds (the code it was first given and any other), every
+    /// session, and the person, together. Floors it founded pass to the
+    /// Master. `None` when it is not a live Smaster. The row survives, so
+    /// "who could act, and when" stays answerable.
+    pub(in crate::hub) fn remove_smaster(
+        &self,
+        principal_id: &str,
+    ) -> rusqlite::Result<Option<SmasterRemoval>> {
+        let Some(record) = self.smasters.lock_or_recover().get(principal_id).cloned() else {
+            return Ok(None);
         };
-        self.store.revoke_smaster(secret_hash, (self.now_ms)())?;
-        self.smasters.lock_or_recover().remove(secret_hash);
-        // A group whose founder this was now belongs to the Master.
-        self.pass_groups_to_master(&record.principal_id);
-        Ok(true)
+        let Some(ended) = self.store.remove_smaster(principal_id, (self.now_ms)())? else {
+            return Ok(None);
+        };
+        Ok(Some(self.forget_removed_smaster(
+            principal_id,
+            record.name,
+            &ended,
+        )))
     }
 
-    /// The live Smaster a management reference names: its `smid_`, or the
-    /// Smaster's own code presented by its holder (hashed, then compared).
+    /// What a removal the store committed ends in memory: the registry entry,
+    /// the sessions, the Lobby sockets of every ended key; floors the Smaster
+    /// founded pass to the Master.
+    pub(in crate::hub) fn forget_removed_smaster(
+        &self,
+        principal_id: &str,
+        name: String,
+        ended: &crate::store::RankEnded,
+    ) -> SmasterRemoval {
+        self.smasters.lock_or_recover().remove(principal_id);
+        self.sessions
+            .lock_or_recover()
+            .retain(|_, session| session.principal_id.as_deref() != Some(principal_id));
+        for credential_id in &ended.credential_ids {
+            let _ = self.lobby_tx.send(LobbyEvent::CredentialRevoked {
+                credential_id: credential_id.clone(),
+            });
+        }
+        // A group whose founder this was now belongs to the Master.
+        self.pass_groups_to_master(principal_id);
+        SmasterRemoval {
+            name,
+            keys_ended: ended.credential_ids.len(),
+            sessions_ended: ended.session_ids.len(),
+        }
+    }
+
+    /// The live Smaster a management reference names: its `smid_`, or a key
+    /// of its own presented by its holder. A hash or a `pr_` names nothing.
     pub(in crate::hub) fn smaster_by_reference(
         &self,
         reference: &str,
@@ -282,22 +259,21 @@ impl Hub {
         if reference.is_empty() {
             return None;
         }
-        let hash = crate::store::secret_hash(reference);
-        let smasters = self.smasters.lock_or_recover();
-        smasters.get(&hash).cloned().or_else(|| {
-            smasters
-                .values()
-                .find(|record| record.management_id == reference)
-                .cloned()
-        })
+        let listed = self
+            .smasters
+            .lock_or_recover()
+            .values()
+            .find(|record| record.management_id == reference)
+            .cloned();
+        listed.or_else(|| self.smaster_for_code(Some(reference)))
     }
 
-    /// Revoke the Smaster a management reference names (`smid_…`, or the
-    /// code itself).
-    pub fn revoke_smaster_ref(&self, reference: &str) -> rusqlite::Result<bool> {
+    /// Remove the Smaster a management reference names (`smid_…`, or one of
+    /// its keys), saying what ended.
+    pub fn revoke_smaster_ref(&self, reference: &str) -> rusqlite::Result<Option<SmasterRemoval>> {
         match self.smaster_by_reference(reference) {
-            Some(record) => self.revoke_smaster_hash(&record.secret_hash),
-            None => Ok(false),
+            Some(record) => self.remove_smaster(&record.principal_id),
+            None => Ok(None),
         }
     }
 
@@ -305,4 +281,14 @@ impl Hub {
     pub fn smasters(&self) -> Vec<crate::store::SmasterRecord> {
         self.smasters.lock_or_recover().values().cloned().collect()
     }
+}
+
+/// What removing a Smaster did, for the Master who removed them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmasterRemoval {
+    pub name: String,
+    /// Keys that were live and now are not.
+    pub keys_ended: usize,
+    /// Sessions that were live and now are not.
+    pub sessions_ended: usize,
 }

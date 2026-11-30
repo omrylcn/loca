@@ -1,7 +1,7 @@
 use super::{
-    current_time_ms, hashed_id, params, parse_sender_type, secret_hash, sender_type_str,
-    BuildingRole, Connection, CredentialError, CredentialSummary, ModerationRecord,
-    OptionalExtension, PrincipalIdentity, SenderType, Store, SESSIONS_PER_CREDENTIAL,
+    current_time_ms, hashed_id, new_principal_id, params, parse_sender_type, secret_hash,
+    sender_type_str, BuildingRole, Connection, ModerationRecord, OptionalExtension,
+    PrincipalIdentity, SenderType, Store, SESSIONS_PER_CREDENTIAL,
 };
 
 impl Store {
@@ -71,42 +71,41 @@ impl Store {
         )
     }
 
+    /// The live principal a presented credential proves, recording the use
+    /// (`last_used_at`): this is a sign-in. A lookup that is not one asks
+    /// `principal_holding`.
     pub fn principal_for_credential(&self, credential: &str) -> Option<PrincipalIdentity> {
-        if credential.is_empty() {
-            return None;
-        }
-        let c = self.conn()?;
-        let identity = c
-            .query_row(
-                "SELECT p.id, p.display_name, p.kind, p.building_role
-             FROM credentials c
-             JOIN principals p ON p.id = c.principal_id
-             WHERE c.secret_hash = ?1
-               AND c.revoked_at IS NULL
-               AND p.disabled_at IS NULL",
-                params![secret_hash(credential)],
-                |row| {
-                    let kind: String = row.get(2)?;
-                    let role: String = row.get(3)?;
-                    Ok(PrincipalIdentity {
-                        id: row.get(0)?,
-                        display_name: row.get(1)?,
-                        kind: parse_sender_type(&kind),
-                        role: parse_building_role(&role),
-                    })
-                },
-            )
-            .optional()
-            .ok()
-            .flatten();
-        if identity.is_some() {
+        let identity = self.principal_holding(credential)?;
+        if let Some(c) = self.conn() {
             let _ = c.execute(
                 "UPDATE credentials SET last_used_at = ?2
                  WHERE secret_hash = ?1 AND revoked_at IS NULL",
                 params![secret_hash(credential), current_time_ms()],
             );
         }
-        identity
+        Some(identity)
+    }
+
+    /// The live principal a credential proves, without counting it as used:
+    /// for a question about a key, not a sign-in with it.
+    pub fn principal_holding(&self, credential: &str) -> Option<PrincipalIdentity> {
+        if credential.is_empty() {
+            return None;
+        }
+        let c = self.conn()?;
+        c.query_row(
+            "SELECT p.id, p.display_name, p.kind, p.building_role
+             FROM credentials c
+             JOIN principals p ON p.id = c.principal_id
+             WHERE c.secret_hash = ?1
+               AND c.revoked_at IS NULL
+               AND p.disabled_at IS NULL",
+            params![secret_hash(credential)],
+            principal_from_row,
+        )
+        .optional()
+        .ok()
+        .flatten()
     }
 
     /// The Member principal behind a live (unrevoked) credential whose
@@ -159,31 +158,6 @@ impl Store {
         .unwrap_or(false)
     }
 
-    /// The legacy registry a v2 credential came from, as `(role, secret_hash)`
-    /// (`smaster` or `member`). The hash is the key the in-memory compatibility
-    /// map is held under; Hub uses it only to retire that fallback after the
-    /// revocation commits. No code is read back to answer this.
-    pub fn legacy_credential_source(
-        &self,
-        principal_id: &str,
-        credential_id: &str,
-    ) -> Option<(String, String)> {
-        let c = self.conn()?;
-        let source: String = c
-            .query_row(
-                "SELECT legacy_source FROM credentials
-                 WHERE id = ?1 AND principal_id = ?2 AND revoked_at IS NULL
-                   AND legacy_source IS NOT NULL",
-                params![credential_id, principal_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten()?;
-        let (role, hash) = source.split_once(':')?;
-        matches!(role, "member" | "smaster").then(|| (role.to_string(), hash.to_string()))
-    }
-
     pub fn credential_id_for_session(&self, session_secret: &str, now: u64) -> Option<String> {
         let c = self.conn()?;
         c.query_row(
@@ -217,118 +191,6 @@ impl Store {
         )
         .map(|found| found != 0)
         .unwrap_or(false)
-    }
-
-    pub fn list_credentials(&self, principal_id: &str) -> Vec<CredentialSummary> {
-        let Some(c) = self.conn() else {
-            return Vec::new();
-        };
-        let mut output = Vec::new();
-        if let Ok(mut stmt) = c.prepare(
-            "SELECT id, label, created_at, last_used_at, revoked_at,
-                    COALESCE(legacy_source LIKE 'admin:%', 0)
-             FROM credentials WHERE principal_id = ?1
-             ORDER BY created_at, id",
-        ) {
-            if let Ok(rows) = stmt.query_map(params![principal_id], |row| {
-                Ok(CredentialSummary {
-                    id: row.get(0)?,
-                    label: row.get(1)?,
-                    created_at: row.get(2)?,
-                    last_used_at: row.get(3)?,
-                    revoked_at: row.get(4)?,
-                    root_recovery: row.get::<_, i64>(5)? != 0,
-                })
-            }) {
-                output.extend(rows.flatten());
-            }
-        }
-        output
-    }
-
-    pub fn create_credential(
-        &self,
-        principal_id: &str,
-        label: &str,
-        secret: &str,
-        at: u64,
-    ) -> Result<CredentialSummary, CredentialError> {
-        let Some(c) = self.conn() else {
-            return Err(CredentialError::Storage);
-        };
-        let id = hashed_id("cr_", &format!("credential:{secret}"));
-        c.execute(
-            "INSERT INTO credentials
-             (id, principal_id, label, secret_hash, created_at, last_used_at, revoked_at, legacy_source)
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, NULL)",
-            params![id, principal_id, label, secret_hash(secret), at],
-        )
-        .map_err(|_| CredentialError::Storage)?;
-        Ok(CredentialSummary {
-            id,
-            label: label.to_string(),
-            created_at: at,
-            last_used_at: None,
-            revoked_at: None,
-            root_recovery: false,
-        })
-    }
-
-    pub fn revoke_credential(
-        &self,
-        principal_id: &str,
-        credential_id: &str,
-        at: u64,
-    ) -> Result<(), CredentialError> {
-        let Some(mut c) = self.conn() else {
-            return Err(CredentialError::Storage);
-        };
-        let tx = c.transaction().map_err(|_| CredentialError::Storage)?;
-        let row: Option<(Option<String>, Option<u64>)> = tx
-            .query_row(
-                "SELECT legacy_source, revoked_at FROM credentials
-                 WHERE id = ?1 AND principal_id = ?2",
-                params![credential_id, principal_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(|_| CredentialError::Storage)?;
-        let Some((legacy_source, revoked_at)) = row else {
-            return Err(CredentialError::NotFound);
-        };
-        if legacy_source
-            .as_deref()
-            .is_some_and(|source| source.starts_with("admin:"))
-        {
-            return Err(CredentialError::RootRecovery);
-        }
-        if revoked_at.is_some() {
-            return Err(CredentialError::NotFound);
-        }
-        tx.execute(
-            "UPDATE credentials SET revoked_at = ?3
-             WHERE id = ?1 AND principal_id = ?2 AND revoked_at IS NULL",
-            params![credential_id, principal_id, at],
-        )
-        .map_err(|_| CredentialError::Storage)?;
-        tx.execute(
-            "UPDATE principal_sessions SET revoked_at = ?2
-             WHERE credential_id = ?1 AND revoked_at IS NULL",
-            params![credential_id, at],
-        )
-        .map_err(|_| CredentialError::Storage)?;
-        if let Some(hash) = legacy_source
-            .as_deref()
-            .and_then(|source| source.strip_prefix("smaster:"))
-        {
-            tx.execute(
-                "UPDATE smasters SET revoked_at = ?2
-                 WHERE secret_hash = ?1 AND revoked_at IS NULL",
-                params![hash, at],
-            )
-            .map_err(|_| CredentialError::Storage)?;
-        }
-        tx.commit().map_err(|_| CredentialError::Storage)
     }
 
     /// Record a session taken with `credential_id`, and end that credential's
@@ -437,16 +299,7 @@ impl Store {
                AND s.expires_at > ?2
                AND c.revoked_at IS NULL AND p.disabled_at IS NULL",
             params![session_hash, now],
-            |row| {
-                let kind: String = row.get(2)?;
-                let role: String = row.get(3)?;
-                Ok(PrincipalIdentity {
-                    id: row.get(0)?,
-                    display_name: row.get(1)?,
-                    kind: parse_sender_type(&kind),
-                    role: parse_building_role(&role),
-                })
-            },
+            principal_from_row,
         )
         .optional()
         .ok()
@@ -494,16 +347,7 @@ impl Store {
             "SELECT id, display_name, kind, building_role FROM principals
              WHERE id = ?1 AND disabled_at IS NULL",
             params![principal_id],
-            |row| {
-                let kind: String = row.get(2)?;
-                let role: String = row.get(3)?;
-                Ok(PrincipalIdentity {
-                    id: row.get(0)?,
-                    display_name: row.get(1)?,
-                    kind: parse_sender_type(&kind),
-                    role: parse_building_role(&role),
-                })
-            },
+            principal_from_row,
         )
         .optional()
         .ok()
@@ -522,16 +366,7 @@ impl Store {
         ) else {
             return Vec::new();
         };
-        let Ok(rows) = statement.query_map([], |row| {
-            let kind: String = row.get(2)?;
-            let role: String = row.get(3)?;
-            Ok(PrincipalIdentity {
-                id: row.get(0)?,
-                display_name: row.get(1)?,
-                kind: parse_sender_type(&kind),
-                role: parse_building_role(&role),
-            })
-        }) else {
+        let Ok(rows) = statement.query_map([], principal_from_row) else {
             return Vec::new();
         };
         rows.flatten().collect()
@@ -545,16 +380,7 @@ impl Store {
             "SELECT id, display_name, kind, building_role FROM principals
              WHERE display_name = ?1 AND disabled_at IS NULL ORDER BY id",
         )?;
-        let rows = statement.query_map(params![name], |row| {
-            let kind: String = row.get(2)?;
-            let role: String = row.get(3)?;
-            Ok(PrincipalIdentity {
-                id: row.get(0)?,
-                display_name: row.get(1)?,
-                kind: parse_sender_type(&kind),
-                role: parse_building_role(&role),
-            })
-        })?;
+        let rows = statement.query_map(params![name], principal_from_row)?;
         rows.collect()
     }
 
@@ -572,16 +398,7 @@ impl Store {
         ) else {
             return Vec::new();
         };
-        let Ok(rows) = statement.query_map(params![display_name], |row| {
-            let kind: String = row.get(2)?;
-            let role: String = row.get(3)?;
-            Ok(PrincipalIdentity {
-                id: row.get(0)?,
-                display_name: row.get(1)?,
-                kind: parse_sender_type(&kind),
-                role: parse_building_role(&role),
-            })
-        }) else {
+        let Ok(rows) = statement.query_map(params![display_name], principal_from_row) else {
             return Vec::new();
         };
         rows.flatten().collect()
@@ -612,14 +429,22 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
-        let principal_id =
-            master_id.unwrap_or_else(|| hashed_id("pr_", &format!("master:{root_credential}")));
-        tx.execute(
-            "INSERT OR IGNORE INTO principals
-             (id, display_name, kind, building_role, created_at, disabled_at)
-             VALUES (?1, ?2, 'human', 'master', ?3, NULL)",
-            params![principal_id, display_name, at],
-        )?;
+        // The first Master's principal is random like every new one; a
+        // Building that has its Master keeps it, whatever the root key is.
+        // Minted with a plain INSERT: a random id that exists is an error.
+        let principal_id = match master_id {
+            Some(id) => id,
+            None => {
+                let id = new_principal_id();
+                tx.execute(
+                    "INSERT INTO principals
+                     (id, display_name, kind, building_role, created_at, disabled_at)
+                     VALUES (?1, ?2, 'human', 'master', ?3, NULL)",
+                    params![id, display_name, at],
+                )?;
+                id
+            }
+        };
         let hash = secret_hash(root_credential);
         tx.execute(
             "UPDATE principal_sessions SET revoked_at = ?3
@@ -831,9 +656,10 @@ impl Store {
             .inspect_err(|e| tracing::error!(error = %e, "reissue_invite failed"))
     }
     /// Record a newly admitted membership. The key is in hand only here, in
-    /// the request that mints it: everything kept is derived from it now
-    /// (`MemberIds`), its principal and credential are bound in the same
-    /// transaction, and the key itself is not stored.
+    /// the request that mints it: its hash, management id and credential id
+    /// are derived from it now and the principal is a new random one
+    /// (`MemberIds::minted`), both bound in the same transaction; the key
+    /// itself is not stored.
     pub fn add_member(
         &self,
         key: &str,
@@ -842,7 +668,7 @@ impl Store {
         joined_at: u64,
         admitted_by: &str,
     ) -> rusqlite::Result<MemberRecord> {
-        let ids = MemberIds::from_key(key);
+        let ids = MemberIds::minted(key);
         let mut record = MemberRecord {
             id: ids.id.clone(),
             secret_hash: ids.secret_hash.clone(),
@@ -1052,76 +878,6 @@ impl Store {
             .inspect_err(|e| tracing::error!(error = %e, "rename_principal failed"))?;
         Ok(true)
     }
-    /// Record a newly minted Smaster code. The code is in hand only here,
-    /// in the request that mints it: everything kept is derived from it now
-    /// (`SmasterIds`), and the code itself is not stored.
-    pub fn add_smaster(&self, code: &str, name: &str, at: u64) -> rusqlite::Result<SmasterRecord> {
-        let ids = SmasterIds::from_code(code);
-        let record = SmasterRecord {
-            secret_hash: ids.secret_hash.clone(),
-            principal_id: ids.principal_id.clone(),
-            management_id: ids.management_id.clone(),
-            name: name.to_string(),
-        };
-        let Some(mut c) = self.conn() else {
-            return Ok(record);
-        };
-        let tx = c.transaction()?;
-        insert_principal_credential(&tx, "smaster", code, name, "user", at, "Smaster access")?;
-        tx.execute(
-            "INSERT INTO smasters
-             (management_id, secret_hash, principal_id, credential_id, fingerprint,
-              name, issued_at, revoked_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
-            params![
-                ids.management_id,
-                ids.secret_hash,
-                ids.principal_id,
-                ids.credential_id,
-                ids.fingerprint,
-                name,
-                at
-            ],
-        )?;
-        tx.commit()
-            .inspect_err(|e| tracing::error!(error = %e, "add_smaster failed"))?;
-        Ok(record)
-    }
-    /// Revoke a Smaster by its code's `secret_hash`: the registry row, its
-    /// credentials and its principal end in one transaction.
-    pub fn revoke_smaster(&self, secret_hash: &str, at: u64) -> rusqlite::Result<()> {
-        let Some(mut c) = self.conn() else {
-            return Ok(());
-        };
-        let tx = c.transaction()?;
-        tx.execute(
-            "UPDATE smasters SET revoked_at = ?2 WHERE secret_hash = ?1 AND revoked_at IS NULL",
-            params![secret_hash, at],
-        )?;
-        revoke_principal_credential_hash(&tx, secret_hash, at)?;
-        tx.commit()
-            .inspect_err(|e| tracing::error!(error = %e, "revoke_smaster failed"))
-    }
-    /// Live Smasters. Revoked rows stay for the record. A storage error is an
-    /// error, never an empty registry.
-    pub fn load_smasters(&self) -> rusqlite::Result<Vec<SmasterRecord>> {
-        let Some(c) = self.conn() else {
-            return Ok(Vec::new());
-        };
-        let mut stmt = c.prepare(
-            "SELECT secret_hash, principal_id, management_id, name
-             FROM smasters WHERE revoked_at IS NULL",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(SmasterRecord {
-                secret_hash: r.get(0)?,
-                principal_id: r.get(1)?,
-                management_id: r.get(2)?,
-                name: r.get(3)?,
-            })
-        })?;
-        rows.collect()
-    }
 }
 
 /// A persisted admin session as the Hub restores it. The token is not part
@@ -1131,43 +887,6 @@ impl Store {
 pub struct AdminSessionRecord {
     pub secret_hash: String,
     pub expires_at: u64,
-}
-
-/// A live Smaster as the registry and the Hub's in-memory map hold it. The
-/// code is not part of it: `secret_hash` is what a presented code is hashed
-/// to and looked up by.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SmasterRecord {
-    pub secret_hash: String,
-    pub principal_id: String,
-    pub management_id: String,
-    pub name: String,
-}
-
-/// What the Smaster registry keeps about one code, derived from the code
-/// while it is in hand: when it is minted, or when a v0.13.0 registry that
-/// still held it is migrated. The derivations are v0.13.0's own, so an
-/// existing Smaster keeps the same principal (`pr_`), management id
-/// (`smid_`) and legacy credential (`cr_`).
-pub(crate) struct SmasterIds {
-    pub secret_hash: String,
-    pub principal_id: String,
-    pub management_id: String,
-    pub credential_id: String,
-    pub fingerprint: String,
-}
-
-impl SmasterIds {
-    pub(crate) fn from_code(code: &str) -> Self {
-        let source = format!("smaster:{code}");
-        Self {
-            secret_hash: secret_hash(code),
-            principal_id: hashed_id("pr_", &source),
-            management_id: hashed_id("smid_", &source),
-            credential_id: hashed_id("cr_", &source),
-            fingerprint: super::keys::fingerprint(code),
-        }
-    }
 }
 
 /// A Building membership as the store and the Hub keep it. The key is not
@@ -1236,22 +955,43 @@ impl InviteRecord {
     }
 }
 
-/// What the store keeps about one membership key, derived from the key while
-/// it is in hand: when it is minted, or when a `members` table that still
-/// held it (v0.13.0 and the builds up to this one) is migrated. The
-/// derivations are v0.13.0's own, so a member keeps the same management id
-/// (`mbid_`), principal (`pr_`) and legacy credential (`cr_`); the three
-/// share one digest of `member:<key>` and differ only in their prefix.
+/// What the store keeps about one membership key, taken while the key is in
+/// hand: when it is minted (`minted`: a random principal), or when a
+/// `members` table that still held it (v0.13.0 and the builds until keys
+/// were stored hashed) is migrated (`rederived_for_migration`: v0.13.0's own derivations, so a
+/// member keeps the same management id, principal and credential; the
+/// three share one digest of `member:<key>` and differ only in their
+/// prefix). The management id (`mbid_`) and credential id (`cr_`) are
+/// derived from the key in both.
 pub(crate) struct MemberIds {
     pub secret_hash: String,
     pub id: String,
     pub principal_id: String,
     pub credential_id: String,
     pub fingerprint: String,
+    /// A principal minted now (`minted`), written with a plain `INSERT`: a
+    /// random id that already exists is an error, never a quiet bind to
+    /// someone else. A migrated one may already exist and is kept.
+    pub minted: bool,
 }
 
 impl MemberIds {
-    pub(crate) fn from_key(key: &str) -> Self {
+    /// The ids of a membership key minted now: the management id, the
+    /// credential and the hash come from the key; the principal is new and
+    /// random (`new_principal_id`), so it cannot be computed from the key.
+    pub(crate) fn minted(key: &str) -> Self {
+        Self {
+            principal_id: new_principal_id(),
+            minted: true,
+            ..Self::rederived_for_migration(key)
+        }
+    }
+
+    /// FOR MIGRATIONS ONLY. Every id versions up to 0.28 derived from a
+    /// key, the principal included, so a membership written then is rebuilt
+    /// naming the principal it always named. Never mint with it: a principal
+    /// minted now is `minted`'s random one.
+    pub(crate) fn rederived_for_migration(key: &str) -> Self {
         let source = format!("member:{key}");
         Self {
             secret_hash: secret_hash(key),
@@ -1259,6 +999,7 @@ impl MemberIds {
             principal_id: hashed_id("pr_", &source),
             credential_id: hashed_id("cr_", &source),
             fingerprint: super::keys::fingerprint(key),
+            minted: false,
         }
     }
 }
@@ -1303,10 +1044,17 @@ pub(super) fn insert_member_record(
         "human"
     };
     let legacy_source = format!("member:{}", ids.secret_hash);
+    let insert = if ids.minted {
+        "INSERT"
+    } else {
+        "INSERT OR IGNORE"
+    };
     tx.execute(
-        "INSERT OR IGNORE INTO principals
-         (id, display_name, kind, building_role, created_at, disabled_at)
-         VALUES (?1, ?2, ?3, 'member', ?4, ?5)",
+        &format!(
+            "{insert} INTO principals
+             (id, display_name, kind, building_role, created_at, disabled_at)
+             VALUES (?1, ?2, ?3, 'member', ?4, ?5)"
+        ),
         params![
             ids.principal_id,
             member.name,
@@ -1384,29 +1132,52 @@ pub(super) fn insert_issued_invite(
     .map(|_| ())
 }
 
-/// Register a `smasters` row's identity in the identity-v2 principals +
-/// credentials tables (`add_smaster`). Members are bound by
+/// A rank's principal as `insert_principal_credential` writes it: its id
+/// (random, `new_principal_id`), the id of the credential its code becomes,
+/// its role, kind, name, the credential's label and when.
+pub(super) struct NewPrincipal<'a> {
+    pub id: &'a str,
+    pub credential_id: &'a str,
+    pub role: &'a str,
+    pub kind: &'a str,
+    pub name: &'a str,
+    pub label: &'a str,
+    pub at: u64,
+}
+
+/// Register a rank's identity (a Smaster's, a Master Agent's) in the
+/// identity-v2 principals + credentials tables: the principal `new`
+/// describes, and `token` as its first credential. Members are bound by
 /// `insert_member_record`.
 pub(super) fn insert_principal_credential(
     tx: &rusqlite::Transaction<'_>,
-    role: &str,
+    new: &NewPrincipal<'_>,
     token: &str,
-    name: &str,
-    kind: &str,
-    at: u64,
-    label: &str,
 ) -> rusqlite::Result<()> {
-    let principal_id = hashed_id("pr_", &format!("{role}:{token}"));
-    let credential_id = hashed_id("cr_", &format!("{role}:{token}"));
-    let kind = if kind == "agent" { "agent" } else { "human" };
+    let NewPrincipal {
+        id: principal_id,
+        credential_id,
+        role,
+        name,
+        label,
+        at,
+        ..
+    } = *new;
+    let kind = if new.kind == "agent" {
+        "agent"
+    } else {
+        "human"
+    };
+    // A minted, random id: a plain INSERT, so an id that already exists is an
+    // error and never binds this key to someone else.
     tx.execute(
-        "INSERT OR IGNORE INTO principals
+        "INSERT INTO principals
          (id, display_name, kind, building_role, created_at, disabled_at)
          VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
         params![principal_id, name, kind, role, at],
     )?;
     tx.execute(
-        "INSERT OR IGNORE INTO credentials
+        "INSERT INTO credentials
          (id, principal_id, label, secret_hash, created_at, last_used_at, revoked_at, legacy_source)
          VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6)",
         params![
@@ -1421,26 +1192,19 @@ pub(super) fn insert_principal_credential(
     Ok(())
 }
 
-fn revoke_principal_credential_hash(
-    tx: &rusqlite::Transaction<'_>,
-    hash: &str,
-    at: u64,
-) -> rusqlite::Result<()> {
-    tx.execute(
-        "UPDATE credentials SET revoked_at = ?2
-         WHERE secret_hash = ?1 AND revoked_at IS NULL",
-        params![hash, at],
-    )?;
-    tx.execute(
-        "UPDATE principals SET disabled_at = ?2
-         WHERE id IN (SELECT principal_id FROM credentials WHERE secret_hash = ?1)
-           AND disabled_at IS NULL",
-        params![hash, at],
-    )?;
-    Ok(())
+/// A `principals` row selected as `id, display_name, kind, building_role`.
+fn principal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrincipalIdentity> {
+    let kind: String = row.get(2)?;
+    let role: String = row.get(3)?;
+    Ok(PrincipalIdentity {
+        id: row.get(0)?,
+        display_name: row.get(1)?,
+        kind: parse_sender_type(&kind),
+        role: parse_building_role(&role),
+    })
 }
 
-fn parse_building_role(role: &str) -> BuildingRole {
+pub(super) fn parse_building_role(role: &str) -> BuildingRole {
     match role {
         "master" => BuildingRole::Master,
         "smaster" => BuildingRole::Smaster,

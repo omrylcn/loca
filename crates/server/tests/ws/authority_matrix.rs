@@ -682,6 +682,10 @@ const ROWS: &[Row] = &[
     row("DELETE /keys/:id", Rule::MasterOnly, &[])
         .current()
         .iso(PerRow),
+    // PRINCIPLES "Building layer": membership lifecycle actions are
+    // Master-only. Only the Master gives a person a key other than one they
+    // make for themselves (owner's decision, 2026-11-30).
+    row("POST /people/:principal_id/keys", Rule::MasterOnly, &[]).iso(PerRow),
     // --- Lobby and caretaker --------------------------------------------
     // PRINCIPLES "Membership layer": "An agent remains reachable through a
     // loca-independent Lobby presence connection for as long as building
@@ -2321,6 +2325,7 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "POST /smasters" => j(serde_json::json!({"name": format!("sm-{t}")})),
         "PUT /smasters/:token" => j(serde_json::json!({"name": format!("runnerup-{t}")})),
         "POST /keys" => j(serde_json::json!({"kind": "admission", "count": 1})),
+        "POST /people/:principal_id/keys" => j(serde_json::json!({"revoke_others": false})),
         "POST /rooms/:id/admissions" => j(serde_json::json!({
             "name": format!("hand-{t}"),
             "claim_id": format!("cl_{t:0>40}"),

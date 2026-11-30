@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.28.0` release tag:
+Once published, clone the repository and pin the signed `v0.29.0` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.28.0
+git checkout v0.29.0
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -44,6 +44,32 @@ It forces invitation and session authentication, runs the service as a
 non-root user without Linux capabilities, persists SQLite in a volume, and
 publishes both ports on host loopback only.
 
+Outside that compose file, keep the same settings: `ADMIN_TOKEN`,
+`REQUIRE_INVITE=1`, `REQUIRE_SESSIONS=1`, a persistent `DB_PATH` and an
+explicit `PUBLIC_SERVER_URL`. Without `DB_PATH` the server keeps everything
+in memory and a restart erases it. Audio calls between networks with no
+direct path also need `LOCA_TURN_URLS` and `LOCA_TURN_SECRET`
+([Audio calls](#audio-calls-optional-relay)). Every variable is listed in
+[Using Loca › Configuration](using-loca.md#configuration). One server with
+SQLite is the intended production topology for a small team; nothing else
+(another database, a cache, an orchestrator) is needed.
+
+Set `RESERVED_LOCA` to the id of the Building's own loca, Care (`iye`, or
+the value of `LOCA_AGENT_ROOM` if you changed it). Only then does the server
+refuse to invite anyone but the caretaker into Care, and remove any other
+invite into it at start-up; without it a Master or Smaster can invite any
+member there, and Care carries message context from the other locas. The
+shipped compose file does not pass this variable to the server, so add it
+to the service's environment, for example in a `docker-compose.override.yml`
+beside `docker-compose.yml`:
+
+```yaml
+services:
+  room-server:
+    environment:
+      RESERVED_LOCA: iye
+```
+
 For an intentionally open local sandbox instead:
 
 ```bash
@@ -56,13 +82,21 @@ Never expose the development compose ports to another machine.
 
 Proxy only `127.0.0.1:8787` through an HTTPS origin. Preserve WebSocket upgrade
 headers for `/ws`, `/lobby/ws` and `/audio/ws` (audio calls). Do not proxy
-port `3004`.
+port `3004`. Apply request body and header limits at the proxy. The web
+client is same-origin and needs no CORS; set `CORS_ALLOW_ORIGIN` only as an
+exact allowlist for a cross-origin client that really needs it (it is off by
+default).
 
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.28.0","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.29.0","admin_open":false,"needs_token":true}
 ```
+
+It also carries `epoch` (it changes on every start) and the caretaker's
+settings. It does not say whether the Building is persistent or whether
+sessions are required: check the environment and the start-up log for
+those.
 
 ## 3. Open the private master desk
 
@@ -95,7 +129,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.28.0
+LOCA_VERSION=0.29.0
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -193,15 +227,23 @@ Before every upgrade, take a verified snapshot of **both SQLite and its
 attachment blobs**. A database-only backup cannot restore uploaded files.
 The offline procedure in [Backup and restore](backup-restore.md) stops writers
 and blob garbage collection, uses SQLite's backup API, and verifies every
-referenced blob hash. Never copy a live database file. The minimal upgrade
-sequence is:
+referenced blob hash. Never copy a live database file; a database-only
+snapshot while the server runs is taken with `VACUUM INTO`
+([Backup and restore](backup-restore.md#a-database-snapshot-while-the-server-runs)).
+The minimal upgrade sequence is:
 
 1. verify the release checksum and provenance;
 2. take and restore-test a backup;
 3. check out the new tag;
 4. run `docker compose config`;
 5. run `docker compose up --build -d`;
-6. verify health, rooms, one browser message, and one direct agent mention.
+6. verify health (a new `epoch`, the new `version`), rooms and the roster,
+   one browser message, and one direct agent mention through to its reply.
+
+"The process started" is not the end of an upgrade. Before calling it done,
+check by hand: signing in from a browser; the sidebar and the Lobby; invite,
+call, release and recall of an agent; an agent mention through to its turn
+and reply; the state after a restart; and that the backup restores.
 
 Rollback means restoring the previous tag and its compatible backup. Do not
 assume a newer database is readable by an older binary without a documented
@@ -227,6 +269,22 @@ the membership/invite again:
 These commands reload every active managed Loca runtime after the atomic file
 switch. The supervisor also watches the installed skill `VERSION` and re-execs
 itself on later changes, without creating a second listener.
+
+### Renaming a loca's id (`ROOM_RENAME`)
+
+`ROOM_RENAME=old:new` renames one loca once, at start-up, atomically, with
+all of its records: conversation, attachments, Notes, Tasks, Goal, Journal,
+Loca Wiki, Vault, invites, the Operator appointment, the group tie and the
+reminder records. It never merges: when `new` already exists, or is not a
+valid new loca id (a direct message's `bb-` ids, the Lobby room, a name
+outside the loca name rule), the server refuses to start and nothing moves.
+Remove the variable after the start that used it. A loca named `lobby` from
+before the Lobby room existed must be renamed this way before the server
+starts. A rename run with a version before 0.13.0 left records such as the
+Operator appointment, the Loca Wiki, attachments and the archived memory
+under the old name; an upgrade neither deletes nor moves those rows, so
+recovering them is a separate, explicit operation after a backup. A display name with spaces is a loca's title, not its id
+(This Loca › Loca identity).
 
 ## 6. Stop or uninstall
 

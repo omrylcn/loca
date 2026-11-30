@@ -47,16 +47,22 @@ before reporting success.
 create user-facing GitHub Releases there. `omrylcn/loca` is the only public
 release repository for server and desktop artifacts.
 
-Before publishing a release:
+The private repository runs no GitHub CI: its gate is the full local gate
+in Docker, run on the exact commit before it merges
+([CONTRIBUTING.md](CONTRIBUTING.md#pull-request-rules)). Before publishing a
+release:
 
-- start from the exact private commit whose first-attempt CI and security gates
-  passed;
+- start from the merged private `master` commit whose exact SHA passed that
+  gate; when the release is deployed, that commit is deployed before the
+  public sync ([release protocol](docs/release-protocol.md#release-and-deployment-gates));
 - copy only the public allowlist into the public repository; never mirror the
   private tree wholesale;
 - run the credential, Loca-data, identity/operations-document, and tree-diff
   leak checks against the public candidate;
-- publish server (`v*`) and desktop (`desktop-v*`) tags only from the approved
-  public commit; and
+- tag only after the public repository's CI, Security gates and Dependency
+  security audit passed on the first attempt on the public merge commit;
+  publish server (`v*`) and desktop (`desktop-v*`) tags only from that
+  approved public commit; and
 - report Mac, Windows, and Linux build availability separately from real-device
   behavior testing.
 

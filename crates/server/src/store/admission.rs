@@ -276,7 +276,7 @@ impl Store {
         //    the next restart-time migration, so a freshly-approved agent got
         //    401 at the Lobby until a restart (review blocker). The member row
         //    keeps the key's hash and ids, never the key.
-        let ids = identity::MemberIds::from_key(mb_token);
+        let ids = identity::MemberIds::minted(mb_token);
         let mut member = MemberRecord {
             id: ids.id.clone(),
             secret_hash: ids.secret_hash.clone(),

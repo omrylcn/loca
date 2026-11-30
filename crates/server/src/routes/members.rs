@@ -91,16 +91,25 @@ pub(crate) async fn admit_member(
         // out: the answer names the member by its management id. The
         // member's own set-up keeps its key; a new set-up claims one of its
         // own with an invite.
-        Ok((member, None)) => (
-            StatusCode::OK,
-            Json(serde_json::json!({
+        // The Master is told who it is, so the same agent (or person) gets a
+        // new key there instead of a second identity (`POST
+        // /people/:principal_id/keys`). A Smaster, or an open sandbox's
+        // anonymous caller, is not.
+        Ok((member, None)) => {
+            let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
+            let mut answer = serde_json::json!({
                 "id": member.id,
                 "name": member.name,
                 "kind": member.kind,
                 "already": true,
-            })),
-        )
-            .into_response(),
+            });
+            if actor.is_master() && actor.principal_id.is_some() {
+                if let Some(same) = hub.person_wearing(&member.name) {
+                    answer["same_person"] = serde_json::json!(same);
+                }
+            }
+            (StatusCode::OK, Json(answer)).into_response()
+        }
         Err(hub::AdmitError::Rule(rule)) => (StatusCode::BAD_REQUEST, rule).into_response(),
         Err(hub::AdmitError::Worn) => (StatusCode::CONFLICT, NAME_WORN_RULE).into_response(),
         Err(hub::AdmitError::Storage) => (
@@ -242,7 +251,13 @@ pub(crate) async fn list_smasters(State(hub): State<Hub>, headers: HeaderMap) ->
     let rows: Vec<_> = hub
         .smasters()
         .into_iter()
-        .map(|record| serde_json::json!({ "id": record.management_id, "name": record.name }))
+        .map(|record| {
+            serde_json::json!({
+                "id": record.management_id,
+                "name": record.name,
+                "principal_id": record.principal_id,
+            })
+        })
         .collect();
     Json(rows).into_response()
 }
@@ -360,7 +375,9 @@ pub(crate) async fn create_smaster(
     }
 }
 
-/// Take the authority back. Master-only, for the same reason.
+/// Take the authority back. Master-only, for the same reason. The Smaster is
+/// named by its `smid_` (`GET /smasters`) or a key of its own; the answer
+/// says who was removed and what stopped working.
 pub(crate) async fn revoke_smaster_route(
     State(hub): State<Hub>,
     Path(token): Path<String>,
@@ -374,8 +391,28 @@ pub(crate) async fn revoke_smaster_route(
             .into_response();
     }
     match hub.revoke_smaster_ref(&token) {
-        Ok(true) => (StatusCode::OK, "revoked").into_response(),
-        Ok(false) => (StatusCode::NOT_FOUND, "no such smaster").into_response(),
+        Ok(Some(removal)) => {
+            let plural =
+                |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+            let message = format!(
+                "{} is no longer a Smaster: {} and {} ended; floors they founded are yours now",
+                removal.name,
+                plural(removal.keys_ended, "key"),
+                plural(removal.sessions_ended, "session"),
+            );
+            Json(serde_json::json!({
+                "removed": removal.name,
+                "keys_ended": removal.keys_ended,
+                "sessions_ended": removal.sessions_ended,
+                "message": message,
+            }))
+            .into_response()
+        }
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            "no live Smaster by that reference: they may have been removed already",
+        )
+            .into_response(),
         Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not save revocation — try again",

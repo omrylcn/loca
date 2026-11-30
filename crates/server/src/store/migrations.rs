@@ -3,11 +3,11 @@
 
 use super::{
     admin_sessions_table_sql, current_time_ms, identity, invites_table_sql,
-    member_suspensions_table_sql, members_table_sql, params, secret_hash, smasters_table_sql,
-    table_has_column, with_secure_delete, with_temp_store_in_memory, Connection, MemberRecord,
-    CLAIM_DELIVERY_WINDOW_MS, INVITE_DELIVERY_WINDOW_MS, JOIN_BOOTSTRAP_WINDOW_MS,
-    PAST_CLAIM_DELIVERY_DEADLINE, PAST_INVITE_DELIVERY_DEADLINE, PAST_JOIN_BOOTSTRAP_DEADLINE,
-    STORE_BUSY_TIMEOUT,
+    member_suspensions_table_sql, members_table_sql, params, secret_hash, smasters,
+    smasters_table_sql, table_has_column, with_secure_delete, with_temp_store_in_memory,
+    Connection, MemberRecord, CLAIM_DELIVERY_WINDOW_MS, INVITE_DELIVERY_WINDOW_MS,
+    JOIN_BOOTSTRAP_WINDOW_MS, PAST_CLAIM_DELIVERY_DEADLINE, PAST_INVITE_DELIVERY_DEADLINE,
+    PAST_JOIN_BOOTSTRAP_DEADLINE, STORE_BUSY_TIMEOUT,
 };
 
 /// Add one column to an existing table while the store opens. A database that
@@ -457,7 +457,7 @@ pub(super) fn rebuild_smaster_registry(conn: &mut Connection) -> rusqlite::Resul
     };
     tx.execute_batch(&smasters_table_sql("smasters_hashed"))?;
     for (code, name, issued_at, revoked_at) in &rows {
-        let ids = identity::SmasterIds::from_code(code);
+        let ids = smasters::SmasterIds::rederived_for_migration(code);
         // The same bindings, with the same identifiers, that v0.13.0 made on
         // every open. Existing rows are kept as they are (a renamed display
         // name, a disabled principal, a revoked credential, its last use).
@@ -687,7 +687,7 @@ pub(super) fn rebuild_member_tables(
     };
     tx.execute_batch(&members_table_sql("members_hashed"))?;
     for (key, name, kind, joined_at, admitted_by, revoked_at) in &members {
-        let ids = identity::MemberIds::from_key(key);
+        let ids = identity::MemberIds::rederived_for_migration(key);
         let member = MemberRecord {
             id: ids.id.clone(),
             secret_hash: ids.secret_hash.clone(),
@@ -729,7 +729,7 @@ pub(super) fn rebuild_member_tables(
         if key.is_empty() {
             String::new()
         } else {
-            identity::MemberIds::from_key(key).id
+            identity::MemberIds::rederived_for_migration(key).id
         }
     };
     for (invite, room, member, name, kind, issued_at, issued_by, revoked_at, copy, first_used) in

@@ -13,6 +13,7 @@ mod authority;
 mod build;
 mod building_settings;
 mod claims;
+mod credentials;
 mod dm;
 mod door;
 mod extensions;
@@ -48,6 +49,7 @@ mod work;
 
 pub use building_settings::BuildingNameError;
 pub use claims::ClaimRefusal;
+pub use credentials::{counted, NewKeyError, SamePerson};
 pub use dm::{DmCandidate, DmError, DmView};
 pub use extensions::{normalize_extensions, ExtensionEdit, ExtensionError};
 pub use groups::{GroupError, GroupView};
@@ -375,9 +377,10 @@ pub struct Hub {
     /// database (memory-only mode); a persistent Building keeps them in
     /// `credentials` and `membership_claims`. See `hub/claims.rs`.
     memory_claims: Arc<Mutex<claims::MemoryClaims>>,
-    /// Live legacy Smaster codes, keyed by the code's `secret_hash` (never by
-    /// the code), -> name, principal and management id. A Smaster is a second
-    /// master: same powers, but the master has the last word (see `is_master`).
+    /// Live Smasters, keyed by their principal id (the rank is the
+    /// person's, not a key's) -> name, the first code's hash and the
+    /// management id. A Smaster is a second master: same powers, but the
+    /// master has the last word (see `is_master`).
     smasters: Arc<Mutex<HashMap<String, crate::store::SmasterRecord>>>,
     /// Issued sessions, keyed by the token's `secret_hash` (never by the
     /// token), -> bound identity. A presented token is hashed and looked up;
@@ -1021,20 +1024,7 @@ impl Hub {
     pub const ADMIN_PAIRING_TTL_MS: u64 = 5 * 60 * 1000;
 
     fn secure_token(prefix: &str, bytes: usize) -> String {
-        use std::fmt::Write as _;
-
-        use rand::{rngs::OsRng, RngCore, TryRngCore};
-
-        let mut random = vec![0_u8; bytes];
-        // The operating system's source, as before; a failure to read it
-        // panics as `fill_bytes` did.
-        OsRng.unwrap_err().fill_bytes(&mut random);
-        let mut token = String::with_capacity(prefix.len() + random.len() * 2);
-        token.push_str(prefix);
-        for byte in random {
-            write!(&mut token, "{byte:02x}").expect("writing to a String cannot fail");
-        }
-        token
+        crate::store::random_token(prefix, bytes)
     }
 
     /// Max undecided join requests at once — a DoS guard on the authless create

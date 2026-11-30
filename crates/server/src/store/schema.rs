@@ -560,9 +560,9 @@ pub(crate) const LEGACY_MEMBER_TABLES: &str = "
 
 /// The shape of `members`. `target` is as for `smasters_table_sql`. The
 /// membership key is not a column: only its `secret_hash` (the same hash its
-/// credential keeps) and the identifiers derived from it once, when it was
-/// minted or when an older table was migrated (`MemberIds`). They never
-/// change, so a member keeps its management id, principal and credential.
+/// credential keeps) and the identifiers taken once, when it was minted or
+/// when an older table was migrated (`MemberIds`). They never change, so a
+/// member keeps its management id, principal and credential.
 /// `fingerprint` is exactly what the key ledger shows (`keys::fingerprint`).
 pub(crate) fn members_table_sql(target: &str) -> String {
     format!(

@@ -137,6 +137,7 @@ function notifAudienceLabel(a) {
   if (a.all) return "everyone";
   if (a.agents) return "every agent";
   if (a.ranks) return "the Master and the Smasters";
+  if (a.person) return a.person === true ? "you" : `@${a.person}`;
   const groups = (a.groups || []).map(g => typeof g === "string" ? g : g.name).filter(Boolean);
   return groups.length ? groups.join(", ") : "your floor";
 }

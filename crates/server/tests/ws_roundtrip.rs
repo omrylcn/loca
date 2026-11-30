@@ -1794,6 +1794,8 @@ mod mentat;
 mod moderation_kit;
 #[path = "ws/notifications.rs"]
 mod notifications;
+#[path = "ws/person_keys.rs"]
+mod person_keys;
 #[path = "ws/principles.rs"]
 mod principles;
 #[path = "ws/profile_card.rs"]

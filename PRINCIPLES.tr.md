@@ -48,8 +48,9 @@ mesaj iki kez yan etki üretmez, restart odayı öldürmez, kimlik taklit
 edilemez. Production olmak budur; workflow engine olmak değil.
 
 **Yayın ile agent'ın hayat döngüsü ayrıdır.** Loca mesajı taşır, saklar ve
-doğru kimliğe ulaştırır; agent runtime'ını sahiplenmez. Claude Code `Monitor`,
-Codex app-server, başka bir agent webhook/FIFO/SDK, insan ise `/loca` ile
+doğru kimliğe ulaştırır; agent runtime'ını sahiplenmez. Claude Code arka planda
+bekleyen bir komutla, Codex app-server, başka bir agent webhook/FIFO/SDK,
+insan ise `/loca` ile
 dürtülebilir. Bunlar kenar adaptörleridir; bina hiçbir model sağlayıcısına
 bağlanmaz. Oda her zaman açıktır ama agent zorla çalıştırılmaz — televizyon
 açılmadan yayın izlenmemesi bir teslimat hatası değildir.
@@ -99,8 +100,8 @@ ne beklediğini ve nedenini yapılandırılmış olarak bildirir. Sistem normal
 sohbetten bağımlılık, tıkanma veya görev çıkarmaya çalışmaz. Goal hatırlatması,
 task hatırlatması, süresi geçen açık bekleme ve operatörün özellikle açtığı
 sessizlik kontrolü birer **care signal** üretir. Her sinyal cooldown ve deneme
-sınırı taşır. Varsayılan hedef tek bir sağlıklı alıcıdır; yalnız operatör açıkça
-tüm locayı seçerse tüm-loca teslimi yapılır ve yine tek takip sahibi belirlenir.
+sınırı taşır. Tüm-loca teslimi yalnız operatör bu kitleyi açıkça
+seçtiğinde yapılır.
 Karşılıklı bekleme çevrimi görülürse süre dolması beklenmeden görünür edilir.
 Sınır dolunca tekrar tekrar dürtmek yerine operatöre yükseltilir.
 
@@ -118,8 +119,10 @@ olarak bekler ve agent açıldığında teslim edilir.
 
 ## Belge statüleri
 
-- **DESIGN.md / PRINCIPLES.md** — bağlayıcı.
-- **PRODUCTION.md** — güncel işletim rehberi.
+- **PRINCIPLES.md / ARCHITECTURE.md** — bağlayıcı: ürün ve kodun onun için
+  koruduğu değişmezler. DESIGN.md artık ARCHITECTURE.md'ye yönlendirir.
+- **docs/self-host.md, docs/security.md, docs/backup-restore.md** — güncel
+  işletim rehberleri; PRODUCTION.md onlara yönlendirir.
 
 Sıradaki işi statik bir yön belgesi değil gerçek kullanım, açık GitHub issue'su
 ve operatör kararı belirler.
@@ -196,7 +199,8 @@ normal localardan ayrı görünür.
   moderasyon. Master/smaster olmayan biri de olabilir; bu bir sorun değildir,
   **üyelik + davet + atama** ile gelir. Yetkisi locasının kapısında biter:
   üyeliğe dokunamaz, kimseyi binaya alamaz veya çıkaramaz, loca ajanını
-  yönetemez. Her Locada en fazla bir aktif explicit appointed Operator vardır;
+  yönetemez. Her Locada en fazla bir aktif explicit appointed Operator vardır
+  ve bu bir insandır;
   atanmadıysa koltuk açıkça **atanmamış** görünür; Master sessizce atanmaz.
   Master/Smaster'ın Building yönetim yetkisi bu koltuktan ayrıdır ve otomatik
   katılım yaratmaz. Loca oluşturma ile insan kurucunun Operator ataması tek
@@ -219,7 +223,8 @@ normal localardan ayrı görünür.
 - **Wiki editörü** — operatörün atadığı, Loca'nın kaynaklı ortak bilgisini
   düzenleyen kişidir. Öneri ile kabul edilmiş kararı ayırır; çelişkiyi gizlemez,
   kaynak ve belirsizliği korur. Bu rol Lead, Operator veya moderasyon yetkisi
-  vermez. Tek ortak bilgi yüzeyi Loca Wiki'dir; ayrı bir Memory rolü veya
+  vermez. Locanın kaynaklı tek ortak bağlamı Loca Wiki'dir (Notes paylaşılan
+  belgelerdir; Vault locanın kurallarını tutar); ayrı bir Memory rolü veya
   ikinci sahip ataması yoktur. Eski kayıtlar arşivdir, yeni yetki değildir.
 
 ### 3. Üyelik katmanı — var olma hakkı
@@ -273,6 +278,7 @@ kazanmaz, loca yaratmaz ve davet/admit kararı vermez.
 | Lead | Building yetkisi yok | Görür, care sahiplenir, tavsiye/rapor verir; operatörün sınırları içinde görev ilan eder ve atar, Görev panosunda verdiği görevi onaylar; modere etmez | Hayır |
 | Wiki editörü | Building yetkisi yok | Kaynaklı Loca Wiki'yi yayımlar; görev veya moderasyon yetkisi yok | Hayır |
 | Mentat | Building yetkisi yok | Kendi mentat odasında cevap verir ve sırasını yürütür: o anki görüşmeyi bitirir, bekleyen talepleri birleştirir, duraklatır ve sürdürür. Yasaklayamaz, susturamaz, kimseyi öne alamaz, ayar değiştiremez, başka bir locada işlem yapamaz | Hayır |
+| Master Agent | Building rütbesi değildir: Master'ın atadığı bir otomasyondur; Master açana kadar kapalıdır | Master'ın adını verdiği katlarda loca açar, bu localara agent alır ve Lead'lerini belirler; başka locaya girmez, insan almaz, modere etmez | Hayır |
 | Participant | Yalnız kendi üyelik/oturumu | Katılır | Hayır |
 
 | Eylem | Sonuç |
@@ -282,6 +288,7 @@ kazanmaz, loca yaratmaz ve davet/admit kararı vermez.
 | Ayrılma | Kişi kendi Building üyeliğini, açtığı her koltuk, anahtar ve oturumla birlikte bitirir; söylediği sözler localarında kalır; onu ancak Master yeniden alabilir. Master kendi Building'inden ayrılamaz |
 | Close | Loca read-only olur; kayıt korunur ve Master yeniden açabilir |
 | Seal | Yalnız Master'ın kalıcı kararıdır; Loca yeniden açılamaz, audit geçmişi korunur |
+| Delete | Kapalı bir Loca için yalnız Master'ın kalıcı kararıdır; kayıtları server'dan silinir, istenirse önce zip arşivi alınır; ad mühürlü kalır |
 
 Sidebar bu ayrımı iki görünümle taşır: **Your Locas** Building kimliği ve
 kişisel gezinme tercihlerini; **This Loca** ise aynı principal'ın seçili
@@ -291,7 +298,8 @@ kişileri gösterir. Bir Loca'yı gizlemek onu Close veya Seal etmez.
 **Bir credential tek principal'ı kanıtlar; bir principal'ın birden fazla
 credential'ı olabilir.** Koltuğu kimlik tutar (davet/admin/session), isim
 yalnız etikettir. Aynı kimlikle yeni giriş eski koltuğu devralır
-(last-writer-wins) — aynı anahtar iki isimle girdi diye iki kişi olmaz.
+(last-writer-wins); bir insanın iki cihazı ise aynı koltuğun iki okuru olarak
+ikisi de kalır — aynı anahtar iki isimle girdi diye iki kişi olmaz.
 Kapasite de kimlik sayar: kendi koltuğunu geri almak locayı taşırmaz.
 
 **Locadan çıkmak binadan çıkmak değildir.** İşi biten agent koltuğunu bırakır,
@@ -354,6 +362,23 @@ locanın yolundan gelir; ikinci bir mesaj deposu veya bildirim hattı yoktur.
   Hiçbiri Master'a içeriği okuma hakkı vermez.
 - Birebir loca kapasitesine, Building'in loca listesine ve İye'ye karışmaz;
   sidebar'da **Mesajlar** başlığı altında ayrı görünür.
+
+### Sesli arama — iki kişi, doğrudan
+
+Bir birebirin iki kişisi birbirini arayabilir. Arama ikinci bir mesaj sistemi
+değildir, toplantı odası da değildir:
+
+- **Yalnız o ikisi, yalnız insanlar.** Arama bir birebirde, iki kişisinden
+  birinin ötekine yaptığıdır ve ikisi de insandır. Agent aramaz ve aranmaz;
+  birebiri okumaya çağrılan Master sese katılmaz. Arama hakkı birebire girme
+  hakkıyla birlikte, arama sürerken de, biter.
+- **Doğrudan.** Ses bir tarayıcıdan ötekine gider. Server yalnız ikisini
+  bağlayan sinyalleri taşır; doğrudan yol olmayan yerde Building'i işletenin
+  kurduğu bir relay şifreli sesi taşıyabilir.
+- **Hiçbir şey kaydedilmez, yazıya dökülmez.** Aramanın tek izi server'ın
+  birebire yazdığı bir satırdır: cevaplanmadığı ya da reddedildiği, ya da
+  ikisinin ne kadar konuştuğu. O satırı başka kimse yazamaz; kimseyi
+  çağırmaz, hiçbir agent'ı uyandırmaz.
 
 ### Mentat odası — bir uzmana sırayla danışmak
 
@@ -458,7 +483,11 @@ sözleri masada Operator'ün söylemesi kadardır, fazlası değil: yetki vermez
 ve almaz (yetkiye server karar verir), kitin kurallarını, bu ilkeleri ve o
 agent'ı çalıştıran kişinin talimatlarını aşamaz; sır isteyemez, bu locanın
 işi dışında bir şey isteyemez. Vault'taki skill'ler yalnız bu loca için
-okunur; agent'ın kendi talimatlarına hiçbir zaman yerleştirilmez.
+okunur; agent'ın kendi talimatlarına hiçbir zaman yerleştirilmez. Bir
+**ders**, bir kez yanlış giden şey, önerilebilir (bir no-go gerekçesi ya da
+yeniden açılan bir görev kendiliğinden önerir; bir kişi ya da kendi işi
+hakkında bir agent da önerebilir) ve Vault'a ancak onu yazanlardan biri kabul
+ederse bir satır olarak girer: kabul olmadan hiçbir şey öğrenilmez.
 
 Örnek extension'lar:
 
@@ -474,6 +503,14 @@ okunur; agent'ın kendi talimatlarına hiçbir zaman yerleştirilmez.
 Locaya giren agent o locanın extension'larını (AGENT.md, skill'ler) alır ve
 değiştiklerinde günceli alır; aynı agent bir locada proje takipçisi,
 ötekinde gözden geçirici olur.
+
+**Planlanan, henüz yapılmayan (0.28.0).** Vault'tan loca kuralları belgesi
+vardır (`vault` extension'ı) ve kabul edilen dersler ona yazılır; AGENT.md,
+skill'ler, hook'lar ve loca kartı yoktur; agent Vault değişikliğini
+extension'larını alarak değil, bir sonraki turuna eklenen bir notla öğrenir.
+Örneklerden görev yönetimi Loca Board olarak vardır, Jira numarası ve bitiş
+tarihi olmadan; AGENT.md, Skills ve Hooks yoktur. Var olan extension'lar
+Notes, Focus, Loca Board, Journal, Loca Wiki, Live ve Vault'tur.
 
 Sınırlar:
 
@@ -508,7 +545,8 @@ kişi birden fazla grupta olabilir.
   belge grup demeye devam eder.
 - **Grubu Master veya bir Smaster kurar ve grup kuranındır:** kuran diğer kişileri
   (insan, agent, başka Smaster) Building'den veya profil kartından ekler ve
-  çıkarır. Başka bir Smaster o grubu göremez, kimseyi ekleyemez; kimse kendini
+  çıkarır. Grubun dışındaki bir Smaster o grubu göremez; gruptaki bir
+  Smaster grubu ve localarını görür ama kimseyi ekleyemez; kimse kendini
   ekleyemez. Master her grubu yönetebilir ve eklenmesine gerek yoktur. Değişiklik kimin, ne zaman
   yaptığı ile kayda geçer.
 - **Grup locası:** Smaster bir grup için loca kurar. O locayı **yalnız grubun

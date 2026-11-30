@@ -190,9 +190,14 @@ impl Hub {
                 now,
             )
             .map(|outcome| (outcome, member))
-            .map_err(|error| {
-                tracing::error!(%error, "could not claim a membership key");
-                ClaimRefusal::Storage
+            .map_err(|error| match error {
+                // The member's principal is suspended or removed: as an
+                // invite whose member is not live, there is no invite.
+                rusqlite::Error::QueryReturnedNoRows => ClaimRefusal::NoInvite,
+                error => {
+                    tracing::error!(%error, "could not claim a membership key");
+                    ClaimRefusal::Storage
+                }
             })
     }
 

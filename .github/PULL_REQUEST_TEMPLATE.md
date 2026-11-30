@@ -5,8 +5,8 @@ or agent. -->
 
 ## What it rests on
 
-<!-- The PRINCIPLES, DESIGN or ADR paragraph this change relies on (file and
-line or section). If it touches a decision in docs/adr/0003-recorded-decisions.md,
+<!-- The PRINCIPLES paragraph, ARCHITECTURE invariant (its id) or ADR this
+change relies on (file and line or section). If it touches a decision in docs/adr/0003-recorded-decisions.md,
 name the entry and say why its cost has changed. -->
 
 ## Spirit test

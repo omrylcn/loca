@@ -627,7 +627,7 @@ function profileSessionHtml(profile) {
 function credentialRowHtml(credential) {
   const stateText = credential.revoked_at ? "revoked" : credential.current ? "current" : "active";
   const facts = [];
-  if (credential.created_at) facts.push(`Added ${profileDay(credential.created_at)}`);
+  if (credential.created_at) facts.push(`${credential.issued_by_master ? "Given by the Master" : "Added"} ${profileDay(credential.created_at)}`);
   facts.push(credential.last_used_at ? `last used ${profileFromNow(credential.last_used_at)}` : "not used yet");
   if (credential.revoked_at) facts.push(`revoked ${profileDay(credential.revoked_at)}`);
   const what = credential.current ? "This browser's key" : credential.root_recovery ? "Recovery key" : "Access key";
@@ -639,12 +639,23 @@ function credentialRowHtml(credential) {
     `<span><b>${esc(credential.label)}</b><small>${esc(what)} · ${esc(facts.join(" · "))}</small></span>` +
     `<span class="credentialstate ${stateText}">${esc(stateText)}${credential.root_recovery ? " · recovery" : ""}</span>${action}</div>`;
 }
+// The newest key the Master gave this person, said in words above the list:
+// a renewed key is never only a new row among the others.
+function profileRenewedHtml(credentials) {
+  const given = credentials.filter(c => c.issued_by_master && !c.revoked_at)
+    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
+  if (!given) return "";
+  const ended = credentials.filter(c => c.revoked_at && c.revoked_at >= given.created_at).length;
+  const others = ended ? ` ${ended} older ${ended === 1 ? "key was" : "keys were"} ended with it.` : "";
+  return `<p class="profilerenewed" role="note"><b>Your key was renewed.</b> The Master gave you a new key on ${esc(profileDay(given.created_at))}.${others}</p>`;
+}
 function profileAccessHtml(profile) {
   const credentials = state.credentials || [];
   const active = credentials.filter(c => !c.revoked_at).length;
   const rows = credentials.map(credentialRowHtml).join("");
   return `<section class="psec" id="profileSecAccess" aria-labelledby="profileSecAccess-h">` +
     `<h3 class="psechead" id="profileSecAccess-h">Session and access <span class="psecount">${active} active</span></h3>` +
+    profileRenewedHtml(credentials) +
     profileSessionHtml(profile) +
     `<div class="credentiallist">${rows || '<div class="credentialnone">No access keys listed.</div>'}</div>` +
     `<details class="profileaccess"><summary>New key for another device</summary>` +

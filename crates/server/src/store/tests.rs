@@ -8,12 +8,15 @@ use super::Store;
 mod claim_window;
 mod invite_delivery;
 mod join_window;
+mod key_core;
 mod key_scopes;
 mod master_agent_roles;
 mod member_keys;
 mod notification_limit;
 mod preferences;
 mod profile_card;
+mod random_principals;
+mod smaster_repair;
 mod sound_preferences;
 mod upgrade_v0_13_0;
 mod vault;
@@ -475,7 +478,7 @@ fn live_member_and_smaster_mutations_keep_identity_v2_in_sync() {
     let member = store
         .add_member("mb_live", "worker", "agent", 10, "master")
         .expect("add member");
-    store
+    let smaster = store
         .add_smaster("sm_live", "alice", 11)
         .expect("add smaster");
     assert_eq!(
@@ -497,8 +500,8 @@ fn live_member_and_smaster_mutations_keep_identity_v2_in_sync() {
         .revoke_member_cascade(&member.id, 20)
         .expect("revoke member");
     store
-        .revoke_smaster(&super::secret_hash("sm_live"), 21)
-        .expect("revoke smaster");
+        .remove_smaster(&smaster.principal_id, 21)
+        .expect("remove smaster");
     assert!(store.principal_for_credential("mb_live").is_none());
     assert!(store.principal_for_credential("sm_live").is_none());
 }

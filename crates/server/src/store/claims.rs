@@ -16,8 +16,8 @@
 //! uses (`expire_delivery_copies`).
 
 use super::{
-    expire_delivery_copies, hashed_id, params, record_owed_checkpoint, secret_hash,
-    settle_owed_checkpoint_logged, with_secure_delete, DeliveryCopies, OptionalExtension, Store,
+    expire_delivery_copies, params, record_owed_checkpoint, settle_owed_checkpoint_logged,
+    with_secure_delete, CredentialError, DeliveryCopies, OptionalExtension, Store,
     JOIN_BOOTSTRAP_WINDOW_MS,
 };
 
@@ -125,7 +125,6 @@ impl Store {
                 });
             }
         }
-        let credential_id = hashed_id("cr_", &format!("credential:{key}"));
         // `secure_delete` for the inserts too: they can move other set-ups'
         // rows, delivery copies included, between pages.
         with_secure_delete(&mut c, |conn| {
@@ -138,12 +137,25 @@ impl Store {
             if count >= MEMBERSHIP_CLAIMS_PER_INVITE {
                 return Ok(MemberClaim::CapReached);
             }
-            tx.execute(
-                "INSERT INTO credentials
-                 (id, principal_id, label, secret_hash, created_at, last_used_at, revoked_at, legacy_source)
-                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, NULL)",
-                params![credential_id, principal_id, label, secret_hash(key), now],
-            )?;
+            // The one way a key of an existing principal is written: the
+            // member's principal must be live; a claim has no giver.
+            let credential_id = super::credentials::insert_credential(
+                &tx,
+                &super::CredentialGrant {
+                    principal_id,
+                    label,
+                    secret: key,
+                    at: now,
+                    given: None,
+                },
+            )
+            .map_err(|error| match error {
+                // No live principal behind the invite: the caller is told
+                // so (`QueryReturnedNoRows`), never a storage failure.
+                CredentialError::NotLive => rusqlite::Error::QueryReturnedNoRows,
+                _ => rusqlite::Error::InvalidQuery,
+            })?
+            .id;
             tx.execute(
                 "INSERT INTO membership_claims
                  (credential_id, invite_id, claim_hash, claimed_at, delivery_token, acked_at, expired_at)
