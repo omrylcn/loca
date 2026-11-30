@@ -38,7 +38,8 @@ impl Store {
     }
     /// The same search over several rooms at once, newest first. Message ids
     /// are global and monotonic, so the id order is the time order across
-    /// rooms. Only the rooms named are read: the caller decides them.
+    /// rooms. Only the rooms named are read: the caller decides them. The
+    /// server's `call` lines are left out: nobody searches for one.
     pub fn search_messages_in(
         &self,
         rooms: &[&str],
@@ -64,7 +65,7 @@ impl Store {
             let mut stmt = c.prepare(&format!(
                 "SELECT id, room, sender, sender_type, target, text, reply_to, ts, kind,
                         attachments, sender_principal FROM messages
-                 WHERE room IN ({marks})
+                 WHERE room IN ({marks}) AND kind != 'call'
                    AND (instr(loca_fold(text), ?1) > 0 OR instr(loca_fold(sender), ?1) > 0)
                  ORDER BY id DESC LIMIT ?2"
             ))?;

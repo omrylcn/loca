@@ -453,6 +453,8 @@
 /* System lines and the day between messages. */
 #feed .sysline { align-self: center; max-width: min(90%, 640px); margin: 6px auto; padding: 4px 12px; border-radius: 12px;
   background: color-mix(in srgb, var(--panel2) 70%, transparent); color: var(--dim); font-size: 13px; line-height: 1.45; }
+/* A call nobody answered: the system line with the header's phone before it. */
+#feed .callline svg { margin-right: 6px; vertical-align: -2px; }
 #feed .daychip { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; color: var(--dim); font-size: 12px; font-weight: 500; }
 #feed .daychip::before, #feed .daychip::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 /* An announcement: the gold mark of the Building, said once above it. */

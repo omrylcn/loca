@@ -23,6 +23,10 @@ const callTones = (() => {
     // Once on each side: rising when the call connects, falling when it ends.
     connected: { volume: 1, fade: 0.01, notes: [[0, 660, 0.09, 0.6], [0.1, 880, 0.09, 0.6]] },
     ended: { volume: 1, fade: 0.01, notes: [[0, 660, 0.11, 0.6], [0.12, 440, 0.11, 0.6]] },
+    // The caller, when the call could not ring at all (nobody there, or
+    // they are in another call): three short beeps, so pressing Call is
+    // never answered by silence.
+    unreachable: { volume: 1.5, fade: 0.02, notes: [0, 0.4, 0.8].flatMap(at => [[at, 480, 0.25, 0.5], [at, 960, 0.25, 0.2]]) },
   };
 
   function play(name) {

@@ -148,7 +148,12 @@ on small screens.
 Signing out, changing identity/server or leaving the page ends the call and
 releases the microphone. A dropped connection does not restart a call.
 
-Loca makes no recording, transcript or automatic chat message from the call.
+Loca records no call and makes no transcript of one. A call that was not
+answered leaves one line in the Birebir, saying who called and when: "Murat
+Kistan called · not answered" (or "you declined", only when Decline was
+pressed) for the person called, "You called · not answered" for the caller. It
+counts as unread like a message. Calling again within a minute adds no second
+line. A call that connected leaves nothing.
 Voice typing and reading agent replies are paused while the call owns the
 microphone/audio; they do not restart themselves afterward. Text chat remains
 available. The existing **+ call** control still invites someone into a loca;

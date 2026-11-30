@@ -172,7 +172,15 @@ impl Hub {
                     }
                     room.attentions.insert(attention.id.clone(), attention);
                 }
-                room.last_msg_ms = room.history.last().map(|message| message.ts).unwrap_or(0);
+                // The time of the last word: a call line is the server's
+                // record, not speech (`hub::audio::missed`).
+                room.last_msg_ms = room
+                    .history
+                    .iter()
+                    .rev()
+                    .find(|message| message.kind != protocol::MessageKind::Call)
+                    .map(|message| message.ts)
+                    .unwrap_or(0);
                 // The journal is the record of what happened; a restart must
                 // not be able to forget it.
                 room.journal = hub

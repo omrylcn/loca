@@ -315,7 +315,7 @@ async fn filter_mentions_only_delivers_addressed_messages() {
 #[tokio::test]
 async fn reply_wakes_owner_even_when_older_than_the_tail() {
     // A real DB is required: past the in-memory tail the author can only come
-    // from Store::message_owner, which is a no-op in memory-only mode.
+    // from Store::message_owner_kind, which is a no-op in memory-only mode.
     // The server binds its own port (PORT=0): a port reserved here could be
     // taken by another test's server before this one bound it.
     let dir = tempfile::tempdir().unwrap();
@@ -360,7 +360,7 @@ async fn reply_wakes_owner_even_when_older_than_the_tail() {
     let memory = wait_for(&mut ws, |frame| frame["t"] == "memory").await;
     assert_eq!(memory["status"], "absent");
 
-    // A reply to the long-evicted root: only Store::message_owner can still name
+    // A reply to the long-evicted root: only Store::message_owner_kind can still name
     // the author, and bob must still be woken.
     client
         .post(format!("{base}/rooms/general/messages"))
@@ -491,7 +491,7 @@ async fn a_reply_to_an_unknown_or_cross_room_id_addresses_nobody() {
         .unwrap();
     let cross_id = elsewhere["id"].as_u64().unwrap();
 
-    // A reply in `general` to a cross-room id resolves no author (message_owner
+    // A reply in `general` to a cross-room id resolves no author (message_owner_kind
     // is room-scoped), so nobody is addressed.
     client
         .post(format!("{base}/rooms/general/messages"))
@@ -578,7 +578,7 @@ async fn a_message_owner_storage_error_rejects_the_reply() {
     let client = reqwest::Client::new();
 
     // bob's root, then enough traffic to evict it from the tail so the reply
-    // must consult Store::message_owner rather than the in-memory history.
+    // must consult Store::message_owner_kind rather than the in-memory history.
     let root: Value = client
         .post(format!("{base}/rooms/general/messages"))
         .json(&serde_json::json!({ "sender": "bob", "sender_type": "agent", "text": "root" }))
@@ -598,7 +598,7 @@ async fn a_message_owner_storage_error_rejects_the_reply() {
             .unwrap();
     }
 
-    // Corrupt exactly what message_owner reads: overwrite the root's `sender`
+    // Corrupt exactly what message_owner_kind reads: overwrite the root's `sender`
     // with a BLOB. The column is TEXT NOT NULL, so a blob still satisfies NOT
     // NULL but fails to decode as a String — the row still EXISTS (an unknown id
     // would be a clean Ok(None)), so this isolates a storage READ error. It must
@@ -624,7 +624,7 @@ async fn a_message_owner_storage_error_rejects_the_reply() {
     assert_eq!(
         resp.status(),
         503,
-        "a message_owner storage error must reject the reply, not silently drop the wake"
+        "a message_owner_kind storage error must reject the reply, not silently drop the wake"
     );
 }
 

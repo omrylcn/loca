@@ -1,5 +1,6 @@
 //! Ephemeral personal audio signaling. These frames never enter the loca or
-//! agent message stream, and contain no authentication credentials.
+//! agent message stream, and contain no authentication credentials. The one
+//! trace a call can leave is the server's line for a call nobody answered.
 use serde::{Deserialize, Serialize};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
@@ -7,6 +8,13 @@ pub const MAX_FRAME_BYTES: usize = 40 * 1024;
 /// phone in another room or a tab in the background.
 pub const RING_TIMEOUT_MS: u64 = 45_000;
 pub const NEGOTIATION_TIMEOUT_MS: u64 = 30_000;
+
+/// The words of the one line (`MessageKind::Call`) a call that was never
+/// answered leaves in its Birebir. A client that does not know the kind
+/// shows them as an ordinary message under the caller's name, and they
+/// still read right: the sender says who called and the row says when.
+pub const UNANSWERED_CALL_TEXT: &str = "Audio call · not answered";
+pub const DECLINED_CALL_TEXT: &str = "Audio call · declined";
 
 /// One entry of the browser's `RTCConfiguration.iceServers`. A relay's entry
 /// carries a short-lived credential made for this person and this call.
@@ -121,7 +129,7 @@ impl AudioServerFrame {
     pub fn error(code: &'static str, call_id: Option<String>) -> Self {
         let message = match code {
             "unavailable" => "An open conversation between two people is required.",
-            "offline" => "The other person is not connected for audio calls.",
+            "offline" => "Not reachable right now. They will see that you called.",
             "busy" => "One of you already has an audio call.",
             "rate_limited" => "Too many audio requests. Try again later.",
             "invalid_state" => "This audio action is not valid now.",

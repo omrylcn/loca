@@ -68,7 +68,11 @@ fn giving_a_task_to_someone_says_so_once_and_addresses_only_them() {
     assert!(!said[0].text.contains("bystander"));
     // It is part of the loca's record, not only a live frame.
     assert_eq!(
-        store.message_owner("proj", said[0].id).unwrap().as_deref(),
+        store
+            .message_owner_kind("proj", said[0].id)
+            .unwrap()
+            .map(|(owner, _)| owner)
+            .as_deref(),
         Some("loca")
     );
 

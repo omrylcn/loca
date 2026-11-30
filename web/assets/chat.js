@@ -356,7 +356,7 @@ function togglePin(id) {
     state.pinned = null;
   } else {
     const m = msgById.get(nid);
-    if (!m) return; // can only pin a message we currently hold
+    if (!m || m.kind === "call") return; // can only pin a message we currently hold
     state.pinned = { id: m.id, sender: m.sender, text: m.text, ts: m.ts };
   }
   state.pinnedExpanded = false;
@@ -376,6 +376,8 @@ function addMsg(m, { live = false } = {}) {
     state.msgs.push(m);          // keep the transcript so we can re-render
     if (state.msgs.length > 400) state.msgs.shift();
   }
+  // The server's line for a call nobody answered is not something said.
+  if (m.kind === "call") { $("feed").appendChild(callLineEl(m)); return; }
   const mine = m.sender === state.name;
   const mentionsMe = new RegExp(`(^|\\s)@(${regexEsc(state.name)}|all)\\b`, "i").test(m.text) || m.target === state.name || m.target === "all";
   const row = document.createElement("div");
@@ -465,6 +467,59 @@ function addMsg(m, { live = false } = {}) {
 
   // @mention notification: flash the tab title if not focused.
   if (mentionsMe && !mine && document.hidden) flashTitle(m.sender);
+}
+
+/* ---- the line of a call nobody answered ---- */
+// The server writes it (docs/protocol.md, kind `call`) under the caller's
+// name, with one of two fixed texts. It is drawn as a quiet note in the flow,
+// with the header's phone, and has no actions: there is nothing in it to
+// answer, react to, pin or read aloud.
+const CALL_LINE_GLYPH = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+// "Murat Kistan called · not answered", or "You called · declined" for the
+// caller.
+function callLineWords(m) {
+  const declined = m.text === "Audio call · declined";
+  if (m.sender === state.name) return `You called · ${declined ? "declined" : "not answered"}`;
+  const card = typeof personCardById === "function" ? personCardById(m.sender_principal) : null;
+  return `${card?.full_name || "@" + m.sender} called · ${declined ? "you declined" : "not answered"}`;
+}
+function callLineEl(m) {
+  const line = document.createElement("div");
+  line.className = "sysline callline";
+  if (m.id) line.dataset.id = m.id;
+  line.dataset.ts = String(Number(m.ts || 0));
+  line.insertAdjacentHTML("afterbegin", CALL_LINE_GLYPH);
+  const words = document.createElement("span");
+  words.setAttribute("aria-hidden", "true");
+  const time = document.createElement("time");
+  time.className = "calltime";
+  time.setAttribute("aria-hidden", "true");
+  if (m.ts) {
+    time.dateTime = new Date(Number(m.ts)).toISOString();
+    time.title = fmtFull(m.ts);
+  }
+  // A screen reader hears one sentence, with the clock time.
+  const spoken = document.createElement("span");
+  spoken.className = "visuallyhidden";
+  line.append(words, time, spoken);
+  fillCallLine(line, m);
+  return line;
+}
+// Names come from other people: text only, never markup.
+function fillCallLine(line, m) {
+  const words = callLineWords(m);
+  line.querySelector("span[aria-hidden]").textContent = words;
+  line.querySelector(".calltime").textContent = m.ts ? ` · ${fmtMessageTime(m.ts)}` : "";
+  line.querySelector(".visuallyhidden").textContent = m.ts
+    ? `${words.replace(" · ", ", ")}, at ${fmtTime(m.ts)}.` : `${words.replace(" · ", ", ")}.`;
+}
+// A full name known only after the line was drawn (the conversation list
+// arrives after history): say it with the name.
+function refreshCallLines() {
+  for (const line of document.querySelectorAll("#feed .callline[data-id]")) {
+    const m = msgById.get(Number(line.dataset.id));
+    if (m) fillCallLine(line, m);
+  }
 }
 
 /* ---- attachment rendering ---- */
@@ -692,6 +747,7 @@ function refreshSenderCards() {
   for (const el of document.querySelectorAll("#feed .face[data-sender]")) {
     el.innerHTML = faceHtml(el.dataset.sender, el.dataset.kind, el.dataset.writer);
   }
+  refreshCallLines();
   refreshChatProfileControls();
 }
 

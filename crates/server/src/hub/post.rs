@@ -79,6 +79,11 @@ impl Hub {
         if self.is_deleted(room) {
             return Err(PostReject::Deleted);
         }
+        // An unanswered call's line is the server's record
+        // (`hub::audio::missed`), never something a client says.
+        if body.kind == protocol::MessageKind::Call {
+            return Err(PostReject::ServerKind);
+        }
         let mut body = body;
         if let Some(b) = self.dm(room) {
             // A side that left the building leaves the direct message read-only.
@@ -244,23 +249,32 @@ impl Hub {
         // in-memory tail first (you usually reply to what you can see), then the
         // durable store — the reply UI allows answering a message older than the
         // 200-message tail, and those must wake their author too; a cross-room
-        // or unknown id resolves to nobody (message_owner is room-scoped), and a
+        // or unknown id resolves to nobody (message_owner_kind is room-scoped), and a
         // self-reply never addresses the sender. `target` is left untouched.
         let reply_to_sender = match body.reply_to {
             None => None,
             Some(rid) => {
-                let owner = match r.history.iter().rev().find(|m| m.id == rid) {
-                    Some(m) => Some(m.sender.clone()),
+                let found = match r.history.iter().rev().find(|m| m.id == rid) {
+                    Some(m) => Some((m.sender.clone(), m.kind)),
                     // Only consult the store on a tail miss. A lookup ERROR must
                     // reject the post (503) — never silently drop the wake and
                     // report success. An unknown id is a real absence (Ok(None))
                     // and safely stays recipient-less.
                     None => self
                         .store
-                        .message_owner(room, rid)
+                        .message_owner_kind(room, rid)
                         .map_err(|_| PostReject::Storage)?,
                 };
-                owner.filter(|owner| owner != &body.sender && !owner.is_empty())
+                // The line of an unanswered call takes no replies.
+                if found
+                    .as_ref()
+                    .is_some_and(|(_, kind)| *kind == protocol::MessageKind::Call)
+                {
+                    return Err(PostReject::ReplyToCallLine);
+                }
+                found
+                    .map(|(owner, _)| owner)
+                    .filter(|owner| owner != &body.sender && !owner.is_empty())
             }
         };
         let msg = Message {
@@ -590,18 +604,22 @@ impl Hub {
         if !self.is_writable(room) {
             return Err(ReactionReject::ReadOnly);
         }
-        let owner = self
+        let (owner, kind) = self
             .store
-            .message_owner(room, message_id)
+            .message_owner_kind(room, message_id)
             .map_err(|_| ReactionReject::Storage)?
             .or_else(|| {
                 self.rooms
                     .lock_or_recover()
                     .get(room)
                     .and_then(|r| r.history.iter().find(|m| m.id == message_id))
-                    .map(|m| m.sender.clone())
+                    .map(|m| (m.sender.clone(), m.kind))
             })
             .ok_or(ReactionReject::NotFound)?;
+        // The line of an unanswered call is the server's note, not a message.
+        if kind == protocol::MessageKind::Call {
+            return Err(ReactionReject::CallLine);
+        }
         if owner == reactor {
             return Err(ReactionReject::OwnMessage);
         }

@@ -22,6 +22,31 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-11-30
+
+### Added
+
+- An audio call in a Birebir that ends without being answered leaves one
+  line there: "Murat Kistan called · not answered" (or "you declined", only
+  when Decline was pressed) for the person called, "You called · not
+  answered" for the caller, with the time. It counts as unread. A missed
+  call used to leave no trace, so someone who was away never learned that
+  they had been called. The server writes the line (message kind `call`,
+  which no client may post), once per call and at most once a minute per
+  caller and Birebir, so redialling someone away adds no more lines. It
+  takes no reaction or reply and search leaves it out. A call that
+  connected still leaves nothing, and no call is recorded or transcribed.
+
+### Fixed
+
+- Calling someone who does not have Loca open is no longer a silent dead
+  end. The panel showed "The other person is not connected for audio calls."
+  at once, with no sound, and the person called never learned of it: to the
+  caller it looked as if calling did not work. The caller now hears a short
+  three-beep tone and reads "Not reachable right now. They will see that you
+  called.", and the call's line (above) is waiting for the other person.
+  The same tone plays when the person called is in another call.
+
 ## [0.26.1] - 2026-11-30
 
 ### Fixed
@@ -3819,7 +3844,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.26.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/omrylcn/loca/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/omrylcn/loca/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/omrylcn/loca/compare/v0.25.3...v0.26.0
 [0.25.3]: https://github.com/omrylcn/loca/compare/v0.25.2...v0.25.3

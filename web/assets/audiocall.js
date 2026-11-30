@@ -46,7 +46,9 @@
   function finish(message = "Call ended.", notify = true) {
     const previous = current;
     current = null; // late microphone/SDP promises cannot revive an ended call
-    if (notify && previous?.id) send({ t: previous.incoming && !previous.acceptSent ? "decline" : "end", call_id: previous.id });
+    // Only the Decline button says no (it sends "decline" itself); every
+    // other end of a ringing call is not a refusal, and the line says so.
+    if (notify && previous?.id) send({ t: "end", call_id: previous.id });
     release(previous);
     if (previous?.connectedAt) callTones.play("ended");
     // The call's time is kept with how it ended: "Call ended. · 3:12".
@@ -61,7 +63,8 @@
   function teardown() {
     clearTimeout(retry); retry = null;
     const old = socket;
-    if (current?.id) send({ t: current.incoming && !current.acceptSent ? "decline" : "end", call_id: current.id });
+    // Leaving the page, signing out or a new identity is not a refusal.
+    if (current?.id) send({ t: "end", call_id: current.id });
     const previous = current; current = null; release(previous);
     socket = null; ready = false; owner = null; view = null; waitingRing = null;
     retryDelay = 3000; refused = "";
@@ -316,7 +319,8 @@
       return true;
     } catch (error) {
       if (live(call)) {
-        if (call.incoming && call.id) send({ t: "decline", call_id: call.id });
+        // Accept was pressed: a microphone that would not open is no refusal.
+        if (call.incoming && call.id) send({ t: "end", call_id: call.id });
         finish(mediaFailure(error), false);
       }
       return false;
@@ -485,9 +489,13 @@
       const answersInvite = current && !current.id && !frame.call_id;
       const endsCall = current?.id && frame.call_id === current.id && frame.code === "forbidden_call";
       if (answersInvite || endsCall) {
-        const codes = { busy: "The other person is already on a call.", peer_offline: "The other person is not connected for audio calls.",
-          offline: "The other person is not connected for audio calls.", forbidden_call: "This call is not available to this browser.",
+        // The server left a line in the Birebir for these two (missed.rs),
+        // so the sentence can promise it; the tone is the caller's answer.
+        const away = "Not reachable right now. They will see that you called.";
+        const codes = { busy: "The other person is already on a call.", peer_offline: away,
+          offline: away, forbidden_call: "This call is not available to this browser.",
           not_allowed: "This conversation does not allow an audio call." };
+        if (answersInvite && ["busy", "offline", "peer_offline"].includes(frame.code)) callTones.play("unreachable");
         finish(codes[frame.code] || (typeof frame.message === "string" ? frame.message.slice(0, 240) : "Could not start the call. Try again."), false);
       }
       return;

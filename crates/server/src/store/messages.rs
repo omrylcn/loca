@@ -5,14 +5,20 @@ use super::{
 };
 
 impl Store {
-    pub fn message_owner(&self, room: &str, message_id: u64) -> rusqlite::Result<Option<String>> {
+    /// Who wrote `message_id` in `room`, and its kind: `Ok(None)` when the
+    /// message is unknown.
+    pub fn message_owner_kind(
+        &self,
+        room: &str,
+        message_id: u64,
+    ) -> rusqlite::Result<Option<(String, protocol::MessageKind)>> {
         let Some(c) = self.conn() else {
             return Ok(None);
         };
         c.query_row(
-            "SELECT sender FROM messages WHERE room = ?1 AND id = ?2",
+            "SELECT sender, kind FROM messages WHERE room = ?1 AND id = ?2",
             params![room, message_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, parse_kind(&row.get::<_, String>(1)?))),
         )
         .optional()
     }
@@ -167,6 +173,34 @@ impl Store {
         Self::write_attachment_refs(&tx, m)?;
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, "message + silence reset failed"))
+    }
+    /// Persist a line the server writes about something that was not said
+    /// (a call nobody answered). Unlike `insert_message` it is no progress
+    /// for room-silence care, and it carries no operation or attachment.
+    pub fn insert_server_record(&self, m: &Message) -> rusqlite::Result<()> {
+        let Some(mut c) = self.conn() else {
+            return Ok(());
+        };
+        let tx = c.transaction()?;
+        Self::require_unsealed_room(&tx, &m.room)?;
+        tx.execute(
+            "INSERT INTO messages
+             (id, room, sender, sender_type, target, text, reply_to, ts, kind, sender_principal)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                m.id,
+                m.room,
+                m.sender,
+                sender_type_str(m.sender_type),
+                m.target,
+                m.text,
+                m.reply_to,
+                m.ts,
+                kind_str(m.kind),
+                m.sender_principal
+            ],
+        )?;
+        tx.commit()
     }
     /// Persist a message and the room state it advances as one commit. Used by
     /// round-robin chat, where accepting a message also moves the turn: a
