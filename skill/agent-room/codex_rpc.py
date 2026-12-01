@@ -91,16 +91,30 @@ class AppServer:
         self.proc.stdin.flush()
 
     def read_message(self, deadline: float) -> dict[str, Any] | None:
-        while time.monotonic() < deadline:
+        """The next message, waiting until ``deadline`` (time.monotonic) at
+        most; a deadline already passed takes only a message already queued."""
+        while True:
+            remaining = deadline - time.monotonic()
             try:
-                return self.messages.get(
-                    timeout=min(0.2, max(0.0, deadline - time.monotonic()))
-                )
+                if remaining <= 0:
+                    return self.messages.get_nowait()
+                return self.messages.get(timeout=min(0.2, remaining))
             except queue.Empty:
-                if self.proc.poll() is not None:
-                    break
-                continue
-        return None
+                if remaining <= 0 or self.proc.poll() is not None:
+                    return None
+
+    def wait(self, until: float, not_before: float = 0.0) -> None:
+        """Block until a message is queued or ``until`` (time.monotonic), and
+        return no sooner than ``not_before``. A message taken here is kept in
+        ``pending``, which readers drain first: all still queued is newer."""
+        if not self.pending:
+            message = self.read_message(until)
+            if message is not None:
+                self.pending.append(message)
+        # A gone app server returns at once; sleep out the wait, never spin.
+        remaining = (not_before if self.pending else until) - time.monotonic()
+        if remaining > 0:
+            time.sleep(remaining)
 
     def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         request_id = self.next_id

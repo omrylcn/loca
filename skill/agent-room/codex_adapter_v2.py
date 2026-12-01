@@ -16,6 +16,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from adapter_health import progress_report, save_health
+from adapter_idle import MIN_CYCLE_GAP_S, Every, IdleGate, monotonic_ms
 from attention_store import AttentionStore, LeaseBusy, StaleLease, wall_time_ms
 from codex_rpc import AppServer, response_error
 import notification_state
@@ -82,30 +84,6 @@ def mismatched_active_turn(error: str, expected: str) -> str | None:
     if match and match[1] == expected and match[2] != expected:
         return match[2]
     return None
-
-
-def save_health(path: Path | None, values: dict[str, Any]) -> None:
-    if path is None:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(path.parent, 0o700)
-    payload = dict(values)
-    payload["updated_at_ms"] = wall_time_ms()
-    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, sort_keys=True)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp, path)
-        os.chmod(path, 0o600)
-    finally:
-        try:
-            temp.unlink()
-        except FileNotFoundError:
-            pass
 
 
 def delivery_messages(attention: dict[str, Any]) -> list[dict[str, Any]]:
@@ -723,7 +701,7 @@ class PersistentCodexAdapter:
     ):
         self.store = store
         self.replying = replying
-        # (server, room) -> when to say "replying" again while a turn runs.
+        # (server, room) -> when (monotonic_ms) to say "replying" again.
         self.replying_refresh_at: dict[tuple[str, str], int] = {}
         self.notification_cache = notification_cache
         self.inbox = inbox
@@ -742,8 +720,9 @@ class PersistentCodexAdapter:
         self.active_turns: dict[str, str] = {}
         self.thread_scopes: dict[str, tuple[str, str]] = {}
         self.scope_threads: dict[tuple[str, str], str] = {}
-        self.next_lease_renew_ms = 0
-        self.next_turn_reconcile_ms = 0
+        self.lease_renewal = Every(LEASE_RENEW_MS)
+        self.turn_reconcile = Every(ACTIVE_TURN_RECONCILE_MS)
+        self.idle = IdleGate(store.path, inbox, identity, relays=relay_mode == "live")
         self.health: dict[str, Any] = {
             "protocol_version": "2",
             "adapter": "persistent-codex",
@@ -768,7 +747,7 @@ class PersistentCodexAdapter:
         self.epoch = self.store.claim_lease(
             self.identity, self.owner, LEASE_TTL_MS
         )
-        self.next_lease_renew_ms = wall_time_ms() + LEASE_RENEW_MS
+        self.lease_renewal.restart()
         initialized = self.client.request(
             "initialize",
             {
@@ -798,9 +777,7 @@ class PersistentCodexAdapter:
                 "reconciliation_reaped_turns": reaped,
             }
         )
-        self.next_turn_reconcile_ms = (
-            wall_time_ms() + ACTIVE_TURN_RECONCILE_MS
-        )
+        self.turn_reconcile.restart()
         self.health.update(
             {
                 "ingestion": "OK",
@@ -811,7 +788,7 @@ class PersistentCodexAdapter:
         )
         # The SQLite ledger, not the previous process's memory or health file,
         # is authoritative across adapter restarts.
-        self.refresh_progress_health()
+        self.health.update(progress_report(self.store, self.identity))
         save_health(self.health_file, self.health)
 
     def recover_existing_threads(self) -> None:
@@ -1084,23 +1061,16 @@ class PersistentCodexAdapter:
         return False
 
     def reconcile_active_turns_if_due(self) -> int:
-        now = wall_time_ms()
-        if now < self.next_turn_reconcile_ms:
+        if not self.turn_reconcile.due():
             return 0
-        self.next_turn_reconcile_ms = now + ACTIVE_TURN_RECONCILE_MS
         reconciled = 0
         for thread_id, turn_id in list(self.active_turns.items()):
             reconciled += int(self.reconcile_active_turn(thread_id, turn_id))
         return reconciled
 
     def renew_lease_if_needed(self) -> None:
-        now = wall_time_ms()
-        if now < self.next_lease_renew_ms:
-            return
-        self.store.renew_lease(
-            self.identity, self.owner, self.epoch, LEASE_TTL_MS, now_ms=now
-        )
-        self.next_lease_renew_ms = now + LEASE_RENEW_MS
+        if self.lease_renewal.due():
+            self.store.renew_lease(self.identity, self.owner, self.epoch, LEASE_TTL_MS)
 
     def developer_instructions(self, room: str) -> str:
         return (
@@ -1489,60 +1459,6 @@ class PersistentCodexAdapter:
         save_health(self.health_file, self.health)
         return True
 
-    def refresh_progress_health(self) -> None:
-        progress = self.store.progress_summary(self.identity)
-        latest = self.store.latest_lifecycle(self.identity)
-        pending = int(progress["reply_required_pending"])
-        awaiting_first = int(progress["reply_awaiting_first"])
-        if pending == 0:
-            reply = (
-                "FINAL"
-                if latest is not None
-                and latest["final_response_at_ms"] is not None
-                else "IDLE"
-            )
-        elif awaiting_first:
-            reply = "PENDING"
-        else:
-            reply = "FIRST"
-        self.health.update(progress)
-        self.health.update(
-            {
-                "reply": reply,
-                "last_attention_id": (
-                    latest["attention_id"] if latest is not None else None
-                ),
-                "last_accepted_attention_id": (
-                    latest["attention_id"]
-                    if latest is not None
-                    and latest["accepted_at_ms"] is not None
-                    else None
-                ),
-                "last_turn_id": (
-                    latest["turn_id"] if latest is not None else None
-                ),
-                "stored": latest is not None,
-                "accepted": (
-                    latest is not None and latest["accepted_at_ms"] is not None
-                ),
-                "first_response": (
-                    latest is not None
-                    and latest["first_response_at_ms"] is not None
-                ),
-                "final_response": (
-                    latest is not None
-                    and latest["final_response_at_ms"] is not None
-                ),
-                "turn_completed": (
-                    latest is not None
-                    and latest["turn_completed_at_ms"] is not None
-                ),
-                "terminal_status": (
-                    latest["terminal_status"] if latest is not None else None
-                ),
-            }
-        )
-
     def relay_metadata(
         self, turn_id: str
     ) -> tuple[list[dict[str, Any]], list[str], str, str, str]:
@@ -1773,10 +1689,7 @@ class PersistentCodexAdapter:
         while self.client.pending:
             self.handle_message(self.client.pending.pop(0))
             count += 1
-        while True:
-            message = self.client.read_message(time.monotonic() + 0.002)
-            if message is None:
-                break
+        while (message := self.client.read_message(0.0)) is not None:
             self.handle_message(message)
             count += 1
         return count
@@ -1834,44 +1747,64 @@ class PersistentCodexAdapter:
             )
             save_health(self.health_file, self.health)
             sent += 1
-        self.refresh_progress_health()
+        if sent:
+            self.health.update(progress_report(self.store, self.identity))
         return sent
 
     def cycle(self) -> dict[str, int]:
+        """Handle what is due; ``self.idle`` says when inbox or ledger can be."""
         self.renew_lease_if_needed()
-        ingested = self.store.ingest_inbox(self.inbox, self.identity)
-        self.health["ingestion"] = "OK"
-        self.health["last_ingestion_offset"] = ingested["offset"]
-        if int(ingested["inserted"]) > 0:
-            self.health["stored"] = True
+        inserted = 0
+        if self.idle.inbox_due():
+            ingested = self.store.ingest_inbox(self.inbox, self.identity)
+            inserted = int(ingested["inserted"])
+            self.health["ingestion"] = "OK"
+            self.health["last_ingestion_offset"] = ingested["offset"]
+            if inserted:
+                self.health["stored"] = True
         events = self.drain_messages()
         reconciled = self.reconcile_active_turns_if_due()
-        relayed = 0
-        dispatched = 0
-        # Dispatch the highest-priority pending attention before releasing an
-        # older output. In particular, a durable room-closed control ingested
-        # during restart must fence a recovered final relay before that relay
-        # can escape to a room that no longer exists.
-        # Bound one cycle so an unbounded producer cannot starve event/relay
-        # handling. The next cycle resumes immediately.
-        for _ in range(16):
-            if not self.dispatch_one():
-                break
-            dispatched += 1
-            events += self.drain_messages()
+        relayed = dispatched = 0
+        read_ledger = self.idle.ledger_due(wall_time_ms()) or inserted or reconciled
+        if read_ledger:
+            # Dispatch the highest-priority pending attention before releasing
+            # an older output. In particular, a durable room-closed control
+            # ingested during restart must fence a recovered final relay
+            # before that relay can escape to a room that no longer exists.
+            # Bound one cycle so an unbounded producer cannot starve
+            # event/relay handling. The next cycle resumes it.
+            for _ in range(16):
+                if not self.dispatch_one():
+                    break
+                dispatched += 1
+                events += self.drain_messages()
+                relayed += self.process_relays()
+            # A cycle with no dispatch still has to advance retryable output.
             relayed += self.process_relays()
-        # A cycle with no dispatch still has to advance retryable output.
-        relayed += self.process_relays()
+            self.idle.settle()
         self.pulse_replying()
-        self.refresh_progress_health()
-        save_health(self.health_file, self.health)
+        # A message that committed nothing (a streamed token) is not activity.
+        active = inserted or reconciled or relayed or dispatched or (events and read_ledger)
+        if self.idle.health_due(bool(active)):
+            self.health.update(progress_report(self.store, self.identity))
+            save_health(self.health_file, self.health)
         return {
-            "ingested": int(ingested["inserted"]),
+            "ingested": inserted,
             "events": events,
             "reconciled": reconciled,
             "relayed": relayed,
             "dispatched": dispatched,
         }
+
+    def serve(self, poll_seconds: float, stop: Callable[[], bool]) -> int:
+        """The main loop: a cycle, then wait until the gate's next deadline."""
+        while True:
+            started = time.monotonic()
+            self.cycle()
+            if stop():
+                return 0
+            until = self.idle.wait_until(started, poll_seconds, wall_time_ms())
+            self.client.wait(until, not_before=started + MIN_CYCLE_GAP_S)
 
     def pulse_replying(self) -> None:
         """Say "replying" in each room with a running turn, again every
@@ -1884,7 +1817,7 @@ class PersistentCodexAdapter:
             for thread_id in self.active_turns
             if thread_id in self.thread_scopes
         }
-        now = wall_time_ms()
+        now = monotonic_ms()
         signals: list[tuple[tuple[str, str], bool]] = []
         for scope in sorted(running):
             if now >= self.replying_refresh_at.get(scope, 0):
@@ -1906,6 +1839,7 @@ class PersistentCodexAdapter:
                     self.identity, self.owner, self.epoch
                 )
         finally:
+            self.idle.close()
             self.client.close()
 
 
@@ -1960,11 +1894,7 @@ def main() -> int:
     )
     try:
         adapter.initialize()
-        while True:
-            adapter.cycle()
-            if args.once:
-                return 0
-            time.sleep(max(0.02, args.poll_seconds))
+        return adapter.serve(args.poll_seconds, stop=lambda: args.once)
     except LeaseBusy as error:
         print(f"persistent adapter lease busy: {error}", file=sys.stderr)
         return 4

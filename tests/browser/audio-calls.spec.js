@@ -417,10 +417,8 @@ test("call owns media and yields its side panel to a profile", async ({ page, re
   await expect(page.locator("#audioCallBarHost #audioCallPanel")).toBeVisible();
   await page.locator("#personCardClose").click();
   await page.locator("#voiceBtn").click();
-  await page.locator("#voiceStart").click();
-  await expect(page.locator("#voiceStatus")).toContainText("End the audio call");
+  await expect(page.locator("#voiceLive")).toContainText("End the audio call");
   expect(await page.evaluate(() => audioMock.recognition)).toBe(0);
-  await page.locator("#voiceClose").click();
   await page.locator("#audioCallEnd").click();
 });
 

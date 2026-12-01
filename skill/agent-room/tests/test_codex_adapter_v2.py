@@ -1,6 +1,7 @@
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -217,6 +218,9 @@ class FakeAppServer:
 
     def read_message(self, _deadline):
         return self.pending.pop(0) if self.pending else None
+
+    def wait(self, until, not_before=0.0):
+        time.sleep(max(0.0, (not_before if self.pending else until) - time.monotonic()))
 
     def close(self):
         self.closed = True
@@ -718,7 +722,7 @@ class CodexAdapterV2Tests(unittest.TestCase):
             fixture.fake.request = lagging_history
             for message_id in range(921, 931):
                 fixture.ingest(delivery(message_id))
-                fixture.adapter.next_turn_reconcile_ms = 0
+                fixture.adapter.turn_reconcile.due_ms = 0
                 fixture.adapter.cycle()
             rows = fixture.store.snapshot("reviewer")["attentions"]
             self.assertEqual(len(rows), 11)
@@ -2132,7 +2136,7 @@ class CodexAdapterV2Tests(unittest.TestCase):
             fixture.ingest(delivery(174))
             self.assertTrue(fixture.adapter.dispatch_one())
             fixture.fake.threads["thread-1"] = []
-            fixture.adapter.next_turn_reconcile_ms = 0
+            fixture.adapter.turn_reconcile.due_ms = 0
 
             result = fixture.adapter.cycle()
 
@@ -2584,6 +2588,50 @@ class CodexAdapterV2Tests(unittest.TestCase):
             )
             progress = adapter.store.progress_summary("reviewer")
             self.assertEqual(progress["reply_required_pending"], 0)
+            adapter.close()
+
+    def test_idle_cycles_do_not_refresh_or_rewrite_health(self):
+        """An idle adapter cycles ten times a second; each cycle used to read
+        the ledger and rewrite the health file."""
+        import adapter_idle as module
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = AdapterFixture(Path(tmp))
+            adapter = fixture.adapter
+            adapter.health_file = Path(tmp) / "health.json"
+            refreshed = []
+            original = adapter.store.progress_summary
+
+            def counting(identity):
+                refreshed.append(identity)
+                return original(identity)
+
+            adapter.store.progress_summary = counting
+            adapter.cycle()  # the first cycle is due: it writes the file
+            baseline = len(refreshed)
+            self.assertGreaterEqual(baseline, 1)
+            first = adapter.health_file.read_text(encoding="utf-8")
+            for _ in range(50):
+                adapter.cycle()
+            self.assertEqual(len(refreshed), baseline)
+            self.assertEqual(adapter.health_file.read_text(encoding="utf-8"), first)
+
+            # The heartbeat keeps the file fresh while nothing happens.
+            adapter.idle.heartbeat.due_ms = 0
+            adapter.cycle()
+            self.assertEqual(len(refreshed), baseline + 1)
+            self.assertLessEqual(
+                adapter.idle.heartbeat.due_ms,
+                module.monotonic_ms() + module.HEALTH_HEARTBEAT_MS,
+            )
+            self.assertLess(module.HEALTH_HEARTBEAT_MS, 360_000)
+
+            # A cycle that did something publishes at once.
+            append(fixture.inbox, delivery(1, text="@reviewer first"))
+            adapter.cycle()
+            self.assertGreater(len(refreshed), baseline + 1)
+            health = json.loads(adapter.health_file.read_text(encoding="utf-8"))
+            self.assertTrue(health["stored"])
             adapter.close()
 
 

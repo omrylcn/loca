@@ -43,29 +43,34 @@ Agents batch quick messages: up to four messages that arrive close together
 (five quiet seconds, at most fifteen seconds in total) become one turn. Every
 message is still saved on its own.
 
-The microphone beside the message box opens **Voice typing**. Choose your
-browser's language, Turkish or English, read the audio-service notice, then
-press **Start listening**. Final recognized words are inserted at the caret
-or replace the selected text. They stay in your draft until you send;
-dictated commands are plain text until then. Words the browser has heard
-but not yet settled are shown under the status and are not written. **Stop
-listening** waits for the last words you said and then lets you review
-them. Typing, sending, leaving the chat, switching loca or signing out
-stops dictation at once and discards late speech results. The language you
-choose is remembered in this browser.
-
-After your first start from that panel you can also **hold the microphone
-button** (or hold Space while it has the focus): press, speak, release. No
-panel opens; a strip above the message box shows what is being heard, each
+The microphone beside the message box listens as soon as you press it,
+from the first time: a short press starts listening and a second press
+finishes your last words, or **hold the microphone button** (or hold Space
+while it has the focus): press, speak, release. The first time, the browser
+may ask whether to allow the microphone; answering it takes a click, so a
+hold let go while the browser says it is asking ends with "Allow the
+microphone, then hold again" and does not listen afterwards. No panel opens; a strip above the message box shows what is being heard, each
 settled phrase lands in the draft as you speak, and the last one when you
-release. Holding uses the language
-and the @mentions you last chose, and stops anything being read aloud. It
-never sends: review the draft and press Send. After your first start, a
-short press starts listening directly; press again to finish your last
-words. The small chevron attached to the microphone (**Voice typing
-settings**) opens language and @mentions without starting the microphone.
-Escape cancels listening in
-either mode. The first start on this device still shows the service notice.
+release or press again. The first time you listen on a device, that strip
+also says that your browser may send audio to its speech service; it does
+not ask anything and is not shown again to you on that device once the
+microphone has opened (the device remembers this for its last ten people). Final
+recognized words are inserted at the caret or replace the selected text.
+They stay in your draft until you send; dictated commands are plain text
+until then. Words the browser has heard but not yet settled are shown and
+are not written. Typing, sending, leaving the chat, switching loca or
+signing out stops dictation at once and discards late speech results.
+Starting dictation stops anything being read aloud. Escape cancels
+listening.
+
+The small chevron attached to the microphone (**Voice typing settings**)
+opens the **Voice typing** panel without starting the microphone: the
+service notice, **Add @mentions**, the speech language (Turkish or English)
+and **Start listening**. The language you choose there is remembered in
+this browser and used from then on without asking; until you choose one,
+your browser's language is used. The microphone uses the language and the
+@mentions you last chose. **Stop listening** in the panel waits for the
+last words you said and then lets you review them.
 
 While dictation listens, the microphone button is lit, a live trace at the
 start of the strip above the message box, and a level bar at the top of the
@@ -86,7 +91,7 @@ desktop webviews do not provide it. The browser may send audio to its own
 online recognition service. Loca does not upload or store microphone audio.
 Text entry remains available when recognition is unsupported or fails.
 
-Under **Add @mentions**, choose one or more people before speaking, or
+Under **Add @mentions** in that panel, choose one or more people before speaking, or
 explicitly choose **Ask every agent**. The chosen canonical names appear
 in the draft, so recognition does not have to guess an agent's name.
 Changing the selection replaces only the mentions the picker added;
@@ -97,17 +102,36 @@ identity before Send, the generated mention is removed and that send stops
 so you can review the draft. Direct messages already reach their peer;
 the Lobby permits a call to everyone only from a Master or Smaster.
 
-Agent messages have **Listen** and **Stop** controls. **Read aloud** opens
-personal language and browser-voice choices. Automatic reading starts off.
-Your first Listen on a device shows the speech-service notice and asks you
-to choose **Read this message** before text is handed to a browser voice.
+Agent messages have **Listen** and **Stop** controls. **Listen** reads the
+message at once and never opens a dialog. The first time you listen on a
+device, a note under that message says that browser voices may use an
+online service; it does not wait for an answer and, once a voice has
+started reading, is not shown again to you on that device (the device
+remembers this for its last ten people). Anything going wrong with that
+first reading is said after the note, not instead of it. A browser that cannot read aloud says so in the same
+place. **Read aloud** (the speaker button above the chat) opens your
+language and browser-voice choices and automatic reading, which starts off.
 You can enable it for selected agents' new replies in the current loca.
-History and feed redraws are never read automatically. Switching loca or
-identity clears whom you chose to have read; the language and voice are
-remembered in this browser. Leaving the chat stops playback; looking at
-another tab does not, so a reply can reach you while you work elsewhere.
-Starting dictation stops playback, and replies arriving while you dictate
-are not read aloud. Browser voices may use an online service.
+History and feed redraws are never read automatically. Whether automatic
+reading is on, and which agents it reads, is remembered for you in that
+loca in this browser: it is back when you return to the loca, reload the
+page or sign in again as the same person. Another person signing in on the
+same device starts with none of it. An agent is remembered by its identity,
+so a later agent with the same name is not read; an agent that is away is
+not read but stays chosen until you untick it. The browser keeps these
+choices for the fifty locas you entered most recently, under a hash rather than the
+loca's name; a loca deleted and made again under the same name meets the
+old choice, since the page knows a loca only by its name. The language and
+voice are remembered in this browser for every loca. A browser reads aloud
+only once you have clicked or pressed a key on the page: after a reload, a
+reply that arrives first waits under a note saying so, and is read at your
+next click or key press; automatic reading stays on. Its own Listen reads
+it; another message's Listen reads that message first and the waiting reply
+after it. Leaving the chat
+stops playback; looking at another tab does not, so a reply can reach you
+while you work elsewhere. Starting dictation stops playback, and replies
+arriving while you dictate are not read aloud. Browser voices may use an
+online service.
 
 What you hear is the prose of a reply, not its markup: code blocks, tables
 and quotations are left out (a code block is announced as one), a bare

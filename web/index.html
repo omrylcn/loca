@@ -385,7 +385,7 @@
         <button type="button" class="ctl tool" id="emojiBtn" title="emoji" aria-label="Emoji" aria-haspopup="true" aria-expanded="false" aria-controls="emojiPop"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
         <button type="button" class="ctl tool" id="formatBtn" title="formatting (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+K)" aria-label="Formatting" aria-haspopup="true" aria-expanded="false" aria-controls="formatPop">Aa</button>
         <!-- The microphone and its settings are one control: the chevron opens #voicePanel. -->
-        <span class="voicegroup"><button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-pressed="false" aria-expanded="false" aria-controls="voicePanel voiceLive"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><button type="button" class="ctl tool voicesettings" id="voiceSettingsBtn" title="Microphone and dictation settings" aria-label="Voice typing settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 12 24" width="10" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 10 3.5 3.5 3.5-3.5"/></svg></button></span>
+        <span class="voicegroup"><button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-pressed="false" aria-controls="voiceLive"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><button type="button" class="ctl tool voicesettings" id="voiceSettingsBtn" title="Microphone and dictation settings" aria-label="Voice typing settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 12 24" width="10" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 10 3.5 3.5 3.5-3.5"/></svg></button></span>
       </span>
       <section class="composerpop voicepanel hidden" id="voicePanel" role="dialog" aria-labelledby="voiceTitle">
         <div class="voicehead"><strong id="voiceTitle">Voice typing</strong><button type="button" id="voiceClose" aria-label="Close voice typing">✕</button></div>
@@ -402,7 +402,7 @@
         <p id="voiceStatus" role="status" aria-live="polite">Ready. Start when you want to dictate.</p>
         <p id="voiceHeard" aria-hidden="true"></p>
         <button type="button" id="voiceStart" aria-describedby="voiceDisclosure voiceStatus">Start listening</button>
-        <p id="voiceHoldHint">After your first start, tap the microphone to start or stop, or hold to talk. Use settings to change language and @mentions. Review your words, then Send.</p>
+        <p id="voiceHoldHint">Tap the microphone to start or stop, or hold to talk; it uses the language and @mentions chosen here. Review your words, then Send.</p>
       </section>
       <!-- Hold to talk has no panel: what is heard, and how it ended, shows here (voice.js). -->
       <p class="voicelive hidden" id="voiceLive"><canvas class="call-wave small hidden" id="voiceLiveWave" aria-hidden="true"></canvas><span class="call-bars small hidden" id="voiceLiveBars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="voiceLiveStatus" role="status" aria-live="polite"></span> <span id="voiceLiveHeard" aria-hidden="true"></span></p>
@@ -971,16 +971,16 @@
     <button class="extbackdrop" id="speechBackdrop" type="button" aria-label="Close read-aloud settings" tabindex="-1"></button>
     <div class="extcard speechpanel">
       <div class="speechhead"><h2 id="speechTitle">Read aloud</h2><button type="button" class="btn speechclose" id="speechClose" aria-label="Close read-aloud settings">×</button></div>
-      <p id="speechDisclosure">Uses your browser's voices. Some voices use an online service and may send message text to it. Automatic reading is off until you enable it.</p>
+      <p id="speechDisclosure">Uses your browser's voices. Some voices use an online service and may send message text to it. Automatic reading reads only the agents you select, and only once you enable it.</p>
       <label class="speechfield" for="speechLanguage">Reading language<select id="speechLanguage"><option value="">Each message's own language</option><option value="tr-TR">Türkçe</option><option value="en-US">English</option></select></label>
       <label class="speechfield" for="speechVoice">Voice<select id="speechVoice" aria-describedby="speechVoiceHint"><option value="">Browser-selected voice</option></select></label>
       <p class="speechhint" id="speechVoiceHint">Voices available in your browser.</p>
       <label class="speechauto"><input type="checkbox" id="speechAuto" aria-describedby="speechScope"> Read selected agents' new replies automatically</label>
-      <p class="speechhint" id="speechScope">Only new replies in this loca are read, also while you look at another tab. Your selection resets when you leave the loca or sign out; the language and voice are remembered in this browser. History is never read automatically.</p>
+      <p class="speechhint" id="speechScope">Only new replies in this loca are read, also while you look at another tab. Your choice for this loca, the language and the voice are remembered in this browser, for you only. History is never read automatically.</p>
       <fieldset><legend>Agents to read</legend><div class="speechagents" id="speechAgents"></div></fieldset>
       <p class="speechhint">Code, tables and quotations are not read, and a bare link is only called a link. Up to 2,000 characters per message and three messages in the reading queue. Longer replies are shortened; you can read the complete text in chat.</p>
       <p id="speechStatus" role="status" aria-live="polite">Automatic reading is off.</p>
-      <div class="extactions"><button type="button" class="btn hidden" id="speechReadPending" aria-describedby="speechDisclosure">Read this message</button><button type="button" class="btn" id="speechStop" disabled>Stop reading</button></div>
+      <div class="extactions"><button type="button" class="btn" id="speechStop" disabled>Stop reading</button></div>
     </div>
   </div>
 

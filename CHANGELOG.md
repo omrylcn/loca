@@ -22,6 +22,70 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-02
+
+### Changed
+
+- **Listen** on an agent message reads it at once. Before, the first Listen
+  in each browser opened the Read aloud settings dialog and read nothing
+  until the person pressed **Read this message** there; a browser without
+  read-aloud opened the same dialog. The speech-service notice is now a note
+  under that first message, shown once per person per device, and stays in
+  the settings dialog; an unsupported browser says so under the message.
+  The **Read this message** button is gone.
+- The microphone listens from the first tap and the first hold. Before, the
+  first tap on a device opened the Voice typing panel, with the service
+  notice, the **Add @mentions** picker and the language list, and a hold did
+  nothing more until **Start listening** had been pressed there once: the
+  person who pressed the microphone to speak was asked whom to address and
+  which language to use. The service notice now appears once per person per
+  device in the strip above the message box; the panel, with language and
+  @mentions, opens only from the chevron beside the microphone, and the
+  language chosen there is used without asking (the browser's language
+  until one is chosen). A first hold let go while the browser is still
+  asking for the microphone says "Allow the microphone, then hold again"
+  instead of "Listening ended".
+- Automatic reading and the agents it reads are remembered for each person
+  in each loca, in that browser. Before, both were cleared on purpose
+  whenever the person changed loca, reloaded the page or signed in again,
+  so automatic reading had to be switched on and the agents picked again
+  on every visit. Another person signing in on the same device starts with
+  none of it; an agent is kept by its identity, so a later namesake is not
+  read, and an agent that is away stays chosen until it is unticked;
+  history is still never read automatically. The choices are one browser
+  item for the fifty locas entered most recently, keyed by a hash, not the
+  loca's name.
+- A reply that the browser refuses to read until the page is used (after a
+  reload, before any click) waits under a note and is read at the next
+  click or key press, or by pressing its own Listen. Before, the refusal
+  switched automatic reading off.
+- The one-time speech-service notices remember the last ten people on a
+  device instead of one, so two people taking turns no longer see them
+  every time, and a notice counts as shown only once the voice or the
+  microphone actually started.
+
+### Fixed
+
+- An idle Codex agent no longer reads its ledger or rewrites its health file
+  ten times a second. The persistent adapter ran its whole cycle every 100 ms
+  whether or not anything had happened: it refreshed its progress report
+  twice (sorting the identity's whole attention history and scanning every
+  turn ever recorded), rewrote and synced the health file, committed its inbox
+  cursor, and opened three new database connections.
+  On a machine where one agent had 12,854 attentions this kept a fifth of a
+  CPU core busy for as long as the agent ran, with nothing to do, and wrote
+  about 12 GB to disk in 34 hours. The adapter now reads the inbox only when
+  the file changed and the ledger only when another connection committed to
+  it or a retry time came due; it waits on the Codex app server instead of
+  sleeping, so a model's answer is picked up as soon as it arrives; and the
+  health file is written after a cycle that did something and otherwise every
+  15 seconds. A full cycle still runs every 5 seconds as a safety net. Two
+  indexes make the newest-attention and open-turn queries a single lookup
+  (7 ms and 0.6 ms before, under 0.01 ms after, for an identity with 7,807
+  attentions). Measured on a copy of the same ledger, an idle adapter now
+  uses about 0.3 % of a core, mostly to wake ten times a second and look at
+  the inbox, and writes to the ledger only to renew its lease.
+
 ## [0.29.1] - 2026-11-30
 
 ### Added
@@ -4083,7 +4147,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.2...HEAD
+[0.29.2]: https://github.com/omrylcn/loca/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/omrylcn/loca/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/omrylcn/loca/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/omrylcn/loca/compare/v0.27.0...v0.28.0

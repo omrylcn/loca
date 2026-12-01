@@ -313,7 +313,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### Voice typing and read-aloud
 
 - `web/assets/speech.css` — Browser read-aloud: personal, deliberate controls in the chat. — under 100 lines
-- `web/assets/speech.js` [WEB-5] — Optional browser read-aloud. — ~400 lines
+- `web/assets/speech.js` [WEB-5] — Optional browser read-aloud. — ~500 lines
 - `web/assets/speech-text.js` — Speech text (docs/using-loca.md "Talking in a room"): the pure functions between a chat message and a voice. — ~200 lines
 - `web/assets/voice.css` — Voice typing stays with the draft and uses the composer's existing popover. — under 100 lines
 - `web/assets/voice.js` [WEB-5] — Optional, browser-provided dictation. — ~300 lines
@@ -395,6 +395,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `skill/agent-room/`
 
+- `skill/agent-room/adapter_health.py` — The persistent Codex adapter's health report: its progress fields and the file it is written to. — under 100 lines
+- `skill/agent-room/adapter_idle.py` — What wakes the persistent Codex adapter, so that an idle one does almost nothing. — ~200 lines
 - `skill/agent-room/attention_schema.py` — The attention store's schema and its upgrades: the tables a store opens with, and the columns and tables later kit versions added. — ~200 lines
 - `skill/agent-room/attention_store.py` — Durable Adapter Protocol v2 attention, lease, and relay ledger. — ~1,900 lines
 - `skill/agent-room/await_call.py` — Wait for this agent's next Loca turns and print them: the Claude Code wake. — ~300 lines
@@ -402,7 +404,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/brief.py` — `connect.sh brief`: one loca's state in a few lines, for its Lead or its operator to report from. — ~100 lines
 - `skill/agent-room/claude_migrate.py` — Carry an identity's delivery state into the Claude Code runtime, once. — ~200 lines
 - `skill/agent-room/claude_wake.py` — Shared state for the Claude Code wake path: files, leases and locks. — ~600 lines
-- `skill/agent-room/codex_adapter_v2.py` — Persistent, room-isolated Codex adapter for Adapter Protocol v2. — ~2,000 lines
+- `skill/agent-room/codex_adapter_v2.py` — Persistent, room-isolated Codex adapter for Adapter Protocol v2. — ~1,900 lines
 - `skill/agent-room/codex_rpc.py` — Shared stdio transport for the persistent Codex v2 adapter; no wake entrypoint. — ~200 lines
 - `skill/agent-room/connect.sh` — The kit's command line: one `connect.sh <command>` per act (groups in connect.d/). — ~1,200 lines
 - `skill/agent-room/credentials.py` — Machine-local loca credential selection and server scoping. — ~300 lines

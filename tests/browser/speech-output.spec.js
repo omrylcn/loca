@@ -17,7 +17,11 @@ async function installSpeech(page, { unsupported = false, voices: given = null }
       getVoices: () => voices,
       addEventListener() {},
       resume() {},
-      speak(utterance) { window.speechCalls.push({ utterance, text: utterance.text, lang: utterance.lang, voice: utterance.voice?.voiceURI }); },
+      // A voice starts at once unless a case holds it back (speechHoldStart).
+      speak(utterance) {
+        window.speechCalls.push({ utterance, text: utterance.text, lang: utterance.lang, voice: utterance.voice?.voiceURI });
+        if (!window.speechHoldStart) utterance.onstart?.();
+      },
       cancel() {
         window.speechCancelCount++;
         window.speechCalls.at(-1)?.utterance.onerror?.({ error: "canceled" });
@@ -38,16 +42,22 @@ async function agent(request, suffix = "a") {
   const sessionResponse = await request.post("/sessions", { headers: { "x-room-token": token }, data: { name, kind: "agent" } });
   expect(sessionResponse.ok(), await sessionResponse.text()).toBeTruthy();
   const { session_token: session } = await sessionResponse.json();
+  const who = { name, session, socket: null, room };
+  await connect(who);
+  return who;
+}
+// The agent at the table (again): a socket of its session in `who.room`.
+async function connect(who) {
   const base = new URL(test.info().project.use.baseURL);
   const frames = [];
-  const socket = new WebSocket(`ws://${base.host}/ws?room=${room}&name=${name}&type=agent`, ["loca.v1", `loca.session.${session}`]);
+  const socket = new WebSocket(`ws://${base.host}/ws?room=${encodeURIComponent(who.room)}&name=${who.name}&type=agent`, ["loca.v1", `loca.session.${who.session}`]);
   sockets.push(socket);
   socket.addEventListener("message", event => frames.push(JSON.parse(event.data).t));
   await expect.poll(() => frames.includes("history")).toBe(true);
-  return { name, session };
+  who.socket = socket;
 }
 async function post(request, who, text) {
-  const response = await request.post(`/rooms/${room}/messages`, {
+  const response = await request.post(`/rooms/${encodeURIComponent(who.room)}/messages`, {
     headers: { "x-session-token": who.session }, data: { sender: who.name, sender_type: "agent", text },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -66,13 +76,24 @@ async function signIn(page, request) {
 }
 const row = (page, id) => page.locator(`#feed .row[data-id="${id}"]`);
 const button = (page, id) => row(page, id).locator("[data-speech-id]");
+// Listen is the action itself: it never opens the settings dialog.
 async function listen(page, id) {
   await row(page, id).hover();
   await button(page, id).click();
-  if (await page.locator("#speechReadPending").isVisible()) {
-    await expect(page.locator("#speechDisclosure")).toBeVisible();
-    await page.locator("#speechReadPending").click();
-  }
+  await expect(page.locator("#speechPanel")).toBeHidden();
+}
+// Another person, seated in the loca by an invitation, on the same page.
+async function seatPerson(page, request) {
+  const name = `listener-${Date.now().toString(36)}`;
+  expect((await request.post("/members", { headers: MASTER, data: { name, kind: "user" } })).ok()).toBeTruthy();
+  const { token } = await (await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name, kind: "user" } })).json();
+  await page.goto("/");
+  await page.locator("#name").fill(name);
+  await page.locator("#roomToken").fill(token);
+  await page.evaluate(room => window.doConnect(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
+  return page.evaluate(() => state.principalId);
 }
 async function enableAuto(page, who) {
   await expect.poll(() => page.evaluate(name => state.members.some(p => p.name === name && !!p.principal_id), who.name)).toBe(true);
@@ -85,6 +106,8 @@ async function enableAuto(page, who) {
   return principal;
 }
 const count = page => page.evaluate(() => speechCalls.length);
+const atTable = (page, who, present = true) => expect.poll(() => page.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(present);
+const choices = page => page.evaluate(() => localStorage.getItem("loca-speech-choices"));
 const finish = page => page.evaluate(() => speechCalls.at(-1).utterance.onend?.());
 // A long reply is spoken a few sentences at a time: end the pieces until
 // the one that closes with `ending` is being said.
@@ -130,25 +153,362 @@ test("reading is explicit by default, uses the selected voice/language, and Stop
   expect(posts).toBe(0);
 });
 
-test("first manual Listen discloses the speech service and requires an explicit reading choice", async ({ page, request }) => {
+test("Listen reads at once; the first time, a note under the message names the speech service, once per person", async ({ page, request }) => {
   await installSpeech(page);
   const who = await agent(request);
-  const message = await post(request, who, "private reply to read");
+  const first = await post(request, who, "private reply to read");
+  const second = await post(request, who, "second reply to read");
+  // Another person's mark on this device does not count for this one.
+  await page.addInitScript(() => localStorage.setItem("loca-speech-notice", "pr_someone_else"));
   await signIn(page, request);
   // Deliberately do not open Read aloud settings before the message action.
-  await row(page, message.id).hover();
-  await button(page, message.id).click();
-  expect(await count(page)).toBe(0);
+  await listen(page, first.id);
+  expect(await count(page)).toBe(1);
+  expect(await page.evaluate(() => speechCalls[0].text)).toBe("private reply to read");
+  await expect(button(page, first.id)).toHaveText("■ Stop");
+  const firstNote = row(page, first.id).locator("[data-speech-note]");
+  await expect(firstNote).toBeVisible();
+  await expect(firstNote).toContainText("may send the message text");
+  await page.screenshot({ path: test.info().outputPath("listen-first-note.png") });
+  // Both people stay noticed: taking turns on a device shows it to neither again.
+  const me = await page.evaluate(() => state.principalId);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("loca-speech-notice")))).toEqual([me, "pr_someone_else"]);
+  await finish(page);
+  await listen(page, second.id);
+  expect(await count(page)).toBe(2);
+  await expect(row(page, second.id).locator("[data-speech-note]")).toBeHidden();
+  // The notice stays in the settings dialog, which opens only from its own button.
+  await page.locator("#speechBtn").click();
   await expect(page.locator("#speechPanel")).toBeVisible();
   await expect(page.locator("#speechDisclosure")).toContainText("may send message text");
-  await page.locator("#speechClose").click();
+  await page.screenshot({ path: test.info().outputPath("read-aloud-settings-panel.png") });
+});
+
+test("automatic reading and its agents are remembered per person and loca, through reload and a new sign-in; another person gets none", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  const who = await agent(request);
+  await signIn(page, request);
+  const me = await page.evaluate(() => state.principalId);
+  const principal = await enableAuto(page, who);
+  const reopened = async () => {
+    await page.locator("#speechBtn").click();
+    await expect(page.locator("#speechAuto")).toBeChecked();
+    await expect(page.locator(`[data-speech-agent="${principal}"]`)).toBeChecked();
+    await page.locator("#speechClose").click();
+  };
+  // A reloaded page has not been used: what a real browser says then (the
+  // test browser counts the harness's own input as use).
+  await page.addInitScript(() => Object.defineProperty(navigator, "userActivation", {
+    configurable: true, value: { hasBeenActive: false, isActive: false },
+  }));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(room => joinRoom(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await atTable(page, who);
+  // History is still never read; a new reply is, without asking again. A
+  // reloaded page has not been used yet, so the browser would refuse to
+  // speak: the reply waits for the next key press, and reading stays on.
   expect(await count(page)).toBe(0);
-  await button(page, message.id).click();
-  await page.locator("#speechVoice").selectOption("stub-en");
-  await page.locator("#speechReadPending").click();
+  const waiting = await post(request, who, "read after reload");
+  await expect(row(page, waiting.id).locator("[data-speech-note]")).toContainText("click or press a key");
+  expect(await count(page)).toBe(0);
+  expect(await page.evaluate(() => $("speechAuto").checked)).toBe(true);
+  await page.keyboard.press("Shift");
+  await expect.poll(() => count(page)).toBe(1);
+  expect(await page.evaluate(() => speechCalls[0].text)).toBe("read after reload");
+  await finish(page);
+  await reopened();
+  // Another loca has its own choice; coming back restores this one.
+  await page.evaluate(other => joinRoom(other), otherRoom);
+  await expect(page.locator("#curRoom")).toHaveText(otherRoom);
+  await page.locator("#speechBtn").click();
+  await expect(page.locator("#speechAuto")).not.toBeChecked();
+  await page.locator("#speechClose").click();
+  await page.evaluate(room => joinRoom(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await expect.poll(() => page.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(true);
+  // Restored with its agent: the status does not ask to select one.
+  await expect(page.locator("#speechStatus")).toHaveText("Automatic reading is on for the selected agents' new replies in this loca.");
+  await reopened();
+  // Signing out and in again as the same person keeps it.
+  await page.evaluate(() => signOutHere());
+  await signIn(page, request);
+  expect(await page.evaluate(() => state.principalId)).toBe(me);
+  await expect.poll(() => page.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(true);
+  await reopened();
+  // Another person on this device inherits nothing.
+  await page.evaluate(() => signOutHere());
+  const other = await seatPerson(page, request);
+  expect(other).not.toBe(me);
+  await expect.poll(() => page.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(true);
+  await page.locator("#speechBtn").click();
+  await expect(page.locator("#speechAuto")).not.toBeChecked();
+  await expect(page.locator(`[data-speech-agent="${principal}"]`)).not.toBeChecked();
+  await page.locator("#speechClose").click();
+  const before = await count(page);
+  const quiet = await post(request, who, "not for the other person");
+  await expect(row(page, quiet.id)).toBeVisible();
+  expect(await count(page)).toBe(before);
+});
+
+// What a real browser says of a page not yet used after loading (the test
+// browser counts the harness's own input as use).
+async function unusedAfterLoad(page) {
+  await page.addInitScript(() => Object.defineProperty(navigator, "userActivation", {
+    configurable: true, value: { hasBeenActive: false, isActive: false },
+  }));
+}
+async function reloadInto(page, who) {
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(room => joinRoom(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await atTable(page, who);
+}
+
+test("a reply waiting for the page to be used is read once by its own Listen, by pointer or Enter; another Listen reads first", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  const who = await agent(request);
+  await signIn(page, request);
+  await enableAuto(page, who);
+  await unusedAfterLoad(page);
+  const waitFor = async text => {
+    const reply = await post(request, who, text);
+    await expect(row(page, reply.id).locator("[data-speech-note]")).toContainText("click or press a key");
+    return reply;
+  };
+  // Pointer on the waiting reply's own Listen. A pointerdown alone (what a
+  // touch gives first) does not count as using the page.
+  await reloadInto(page, who);
+  const first = await waitFor("waiting for a pointer");
+  await page.evaluate(() => $("feed").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+  expect(await count(page)).toBe(0);
+  await listen(page, first.id);
+  await expect(button(page, first.id)).toHaveText("■ Stop");
+  expect(await page.evaluate(() => speechCalls.map(call => call.text))).toEqual(["waiting for a pointer"]);
+  await finish(page);
+  // Enter on the waiting reply's own Listen.
+  await reloadInto(page, who);
+  const second = await waitFor("waiting for Enter");
+  await button(page, second.id).focus();
+  await page.keyboard.press("Enter");
+  await expect(button(page, second.id)).toHaveText("■ Stop");
+  expect(await page.evaluate(() => speechCalls.map(call => call.text))).toEqual(["waiting for Enter"]);
+  await finish(page);
+  // Listen on another message: that one first, the waiting reply after it.
+  await reloadInto(page, who);
+  await waitFor("waiting behind a Listen");
+  await listen(page, first.id);
+  expect(await page.evaluate(() => speechCalls.map(call => call.text))).toEqual(["waiting for a pointer"]);
+  await finish(page);
+  await expect.poll(() => count(page)).toBe(2);
+  expect(await page.evaluate(() => speechCalls.at(-1).text)).toBe("waiting behind a Listen");
+});
+
+test("entering a loca counts as using its choice: the cap drops the loca least recently entered", async ({ page, request }) => {
+  await installSpeech(page);
+  const who = await agent(request);
+  await signIn(page, request);
+  await enableAuto(page, who);
+  // Forty-nine other locas, each used more recently than this one.
+  await page.evaluate(() => {
+    const map = JSON.parse(localStorage.getItem("loca-speech-choices"));
+    for (const entry of Object.values(map)) entry.at = 0;
+    for (let i = 1; i <= 49; i++) map[`old${i}`] = { auto: false, agents: [], at: i };
+    localStorage.setItem("loca-speech-choices", JSON.stringify(map));
+  });
+  await page.evaluate(other => joinRoom(other), otherRoom);
+  await expect(page.locator("#curRoom")).toHaveText(otherRoom);
+  await page.evaluate(room => joinRoom(room), room);
+  await atTable(page, who);
+  // A fifty-first loca's choice now pushes out the oldest of the others.
+  await page.evaluate(other => joinRoom(other), otherRoom);
+  await expect(page.locator("#curRoom")).toHaveText(otherRoom);
+  await page.locator("#speechBtn").click();
+  await page.locator("#speechAuto").check();
+  await page.locator("#speechClose").click();
+  const map = JSON.parse(await choices(page));
+  expect(Object.keys(map)).toHaveLength(50);
+  expect(Object.keys(map)).not.toContain("old1");
+  expect(Object.values(map).filter(entry => entry.agents.length)).toHaveLength(1);
+});
+
+test("an agent that is away stays chosen: only unticking removes it, and a loca with nobody connected erases nothing", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  const a = await agent(request, "a");
+  const b = await agent(request, "b");
+  await signIn(page, request);
+  const principalA = await enableAuto(page, a);
+  const principalB = await page.evaluate(name => state.members.find(p => p.name === name).principal_id, b.name);
+  // A goes away; the choice is written while it is away.
+  a.socket.close();
+  await atTable(page, a, false);
+  await page.locator("#speechBtn").click();
+  await page.locator(`[data-speech-agent="${principalB}"]`).check();
+  await page.locator("#speechClose").click();
+  // Nobody is connected; reading is switched off and on again.
+  b.socket.close();
+  await atTable(page, b, false);
+  await page.locator("#speechBtn").click();
+  await expect(page.locator("#speechAgents")).toContainText("No verified agents");
+  await page.locator("#speechAuto").uncheck();
+  await page.locator("#speechAuto").check();
+  await page.locator("#speechClose").click();
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(room => joinRoom(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await connect(a);
+  await atTable(page, a);
+  await page.locator("#speechBtn").click();
+  await expect(page.locator("#speechAuto")).toBeChecked();
+  await expect(page.locator(`[data-speech-agent="${principalA}"]`)).toBeChecked();
+  await page.locator("#speechClose").click();
+  await post(request, a, "A is back and read");
+  await expect.poll(() => count(page)).toBe(1);
+  expect(await page.evaluate(() => speechCalls[0].text)).toBe("A is back and read");
+  await finish(page);
+  // Unticking is what removes it.
+  await page.locator("#speechBtn").click();
+  await page.locator(`[data-speech-agent="${principalA}"]`).uncheck();
+  await page.locator("#speechClose").click();
+  await post(request, a, "A is no longer chosen");
+  await page.waitForTimeout(300);
   expect(await count(page)).toBe(1);
-  expect(await page.evaluate(() => speechCalls[0].voice)).toBe("stub-en");
-  await expect(page.locator("#speechPanel")).toBeHidden();
+  await connect(b);
+  await atTable(page, b);
+  await page.locator("#speechBtn").click();
+  await expect(page.locator(`[data-speech-agent="${principalB}"]`)).toBeChecked();
+  await expect(page.locator(`[data-speech-agent="${principalA}"]`)).not.toBeChecked();
+});
+
+test("the choices are one item of hashed keys, at most fifty, with no loca name in it", async ({ page, request }) => {
+  await installSpeech(page);
+  // Sixty older entries from other locas.
+  await page.addInitScript(() => {
+    if (localStorage.getItem("loca-speech-choices")) return;
+    const old = {};
+    for (let i = 1; i <= 60; i++) old[`old${i}`] = { auto: true, agents: [], at: i };
+    localStorage.setItem("loca-speech-choices", JSON.stringify(old));
+  });
+  const who = await agent(request);
+  await signIn(page, request);
+  await enableAuto(page, who);
+  const raw = await choices(page);
+  expect(raw).not.toContain(room);
+  const map = JSON.parse(raw);
+  expect(Object.keys(map)).toHaveLength(50);
+  // The oldest went; this loca's choice is in.
+  expect(Object.keys(map)).not.toContain("old11");
+  expect(Object.keys(map)).toContain("old12");
+  expect(Object.values(map).filter(entry => entry.agents.length)).toHaveLength(1);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("loca-speech-reading")))).toEqual([]);
+});
+
+for (const [kind, value] of [["corrupted", "{not json"], ["foreign", "[1,2,3]"], ["foreign entries", '{"x":"y","z":{"auto":"yes"}}']]) {
+  test(`${kind} remembered choices leave the page working with nothing remembered`, async ({ page, request }) => {
+    await installSpeech(page);
+    await page.addInitScript(value => localStorage.setItem("loca-speech-choices", value), value);
+    const who = await agent(request);
+    const message = await post(request, who, "still readable");
+    await signIn(page, request);
+    await page.locator("#speechBtn").click();
+    await expect(page.locator("#speechAuto")).not.toBeChecked();
+    await page.locator("#speechClose").click();
+    await listen(page, message.id);
+    expect(await count(page)).toBe(1);
+    await finish(page);
+    await enableAuto(page, who);
+    const map = JSON.parse(await choices(page));
+    expect(Object.values(map)).toHaveLength(1);
+  });
+}
+
+test("unavailable storage leaves read-aloud working and remembers nothing", async ({ page, request }) => {
+  await installSpeech(page);
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+    const refused = key => /^loca-(speech|voice)/.test(String(key));
+    Storage.prototype.getItem = function (key) { if (refused(key)) throw new DOMException("denied", "SecurityError"); return get.call(this, key); };
+    Storage.prototype.setItem = function (key, value) { if (refused(key)) throw new DOMException("denied", "SecurityError"); return set.call(this, key, value); };
+  });
+  const who = await agent(request);
+  const message = await post(request, who, "read without storage");
+  await signIn(page, request);
+  await listen(page, message.id);
+  expect(await count(page)).toBe(1);
+  await expect(row(page, message.id).locator("[data-speech-note]")).toContainText("may send the message text");
+  await finish(page);
+  await enableAuto(page, who);
+  await post(request, who, "read in this visit");
+  await expect.poll(() => count(page)).toBe(2);
+  await finish(page);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(room => joinRoom(room), room);
+  await atTable(page, who);
+  await page.locator("#speechBtn").click();
+  await expect(page.locator("#speechAuto")).not.toBeChecked();
+});
+
+test("the speech note counts as shown only once a voice started, and an error comes after it", async ({ page, request }) => {
+  await installSpeech(page);
+  const who = await agent(request);
+  const first = await post(request, who, "first try fails");
+  const second = await post(request, who, "second reply");
+  await signIn(page, request);
+  await page.evaluate(() => { window.speechHoldStart = true; });
+  await listen(page, first.id);
+  await page.evaluate(() => speechCalls[0].utterance.onerror({ error: "network" }));
+  const note = row(page, first.id).locator("[data-speech-note]");
+  await expect(note).toContainText("may send the message text");
+  await expect(note).toContainText("could not connect");
+  expect(await page.evaluate(() => localStorage.getItem("loca-speech-notice"))).toBeNull();
+  await page.evaluate(() => { window.speechHoldStart = false; });
+  await listen(page, first.id);
+  await expect(note).toContainText("may send the message text");
+  await finish(page);
+  await listen(page, second.id);
+  await expect(row(page, second.id).locator("[data-speech-note]")).toBeHidden();
+});
+
+test("Listen in a direct message reads at once, and its automatic reading is remembered there", async ({ page, request }) => {
+  await installSpeech(page);
+  const who = await agent(request);
+  await signIn(page, request);
+  await page.evaluate(name => openDm(name), who.name);
+  await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
+  const dm = await page.evaluate(() => state.room);
+  const direct = { ...who, room: dm };
+  await connect(direct);
+  await atTable(page, direct);
+  const message = await post(request, direct, "said in private");
+  await listen(page, message.id);
+  expect(await page.evaluate(() => speechCalls.at(-1).text)).toBe("said in private");
+  await finish(page);
+  await enableAuto(page, direct);
+  await page.evaluate(other => joinRoom(other), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await page.evaluate(dm => joinRoom(dm), dm);
+  await atTable(page, direct);
+  await page.locator("#speechBtn").click();
+  await expect(page.locator("#speechAuto")).toBeChecked();
+});
+
+test("Listen during an audio call explains itself and reads nothing", async ({ page, request }) => {
+  await installSpeech(page);
+  const who = await agent(request);
+  const message = await post(request, who, "not during a call");
+  await signIn(page, request);
+  // The call itself is audio-calls.spec.js's; here only its "busy" answer.
+  await page.evaluate(() => { window.locaAudioCall = { ...window.locaAudioCall, busy: () => true }; });
+  await listen(page, message.id);
+  await expect(row(page, message.id).locator("[data-speech-note]")).toContainText("End the audio call");
+  expect(await count(page)).toBe(0);
 });
 
 test("only selected verified agents' new live replies auto-read; history, namesakes and duplicates do not", async ({ page, request }) => {
@@ -256,7 +616,7 @@ test("a message in a language this browser has no voice for is not read with ano
   await expect(page.locator("#speechVoiceHint")).toContainText("no Turkish voice");
 });
 
-test("the language and voice are remembered in this browser; the notice is not asked again; who is read is forgotten", async ({ page, request }) => {
+test("the language, voice and whom to read are remembered in this browser; Listen does not ask again", async ({ page, request }) => {
   await installSpeech(page);
   const who = await agent(request);
   const message = await post(request, who, "remember my voice");
@@ -273,10 +633,9 @@ test("the language and voice are remembered in this browser; the notice is not a
   await page.locator("#speechBtn").click();
   await expect(page.locator("#speechLanguage")).toHaveValue("en-US");
   await expect(page.locator("#speechVoice")).toHaveValue("stub-en");
-  await expect(page.locator("#speechAuto")).not.toBeChecked();
-  await expect(page.locator("#speechAgents input:checked")).toHaveCount(0);
+  await expect(page.locator("#speechAuto")).toBeChecked();
+  await expect(page.locator("#speechAgents input:checked")).toHaveCount(1);
   await page.locator("#speechClose").click();
-  // The notice was read beside the automatic-reading switch: Listen reads at once.
   await row(page, message.id).hover();
   await button(page, message.id).click();
   await expect(page.locator("#speechPanel")).toBeHidden();
@@ -352,7 +711,9 @@ test("unsupported synthesis explains the limitation and browser failures permit 
   await installSpeech(unsupported, { unsupported: true });
   await signIn(unsupported, request);
   await listen(unsupported, message.id);
-  await expect(unsupported.locator("#speechPanel")).toBeVisible();
+  // The explanation is a note under the message, not the dialog.
+  await expect(row(unsupported, message.id).locator("[data-speech-note]")).toContainText("does not support reading aloud");
+  await unsupported.locator("#speechBtn").click();
   await expect(unsupported.locator("#speechStatus")).toContainText("does not support reading aloud");
   await expect(unsupported.locator("#speechAuto")).toBeDisabled();
   await expect(row(unsupported, message.id)).toContainText("available as text");
@@ -365,14 +726,18 @@ test("unsupported synthesis explains the limitation and browser failures permit 
   await enableAuto(page, who);
   const failure = await post(request, who, "browser may reject this");
   await expect.poll(() => count(page)).toBe(1);
+  // Refused once until the page is used: reading stays on, the reply waits
+  // under its note and is read at the next key press.
   await page.evaluate(() => speechCalls[0].utterance.onerror({ error: "not-allowed" }));
-  await expect(row(page, failure.id).locator("[data-speech-note]")).toContainText("Press Listen");
-  await page.locator("#speechBtn").click();
-  await expect(page.locator("#speechAuto")).not.toBeChecked();
-  await page.locator("#speechClose").click();
-  await listen(page, failure.id);
-  expect(await count(page)).toBe(2);
+  await expect(row(page, failure.id).locator("[data-speech-note]")).toContainText("click or press a key");
+  expect(await page.evaluate(() => $("speechAuto").checked)).toBe(true);
+  expect(await count(page)).toBe(1);
+  await page.keyboard.press("Shift");
+  await expect.poll(() => count(page)).toBe(2);
+  expect(await page.evaluate(() => speechCalls[1].text)).toBe("browser may reject this");
   await finish(page);
   await expect(button(page, failure.id)).toHaveText("▶ Listen");
+  await page.locator("#speechBtn").click();
+  await expect(page.locator("#speechAuto")).toBeChecked();
   await context.close();
 });
