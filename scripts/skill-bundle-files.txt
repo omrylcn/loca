@@ -5,6 +5,8 @@
 skill/agent-room/LICENSE
 skill/agent-room/SKILL.md
 skill/agent-room/VERSION
+skill/agent-room/adapter_health.py
+skill/agent-room/adapter_idle.py
 skill/agent-room/agents/openai.yaml
 skill/agent-room/attention_schema.py
 skill/agent-room/attention_store.py

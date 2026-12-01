@@ -1,10 +1,10 @@
 // Optional, browser-provided dictation. Audio is never captured by Loca;
-// browsers may use their own online speech service (disclosed before Start).
+// browsers may use their own online speech service (said in the panel, and
+// once in the strip above the message box the first time a person listens).
 // Recognition only edits the current draft. It never sends or runs commands.
 //
-// First use shows the panel's service notice. After that a tap starts/stops
-// inline, or hold to talk; a separate settings control keeps language and
-// recipients available without opening settings for every sentence.
+// A tap starts/stops inline, or hold to talk, from the first use; only the
+// settings chevron opens the panel with language and recipients.
 (function wireVoiceInput() {
   const input = $("msg"), button = $("voiceBtn"), panel = $("voicePanel");
   const settings = $("voiceSettingsBtn");
@@ -28,8 +28,9 @@
   if (Array.from(language.options).some(option => option.value === stored(LANGUAGE_KEY))) {
     language.value = stored(LANGUAGE_KEY);
   }
-  // The panel's notice counts for the person who read it, on this device.
-  const noticeSeen = () => !!state.principalId && stored(NOTICE_KEY) === state.principalId;
+  // The service notice counts for the people who were shown it, on this
+  // device (wireSpeechMemory in speech.js).
+  const noticeSeen = () => !!window.locaSpeechMemory?.noticeSeen(NOTICE_KEY, state.principalId);
 
   function context() {
     return JSON.stringify([state.buildingGen, state.server, state.room, state.name, state.principalId, state.tab]);
@@ -43,7 +44,7 @@
     button.classList.toggle("listening", listening);
     button.setAttribute("aria-pressed", String(listening));
     button.setAttribute("aria-label", listening ? "Stop voice typing" : "Voice typing");
-    button.title = listening ? "Stop voice typing" : noticeSeen() ? "Voice typing: tap to start, or hold to talk" : "Voice typing";
+    button.title = listening ? "Stop voice typing" : "Voice typing: tap to start, or hold to talk";
     start.textContent = listening ? "Stop listening" : "Start listening";
     start.disabled = !!unavailable;
     language.disabled = listening || !!unavailable;
@@ -99,7 +100,6 @@
   function close() {
     stop();
     panel.classList.add("hidden");
-    button.setAttribute("aria-expanded", "false");
     settings.setAttribute("aria-expanded", "false");
   }
   window.cancelVoiceInput = close;
@@ -129,6 +129,9 @@
       from: caret?.start ?? input.selectionStart, to: caret?.end ?? input.selectionEnd, processed: new Set(),
       recipients: window.locaVoiceRecipients?.snapshot(),
     };
+    // Whether the browser already allows the microphone: a hold let go
+    // before listening started is then only short, not waiting for an answer.
+    navigator.permissions?.query({ name: "microphone" }).then(answer => { run.permission = answer.state; }, () => { run.permission = ""; });
     recognition.lang = language.value || navigator.language || "en-US";
     recognition.continuous = true;
     // Interim results are only shown, never written: the draft changes when
@@ -136,11 +139,16 @@
     recognition.interimResults = true;
     active = run;
     recognition.onstart = () => {
+      // A hold let go while the browser was still asking for the microphone
+      // is over: the answer is not a reason to start listening now.
+      if (run.early) { recognition.abort(); return; }
       if (!current(run)) return;
-      // The microphone opened from the panel, beside its notice: holding
-      // the button works for this person on this device from now on.
-      if (!hold && state.principalId) store(NOTICE_KEY, state.principalId);
-      draw(hold ? "Listening…" : "Listening… Speak, then stop and review your text.");
+      run.started = true;
+      // The first time this person listens on this device, the strip (or
+      // the panel, which always shows it) carries the service notice.
+      const notice = liveOn && !noticeSeen() ? " " + ($("voiceDisclosure")?.textContent || "") : "";
+      window.locaSpeechMemory?.markNotice(NOTICE_KEY, state.principalId);
+      draw((hold ? "Listening…" : "Listening… Speak, then stop and review your text.") + notice);
     };
     recognition.onresult = (event) => {
       if (!current(run)) return;
@@ -191,18 +199,17 @@
     catch { stop("Could not start voice typing. Check browser microphone permissions or type your message."); }
   }
 
-  // Hold to talk. Until the notice has been read, a hold is an ordinary
-  // click and opens the panel that shows it.
+  // Hold to talk. Where dictation is unavailable a hold is an ordinary
+  // click, which says why in the strip.
   function holdBegin() {
     holdTimer = null;
-    if (!holdDown || unavailable || !noticeSeen() || !editable()) return;
+    if (!holdDown || unavailable || !editable()) return;
     // Pressed again while the last hold's words are still being written:
     // begin when they are, not instead of them. A long press on the button
     // while the panel is dictating is not a hold: its click is Stop.
     if (active) { holdAgain = !!active.finishing; holdStarted = holdAgain; return; }
     holdStarted = true;
     panel.classList.add("hidden");
-    button.setAttribute("aria-expanded", "false");
     settings.setAttribute("aria-expanded", "false");
     composerClosePops();
     holding = true;
@@ -225,7 +232,20 @@
     // The click that ends this press is part of the hold, whenever the
     // browser delivers it (a touch's click comes as an event of its own).
     holdEndedAt = Date.now();
-    if (holding) { holding = false; finish(); }
+    if (!holding) return;
+    holding = false;
+    // Let go before the microphone opened while the browser says it still
+    // has to ask (or was refused): its answer needs a click. The request is
+    // left to the person; the hold is over. A browser that does not say is
+    // treated as an ordinary short hold.
+    if (active && !active.started && ["prompt", "denied"].includes(active.permission)) {
+      active.early = true;
+      clearTimeout(active.finishTimer);
+      active = null;
+      draw("Allow the microphone, then hold again.");
+      return;
+    }
+    finish();
   }
   button.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
@@ -260,7 +280,6 @@
     hideLive();
     panel.classList.remove("hidden");
     window.locaVoiceRecipients?.refresh();
-    button.setAttribute("aria-expanded", "true");
     settings.setAttribute("aria-expanded", "true");
     draw(active ? "Listening… Speak, then stop and review your text." : unavailable || "Ready. Start when you want to dictate.");
     (unavailable ? $("voiceClose") : start).focus();
@@ -268,10 +287,8 @@
   button.addEventListener("click", () => {
     if (Date.now() - holdEndedAt < HOLD_CLICK_MS) return;
     if (active) { finish(); return; }
-    if (!noticeSeen() || unavailable) { openSettings(); return; }
     composerClosePops();
     panel.classList.add("hidden");
-    button.setAttribute("aria-expanded", "false");
     settings.setAttribute("aria-expanded", "false");
     liveOn = true;
     begin();

@@ -7,6 +7,19 @@ one indent shallower, and its SQL strings are byte for byte the same.
 
 import os
 
+# The two queries behind the adapter's health report, independent of history.
+HEALTH_INDEXES = """
+    -- latest_lifecycle reads an identity's newest row: this index is in rowid
+    -- order within an identity, so it is one lookup instead of a sort of the
+    -- identity's whole history.
+    CREATE INDEX IF NOT EXISTS attentions_identity ON attentions (identity);
+
+    -- progress_summary counts an identity's open turns; without this it
+    -- scanned every turn ever recorded.
+    CREATE INDEX IF NOT EXISTS turns_open ON turns (identity)
+        WHERE completed_at_ms IS NULL AND terminal_status IS NULL;
+"""
+
 
 def initialize(self) -> None:
     with self.connect() as connection:
@@ -191,6 +204,6 @@ def initialize(self) -> None:
                     floor_id INTEGER NOT NULL,
                     PRIMARY KEY (identity, thread_id)
                 );
-                """
+                """ + HEALTH_INDEXES
         )
     os.chmod(self.path, 0o600)

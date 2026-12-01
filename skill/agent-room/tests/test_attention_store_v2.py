@@ -662,6 +662,55 @@ class AttentionStoreV2Tests(unittest.TestCase):
             self.assertIsNone(row["terminal_status"])
             self.assertIsNotNone(store.next_pending("reviewer", now_ms=10_000))
 
+    def test_health_queries_do_not_grow_with_history(self):
+        """latest_lifecycle and the open-turn count run on every health
+        refresh. On a populated ledger (no ANALYZE, as in the field) the
+        planner must use their indexes: no sort and no scan of history."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite3"
+            store = AttentionStore(path)
+            with sqlite3.connect(path) as connection:
+                for identity, attentions, turns in (("reviewer", 4_000, 3_000), ("other", 1_500, 1_000)):
+                    connection.executemany(
+                        "INSERT INTO attentions (attention_id, delivery_id, source_id, source_offset,"
+                        " server, room, identity, priority, priority_rank, reply_required, event_json,"
+                        " bundle_id, stored_at_ms, accepted_at_ms, final_response_at_ms, turn_id)"
+                        " VALUES (?, ?, 's', ?, 'srv', 'room', ?, 'direct_user', 0, 1, '{}', 'b', ?, ?, ?, ?)",
+                        [(f"{identity}:{n}", str(n), n, identity, n, n, n, f"{identity}:t{n % turns}")
+                         for n in range(attentions)],
+                    )
+                    connection.executemany(
+                        "INSERT INTO turns (turn_id, identity, server, room, thread_id, lease_epoch,"
+                        " started_at_ms, completed_at_ms) VALUES (?, ?, 'srv', 'room', 'th', 1, ?, ?)",
+                        [(f"{identity}:t{n}", identity, n, None if n % 500 == 0 else n + 1)
+                         for n in range(turns)],
+                    )
+            statements = []
+            connect = store.connect
+
+            def tracing():
+                connection = connect()
+                connection.set_trace_callback(statements.append)
+                return connection
+
+            store.connect = tracing
+            latest = store.latest_lifecycle("reviewer")
+            progress = store.progress_summary("reviewer")
+            self.assertEqual(latest["attention_id"], "reviewer:3999")
+            self.assertEqual(progress["turns_in_progress"], 6)
+            queries = {
+                "latest attention": next(q for q in statements if "ORDER BY rowid DESC" in q),
+                "open turns": next(q for q in statements if q.lstrip().startswith("SELECT COUNT(*) AS count FROM turns")),
+            }
+            with sqlite3.connect(path) as connection:
+                for name, query in queries.items():
+                    steps = [row[3] for row in connection.execute("EXPLAIN QUERY PLAN " + query)]
+                    with self.subTest(name):
+                        self.assertEqual(len(steps), 1, steps)
+                        self.assertRegex(
+                            steps[0], r"^SEARCH \w+ USING INDEX (attentions_identity|turns_open) \(identity=\?\)$"
+                        )
+
 
 if __name__ == "__main__":
     unittest.main()

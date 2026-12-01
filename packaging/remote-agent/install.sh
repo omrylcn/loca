@@ -102,7 +102,7 @@ for required in connect.sh connect.d/content.sh connect.d/doctor.sh connect.d/me
   listen.py listen_ws.py listen_state.py listen_addressing.py listen_frames.py \
   monitor_listener.py runtime.sh runtime_agent.py runtime_consumer.py \
   claude_wake.py await_call.py session_lease.py claude_migrate.py wake_inbox.py wake_output.py \
-  codex_rpc.py attention_store.py attention_schema.py codex_adapter_v2.py orchestrator_queue.py \
+  codex_rpc.py attention_store.py attention_schema.py adapter_health.py adapter_idle.py codex_adapter_v2.py orchestrator_queue.py \
   stop_listener.py setup.ps1 references/runtimes.md; do
   if [ ! -f "$ROOT/loca/$required" ]; then
     echo "package is incomplete: missing loca/$required; obtain a complete agent kit" >&2

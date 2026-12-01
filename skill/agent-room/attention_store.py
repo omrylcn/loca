@@ -293,16 +293,15 @@ class AttentionStore:
                             inserted += 1
                         else:
                             duplicate += 1
-
+            # A cursor that did not move is not rewritten: nothing to commit.
             connection.execute(
                 """
                 INSERT INTO ingestion_sources (
                     source_id, path, offset, updated_at_ms
                 ) VALUES (?, ?, ?, ?)
-                ON CONFLICT(source_id) DO UPDATE SET
-                    path = excluded.path,
-                    offset = excluded.offset,
-                    updated_at_ms = excluded.updated_at_ms
+                ON CONFLICT(source_id) DO UPDATE SET path = excluded.path,
+                    offset = excluded.offset, updated_at_ms = excluded.updated_at_ms
+                WHERE path != excluded.path OR offset != excluded.offset
                 """,
                 (source_id, str(inbox.resolve()), next_offset, now),
             )
