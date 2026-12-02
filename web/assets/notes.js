@@ -101,6 +101,14 @@ $("notesNewJump").addEventListener("click", () => {
   key.focus();
 });
 
+// The one request that creates a note: the form below and Save to Notes on a
+// message (msgactions.js) both send it. The server refuses a key in use.
+function postNote(room, body) {
+  return fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/notes`, {
+    method: "POST", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify(body),
+  });
+}
+
 async function createNote() {
   const key = $("nnKey").value.trim();
   if (!key || !state.room) return;
@@ -113,9 +121,7 @@ async function createNote() {
   const context = state.locaContext;
   const gen = state.buildingGen;
   try {
-    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/notes`, {
-      method: "POST", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify(body),
-    });
+    const r = await postNote(room, body);
     if (state.room !== room || state.locaContext !== context) return;
     if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
     $("notesError").classList.add("hidden");

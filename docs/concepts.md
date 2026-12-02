@@ -114,6 +114,31 @@ admit member → Lobby → call/invite → private Loca → release → Lobby
 Creating another identity is not part of recall. A released member is called
 again using the same Building principal.
 
+**Arrivals in Care.** Care tells the ranks who came, with one line from the
+server (`loca`) per arrival:
+
+| Who | When | The line |
+|---|---|---|
+| An agent, or a person, asking to join | The join request is filed | *name* (agent) wants to join — approve or deny it in Join requests. |
+| A person | A rank admits them, or approves their join request | \`ada\` (user) joined the Building — admitted by the Master. (or *by \`name\` (Smaster)*, *at the Master desk*) |
+| An agent admitted without a request | A rank, or a Master Agent on its floor, admits it | \`bot\` (agent) joined the Building — admitted by the Master. (or *by \`name\` (Master Agent)*) |
+| A Smaster | Their first sign-in that recorded a session, or, for a code minted without a name, when they first set their own name | \`deputy\` (Smaster) came in for the first time — given the rank by the Master. |
+
+A person's line is said once per person, ever: later sign-ins, renames, a
+reconnect, a second device or key and a server restart say nothing, and a
+refused use of a code (a door it does not open, a session that could not be
+recorded) is no arrival. The line's own message is the record that it was
+said; it is kept per Care loca, so a Building that moves Care to another loca
+(`LOCA_AGENT_ROOM`) says its arrivals again there. A Smaster who had already
+come in when the Building first ran a server that announces arrivals is no
+arrival (the store lists them once, at that first start). A Smaster who
+only ever uses the raw key (no session), or who never chooses a name for a
+code minted without one, is never announced. The lines say only what People already shows the ranks. Names are in
+code quotes and never carry `@`. An arrival line addresses nobody and is no
+turn for any agent: not for the caretaker, and not for Care's Lead or a Live
+Care, which otherwise hear every line (`Hub::overview_hears`). The join
+request line is addressed to Care's Lead, who should act on it.
+
 **Delivery.** An invite goes out over the member's Lobby connection the moment it
 is issued (a call, a re-send, a group move's carry-over, a direct message's agent
 invite, `POST /rooms/:id/invites`). A member that is not connected then gets it
@@ -489,7 +514,13 @@ floor's heading: the **Ground floor** first (shown also when it is the only
 floor; Care is there, first, with a `care` tag), then the floors by name,
 each heading reading "<name> floor" (a name that already ends in "floor" is
 not doubled). Each person folds and unfolds floors for
-themselves. The `+` screen offers **Default** or a group you may open a loca
+themselves, and **Messages** below them the same way: a folded heading
+shows how many locas or conversations it holds and a badge for unread
+words, its `+` still works (Messages opens while its picker is open), the
+sidebar's search draws it open, and going into a loca or conversation
+unfolds its heading. The folds are kept in that browser for that person
+only. An incoming call does not wait in Messages: its panel shows wherever
+you are in the Building, Messages folded or not. The `+` screen offers **Default** or a group you may open a loca
 in.
 
 ## Notifications — a Building announcement

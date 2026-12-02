@@ -146,12 +146,10 @@
         <div id="roomList"></div>
       </div>
       <div class="rooms dmsection" id="dmSection">
-        <div class="rlabel dmhead"><span>Messages</span><button type="button" class="dmnew" id="dmNew" aria-expanded="false" aria-controls="dmPicker" aria-label="New private message" data-tip="New message" data-tip-detail="Write to one person privately."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
-        <div class="dmpicker hidden" id="dmPicker">
-          <input id="dmSearch" type="search" placeholder="who?" aria-label="Find a person" autocomplete="off" />
-          <div id="dmCandidates" role="listbox" aria-label="People you can write to"></div>
-        </div>
-        <div id="dmList"></div>
+        <details class="floor dmfold" id="dmFold" open>
+          <summary class="rgrouphead dmhead" id="dmHead"><span class="dmheadwords" id="dmHeadWords"><span class="rgroupname">Messages</span></span><button type="button" class="floornew dmnew" id="dmNew" aria-expanded="false" aria-controls="dmPicker" aria-label="New private message" data-tip="New message" data-tip-detail="Write to one person privately."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></summary>
+          <div id="dmList"></div>
+        </details>
       </div>
       <details class="hiddenlocas hidden" id="hiddenLocas">
         <summary>Hidden locas <span id="hiddenLocaCount">0</span></summary>
@@ -1245,6 +1243,7 @@
 <script src="/assets/kitversion.js"></script>
 <script src="/assets/roster.js"></script>
 <script src="/assets/calldialog.js"></script>
+<script src="/assets/msgactions.js"></script>
 <script src="/assets/chat.js"></script>
 <script src="/assets/admin.js"></script>
 <script src="/assets/focus.js"></script>

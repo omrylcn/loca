@@ -22,6 +22,82 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.29.4] - 2026-12-02
+
+### Added
+
+- **Save a message to the loca's Notes from the message itself.** Keeping
+  something said in chat meant copying it by hand into the Notes tab's form
+  and making up a key and a title. **Save to Notes** in a message's **⋯**
+  menu writes a note titled by the message's first words in plain text. Its
+  body names who wrote the message and when (in UTC), whom it answered, the
+  words as the chat shows them with the address they were sent to, and its
+  attachments by name; a line under the message says so, with **Open
+  note**. Saving the same message again finds the note it made and makes a
+  second one only on **Save another copy** (a saved note changed since is
+  named as such, and nothing is saved until the person chooses); a note of
+  someone else's under the same key is left alone; a double click makes one note; a failed save
+  says why in a sentence and saves nothing. It
+  is offered only where a note can be written: Notes on, the loca not
+  closed, and never in a direct message.
+
+### Changed
+
+- **A message's bar keeps react and reply; pin and Listen moved into a ⋯
+  menu.** The bar at the end of a message held react, reply, pin and, on an
+  agent's message, Listen, and every new action would have widened it; the
+  owner found it already crowded. It now holds **♡ react**, **↩ reply** and
+  **⋯**, a menu with **Pin** (or **Unpin**), **Listen** and **Save to
+  notes**, each shown only where it applies. The menu works by pointer and
+  keyboard, stays on the screen at the edges and opens upward at the bottom
+  of the chat, and moves nothing when it opens. While a message is read
+  aloud its **■ Stop** stays on the bar, so stopping it needs no menu.
+  Pinning and reading behave as before.
+- **Messages in the sidebar folds like a floor.** A floor's heading could
+  fold its locas away, but Messages, the list of private conversations
+  under the floors, could not, so a long list of conversations pushed the
+  rest of the sidebar down with no way to put it aside. Its heading now
+  folds and unfolds on a click, Enter or Space, with the floor's arrow; folded
+  it shows the number of conversations and an unread badge when a word is
+  waiting, and its `+` still opens the person picker. The fold is kept for
+  that person in that browser, as a floor's is; it starts open, the
+  sidebar's search draws it open, and going into a conversation (from the
+  list, People or search) unfolds it.
+
+### Fixed
+
+- **Care says when a person comes in, as it does for an agent.** An agent
+  that asks to join leaves "*name* (agent) wants to join" in Care, the
+  ranks' private loca, so the Master, the Smasters and `loca-care` know who
+  is at the door. A person came in silently: a Smaster signed in with the
+  code the Master gave them, or a rank admitted a person, and Care showed
+  nothing, so the ranks learned of a new Smaster only by finding them in
+  People. Now Care shows one line per person: "`ada` (user) joined the
+  Building — admitted by the Master." when a person becomes a member
+  (admitted directly, or their join request approved), and "`deputy`
+  (Smaster) came in for the first time — given the rank by the Master."
+  when a Smaster has signed in. An agent a rank or a Master Agent admits
+  directly, with no join request to show, gets the same line as a person:
+  "`bot` (agent) joined the Building — admitted by …". A code minted without a name wears a
+  placeholder (`yeni-…`) until its holder chooses their name at sign-in,
+  so its line waits for that name. A use of a code that was refused (a
+  door it does not open, a session that could not be recorded) says
+  nothing. Each line is said once per person: later sign-ins, renames, a
+  second device or key, and a restart add nothing. Smasters who had already
+  come in before the upgrade are not announced: the first start of this
+  version lists them once (a `building_settings` row). No column is added:
+  the line's own message row is the record, under a unique operation key,
+  so two servers on one database also say it once; moving Care to another
+  loca (`LOCA_AGENT_ROOM`) would say them again there. A Smaster who only
+  uses the raw key and never takes a session, or never chooses a name for a
+  code minted without one, is not announced. The lines address nobody
+  and wake no agent's model: not the caretaker, and, unlike other lines in
+  Care, not Care's Lead or a Live Care either. Names are shown in code
+  quotes and without `@`, so a name never renders as emphasis or calls
+  anyone. An agent that is Care's Lead and had a listener outage still gets
+  these lines in its catch-up from history (the kit's recovery does not
+  know them apart).
+
 ## [0.29.3] - 2026-12-02
 
 ### Changed
@@ -4198,7 +4274,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.3...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.4...HEAD
+[0.29.4]: https://github.com/omrylcn/loca/compare/v0.29.3...v0.29.4
 [0.29.3]: https://github.com/omrylcn/loca/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/omrylcn/loca/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/omrylcn/loca/compare/v0.29.0...v0.29.1

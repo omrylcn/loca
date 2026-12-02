@@ -4,57 +4,6 @@
 // principal in either context; authority and room state are rendered here.
 
 let locaSidebarFetchSequence = 0;
-let roomPreferenceKey = "";
-
-function resetRoomPreferenceIdentity() {
-  state.principalId = null;
-  state.roomPreferences = { pinned: [], hidden: [], order: [], collapsed: [] };
-  roomPreferenceKey = "";
-}
-
-function loadRoomPreferences() {
-  const principal = state.principalId;
-  if (!principal) {
-    if (roomPreferenceKey) resetRoomPreferenceIdentity();
-    return state.roomPreferences;
-  }
-  // The Host's own server takes a new port at every start, so its address
-  // cannot name the place: there the place is "host" (one Host, one server).
-  const place = window.__LOCA_LOCK_SERVER__ === true ? "host" : serverBase();
-  const key = `loca-room-preferences:${place}:${principal}`;
-  if (key === roomPreferenceKey) return state.roomPreferences;
-  roomPreferenceKey = key;
-  try {
-    const parsed = JSON.parse(localStorage.getItem(key) || "{}");
-    state.roomPreferences = {
-      pinned: Array.isArray(parsed.pinned) ? parsed.pinned : [],
-      hidden: Array.isArray(parsed.hidden) ? parsed.hidden : [],
-      order: Array.isArray(parsed.order) ? parsed.order : [],
-      // The floors this viewer closed in "Your Locas", by floor key.
-      collapsed: Array.isArray(parsed.collapsed) ? parsed.collapsed : [],
-    };
-  } catch (error) {
-    state.roomPreferences = { pinned: [], hidden: [], order: [], collapsed: [] };
-  }
-  return state.roomPreferences;
-}
-
-function saveRoomPreferences() {
-  if (!roomPreferenceKey || !state.principalId) return;
-  try { localStorage.setItem(roomPreferenceKey, JSON.stringify(state.roomPreferences)); }
-  catch (error) { /* Personal navigation still works for this page lifetime. */ }
-}
-
-// Close or open a floor of "Your Locas" for this viewer. Kept with the rest
-// of the sidebar's personal order, and so cleared with the identity; before
-// the identity is known it lasts for this page only.
-function setFloorCollapsed(key, collapsed) {
-  const prefs = loadRoomPreferences();
-  const others = prefs.collapsed.filter(value => value !== key);
-  if (collapsed === prefs.collapsed.includes(key)) return;
-  prefs.collapsed = collapsed ? [...others, key] : others;
-  saveRoomPreferences();
-}
 
 // ---- the search at the head of the list --------------------------------
 // A name filter over the locas and Messages, kept for this page only and

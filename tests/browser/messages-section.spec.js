@@ -380,3 +380,148 @@ test("a Master session that ended leaves none of what was on screen", async ({ b
   expect(left.kept).toBe(0);
   await context.close();
 });
+
+// Messages folds as a floor folds (dm.js drawDmFold): its heading, by
+// pointer and keyboard, kept for this person with the floors' folds.
+test("Messages folds and unfolds by its heading, and stays folded for that person only", async ({ browser, request }) => {
+  const room = "ms-fold-table";
+  await provisionRooms(request, [room]);
+  const otherKey = await member(request, "ms-fold-other", room);
+  await member(request, "ms-fold-peer");
+  const { page, m } = await masterPage(browser, request);
+  // The page as it loads: no error, the heading's own toggle at parse
+  // time included (it once called a function of a script not loaded yet).
+  const errors = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  expect((await request.post("/birebirs", { headers: { "x-session-token": m.session_token }, data: { name: "ms-fold-peer" } })).ok()).toBeTruthy();
+  await refreshed(page);
+  const head = page.locator("#dmHead");
+  const count = await page.locator("#dmList button.dm").count();
+  expect(count).toBeGreaterThan(0);
+  // Open by default, as before: the conversations and no count.
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#dmList")).toBeVisible();
+  await expect(page.locator("#dmHead .rgroupcount")).toBeHidden();
+  await page.evaluate(() => applyAppearance({ ...cachedAppearance(), theme: "dark" }));
+  await page.screenshot({ path: test.info().outputPath("messages-unfolded-dark.png") });
+
+  // Pointer: folded shows the heading with its count, and no conversation.
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#dmList")).toBeHidden();
+  await expect(page.locator("#dmHead .rgroupcount")).toHaveText(String(count));
+  await expect(page.locator("#dmHead .rgroupcount")).toBeVisible();
+  await page.mouse.move(600, 400);
+  await page.screenshot({ path: test.info().outputPath("messages-folded-dark.png") });
+  // Keyboard: Enter and Space on the heading.
+  await head.focus();
+  await page.keyboard.press("Enter");
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#dmList")).toBeVisible();
+  await page.keyboard.press(" ");
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#dmList")).toBeHidden();
+
+  // A reload keeps it folded for this person.
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await refreshed(page);
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#dmList")).toBeHidden();
+
+  expect(errors).toEqual([]);
+  // Another person on this device finds Messages open.
+  await page.evaluate(() => signOutHere());
+  await expect(page.locator("body")).toHaveClass(/locked/);
+  await page.locator("#name").fill("ms-fold-other");
+  await page.locator("#roomToken").fill(otherKey);
+  await page.locator("#connectBtn").click();
+  await expect(page.locator("body")).not.toHaveClass(/locked/);
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "true");
+  await page.context().close();
+});
+
+test("a folded Messages shows unread words, keeps + working, and opens for the conversation one enters", async ({ browser, request }) => {
+  const room = "ms-foldu-table";
+  await provisionRooms(request, [room]);
+  const peerKey = await member(request, "ms-foldu-peer", room);
+  const { page, m } = await masterPage(browser, request);
+  const opened = await (await request.post("/birebirs", { headers: { "x-session-token": m.session_token }, data: { name: "ms-foldu-peer" } })).json();
+  const conversation = opened.birebir.room;
+  await refreshed(page);
+  await page.evaluate(room => joinRoom(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await page.locator("#dmHead").click();
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
+
+  // A word from the other side: the folded heading says so.
+  const peer = await sessionOf(request, "ms-foldu-peer", peerKey);
+  expect((await request.post(`/rooms/${conversation}/messages`, {
+    headers: peer, data: { sender: "ms-foldu-peer", sender_type: "user", text: "are you there?" },
+  })).ok()).toBeTruthy();
+  await refreshed(page);
+  await expect(page.locator("#dmHead .unreadbadge")).toHaveText("1");
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#dmHead")).toHaveAccessibleName("Messages, 1 unread");
+
+  // + opens the picker over a folded Messages; closing it folds it again.
+  await page.locator("#dmNew").click();
+  await expect(page.locator("#dmPicker")).toBeVisible();
+  await expect(page.locator("#dmSearch")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#dmPicker")).toBeHidden();
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#dmNew")).toBeFocused();
+
+  // The sidebar's search draws it open while it is used.
+  await page.locator("#sideSearch").fill("ms-foldu");
+  await expect(page.locator("#dmList button.dm", { hasText: "ms-foldu-peer" })).toBeVisible();
+  await page.locator("#sideSearch").fill("");
+  await expect(page.locator("#dmList")).toBeHidden();
+
+  // Going into the conversation (as the People panel and search do) unfolds it.
+  await page.evaluate(name => openDm(name), "ms-foldu-peer");
+  await expect.poll(() => page.evaluate(() => state.room)).toBe(conversation);
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#dmList button.dm.active")).toBeVisible();
+  await page.context().close();
+});
+
+test("a folded Messages with no conversation: its heading says so, + works, and folding closes the picker", async ({ browser, request }) => {
+  const room = "ms-fold0-table";
+  await provisionRooms(request, [room]);
+  const key = await member(request, "ms-fold0-a", room);
+  const page = await openAsMember(browser, "ms-fold0-a", key);
+  await refreshed(page);
+  const head = page.locator("#dmHead");
+  await expect(page.locator("#dmSection")).toHaveClass(/empty/);
+  await expect(head).toHaveAccessibleName("Messages");
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await expect(head).toHaveAccessibleName("Messages");
+  await expect(page.locator("#dmHead .rgroupcount")).toHaveText("0");
+  await expect(page.locator("#dmHead .rgroupcount")).toBeVisible();
+  await expect(page.locator("#dmList")).toBeHidden();
+  // + while folded: the picker shows, Messages shown for it.
+  await page.locator("#dmNew").click();
+  await expect(page.locator("#dmPicker")).toBeVisible();
+  await expect(page.locator("#dmNew")).toHaveAttribute("aria-expanded", "true");
+  // Folding the heading with the picker open closes the picker too.
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#dmPicker")).toBeHidden();
+  await expect(page.locator("#dmNew")).toHaveAttribute("aria-expanded", "false");
+  // And the same when Messages was open: fold it while choosing.
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await page.locator("#dmNew").click();
+  await expect(page.locator("#dmPicker")).toBeVisible();
+  await head.click();
+  await expect(page.locator("#dmPicker")).toBeHidden();
+  await expect(page.locator("#dmNew")).toHaveAttribute("aria-expanded", "false");
+  await page.context().close();
+});

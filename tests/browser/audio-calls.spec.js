@@ -244,6 +244,22 @@ test("incoming ringing remains visible in another room; declining captures no mi
   expect((await stateOfMedia(page)).pcs).toBe(0);
 });
 
+// A folded Messages in the sidebar (dm.js) hides no call: the incoming
+// panel is the page's own, wherever one is in the Building.
+test("an incoming call shows its panel while Messages is folded", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  await page.locator("#dmHead").click();
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
+  signal.send(ringing(p, true));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+  await expect(page.locator("#audioCallPanel")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accept audio call" })).toBeVisible();
+  await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
+});
+
 test("explicit start negotiates in order, mute works, navigation preserves the call, and End releases media", async ({ page, request }) => {
   const p = await pair(request);
   await mockMedia(page);

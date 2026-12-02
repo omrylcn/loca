@@ -380,6 +380,17 @@ function togglePin(id) {
   renderPinned();
 }
 
+// Whether the chat writes the message's address in front of its words: it
+// went to someone its words do not name. In a direct message every word is
+// to the other side; saying so on each line is noise.
+function messageAddressed(m, called = mentionedNames(m.text)) {
+  return !!(m.target && m.target !== "all" && !isDm(m.room) && !called.includes(m.target.toLowerCase()));
+}
+// The words as the chat shows them: with that address in front.
+function messageSource(m, called = mentionedNames(m.text)) {
+  return messageAddressed(m, called) ? `@${m.target} ${m.text}` : m.text;
+}
+
 function addMsg(m, { live = false } = {}) {
   if (m.kind !== "reminder") maybeDayChip(m.ts);
   if (m.id) {
@@ -418,20 +429,18 @@ function addMsg(m, { live = false } = {}) {
       ? `<div class="quote" ${at}="${Number(m.reply_to)}">↩ ${esc(q.sender)}: ${esc(q.text.slice(0, 70))}</div>`
       : `<div class="quote earlier" data-thread="${Number(m.reply_to)}">↩ replying to an earlier message</div>`;
   }
-  let source = m.text;
-  // In a direct message every word is to the other side; saying so on each line is noise.
-  const addressed = !!(m.target && m.target !== "all" && !isDm(m.room) && !called.includes(m.target.toLowerCase()));
-  if (addressed) {
-    source = `@${m.target} ${source}`;
-  }
+  const addressed = messageAddressed(m, called);
+  const source = messageSource(m, called);
   const txt = renderChatMarkdown(source);
   const time = m.ts ? fmtMessageTime(m.ts) : "";
+  // React and reply on the bar; pin, Listen and Save to Notes in its ⋯ menu
+  // (msgactions.js). The bar's Listen shows only as Stop, while it reads.
   const acts = m.id
     ? `<div class="lineacts" role="group" aria-label="Message actions">
         ${mine ? "" : `<button type="button" data-reactpick="${m.id}" aria-label="React to ${esc(m.sender)}">♡ react</button>`}
         <button type="button" data-reply="${m.id}" aria-label="Reply to ${esc(m.sender)}">↩ reply</button>
-        <button type="button" data-pin="${m.id}" aria-label="Pin ${esc(m.sender)}'s message for yourself">⌖ pin</button>
         ${typeof speechActionHtml === "function" ? speechActionHtml(m) : ""}
+        ${msgMoreHtml(m)}
       </div>`
     : "";
   row.innerHTML = `

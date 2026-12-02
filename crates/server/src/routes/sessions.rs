@@ -103,7 +103,11 @@ pub(crate) async fn create_session_route(
         }
     }
     match hub.create_session_scoped(body, invite.as_ref(), admin_grant, building_key, key_member) {
-        Ok(Some(session)) => (StatusCode::CREATED, Json(session)).into_response(),
+        Ok(Some(session)) => {
+            // Signed in: a Smaster's first is their arrival in Care.
+            hub.note_arrival_with_session(&session.session_token);
+            (StatusCode::CREATED, Json(session)).into_response()
+        }
         Ok(None) => (StatusCode::UNAUTHORIZED, "credential revoked or unknown").into_response(),
         Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,

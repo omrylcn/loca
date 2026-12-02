@@ -258,6 +258,110 @@ function renderLobbyRoomLink() {
   link.classList.toggle("has-unread", !!unread);
 }
 
+// ---- this viewer's sidebar order and folds -----------------------------
+// Kept per server and person in this browser; the folds below, sidebar.js
+// (pin, order, hide) and dm.js read and write them. They live here, in the
+// first script, so that nothing a heading does depends on a later one.
+let roomPreferenceKey = "";
+
+function resetRoomPreferenceIdentity() {
+  state.principalId = null;
+  state.roomPreferences = { pinned: [], hidden: [], order: [], collapsed: [] };
+  roomPreferenceKey = "";
+}
+
+function loadRoomPreferences() {
+  const principal = state.principalId;
+  if (!principal) {
+    if (roomPreferenceKey) resetRoomPreferenceIdentity();
+    return state.roomPreferences;
+  }
+  // The Host's own server takes a new port at every start, so its address
+  // cannot name the place: there the place is "host" (one Host, one server).
+  const place = window.__LOCA_LOCK_SERVER__ === true ? "host" : serverBase();
+  const key = `loca-room-preferences:${place}:${principal}`;
+  if (key === roomPreferenceKey) return state.roomPreferences;
+  roomPreferenceKey = key;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || "{}");
+    state.roomPreferences = {
+      pinned: Array.isArray(parsed.pinned) ? parsed.pinned : [],
+      hidden: Array.isArray(parsed.hidden) ? parsed.hidden : [],
+      order: Array.isArray(parsed.order) ? parsed.order : [],
+      // The floors this viewer closed in "Your Locas", by floor key.
+      collapsed: Array.isArray(parsed.collapsed) ? parsed.collapsed : [],
+    };
+  } catch (error) {
+    state.roomPreferences = { pinned: [], hidden: [], order: [], collapsed: [] };
+  }
+  return state.roomPreferences;
+}
+
+function saveRoomPreferences() {
+  if (!roomPreferenceKey || !state.principalId) return;
+  try { localStorage.setItem(roomPreferenceKey, JSON.stringify(state.roomPreferences)); }
+  catch (error) { /* Personal navigation still works for this page lifetime. */ }
+}
+
+// Close or open a floor of "Your Locas" for this viewer. Kept with the rest
+// of the sidebar's personal order, and so cleared with the identity; before
+// the identity is known it lasts for this page only.
+function setFloorCollapsed(key, collapsed) {
+  const prefs = loadRoomPreferences();
+  const others = prefs.collapsed.filter(value => value !== key);
+  if (collapsed === prefs.collapsed.includes(key)) return;
+  prefs.collapsed = collapsed ? [...others, key] : others;
+  saveRoomPreferences();
+}
+
+// ---- a heading that folds ----------------------------------------------
+// A floor of "Your Locas" (renderRooms, below) and Messages (dm.js
+// renderDmList) fold the same way: a <details> whose <summary> heading
+// holds the name, an unread badge and the count while folded, and the
+// arrow (personal.css, page-chrome.css: .floor > summary.rgrouphead).
+
+// Whether the section under `key` is drawn folded now: as this viewer left
+// it, but open while the sidebar's search is used.
+function sectionFolded(key) {
+  return loadRoomPreferences().collapsed.includes(key) && !sidebarFilterActive();
+}
+
+// The heading's words: its name, the unread badge while folded, the count.
+function foldHeadingHtml({ name, title = name, count, countLabel, unread, folded, unreadWhere }) {
+  const badge = folded && unread
+    ? `<span class="unreadbadge" title="${unread} unread message${unread === 1 ? "" : "s"} ${esc(unreadWhere)}">${unread > 99 ? "99+" : unread}</span>`
+    : "";
+  return `<span class="rgroupname" title="${esc(title)}">${esc(name)}</span>${badge}` +
+    `<span class="rgroupcount" aria-label="${esc(countLabel)}">${count}</span>`;
+}
+
+// Draw `details` open or folded, and say so on its heading: expanded or
+// not, and its name with the unread count while folded.
+function drawFold(details, folded, { label, unread = 0 }) {
+  const head = details.querySelector(":scope > summary");
+  head.setAttribute("aria-expanded", String(!folded));
+  head.setAttribute("aria-label", folded && unread ? `${label}, ${unread} unread` : label);
+  details.dataset.drawnOpen = String(!folded);
+  if (details.open !== !folded) details.open = !folded;
+}
+
+// Keep a fold made on the heading for this viewer, then `redraw`. A
+// <details> also fires `toggle` later for a state the page drew itself
+// (by then the viewer's preferences may have loaded, or the list been
+// redrawn): only a change from what was drawn counts, or it would write
+// "open" over a stored fold.
+function watchFold(details, key, redraw) {
+  details.addEventListener("toggle", () => {
+    // Never drawn yet: the browser's own toggle for the markup's `open`, as
+    // the page loads, not a person's.
+    if (details.dataset.drawnOpen === undefined) return;
+    if (String(details.open) === details.dataset.drawnOpen || !details.isConnected) return;
+    details.dataset.drawnOpen = String(details.open);
+    setFloorCollapsed(key, !details.open);
+    redraw(details.open);
+  });
+}
+
 function renderRooms() {
   renderLobbyRoomLink();
   const list = $("roomList");
@@ -266,7 +370,6 @@ function renderRooms() {
     const rm = state.rooms.find(r => r.room === floorRevealFor);
     if (rm) { floorRevealFor = null; setFloorCollapsed(roomFloorKey(rm), false); }
   }
-  const prefs = loadRoomPreferences();
   // The sidebar's search (sidebar.js) narrows the list to the locas whose
   // name holds what is typed; a floor with none of them is left out.
   const searching = sidebarFilterActive();
@@ -332,38 +435,29 @@ function renderRooms() {
     for (const floor of [ground, ...named]) {
       if (!floor.rooms.length) continue;   // no loca of it listed here
       // While searching, a floor with a match is drawn open; closing it
-      // then still counts for after the search.
-      const collapsed = prefs.collapsed.includes(floor.key) && !searching;
+      // then still counts for after the search (sectionFolded).
+      const collapsed = sectionFolded(floor.key);
       const details = document.createElement("details");
       details.className = "floor";
       details.dataset.floor = floor.key;
-      details.open = !collapsed;
       const head = document.createElement("summary");
       head.className = "rgrouphead" + (floorSaysFloor(floor) ? " saysfloor" : "");
       const colour = floor.key !== GROUND_FLOOR && typeof floorColour === "function" ? floorColour(floor.key) : "";
       if (colour) { head.classList.add("floorc"); head.style.setProperty("--floor", colour); }
       const unread = floor.rooms.reduce((n, rm) => n + Number(state.unread[rm.room] || 0), 0);
-      const badge = collapsed && unread
-        ? `<span class="unreadbadge" title="${unread} unread message${unread === 1 ? "" : "s"} on this floor">${unread > 99 ? "99+" : unread}</span>`
-        : "";
-      head.innerHTML = `${typeof GROUP_ICON === "string" ? GROUP_ICON : ""}` +
-        `<span class="rgroupname" title="${esc(floor.name)}">${esc(floor.name)}</span>${badge}` +
-        `<span class="rgroupcount" aria-label="${floor.rooms.length} locas">${floor.rooms.length}</span>`;
+      const count = floor.rooms.length;
+      head.innerHTML = `${typeof GROUP_ICON === "string" ? GROUP_ICON : ""}` + foldHeadingHtml({
+        name: floor.name, count, countLabel: `${count} locas`, unread, folded: collapsed, unreadWhere: "on this floor",
+      });
       // A + at the heading's end: a new loca on this floor (sidebar.js).
       if (floorAcceptsNewLoca(floor.key)) head.append(floorNewLocaButton(floor));
       // A closed floor is closed: its heading, its count and its unread
       // badge, and no loca of it (the owner's rule: no row left standing).
       details.append(head, ...floor.rooms.map(roomItem));
       // Open or closed is this viewer's own (kept with the sidebar order).
-      // Only a toggle made on this heading counts. A <details> also fires
-      // `toggle` for the state it was drawn in, later; by then the viewer's
-      // preferences may have loaded or the list been redrawn, and comparing
-      // with them wrote "open" over a stored close.
-      const drawnOpen = details.open;
-      details.addEventListener("toggle", () => {
-        if (details.open === drawnOpen || !details.isConnected) return;
+      drawFold(details, collapsed, { label: floorSaysFloor(floor) ? `${floor.name} floor` : floor.name, unread });
+      watchFold(details, floor.key, () => {
         const focused = document.activeElement === head;
-        setFloorCollapsed(floor.key, !details.open);
         renderRooms();
         if (focused) [...$("roomList").querySelectorAll("details.floor")]
           .find(d => d.dataset.floor === floor.key)?.querySelector("summary")?.focus();

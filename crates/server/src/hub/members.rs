@@ -64,7 +64,7 @@ impl Hub {
         kind: &str,
         by: &str,
     ) -> Result<(MemberRecord, Option<String>), AdmitError> {
-        let _claim = self.name_claims.lock_or_recover();
+        let claim = self.name_claims.lock_or_recover();
         if let Some(existing) = self.member_by_name(name) {
             return Ok((existing, None));
         }
@@ -86,6 +86,8 @@ impl Hub {
         self.members
             .lock_or_recover()
             .insert(m.id.clone(), m.clone());
+        drop(claim);
+        self.announce_admitted(&m);
         Ok((m, Some(key)))
     }
 

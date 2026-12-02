@@ -942,12 +942,15 @@ test("goal command, focus, optional tasks, and reminders share one human surface
   );
 
   // Message pinning is a RESTORED feature (see message-pin.spec.js): the pin bar
-  // element exists (hidden until used) and every message carries a pin action,
-  // independent of the task action.
+  // element exists (hidden until used) and every message carries a pin action
+  // in its ⋯ menu, independent of the task action.
   await page.evaluate(() =>
     onFrame({ t: "msg", message: { id: 99001, sender: "bob", text: "pinnable line", ts: Date.now() } }),
   );
-  await expect(page.locator('[data-pin="99001"]')).toHaveCount(1);
+  await expect(page.locator('[data-msg-more="99001"]')).toHaveCount(1);
+  await page.evaluate(() => openMsgMenu(document.querySelector('[data-msg-more="99001"]')));
+  await expect(page.locator('#msgMenu [data-pin="99001"]')).toHaveCount(1);
+  await page.evaluate(() => closeMsgMenu());
   await expect(page.locator("#pinnedBar")).toHaveCount(1);
 
   await expect(page.locator("#focusToggle")).toHaveCount(0);

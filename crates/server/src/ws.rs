@@ -633,8 +633,8 @@ pub(crate) async fn ws_session(
                     //   * live mode lets everybody hear the active discussion;
                     //   * the named lead hears the whole room because that
                     //     overview is the lead's actual job.
-                    // The latter is per-name and ends immediately when the
-                    // operator names somebody else or clears the title.
+                    // The latter is per-name and ends when the title moves.
+                    // Neither carries Care's passive lines (`overview_hears`).
                     if filter == WsFilter::Mentions {
                         if let ServerFrame::Care { signal } = &frame {
                             let addressed = match signal.owner_principal_id.as_deref() {
@@ -658,8 +658,7 @@ pub(crate) async fn ws_session(
                         if let ServerFrame::Msg { message } = &frame {
                             if message.sender != name
                                 && !msg_addresses(message, &name, accepts_all, !in_lobby)
-                                && !hub.is_live(&room)
-                                && !hub.is_lead(&room, &name)
+                                && !hub.overview_hears(&room, &name, message)
                                 // In a mentat room the mentat and the askers
                                 // inside hear each other without `@`.
                                 && !hub.mentat_hears(&room, &name, message)

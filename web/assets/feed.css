@@ -75,6 +75,21 @@
     font: 10px var(--mono); color: var(--muted); cursor: pointer; }
   .lineacts button:hover, .lineacts button:focus-visible { color: var(--accent); outline: none; }
   .lineacts button:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+  /* The ⋯ button and the menu it opens (msgactions.js); the menu wears the
+     roster's seat menu (roster.css: .seatmenu, .seatmenuitem). */
+  .lineacts > .msgmore { font-size: 13px; line-height: 10px; padding: 0 1px; }
+  .lineacts > .msgmore[aria-expanded="true"] { color: var(--accent); }
+  /* Listen is in the menu; the bar shows Stop only while its message is read. */
+  .lineacts > [data-speech-id][aria-pressed="false"] { display: none; }
+  .row.menuopen > .lineacts { opacity: 1; pointer-events: auto; }
+  .seatmenu.msgmenu { min-width: 170px; }
+  .msgmenu .seatmenuitem { white-space: nowrap; }
+  /* What became of Save to Notes, under the message, as the read-aloud note. */
+  #feed .notesaved { margin-top: 6px; max-width: 52ch; color: var(--muted); font-size: 12px; line-height: 1.4; }
+  #feed .notesaved.failed { color: var(--bad); }
+  #feed .notesaved button { appearance: none; background: none; border: 0; padding: 0; margin-left: 2px;
+    font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  #feed .notesaved button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
   .reactions { display: flex; flex-wrap: wrap; gap: 4px; min-height: 0; margin-top: 4px; }
   .reactionchip { border: 1px solid var(--line); border-radius: 12px; background: var(--panel2);
     color: var(--muted); padding: 1px 7px; font: 12px var(--mono); cursor: pointer; }

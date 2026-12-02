@@ -283,6 +283,52 @@ fn remove_rank(
     Ok(Some(ended))
 }
 
+/// What a store opening does for the Smaster registry: it records once who
+/// had already come in (`note_smasters_already_in`), then reopens stranded
+/// ranks (`reopen_stranded_ranks`, whose count it returns).
+pub(super) fn open_upkeep(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
+    note_smasters_already_in(conn, now)?;
+    reopen_stranded_ranks(conn)
+}
+
+/// The `building_settings` row naming the Smasters who had come in before
+/// Care announced arrivals.
+const SMASTERS_ALREADY_IN: &str = "smasters_already_in";
+
+/// Record, once, the live Smasters who had already come in: a key of theirs
+/// was used (`principal_ever_used`). Care announces a Smaster's arrival once
+/// (`hub/admission/arrivals.rs`), and the first opening of a store by this
+/// code is the moment before which nobody was announced, so these are never
+/// arrivals. Asked later, `last_used_at` could not tell them apart: their
+/// next sign-in stamps it anew. Written by the first opening only (`INSERT OR
+/// IGNORE`): a later opening keeps that list, and someone who first comes in
+/// after it is not on it. A row of `building_settings`, not a column.
+fn note_smasters_already_in(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT OR IGNORE INTO building_settings (key, value, updated_by_principal, updated_at)
+         SELECT ?1, json_group_array(p.id), NULL, ?2 FROM principals p
+         WHERE p.building_role = 'smaster' AND p.disabled_at IS NULL
+           AND EXISTS (SELECT 1 FROM credentials c
+                       WHERE c.principal_id = p.id AND c.last_used_at IS NOT NULL)",
+        params![SMASTERS_ALREADY_IN, now as i64],
+    )
+}
+
+impl Store {
+    /// Had this Smaster already come in before Care announced arrivals
+    /// (`note_smasters_already_in`)? False with no database.
+    pub fn smaster_was_already_in(&self, principal_id: &str) -> bool {
+        let Some(c) = self.conn() else { return false };
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM building_settings s, json_each(s.value) j
+                 WHERE s.key = ?1 AND j.value = ?2)",
+            params![SMASTERS_ALREADY_IN, principal_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(false)
+    }
+}
+
 /// Reopen the registry rows of Smasters that are still Smasters. Up to
 /// 0.28, revoking a Smaster's first key under Profile → Keys also closed
 /// its registry row, while the person went on as a Smaster with another

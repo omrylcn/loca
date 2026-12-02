@@ -1734,6 +1734,8 @@ mod building_key;
 mod building_search;
 #[path = "ws/building_settings.rs"]
 mod building_settings;
+#[path = "ws/care_arrivals.rs"]
+mod care_arrivals;
 #[path = "ws/claims.rs"]
 mod claims;
 #[path = "ws/content.rs"]

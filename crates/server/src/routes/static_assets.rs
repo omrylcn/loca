@@ -46,6 +46,7 @@ pub(crate) const WEB_BOARD_LIST_STYLES: &str = include_str!("../../../../web/ass
 pub(crate) const WEB_BOARD_MOVE_STYLES: &str = include_str!("../../../../web/assets/boardmove.css");
 pub(crate) const WEB_BOARD_MOVE: &str = include_str!("../../../../web/assets/boardmove.js");
 pub(crate) const WEB_ROSTER_STYLES: &str = include_str!("../../../../web/assets/roster.css");
+pub(crate) const WEB_MSG_ACTIONS: &str = include_str!("../../../../web/assets/msgactions.js");
 pub(crate) const WEB_CALL_DIALOG_STYLES: &str =
     include_str!("../../../../web/assets/calldialog.css");
 pub(crate) const WEB_AVATAR: &str = include_str!("../../../../web/assets/avatar.js");
@@ -212,6 +213,7 @@ pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
         "boardmove.css" => Some(("text/css; charset=utf-8", WEB_BOARD_MOVE_STYLES)),
         "boardmove.js" => Some(("text/javascript; charset=utf-8", WEB_BOARD_MOVE)),
         "roster.css" => Some(("text/css; charset=utf-8", WEB_ROSTER_STYLES)),
+        "msgactions.js" => Some(("text/javascript; charset=utf-8", WEB_MSG_ACTIONS)),
         "calldialog.css" => Some(("text/css; charset=utf-8", WEB_CALL_DIALOG_STYLES)),
         "avatar.js" => Some(("text/javascript; charset=utf-8", WEB_AVATAR)),
         "state.js" => Some(("text/javascript; charset=utf-8", WEB_STATE)),

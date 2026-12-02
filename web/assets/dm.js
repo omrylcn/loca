@@ -64,6 +64,37 @@ async function fetchDms() {
 
 const DM_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
+// ---- folding Messages, as a floor folds ----------------------------------
+// Its heading folds the conversations away with the floors' own functions
+// (state.js sectionFolded, drawFold, watchFold), kept for this viewer
+// with the floors' folds under a key no floor has. As with a floor, the
+// conversation one goes into unfolds it (socket.js revealRoomFloor) and the
+// sidebar's search draws it open. Its + picker lives inside it: + shows a
+// folded Messages while the picker is open, and folding closes the picker.
+const DM_FOLD_KEY = "@messages";
+let dmFoldPeek = false;   // folded, but shown while the + picker is open
+
+function drawDmFold(shown) {
+  if (floorRevealFor && shown.some(b => b.room === floorRevealFor)) {
+    floorRevealFor = null;
+    setFloorCollapsed(DM_FOLD_KEY, false);
+  }
+  const folded = sectionFolded(DM_FOLD_KEY) && !dmFoldPeek;
+  const unread = shown.reduce((n, b) => n + Number(state.unread[b.room] || 0), 0);
+  const count = shown.length;
+  $("dmHeadWords").innerHTML = foldHeadingHtml({
+    name: "Messages", count, countLabel: `${count} conversation${count === 1 ? "" : "s"}`,
+    unread, folded, unreadWhere: "in Messages",
+  });
+  drawFold($("dmFold"), folded, { label: "Messages", unread });
+}
+
+watchFold($("dmFold"), DM_FOLD_KEY, open => {
+  dmFoldPeek = false;
+  if (!open && !$("dmPicker").classList.contains("hidden")) openDmPicker(false);
+  else renderDmList();
+});
+
 function renderDmList() {
   const list = $("dmList");
   if (!list) return;
@@ -81,6 +112,7 @@ function renderDmList() {
   }
   const hidden = new Set(prefs.hidden);
   const shown = state.dms.filter(b => !hidden.has(b.room));
+  drawDmFold(shown);
   // The sidebar's search (sidebar.js) narrows the list by name.
   const rows = shown
     .filter(b => sidebarMatches(b.peer, b.peer_full_name))
@@ -382,11 +414,23 @@ $("dmOverview").addEventListener("click", dmOverviewClick);
 // without going through the Building view. The server decides who is
 // eligible: ranks reach anyone, members their tablemates.
 let dmCandidatesCache = [];
+// The picker, under the Messages heading: built here, where it is used.
+(function buildDmPicker() {
+  const picker = document.createElement("div");
+  picker.className = "dmpicker hidden";
+  picker.id = "dmPicker";
+  picker.innerHTML = `<input id="dmSearch" type="search" placeholder="who?" aria-label="Find a person" autocomplete="off" />`
+    + `<div id="dmCandidates" role="listbox" aria-label="People you can write to"></div>`;
+  $("dmHead").after(picker);
+})();
 async function openDmPicker(open) {
   const picker = $("dmPicker");
   const show = open ?? picker.classList.contains("hidden");
   picker.classList.toggle("hidden", !show);
   $("dmNew").setAttribute("aria-expanded", String(show));
+  // The picker is inside Messages: a folded Messages shows while it is open.
+  dmFoldPeek = show;
+  renderDmList();
   if (!show) return;
   $("dmSearch").value = "";
   $("dmCandidates").innerHTML = `<div class="dmhint">loading…</div>`;
@@ -421,7 +465,8 @@ function renderDmCandidates() {
     : `<div class="dmhint">${dmCandidatesCache.length ? "nobody by that name" : "nobody to write to yet — sit at a loca with someone first"}</div>`;
 }
 
-$("dmNew").addEventListener("click", () => openDmPicker());
+// Inside the heading: the click opens the picker, not the fold.
+$("dmNew").addEventListener("click", (event) => { event.preventDefault(); openDmPicker(); });
 $("dmSearch").addEventListener("input", () => renderDmCandidates());
 $("dmSearch").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {

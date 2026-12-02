@@ -119,7 +119,6 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/server/src/hub/`
 
 - `crates/server/src/hub.rs` [DATA-10, PROTO-8, SRV-5] — The Hub and a loca's in-memory Room: state, lock order, errors, name rules. — ~1,400 lines
-- `crates/server/src/hub/admission.rs` — Ways into the Building: the Master's pairing code, admission rights and join requests. — ~400 lines
 - `crates/server/src/hub/authority.rs` — Who holds rank: the Master's key, sessions and pairing code, the Smasters, and each person's preferences. — ~300 lines
 - `crates/server/src/hub/build.rs` [AUTH-12] — Building the hub at start-up: loading every room, invite, member and record from the store. — ~500 lines
 - `crates/server/src/hub/building_settings.rs` — Building settings (`GET/PUT /building/settings`): what the Building runs on, as the Master and Smasters read it, and its display name. — ~100 lines
@@ -156,6 +155,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/sessions.rs` [SEC-2] — Sessions: minting, resolving, revoking and sweeping them. — ~300 lines
 - `crates/server/src/hub/vault.rs` [AUTH-15] — The Vault's rules document (PRINCIPLES "Vault"): one plain text per loca, written by those who run it and read by everyone seated there. — ~200 lines
 - `crates/server/src/hub/wiki.rs` — Loca memory and the Loca Wiki. — ~300 lines
+
+### `crates/server/src/hub/admission/`
+
+- `crates/server/src/hub/admission.rs` — Ways into the Building: the Master's pairing code, admission rights and join requests. — ~400 lines
+- `crates/server/src/hub/admission/arrivals.rs` — Who came: the lines Care shows when someone arrives in the Building. — ~100 lines
 
 ### `crates/server/src/hub/attention/`
 
@@ -276,7 +280,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/clipboard.js` — Copying a secret or an address to the clipboard, on any Building address. — under 100 lines
 - `web/assets/session.js` — The page's session with the server: taking, renewing and ending one, and what the door says while signed out. — ~400 lines
 - `web/assets/socket.js` [PROTO-5, WEB-2] — The loca WebSocket in the browser: joining a loca, reconnecting, frame dispatch, typing, moderation and the Lead control. — ~800 lines
-- `web/assets/state.js` — Shared browser state, identity, room navigation, and unread cursors. — ~500 lines
+- `web/assets/state.js` — Shared browser state, identity, room navigation, and unread cursors. — ~600 lines
 
 ### Page frame: sidebar, Home, search, loca header
 
@@ -312,6 +316,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/composer.css` — The composer's writing tools (composer.js): emoji and formatting — under 100 lines
 - `web/assets/composer.js` — The composer's writing tools: emoji, Markdown formatting and the keys for them. — ~200 lines
 - `web/assets/feed.css` — The conversation: the feed's lines, pinned messages, message actions, the composer and attachments. — ~200 lines
+- `web/assets/msgactions.js` — A message's ⋯ menu (docs/using-loca.md "Message actions"). — ~400 lines
 - `web/assets/threads.css` — Reply threads (threads.js) — under 100 lines
 - `web/assets/threads.js` — Reply threads. — ~300 lines
 
