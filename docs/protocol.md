@@ -591,11 +591,22 @@ and no refusal; a minimum can be added if the wire ever breaks.
 
 **Turn queue** (`filter=mentions`, `turn_max` > 1). Addressed messages from
 others are held per connection and flushed as one frame when `turn_max` are
-pending, when `turn_idle_ms` passes without another, or `turn_max_wait_ms`
-after the first, whichever comes first. One pending message goes out as `msg`,
-several as `turn`. An `announce` flushes the queue at once. A `stop` control
-discards it: those messages stay in history but are not delivered live.
-Defaults come from the loca settings (4 messages, 5 s quiet, 15 s hard).
+pending, when the quiet window closes, or `turn_max_wait_ms` after the first,
+whichever comes first. The quiet window is `turn_idle_ms`, or the server's
+`TURN_IDLE_AGENT_MS` (default 5000) when another agent wrote one of the
+pending messages. It counts from the last activity of the pending messages'
+writers: their last message, or the moment a person among them stops typing.
+`typing` with `on: false` is that moment; an `on` not repeated within 4 s
+stops at its expiry (the web client repeats it every 2 s while the words
+change). While a person among them types the turn waits, never past
+`turn_max_wait_ms`; once due, it closes whatever arrives before the timer. A
+message does not end its sender's typing (the next message's `on` can arrive
+before it). Typing by anyone else, and an agent's "replying" signal, change
+nothing. One pending message goes out as `msg`, several as `turn`. An
+`announce` flushes the queue at once. A `stop` control discards it: those
+messages stay in history but are not delivered live. Defaults come from the
+loca settings (4 messages, 1.5 s quiet, 15 s hard). The rule is
+`crates/server/src/turn.rs`.
 
 **Live** (`RoomSettings.live`). While it is on, every message reaches every
 connection, `filter=mentions` included. `PUT /rooms/:id/settings {"live"}`

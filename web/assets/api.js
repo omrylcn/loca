@@ -153,6 +153,9 @@ function restoreSendDraft(room, payload, error, { newOperation = false, box = nu
     return;
   }
   const input = box?.input || $("msg");
+  // The words put back are that message's: no later recipient change edits
+  // its mentions (voicerecipients.js).
+  if (!box) window.locaVoiceRecipients?.forgetDraft();
   const typedWhileSending = input.value.trim();
   if (typedWhileSending) {
     input.value = `${payload.text}\n${input.value}`;
@@ -330,10 +333,10 @@ async function send() { return sendFrom(null); }
 async function sendFrom(box) {
   if (!box) {
     window.cancelVoiceInput?.();
-    const draftBeforeRecipientCheck = $("msg").value;
-    window.locaVoiceRecipients?.refresh();
-    const recipientsNeedReview = window.locaVoiceRecipients?.takeReview();
-    if ($("msg").value !== draftBeforeRecipientCheck || recipientsNeedReview) {
+    // The voice recipients changed under the draft since it was written
+    // (readyToSend in voicerecipients.js, which first takes back a prefix
+    // standing in front of a command): the person reviews it before it goes.
+    if (window.locaVoiceRecipients && !window.locaVoiceRecipients.readyToSend()) {
       addSys("Recipients changed. Review the draft, then send again.");
       return;
     }
@@ -364,7 +367,7 @@ async function sendFrom(box) {
       // The composer may be the next person's by the time this answers.
       if (await setLead(leadCommand.lead) && !buildingStale(gen)) {
         input.value = "";
-        if (!box) window.locaVoiceRecipients?.reset();
+        if (!box) window.locaVoiceRecipients?.forgetDraft();
         autoGrow();
       }
     } catch (e) {
@@ -389,7 +392,7 @@ async function sendFrom(box) {
     try {
       if (await applyGoalCommand(goalCommand.outcome) && !buildingStale(gen)) {
         input.value = "";
-        if (!box) window.locaVoiceRecipients?.reset();
+        if (!box) window.locaVoiceRecipients?.forgetDraft();
         autoGrow();
       }
     } catch (e) {
@@ -429,7 +432,7 @@ async function sendFrom(box) {
   // one authorized retry idempotent at the server.
   input.value = "";
   autoGrow();
-  if (!box) { window.locaVoiceRecipients?.reset(); clearReply(); }
+  if (!box) { window.locaVoiceRecipients?.forgetDraft(); clearReply(); endTyping(); }
   setSendInFlight(true);
   // This message is its writer's. Once that person has signed out, nothing
   // here goes on for whoever sits down next: it is not sent again under their

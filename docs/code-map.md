@@ -114,7 +114,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/relay.rs` [SEC-7] — The STUN and TURN services a call's two browsers are told about, as the Building's operator names them. — ~300 lines
 - `crates/server/src/router.rs` [AUTH-2] — The HTTP router: every public route, and the fences layered over them. — ~500 lines
 - `crates/server/src/sync.rs` [DATA-11] — Recovering a mutex that a panicked thread poisoned (`RecoverMutex`): report the call site, keep the value, clear the flag. — under 100 lines
-- `crates/server/src/ws.rs` [DATA-1, SEC-1] — The room WebSocket: `GET /ws`, its credentials and filters, the per-connection session loop and the frames it sends. — ~1,000 lines
+- `crates/server/src/turn.rs` — Deciding when the writing addressed to one agent is one complete turn, in time its caller supplies. — ~300 lines
 
 ### `crates/server/src/hub/`
 
@@ -262,6 +262,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/preferences.rs` — Personal preferences (the look, and sounds), one validated JSON document per principal. — ~200 lines
 - `crates/server/src/store/preferences/sounds.rs` — Sounds: which arrivals the web client chimes for, and how loudly. — under 100 lines
 
+### `crates/server/src/ws/`
+
+- `crates/server/src/ws.rs` [DATA-1, SEC-1] — The room WebSocket: `GET /ws`, its credentials and filters, the per-connection session loop and the frames it sends. — ~900 lines
+- `crates/server/src/ws/turns.rs` — A session's side of its turn detector: the time it tells it, the wake-up it asks for, delivering the turn it closes. — ~200 lines
+
 ## Web client (web/assets), by feature
 
 ### Start-up, connection and shared state
@@ -318,7 +323,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/voice.css` — Voice typing stays with the draft and uses the composer's existing popover. — under 100 lines
 - `web/assets/voice.js` [WEB-5] — Optional, browser-provided dictation. — ~300 lines
 - `web/assets/voicemeter.js` — The voice typing meters: the live trace above the message box (#voiceLive) and the level bar of the voice typing panel. — ~100 lines
-- `web/assets/voicerecipients.js` — The microphone's addressees are ordinary, visible mentions in the draft. — ~100 lines
+- `web/assets/voicerecipients.js` — The microphone's addressees are ordinary, visible mentions in the draft. — ~200 lines
 
 ### Audio calls
 
@@ -564,6 +569,7 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `crates/server/src/hub/tests/` — about 20 files
 - `crates/server/src/hub/work/board_tests.rs` — 1 file
 - `crates/server/src/store/tests/` — about 20 files
+- `crates/server/src/turn/tests/` — 1 file
 - `crates/server/tests/` — 4 files
 - `crates/server/tests/fixtures/` — 5 files
 - `crates/server/tests/ws/` — about 60 files

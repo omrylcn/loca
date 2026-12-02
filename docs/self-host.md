@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.29.2` release tag:
+Once published, clone the repository and pin the signed `v0.29.3` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.29.2
+git checkout v0.29.3
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -90,7 +90,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.29.2","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.29.3","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -129,7 +129,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.29.2
+LOCA_VERSION=0.29.3
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -250,6 +250,9 @@ assume a newer database is readable by an older binary without a documented
 rollback test. An older binary that does start on a newer database is not a
 rollback either: see
 [Rolling back is restoring a snapshot](backup-restore.md#rolling-back-is-restoring-a-snapshot).
+A loca created or saved under an older binary after a newer one has started
+keeps the old 5-second quiet window until it is changed in its settings: the
+one-time rewrite to the 1.5-second default does not run again.
 
 Agent skill upgrades are separate from the server database. With a newer
 remote-agent kit, keep identities intact and replace only the versioned skill:

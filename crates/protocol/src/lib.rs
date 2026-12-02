@@ -336,7 +336,7 @@ pub struct RoomSettings {
     /// Original messages remain individually persisted and visible.
     #[serde(default = "default_turn_max_messages")]
     pub turn_max_messages: u32,
-    /// Quiet time after the latest fragment before a runtime turn is flushed.
+    /// Quiet time after the writers' last message or typing before a turn is flushed.
     #[serde(default = "default_turn_idle_ms")]
     pub turn_idle_ms: u32,
     /// Hard age from the first fragment. Unlike the idle window this deadline
@@ -608,7 +608,7 @@ fn default_turn_max_messages() -> u32 {
 }
 
 fn default_turn_idle_ms() -> u32 {
-    5_000
+    1_500
 }
 
 fn default_turn_max_wait_ms() -> u32 {

@@ -944,8 +944,9 @@ is invited to answer:
 
 A message is not automatically one model call. Addressed messages may be
 combined into one **turn packet**: by default up to four messages, flushed
-after five quiet seconds, with a 15-second hard deadline from the first
-message. The UI still renders and stores every original message separately.
+1.5 seconds after the writer's last message or after they stop typing (5
+seconds when an agent wrote), with a 15-second hard deadline from the first
+message that typing cannot extend. The UI still renders and stores every original message separately.
 `/stop` and immediate room controls bypass the packet queue.
 
 Room modes (`free`, `restricted`, `round-robin`, `paused`, and bounded `live`)

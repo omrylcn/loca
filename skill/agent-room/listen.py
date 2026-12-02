@@ -873,9 +873,9 @@ def authenticated_room_url(url, room):
     query.pop("session", None)
     query.pop("admin", None)
     # Chat messages remain immediate and individually persisted. Runtime turn
-    # coalescing belongs to the loca's settings (default: four messages, five
-    # quiet seconds, bounded hard deadline). Explicit query values, when the
-    # caller supplied them, remain a per-runtime compatibility override.
+    # coalescing belongs to the loca's settings (default: four messages, a
+    # typing-aware 1.5 s quiet window, bounded hard deadline). Explicit query
+    # values the caller supplied remain a per-runtime compatibility override.
     return parsed._replace(query=urlencode(query)).geturl()
 
 

@@ -135,7 +135,7 @@ function renderSettings() {
     if (document.activeElement !== $("livePeopleIdle")) $("livePeopleIdle").value = s.live_people_idle_secs ?? 600;
     if (document.activeElement !== $("opsList")) $("opsList").value = (s.operators || []).join(", ");
     if (document.activeElement !== $("turnMax")) $("turnMax").value = s.turn_max_messages ?? 4;
-    if (document.activeElement !== $("turnIdle")) $("turnIdle").value = s.turn_idle_ms ?? 5000;
+    if (document.activeElement !== $("turnIdle")) $("turnIdle").value = s.turn_idle_ms ?? 1500;
     if (document.activeElement !== $("turnHard")) $("turnHard").value = s.turn_max_wait_ms ?? 15000;
     if (document.activeElement !== $("careMax")) $("careMax").value = s.care_max_attempts ?? 2;
     if (document.activeElement !== $("careCtx")) $("careCtx").value = s.care_context_messages ?? 8;

@@ -297,10 +297,10 @@ assert "4th post rate-limited -> 429" "429" "$(code POST /rooms/general/messages
 assert "settings no admin -> 401"     "401" "$(code PUT /rooms/general/settings '{"rate_limit":100}' -H "$RH")"
 assert "admin saves delivery settings -> 200" "200" \
   "$(code PUT /rooms/general/settings \
-    '{"rate_limit":100,"turn_max_messages":4,"turn_idle_ms":5000,"turn_max_wait_ms":15000,"care_wait_secs":120,"care_cooldown_secs":300,"care_max_attempts":2,"care_context_messages":8}' \
+    '{"rate_limit":100,"turn_max_messages":4,"turn_idle_ms":2000,"turn_max_wait_ms":15000,"care_wait_secs":120,"care_cooldown_secs":300,"care_max_attempts":2,"care_context_messages":8}' \
     -H "$AH")"
 assert "get settings -> raised limit" "100" "$(curl -sS -H "$RH" "$B/rooms/general/settings" | jq '.rate_limit')"
-assert "get settings -> 4-message packet" "4:5000:15000" \
+assert "get settings -> 4-message packet" "4:2000:15000" \
   "$(curl -sS -H "$RH" "$B/rooms/general/settings" | jq -r '[.turn_max_messages,.turn_idle_ms,.turn_max_wait_ms] | join(":")')"
 assert "get settings -> bounded care" "120:300:2:8" \
   "$(curl -sS -H "$RH" "$B/rooms/general/settings" | jq -r '[.care_wait_secs,.care_cooldown_secs,.care_max_attempts,.care_context_messages] | join(":")')"

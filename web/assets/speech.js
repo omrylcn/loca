@@ -16,13 +16,18 @@
 
 // What read-aloud and voice typing remember on this device, for each person
 // (docs/using-loca.md "Talking in a room"): which people were already shown a
-// speech-service notice, and each loca's automatic-reading choice. Voice
-// typing (voice.js, loaded earlier) reaches it only once the page runs.
+// speech-service notice, and each loca's choices: whether and whom to read
+// automatically, and whom voice typing adds as @mentions. Voice typing
+// (voice.js, voicerecipients.js, loaded earlier) reaches it only once the
+// page runs.
 //
 // The choices live in one item, a map from a short hash of (server, person,
-// loca) to { auto, agents, at }: no loca name is stored readably, and the
-// oldest entries go beyond fifty. A loca is known to the client only by its
-// name, so a loca deleted and made again under the same name meets the old
+// loca) to { auto, agents, everyone, mentions, at }: agents and mentions are
+// principal ids only, so the next person on this device cannot read whom
+// someone addressed. No loca name is stored readably, and the oldest entries
+// go beyond fifty. A page of an older release drops everyone and mentions
+// when it writes; that reads as nobody chosen. A loca is known to the client
+// only by its name, so a loca deleted and made again under the same name meets the old
 // choice. Unreadable, foreign or unavailable storage remembers nothing and
 // stops nothing.
 (function wireSpeechMemory() {
@@ -50,9 +55,12 @@
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   }
   const plain = value => !!value && typeof value === "object" && !Array.isArray(value);
+  const ids = list => Array.isArray(list) ? list.filter(id => typeof id === "string") : [];
+  // An entry written before voice typing kept its choice has no mentions.
+  const NONE = { auto: false, agents: [], everyone: false, mentions: [] };
   function entry(value) {
     if (!plain(value) || typeof value.auto !== "boolean" || !Array.isArray(value.agents)) return null;
-    return { auto: value.auto, agents: value.agents.filter(id => typeof id === "string"), at: Number(value.at) || 0 };
+    return { auto: value.auto, agents: ids(value.agents), everyone: value.everyone === true, mentions: ids(value.mentions), at: Number(value.at) || 0 };
   }
   function choices() {
     const map = parse(read(CHOICES_KEY));
@@ -66,16 +74,26 @@
   // recently entered, not the one least recently changed.
   function choice(server, principal, room) {
     const key = choiceKey(server, principal, room), map = choices(), kept = map[key];
-    if (!kept) return { auto: false, agents: [] };
+    if (!kept) return { ...NONE };
     kept.at = Date.now();
     write(CHOICES_KEY, JSON.stringify(map));
-    return { auto: kept.auto, agents: kept.agents };
+    const { at, ...rest } = kept;
+    return rest;
   }
-  function keepChoice(server, principal, room, { auto, agents }) {
+  // The record as stored, without counting as a use; null when there is none.
+  function peek(server, principal, room) {
+    const kept = choices()[choiceKey(server, principal, room)];
+    if (!kept) return null;
+    const { at, ...rest } = kept;
+    return rest;
+  }
+  // `change` holds the fields one feature owns (read-aloud: auto, agents;
+  // voice typing: everyone, mentions); the other's stay as they were.
+  function keepChoice(server, principal, room, change) {
     const key = choiceKey(server, principal, room);
     if (!key) return;
-    const map = choices();
-    map[key] = { auto: !!auto, agents: Array.from(agents), at: Date.now() };
+    const map = choices(), next = { ...NONE, ...map[key], ...change };
+    map[key] = { auto: !!next.auto, agents: Array.from(next.agents), everyone: !!next.everyone, mentions: Array.from(next.mentions), at: Date.now() };
     const oldest = Object.keys(map).sort((a, b) => map[b].at - map[a].at).slice(CHOICES_MAX);
     for (const key of oldest) delete map[key];
     write(CHOICES_KEY, JSON.stringify(map));
@@ -91,7 +109,7 @@
     if (!principal) return;
     write(key, JSON.stringify([principal, ...noticed(key).filter(id => id !== principal)].slice(0, NOTICES_MAX)));
   }
-  window.locaSpeechMemory = { choice, keepChoice, noticeSeen, markNotice };
+  window.locaSpeechMemory = { choice, peek, keepChoice, noticeSeen, markNotice };
 })();
 
 (function wireSpeechOutput() {

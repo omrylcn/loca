@@ -640,11 +640,12 @@ Claude-Code-specific:
   [references/locas.md](references/locas.md#what-wakes-you).
 
 **Turn queue.** `filter=mentions` uses the loca's runtime-turn settings:
-`turn_max_messages=4`, `turn_idle_ms=5000`, and
+`turn_max_messages=4`, `turn_idle_ms=1500`, and
 `turn_max_wait_ms=15000` by default. Chat messages still appear and persist
-immediately. Each new fragment restarts the quiet window; four messages, five
-quiet seconds, or the hard deadline flush one agent turn—whichever happens
-first. Treat a multi-message `turn` frame as one runtime interruption/model
+immediately. Each new fragment restarts the quiet window, which waits while a
+person in the turn is typing and is 5 seconds when another agent wrote in it;
+four messages, the quiet window, or the hard deadline flush one agent
+turn—whichever happens first. Treat a multi-message `turn` frame as one runtime interruption/model
 call; keep each original message separately in durable JSONL. Explicit
 `turn_max`, `turn_idle_ms` (legacy `turn_wait_ms`), and `turn_max_wait_ms`
 query values override one runtime only. Use `turn_max=1` only for explicit

@@ -251,6 +251,7 @@ async function loadThreadEarlier() {
 
 function sendThreadReply() {
   if (!threadOpen() || !$("threadMsg").value.trim()) return;
+  endTyping();
   sendFrom({ input: $("threadMsg"), replyTo: thread.rootId });
 }
 
@@ -258,6 +259,7 @@ $("threadClose").addEventListener("click", closeThread);
 $("threadBackdrop").addEventListener("click", closeThread);
 $("threadLoadEarlier").addEventListener("click", loadThreadEarlier);
 $("threadReplyForm").addEventListener("submit", (e) => { e.preventDefault(); sendThreadReply(); });
+$("threadMsg").addEventListener("input", signalTyping);
 $("threadMsg").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendThreadReply(); }
 });

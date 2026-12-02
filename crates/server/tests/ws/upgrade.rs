@@ -345,6 +345,24 @@ async fn a_database_written_by_the_published_v0_13_0_gives_the_same_answers_afte
         let base = format!("http://127.0.0.1:{port}");
         replay(&base, &fixture).await;
 
+        // v0.13.0 stored the old 5-second quiet window in every loca it
+        // saved; the server rewrote it before the hub read the settings.
+        for loca in ["fx-team", "fx-ops"] {
+            let (status, settings) = ask(
+                &base,
+                &format!("/rooms/{loca}/settings"),
+                "x-admin-token",
+                ROOT,
+            )
+            .await;
+            assert_eq!(status, 200, "{start} start: {settings}");
+            assert_eq!(settings["turn_idle_ms"], 1_500, "{start} start: {loca}");
+            assert_eq!(
+                settings["turn_max_wait_ms"], 15_000,
+                "{start} start: {loca}"
+            );
+        }
+
         // fx-spare's code was never used under v0.13.0 (the generator never
         // presents it); it signs in now, as the same principal.
         let (status, profile) = ask(

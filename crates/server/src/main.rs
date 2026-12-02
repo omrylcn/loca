@@ -18,6 +18,7 @@ mod router;
 mod routes;
 mod store;
 mod sync;
+mod turn;
 mod ws;
 
 use std::collections::HashMap;
@@ -101,6 +102,47 @@ fn env_u32(key: &str, default: u32) -> u32 {
         .unwrap_or(default)
 }
 
+/// What a loca has before anyone changes its settings: the environment's
+/// defaults (per-room, admin-tunable at runtime).
+fn default_room_settings() -> protocol::RoomSettings {
+    protocol::RoomSettings {
+        lead: None,
+        lead_principal: None,
+        mentat: None,
+        mentat_room: false,
+        rate_limit: env_u32("RATE_LIMIT", 10),
+        rate_window_secs: env_u32("RATE_WINDOW_SECS", 30).max(1),
+        live: false,
+        archived: false,
+        live_timeout_secs: env_u32("LIVE_TIMEOUT_SECS", 120),
+        live_people_idle_secs: env_u32("LIVE_PEOPLE_IDLE_SECS", 600),
+        operators: Vec::new(),
+        turn_max_messages: env_u32("TURN_MAX_MESSAGES", 4).clamp(1, 16),
+        turn_idle_ms: env_u32("TURN_IDLE_MS", 1_500).clamp(100, 30_000),
+        turn_max_wait_ms: env_u32("TURN_MAX_WAIT_MS", 15_000).clamp(100, 60_000),
+        care_wait_secs: env_u32("CARE_WAIT_SECS", 120),
+        care_cooldown_secs: env_u32("CARE_COOLDOWN_SECS", 300),
+        care_max_attempts: env_u32("CARE_MAX_ATTEMPTS", 2).clamp(1, 10),
+        care_context_messages: env_u32("CARE_CONTEXT_MESSAGES", 8).clamp(0, 20),
+        care_recipient: protocol::ReminderRecipient::Lead,
+        care_goal_secs: env_u32("CARE_GOAL_SECS", 0),
+        care_task_secs: env_u32("CARE_TASK_SECS", 0),
+        care_silence_secs: env_u32("CARE_SILENCE_SECS", 0),
+        // Absent = the legacy set: a loca auto-created by a first join keeps
+        // what every loca had before extensions could be chosen.
+        extensions: None,
+        // A loca has no identity until someone gives it one.
+        title: None,
+        description: None,
+        seats: None,
+        icon: None,
+        color: None,
+        labels: Vec::new(),
+        vault_rev: None,
+        board_since: None,
+    }
+}
+
 const MAX_HTTP_BODY_BYTES: usize = 64 * 1024;
 #[tokio::main]
 async fn main() {
@@ -181,42 +223,12 @@ async fn main() {
     }
 
     // Default rate limit (per-room, admin-tunable at runtime).
-    let default_settings = protocol::RoomSettings {
-        lead: None,
-        lead_principal: None,
-        mentat: None,
-        mentat_room: false,
-        rate_limit: env_u32("RATE_LIMIT", 10),
-        rate_window_secs: env_u32("RATE_WINDOW_SECS", 30).max(1),
-        live: false,
-        archived: false,
-        live_timeout_secs: env_u32("LIVE_TIMEOUT_SECS", 120),
-        live_people_idle_secs: env_u32("LIVE_PEOPLE_IDLE_SECS", 600),
-        operators: Vec::new(),
-        turn_max_messages: env_u32("TURN_MAX_MESSAGES", 4).clamp(1, 16),
-        turn_idle_ms: env_u32("TURN_IDLE_MS", 5_000).clamp(100, 30_000),
-        turn_max_wait_ms: env_u32("TURN_MAX_WAIT_MS", 15_000).clamp(100, 60_000),
-        care_wait_secs: env_u32("CARE_WAIT_SECS", 120),
-        care_cooldown_secs: env_u32("CARE_COOLDOWN_SECS", 300),
-        care_max_attempts: env_u32("CARE_MAX_ATTEMPTS", 2).clamp(1, 10),
-        care_context_messages: env_u32("CARE_CONTEXT_MESSAGES", 8).clamp(0, 20),
-        care_recipient: protocol::ReminderRecipient::Lead,
-        care_goal_secs: env_u32("CARE_GOAL_SECS", 0),
-        care_task_secs: env_u32("CARE_TASK_SECS", 0),
-        care_silence_secs: env_u32("CARE_SILENCE_SECS", 0),
-        // Absent = the legacy set: a loca auto-created by a first join keeps
-        // what every loca had before extensions could be chosen.
-        extensions: None,
-        // A loca has no identity until someone gives it one.
-        title: None,
-        description: None,
-        seats: None,
-        icon: None,
-        color: None,
-        labels: Vec::new(),
-        vault_rev: None,
-        board_since: None,
-    };
+    let default_settings = default_room_settings();
+    // Locas saved with the old 5-second quiet window take this Building's
+    // default, once per database (store/rooms.rs).
+    store
+        .adopt_turn_idle_default(default_settings.turn_idle_ms)
+        .expect("adopt the turn quiet-window default");
 
     // Boot epoch = process start time (seconds); changes every restart.
     let epoch = std::time::SystemTime::now()
