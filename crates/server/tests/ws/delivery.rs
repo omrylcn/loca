@@ -889,6 +889,140 @@ async fn turn_packet_defaults_come_from_loca_settings() {
     assert_eq!(turn["messages"].as_array().unwrap().len(), 2);
 }
 
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// An agent socket as the kit opens it (the loca's own turn settings), plus
+/// any per-connection override a test needs to stretch the timings.
+async fn kit_agent_socket(port: u16, name: &str, overrides: &str) -> Socket {
+    let url = format!(
+        "ws://127.0.0.1:{port}/ws?room=general&name={name}&type=agent&filter=mentions{overrides}"
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let memory = wait_for(&mut ws, |frame| frame["t"] == "memory").await;
+    assert_eq!(memory["status"], "absent");
+    ws
+}
+
+/// The next `msg` or `turn` delivered to an agent, as texts, waiting at most
+/// `within`.
+async fn next_turn(ws: &mut Socket, within: Duration) -> Vec<String> {
+    tokio::time::timeout(within, async {
+        loop {
+            let frame = ws.next().await.expect("open").expect("frame");
+            let WsMessage::Text(text) = frame else {
+                continue;
+            };
+            let value: Value = serde_json::from_str(&text).unwrap();
+            let messages = match value["t"].as_str() {
+                Some("msg") => vec![value["message"].clone()],
+                Some("turn") => value["messages"].as_array().unwrap().clone(),
+                _ => continue,
+            };
+            return messages
+                .iter()
+                .map(|m| m["text"].as_str().unwrap().to_string())
+                .collect();
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("nothing delivered within {within:?}"))
+}
+
+async fn post_as(port: u16, sender: &str, sender_type: &str, text: &str) {
+    reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/rooms/general/messages"))
+        .json(&serde_json::json!({
+            "sender": sender, "sender_type": sender_type, "target": "bob", "text": text
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+}
+
+/// Say typing on a seated socket and wait until the room has heard it.
+async fn say_typing(ws: &mut Socket, name: &str, on: bool) {
+    let frame = serde_json::json!({ "t": "typing", "on": on }).to_string();
+    ws.send(WsMessage::Text(frame.into())).await.unwrap();
+    wait_for(ws, |v| {
+        v["t"] == "typing" && v["name"] == name && v["on"] == on
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_lone_message_reaches_the_agent_after_the_default_quiet_window() {
+    let (port, _guard) = spawn_server().await;
+    let mut bob = kit_agent_socket(port, "bob", "").await;
+    let sent = std::time::Instant::now();
+    post_as(port, "operator", "user", "are you there?").await;
+    assert_eq!(
+        next_turn(&mut bob, Duration::from_secs(10)).await,
+        ["are you there?"]
+    );
+    let waited = sent.elapsed();
+    // The default quiet window is 1.5 s (it was 5 s): a timer is never early,
+    // and the bound leaves room for a loaded machine.
+    assert!(
+        waited >= Duration::from_millis(1_400) && waited < Duration::from_millis(4_500),
+        "a lone message waited {waited:?}"
+    );
+}
+
+/// The browser posts a message over REST and signals typing over its socket,
+/// so the `on` for the next message can reach the room before the message it
+/// follows. That `on` must still hold the turn.
+#[tokio::test]
+async fn an_on_that_arrives_before_the_message_it_follows_still_holds_the_turn() {
+    let (port, _guard) = spawn_server().await;
+    // A 1 s quiet window and a long hard deadline, so the order below is far
+    // from every boundary.
+    let mut bob = kit_agent_socket(port, "bob", "&turn_idle_ms=1000&turn_max_wait_ms=20000").await;
+    let mut ana = connect_ws(port, "general", "ana", "user").await;
+    let _ = wait_for(&mut ana, |v| v["t"] == "history").await;
+
+    post_as(port, "ana", "user", "a1").await;
+    // Enter on a2, then the next key: `on` is heard before a2's POST lands.
+    say_typing(&mut ana, "ana", true).await;
+    post_as(port, "ana", "user", "a2").await;
+    // Past a2's quiet window, inside her `on`'s 4 s: she is writing a3.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    post_as(port, "ana", "user", "a3").await;
+    say_typing(&mut ana, "ana", false).await;
+    assert_eq!(
+        next_turn(&mut bob, Duration::from_secs(10)).await,
+        ["a1", "a2", "a3"],
+        "one turn, not two"
+    );
+}
+
+/// An agent's "replying" signal never holds a turn, and a turn an agent wrote
+/// waits for the agents' longer quiet window instead.
+#[tokio::test]
+async fn an_agents_turn_waits_for_the_agent_window_and_its_typing_never_holds_it() {
+    let (port, _guard) = spawn_server_env("", &[("TURN_IDLE_AGENT_MS", "2500".into())]).await;
+    let mut bob = kit_agent_socket(port, "bob", "&turn_max_wait_ms=20000").await;
+    let mut helper = connect_ws(port, "general", "helper", "agent").await;
+    let _ = wait_for(&mut helper, |v| v["t"] == "history").await;
+
+    let sent = std::time::Instant::now();
+    post_as(port, "helper", "agent", "part one").await;
+    // Its runtime says "replying" (the kit pulses this for minutes).
+    say_typing(&mut helper, "helper", true).await;
+    assert_eq!(
+        next_turn(&mut bob, Duration::from_secs(10)).await,
+        ["part one"]
+    );
+    let waited = sent.elapsed();
+    // Not the people's 1.5 s, and not held by the typing (4 s + window).
+    assert!(
+        waited >= Duration::from_millis(2_400) && waited < Duration::from_millis(5_000),
+        "an agent's turn waited {waited:?}"
+    );
+}
+
 #[tokio::test]
 async fn live_mode_overrides_mention_filter() {
     let (port, _guard) = spawn_server_with("adm").await;

@@ -60,10 +60,11 @@ The listener writes the envelope durably; the selected adapter owns model
 acceptance, reply and ACK.
 
 Use `filter=mentions`. Without explicit overrides, the room turn policy defaults
-to four messages, five seconds of silence and a fifteen-second hard deadline:
+to four messages, 1.5 seconds of silence and a fifteen-second hard deadline:
 
 - up to four addressed messages become one runtime turn;
-- each fragment restarts the five-second silence window;
+- each fragment restarts the silence window; it waits while a person in the
+  turn is typing, and is five seconds when another agent wrote in the turn;
 - the hard deadline never slides;
 - chat still stores and renders every original message separately;
 - `/stop` bypasses the queue;

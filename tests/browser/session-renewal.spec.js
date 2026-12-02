@@ -77,6 +77,11 @@ test(`a ${kind} sign-in whose session ended on the server takes a new one and ca
   const s1 = await page.evaluate(() => state.session);
   const DRAFT = `renew${index}-unsent-draft-31c9`;
   await page.fill("#msg", DRAFT);
+  // Filling the box is typing: its `off` follows 2.5 s later, and any frame
+  // on a socket whose session has ended makes the server close that socket
+  // at once. Let the burst end first, so the socket stays open as an idle
+  // one does and the poll's /rooms read is what sees the session gone.
+  await expect.poll(() => page.evaluate(() => typingSent), { timeout: 10_000 }).toBe(false);
   await watchDoor(page);
   const before = exchanges.length;
 
@@ -110,6 +115,64 @@ test(`a ${kind} sign-in whose session ended on the server takes a new one and ca
 
   // A new session, accepted by the server; the socket open; the loca and the
   // draft where they were; no door; and that one exchange only.
+  await expect.poll(() => page.evaluate(() => state.session), { timeout: 15_000 }).not.toBe(s1);
+  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);
+  const s2 = await page.evaluate(() => state.session);
+  expect(await whoami(request, s2)).toBe(200);
+  expect(await whoami(request, s1)).toBe(401);
+  await settle(page, 6000);   // past the next poll and a reconnect
+  expect(await page.evaluate(() => state.session)).toBe(s2);
+  expect(exchanges.length - before).toBe(1);
+  const now = await page.evaluate(() => ({
+    room: state.room, draft: document.getElementById("msg").value, auth: state.authStatus,
+    locked: document.body.classList.contains("locked"), doorShown: window.__doorShown, ws: state.ws && state.ws.readyState,
+  }));
+  expect(now).toEqual({ room: ROOM, draft: DRAFT, auth: "authenticated", locked: false, doorShown: false, ws: 1 });
+  expect(dialogs).toEqual([]);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+}
+
+// The common case: the session ends while the person is typing. The typing
+// frame reaches the server after the session ended, so the server closes the
+// socket at once and the socket's own check takes the renewal, before any
+// poll. The page carries on all the same, with one exchange.
+for (const [index, kind] of Object.keys(KEYS).entries()) {
+test(`a ${kind} sign-in whose session ended mid-typing takes a new one and carries on`, async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  await provisionRooms(request, [ROOM]);
+  const name = `renewt${index}-person`;
+  const key = await KEYS[kind](request, name);
+  const { context, page, dialogs, errors, exchanges } = await door(browser);
+  await signInHuman(page, name, key, ROOM);
+  const s1 = await page.evaluate(() => state.session);
+  const DRAFT = `renewt${index}-unsent-draft-7e2a`;
+  await page.fill("#msg", DRAFT);
+  // Mid-burst: the `on` went out and the `off` is still to come.
+  expect(await page.evaluate(() => typingSent)).toBe(true);
+  await watchDoor(page);
+  const before = exchanges.length;
+
+  // The exchange is held past the socket's close and the next poll, so a
+  // second trigger has every chance to start a second exchange.
+  const held = {};
+  held.arrived = new Promise(resolve => { held.seen = resolve; });
+  const released = new Promise(resolve => { held.release = resolve; });
+  await page.route("**/sessions", async route => {
+    if (route.request().method() !== "POST" || held.taken) return route.fallback();
+    held.taken = true;
+    held.seen();
+    await released;
+    await route.fallback();
+  });
+
+  expect((await request.delete("/sessions", { headers: { "x-session-token": s1 } })).status()).toBe(204);
+  await held.arrived;
+  await settle(page, 6000);   // past the next poll and the socket's retry
+  expect(exchanges.length - before).toBe(1);
+  held.release();
+
   await expect.poll(() => page.evaluate(() => state.session), { timeout: 15_000 }).not.toBe(s1);
   await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);
   const s2 = await page.evaluate(() => state.session);

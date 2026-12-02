@@ -1,11 +1,15 @@
 //! The room WebSocket: `GET /ws`, its credentials and filters, the
 //! per-connection session loop and the frames it sends.
 
+use crate::turn;
 use crate::{
     hub, no_such_loca, routes, socket_sees_nothing, AttentionAudience, ClientFrame, HashMap,
     HeaderMap, Hub, IntoResponse, PostMessage, Query, RecvError, SenderType, ServerFrame, State,
     StatusCode, WebSocket, WebSocketUpgrade, WsMessage, SEC_WEBSOCKET_PROTOCOL,
 };
+
+mod turns;
+use turns::SessionTurns;
 
 pub(crate) const WS_PROTOCOL: &str = "loca.v1";
 
@@ -155,26 +159,9 @@ pub(crate) async fn ws_handler(
         Some("mentions") => WsFilter::Mentions,
         _ => WsFilter::All,
     };
-    // Addressed agent messages can be coalesced into one runtime turn. The
-    // loca owns the defaults; explicit query values are a per-runtime
-    // compatibility/tuning override. Clamp hostile values to a small range.
-    let room_settings = hub.settings(&room);
-    let turn_max = q
-        .get("turn_max")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(room_settings.turn_max_messages as usize)
-        .clamp(1, 16);
-    let turn_idle_ms = q
-        .get("turn_idle_ms")
-        .or_else(|| q.get("turn_wait_ms"))
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(room_settings.turn_idle_ms as u64)
-        .clamp(100, 30_000);
-    let turn_max_wait_ms = q
-        .get("turn_max_wait_ms")
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(room_settings.turn_max_wait_ms as u64)
-        .clamp(turn_idle_ms, 60_000);
+    // Addressed agent messages can be coalesced into one runtime turn; the
+    // loca owns the defaults (ws/turns.rs).
+    let turn_limits = turns::turn_limits(&q, &hub.settings(&room));
     // ?watch=1 — listen without taking a seat: the connection receives frames
     // but never joins the roster, so the room's presence stays the group's.
     // This is how the loca agent can hear its name anywhere while remaining a
@@ -231,9 +218,7 @@ pub(crate) async fn ws_handler(
                 name,
                 kind,
                 filter,
-                turn_max,
-                turn_idle_ms,
-                turn_max_wait_ms,
+                turn_limits,
                 credentials,
                 watch_only,
                 is_caretaker,
@@ -353,9 +338,7 @@ pub(crate) async fn ws_session(
     name: String,
     kind: SenderType,
     filter: WsFilter,
-    turn_max: usize,
-    turn_idle_ms: u64,
-    turn_max_wait_ms: u64,
+    turn_limits: turn::TurnLimits,
     credentials: WsCredentials,
     watch_only: bool,
     is_caretaker: bool,
@@ -520,13 +503,10 @@ pub(crate) async fn ws_session(
     // connection has nothing to leave.
     let mut evicted = false;
     // One connection represents one agent in one loca, so this is naturally a
-    // per-agent+loca queue. The quiet deadline slides with each fragment, but
-    // the hard deadline remains anchored to the FIRST message so continued
-    // typing cannot postpone a turn forever.
-    let batching = filter == WsFilter::Mentions && turn_max > 1;
-    let mut pending_turn = Vec::new();
-    let mut turn_idle_deadline: Option<tokio::time::Instant> = None;
-    let mut turn_hard_deadline: Option<tokio::time::Instant> = None;
+    // per-agent+loca queue. When what it holds is one complete turn is the
+    // detector's decision (turn.rs); the session only tells it the time.
+    let batching = filter == WsFilter::Mentions && turn_limits.max_messages > 1;
+    let mut turns = SessionTurns::new(turn_limits);
 
     loop {
         tokio::select! {
@@ -586,6 +566,14 @@ pub(crate) async fn ws_session(
                         }
                         break;
                     }
+                    // Typing never reaches a runtime; it tells the turn
+                    // detector who is still writing.
+                    if let (true, ServerFrame::Typing { name: who, on }) = (batching, &frame) {
+                        if turns.typing(&hub, &room, &mut sink, who, *on).await.is_err() {
+                            break;
+                        }
+                        continue;
+                    }
                     // `msg` is a raw event stream. `mentions` is a runtime
                     // nudge stream, so an operator control such as /stop must
                     // bypass the conversational queue and arrive immediately.
@@ -616,14 +604,8 @@ pub(crate) async fn ws_session(
                             continue;
                         }
                     }
-                    if batching {
-                        if let ServerFrame::Control { cmd } = &frame {
-                            if cmd == "stop" {
-                                pending_turn.clear();
-                                turn_idle_deadline = None;
-                                turn_hard_deadline = None;
-                            }
-                        }
+                    if batching && matches!(&frame, ServerFrame::Control { cmd } if cmd == "stop") {
+                        turns.discard();
                     }
                     if let ServerFrame::Care { signal } = &frame {
                         // Invariant (P0#2): a Care envelope is only ever placed
@@ -688,41 +670,8 @@ pub(crate) async fn ws_session(
                     }
                     if batching {
                         if let ServerFrame::Msg { message } = frame {
-                            if message.kind == protocol::MessageKind::Announce {
-                                // An announcement is immediate, but flushing
-                                // pending chat WITH it still costs one turn.
-                                pending_turn.push(message);
-                                let messages = std::mem::take(&mut pending_turn);
-                                turn_idle_deadline = None;
-                                turn_hard_deadline = None;
-                                if send_turn(&hub, &room, &mut sink, messages).await.is_err() {
-                                    break;
-                                }
-                                continue;
-                            }
-                            // A filtered agent already ignores its own echo.
-                            // Do it before opening a timer so its reply cannot
-                            // delay the human's next turn.
-                            if message.sender == name {
-                                continue;
-                            }
-                            pending_turn.push(message);
-                            let now = tokio::time::Instant::now();
-                            if pending_turn.len() == 1 {
-                                turn_hard_deadline = Some(
-                                    now + std::time::Duration::from_millis(turn_max_wait_ms),
-                                );
-                            }
-                            turn_idle_deadline = Some(
-                                now + std::time::Duration::from_millis(turn_idle_ms),
-                            );
-                            if pending_turn.len() >= turn_max {
-                                let messages = std::mem::take(&mut pending_turn);
-                                turn_idle_deadline = None;
-                                turn_hard_deadline = None;
-                                if send_turn(&hub, &room, &mut sink, messages).await.is_err() {
-                                    break;
-                                }
+                            if turns.fragment(&hub, &room, &mut sink, message, &name).await.is_err() {
+                                break;
                             }
                             continue;
                         }
@@ -759,24 +708,8 @@ pub(crate) async fn ws_session(
                 }
                 if sink.send(WsMessage::Ping(Vec::new().into())).await.is_err() { break; }
             },
-            _ = async {
-                let deadline = match (turn_idle_deadline, turn_hard_deadline) {
-                    (Some(idle), Some(hard)) => Some(idle.min(hard)),
-                    (Some(idle), None) => Some(idle),
-                    (None, Some(hard)) => Some(hard),
-                    (None, None) => None,
-                };
-                match deadline {
-                    Some(deadline) => tokio::time::sleep_until(deadline).await,
-                    None => std::future::pending::<()>().await,
-                }
-            } => {
-                let messages = std::mem::take(&mut pending_turn);
-                turn_idle_deadline = None;
-                turn_hard_deadline = None;
-                if !messages.is_empty()
-                    && send_turn(&hub, &room, &mut sink, messages).await.is_err()
-                {
+            _ = turns.sleep() => {
+                if turns.tick(&hub, &room, &mut sink).await.is_err() {
                     break;
                 }
             },

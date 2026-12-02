@@ -18,6 +18,7 @@ mod profile_card;
 mod random_principals;
 mod smaster_repair;
 mod sound_preferences;
+mod turn_idle_default;
 mod upgrade_v0_13_0;
 mod vault;
 

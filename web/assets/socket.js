@@ -756,15 +756,31 @@ function renderTyping() {
     names.length === 1 ? `${names[0]} is typing…` : `${names.slice(0, 2).join(", ")}${names.length > 2 ? " +" : ""} typing…`;
   renderTopStatus();   // typing also surfaces in the WhatsApp-style header
 }
-let typingSent = false, typingStop = null;
+// Any change to the words is writing: keys, paste, drop, dictation, voice
+// typing. `on` opens a burst and is repeated every 2 s while the words keep
+// changing; the server trusts an `on` for 4 s (crates/server/src/turn.rs),
+// so a tab that freezes mid-burst stops holding an agent's turn.
+let typingSent = false, typingStop = null, typingOnAt = 0;
 function signalTyping() {
   if (!state.ws || state.ws.readyState !== 1) return;
-  if (!typingSent) { state.ws.send(JSON.stringify({ t: "typing", on: true })); typingSent = true; }
+  if (!typingSent || Date.now() - typingOnAt >= 2000) {
+    state.ws.send(JSON.stringify({ t: "typing", on: true }));
+    typingSent = true; typingOnAt = Date.now();
+  }
   if (typingStop) clearTimeout(typingStop);
   typingStop = setTimeout(() => {
     if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify({ t: "typing", on: false }));
     typingSent = false;
   }, 2500);
+}
+// Sending ends the burst with an `off` at once. The next change opens a new
+// one with a fresh `on`, which is how the server knows a person is writing a
+// follow-up and holds the agent's turn for it.
+function endTyping() {
+  if (typingStop) { clearTimeout(typingStop); typingStop = null; }
+  if (!typingSent) return;
+  typingSent = false;
+  if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify({ t: "typing", on: false }));
 }
 
 let unreadMark = false;   // a message arrived while we weren't looking

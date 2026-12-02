@@ -6,6 +6,15 @@ use super::{
     Connection, Message, Note, OptionalExtension, RoomSettings, RoomSnapshot, Store,
 };
 
+/// The quiet window every loca was created with before turn detection counted
+/// typing (0.29.2 and earlier). `Store::adopt_turn_idle_default` retires it.
+pub(super) const RETIRED_TURN_IDLE_MS: u32 = 5_000;
+
+/// `PRAGMA user_version` once `adopt_turn_idle_default` has run. The first
+/// use of that header field: a later one-time data change takes the next
+/// number.
+const TURN_IDLE_DEFAULT_ADOPTED: i64 = 1;
+
 /// Every table whose rows belong to a loca by its name, in a `room` column.
 /// `rename_room` moves all of them together. A test reads the schema and
 /// fails when a table with a `room` column is in neither this list nor
@@ -385,6 +394,48 @@ impl Store {
             ));
         }
         Ok(())
+    }
+    /// Once per database file: a loca whose stored quiet window
+    /// (`turn_idle_ms`) is exactly `RETIRED_TURN_IDLE_MS` takes `new_default`.
+    /// Every saved loca stored the whole settings record, defaults included,
+    /// so a stored 5,000 is the old default, not an operator's choice; any
+    /// other value is one, and stays. Sealed locas keep their record as it
+    /// was. Only that one field of the JSON changes. `PRAGMA user_version`
+    /// records that it ran, in the same transaction, so a 5,000 an operator
+    /// sets afterwards is never rewritten; a second run changes nothing.
+    /// Returns how many locas changed.
+    pub fn adopt_turn_idle_default(&self, new_default: u32) -> rusqlite::Result<usize> {
+        let Some(mut c) = self.conn() else {
+            return Ok(0);
+        };
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let level: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if level >= TURN_IDLE_DEFAULT_ADOPTED {
+            return Ok(0);
+        }
+        let changed = if new_default == RETIRED_TURN_IDLE_MS {
+            0
+        } else {
+            tx.execute(
+                "UPDATE rooms SET settings = json_set(settings, '$.turn_idle_ms', ?1)
+                 WHERE sealed_at IS NULL AND json_valid(settings)
+                   AND json_type(settings, '$.turn_idle_ms') = 'integer'
+                   AND json_extract(settings, '$.turn_idle_ms') = ?2",
+                params![new_default, RETIRED_TURN_IDLE_MS],
+            )?
+        };
+        tx.execute_batch(&format!(
+            "PRAGMA user_version = {TURN_IDLE_DEFAULT_ADOPTED}"
+        ))?;
+        tx.commit()?;
+        if changed > 0 {
+            tracing::info!(
+                locas = changed,
+                quiet_ms = new_default,
+                "locas left on the old 5-second quiet window now use the default"
+            );
+        }
+        Ok(changed)
     }
     fn retire_room_attentions(c: &Connection, room: &str, at: u64) -> rusqlite::Result<()> {
         Self::pause_room_attentions(c, room, at)?;

@@ -516,8 +516,6 @@ $("msg").addEventListener("keydown", (e) => {
   if (popOpen && ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab")) { e.preventDefault(); pickMention(mentionMatches[mentionSel]); return; }
   if (popOpen && e.key === "Escape") { $("mentionPop").classList.add("hidden"); return; }
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); return; }
-  // Shift+Enter is writing: let the newline through.
-  signalTyping();
 });
 // grow with the text, up to the max-height set in CSS
 function autoGrow() {
@@ -528,6 +526,7 @@ function autoGrow() {
   if (typeof renderAddressLine === "function") renderAddressLine();
 }
 $("msg").addEventListener("input", autoGrow);
+$("msg").addEventListener("input", signalTyping);
 $("msg").addEventListener("input", updateMentionPop);
 $("mentionPop").addEventListener("click", (e) => {
   const d = e.target.closest("[data-i]");

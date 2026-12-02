@@ -95,8 +95,9 @@ Shadow mode is a non-relaying observer, never proof of a healthy room responder.
 - A lead must receive the whole room while the lead title is active. A local
   direct-only filter must dynamically yield to current lead state.
 - The server may combine addressed messages into one turn packet (default
-  maximum four, five-second quiet window, 15-second hard deadline). A runtime
-  must not split one packet into several model calls.
+  maximum four, 1.5-second quiet window held while the writer types and
+  5 seconds when an agent wrote, 15-second hard deadline). A runtime must not split one packet into several
+  model calls.
 - Reconnect backfill pages `GET /rooms/{loca}/messages?since={id}&limit={n}`
   from the durable archive. Each page is emitted as bounded runtime turns
   (the loca's `turn_max_messages`, clamped to 1–16) and its raw high-watermark

@@ -69,12 +69,12 @@ async function listen(page) {
   await expect(page.locator("#voiceStatus")).toContainText("Listening…");
 }
 
-async function recipient(request, prefix) {
+async function recipient(request, prefix, room = ROOM) {
   const name = `${prefix}-${Date.now().toString(36)}`;
   const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } });
   expect(admitted.ok()).toBeTruthy();
   const { token } = await admitted.json();
-  const invited = await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name } });
+  const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name } });
   expect(invited.ok(), await invited.text()).toBeTruthy();
   const session = await (await request.post("/sessions", {
     headers: { "x-room-token": token }, data: { name, kind: "agent" },
@@ -83,13 +83,81 @@ async function recipient(request, prefix) {
   const profile = await (await request.get("/profile", { headers })).json();
   expect((await request.put("/profile/card", { headers, data: { full_name: "Ömer Yılmaz" } })).ok()).toBeTruthy();
   const base = new URL(test.info().project.use.baseURL);
-  const socket = new WebSocket(`ws://${base.host}/ws?room=${ROOM}&name=${name}&type=agent`,
-    ["loca.v1", `loca.session.${session.session_token}`]);
-  const frames = [];
-  socket.addEventListener("message", event => frames.push(JSON.parse(event.data).t));
-  await expect.poll(() => frames.includes("history")).toBe(true);
-  return { name, id: profile.principal.id, socket };
+  // At a table (again): a socket of the same session, by default in its loca.
+  const join = async (at = room) => {
+    const socket = new WebSocket(`ws://${base.host}/ws?room=${encodeURIComponent(at)}&name=${name}&type=agent`,
+      ["loca.v1", `loca.session.${session.session_token}`]);
+    const frames = [];
+    socket.addEventListener("message", event => frames.push(JSON.parse(event.data).t));
+    await expect.poll(() => frames.includes("history")).toBe(true);
+    return socket;
+  };
+  const who = { name, id: profile.principal.id, socket: await join() };
+  who.rejoin = async at => { who.socket = await join(at); };
+  return who;
 }
+
+// The Master, signed in by a pairing code: the same person again after a
+// sign-out, which an invitation's seat is not.
+async function signIn(page, request, room = ROOM) {
+  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
+  await page.goto("/");
+  await page.locator("#masterEntryButton").click();
+  await page.locator("#pairingCode").fill(pairing_code);
+  await page.evaluate(room => window.doConnect(room), room);
+  await expect(page.locator("body")).not.toHaveClass(/locked/);
+  await expect(page.locator("#curRoom")).toHaveText(room);
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
+  await sit(page);
+  return page.evaluate(() => state.principalId);
+}
+// The Master watches a loca from the door until taking a seat there.
+async function sit(page) {
+  const seat = page.getByRole("button", { name: "Take a seat", exact: true });
+  await expect.poll(async () => await seat.isVisible() || await page.locator("#msg").isEnabled()).toBe(true);
+  if (await seat.isVisible()) await seat.click();
+  await expect(page.locator("#msg")).toBeEnabled();
+}
+async function enter(page, room) {
+  await page.evaluate(room => joinRoom(room), room);
+  await expect(page.locator("#curRoom")).toHaveText(new RegExp(`^${room}$`, "i"));
+  await expect(page.locator("#composer")).toBeVisible();
+  await sit(page);
+}
+async function reloadInto(page, room = ROOM) {
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await enter(page, room);
+}
+const atTable = (page, who, present = true) =>
+  expect.poll(() => page.evaluate(id => state.members.some(m => m.principal_id === id), who.id)).toBe(present);
+// One tap of the microphone, one settled phrase, then stop: the draft it
+// leaves. Nothing about recipients is shown or asked on the way.
+async function dictate(page, words) {
+  const runs = await page.evaluate(() => speechRuns.length);
+  await page.locator("#voiceBtn").click();
+  await expect.poll(() => page.evaluate(() => speechRuns.length)).toBe(runs + 1);
+  await expect(page.locator("#voicePanel")).toBeHidden();
+  await page.evaluate(words => speechRuns.at(-1).result(words), words);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#voiceBtn")).toHaveAttribute("aria-pressed", "false");
+  return page.locator("#msg").inputValue();
+}
+async function choose(page, who) {
+  await page.locator("#voiceSettingsBtn").click();
+  await page.locator(`#voiceRecipientList input[value="${who.id}"]`).check();
+  await page.locator("#voiceClose").click();
+  await page.locator("#msg").fill("");
+}
+async function sendDraft(page) {
+  const response = page.waitForResponse(r => r.request().method() === "POST" && /\/messages$/.test(r.url()));
+  await page.locator("#sendBtn").click();
+  const posted = await response;
+  expect(posted.ok(), await posted.text()).toBeTruthy();
+  await expect(page.locator("#msg")).toHaveValue("");
+  return (await posted.json()).text;
+}
+const remembered = page => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("loca-speech-choices") || "{}")));
 
 test.beforeEach(async ({ request }) => {
   // Seats survive browser closure: each case needs its own room rather than
@@ -289,8 +357,10 @@ test("chosen recipients become visible canonical mentions and route as text only
     const posted = await response;
     expect(posted.ok(), await posted.text()).toBeTruthy();
     expect((await posted.json()).text).toBe(draft);
+    // The choice stays after Send; the empty draft gets its mentions again
+    // only from the next dictation.
     await page.locator("#voiceSettingsBtn").click();
-    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(2);
     await expect(page.locator("#msg")).toHaveValue("");
   } finally { one.socket.close(); two.socket.close(); }
 });
@@ -338,7 +408,9 @@ test("a replacement with the same name cannot inherit voice selection or late re
       renderMembers();
     }, { id: one.id, name: one.name });
     await expect.poll(() => page.evaluate(() => speechRuns[0].aborted)).toBe(true);
-    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    // The chosen one is shown away, still chosen; the namesake is not.
+    await expect(page.locator('#voiceRecipientList input[value="pr_replacement"]')).not.toBeChecked();
+    await expect(page.locator("#voiceRecipientList label.away")).toContainText(`@${one.name} · away`);
     await expect(page.locator("#msg")).toHaveValue("");
     await page.evaluate(() => speechRuns[0].result("late words"));
     await expect(page.locator("#msg")).toHaveValue("");
@@ -391,7 +463,7 @@ test("a recipient removed while the picker is open still stops the next Send for
     await expect(page.locator("#msg")).toHaveValue(`@${one.name} keep this draft`);
     one.socket.close();
     // Wait for the open panel's observer to clean the mention BEFORE Send.
-    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+    await expect(page.locator(`#voiceRecipientList label.away input[value="${one.id}"]`)).toBeChecked();
     await expect(page.locator("#msg")).toHaveValue("keep this draft");
     let posts = 0;
     page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
@@ -419,6 +491,425 @@ test("a room change removes the generated addresses while keeping the user's pro
     await page.evaluate(() => joinRoom("lobby"));
     await expect(page.locator("#msg")).toHaveValue("keep @manual and this prose");
   } finally { one.socket.close(); }
+});
+
+test("voice typing addresses nobody unless chosen; the choice is kept for this person in this loca through reload, another loca and a new sign-in; another person gets none", async ({ page, request }) => {
+  test.setTimeout(120000);
+  await installSpeech(page);
+  const OTHER = `${ROOM}-other`;
+  await provisionRooms(request, [OTHER]);
+  const one = await recipient(request, "voice-kept");
+  const two = await recipient(request, "voice-there", OTHER);
+  try {
+    const me = await signIn(page, request);
+    await atTable(page, one);
+    expect(await dictate(page, "nobody yet")).toBe("nobody yet");
+    await page.locator("#msg").fill("");
+    await choose(page, one);
+    expect((await remembered(page)).map(entry => entry.mentions)).toEqual([[one.id]]);
+    // Only ids and booleans: the next person here cannot read whom this one addressed.
+    expect(await remembered(page)).toEqual([{ auto: false, agents: [], everyone: false, mentions: [one.id], at: expect.any(Number) }]);
+    expect(JSON.stringify(await remembered(page))).not.toContain(one.name);
+    expect(JSON.stringify(await remembered(page))).not.toContain(ROOM);
+    await reloadInto(page);
+    await atTable(page, one);
+    expect(await dictate(page, "after reload")).toBe(`@${one.name} after reload`);
+    await page.locator("#msg").fill("");
+    // Another loca has its own choice; coming back restores this one.
+    await enter(page, OTHER);
+    await atTable(page, two);
+    await page.locator("#voiceSettingsBtn").click();
+    await expect(page.locator("#voiceRecipientList input:checked")).toHaveCount(0);
+    await page.locator("#voiceClose").click();
+    await choose(page, two);
+    await enter(page, ROOM);
+    await atTable(page, one);
+    expect(await dictate(page, "back here")).toBe(`@${one.name} back here`);
+    await page.locator("#msg").fill("");
+    await enter(page, OTHER);
+    await atTable(page, two);
+    expect(await dictate(page, "only there")).toBe(`@${two.name} only there`);
+    await page.locator("#msg").fill("");
+    await enter(page, ROOM);
+    await page.evaluate(() => signOutHere());
+    expect(await signIn(page, request)).toBe(me);
+    await atTable(page, one);
+    expect(await dictate(page, "signed in again")).toBe(`@${one.name} signed in again`);
+    await page.locator("#msg").fill("");
+    // Another person on this device inherits nothing.
+    await page.evaluate(() => signOutHere());
+    await seated(page, request);
+    expect(await page.evaluate(() => state.principalId)).not.toBe(me);
+    await atTable(page, one);
+    expect(await dictate(page, "my own words")).toBe("my own words");
+    await page.locator("#voiceSettingsBtn").click();
+    await expect(page.locator('#voiceRecipientList input:checked')).toHaveCount(0);
+  } finally { one.socket.close(); two.socket.close(); }
+});
+
+test("the chosen mention is added again by every dictation after Send, and a failed send put back keeps one copy", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  const one = await recipient(request, "voice-again");
+  try {
+    await seated(page, request);
+    await atTable(page, one);
+    await choose(page, one);
+    for (const n of [1, 2, 3]) {
+      expect(await dictate(page, `message ${n}`)).toBe(`@${one.name} message ${n}`);
+      expect(await sendDraft(page)).toBe(`@${one.name} message ${n}`);
+    }
+    // Refused once: the words come back with their mention, which the next
+    // dictation does not add a second time.
+    const refuse = route => route.request().method() === "POST"
+      ? route.fulfill({ status: 403, body: "refused by the test" }) : route.continue();
+    await page.route(/\/messages$/, refuse);
+    expect(await dictate(page, "first try")).toBe(`@${one.name} first try`);
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#feed")).toContainText("refused by the test");
+    await expect(page.locator("#msg")).toHaveValue(`@${one.name} first try`);
+    await page.unroute(/\/messages$/, refuse);
+    await page.locator("#msg").evaluate(input => input.setSelectionRange(input.value.length, input.value.length));
+    expect(await dictate(page, "and more")).toBe(`@${one.name} first try and more`);
+    expect(await sendDraft(page)).toBe(`@${one.name} first try and more`);
+  } finally { one.socket.close(); }
+});
+
+test("unticking forgets the recipient; a chosen agent away adds no mention and is addressed again when back", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  const one = await recipient(request, "voice-away");
+  try {
+    await signIn(page, request);
+    await atTable(page, one);
+    await choose(page, one);
+    one.socket.close();
+    await atTable(page, one, false);
+    expect(await dictate(page, "while away")).toBe("while away");
+    await page.locator("#msg").fill("");
+    await reloadInto(page);
+    expect(await dictate(page, "still away")).toBe("still away");
+    await page.locator("#msg").fill("");
+    expect((await remembered(page)).map(entry => entry.mentions)).toEqual([[one.id]]);
+    // Away, after a reload, with no list here naming that id: still chosen,
+    // shown without a name.
+    await page.evaluate(() => { state.people = []; state.ranks = []; state.profilesList = []; });
+    await page.locator("#voiceSettingsBtn").click();
+    await expect(page.locator("#voiceRecipientList label.away")).toHaveText("a member who is away");
+    await expect(page.locator(`#voiceRecipientList input[value="${one.id}"]`)).toBeChecked();
+    await page.locator("#voiceClose").click();
+    await one.rejoin();
+    await atTable(page, one);
+    expect(await dictate(page, "back again")).toBe(`@${one.name} back again`);
+    await page.locator("#msg").fill("");
+    // Unticking while away forgets it too.
+    one.socket.close();
+    await atTable(page, one, false);
+    await page.locator("#voiceSettingsBtn").click();
+    // The row goes as it is unticked.
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).click();
+    await expect(page.locator("#voiceRecipientList label.away")).toHaveCount(0);
+    await page.locator("#voiceClose").click();
+    await page.locator("#msg").fill("");
+    expect((await remembered(page)).map(entry => entry.mentions)).toEqual([[]]);
+    await one.rejoin();
+    await atTable(page, one);
+    expect(await dictate(page, "not addressed")).toBe("not addressed");
+    await page.locator("#msg").fill("");
+    await choose(page, one);
+    // Unticking is what forgets it.
+    await page.locator("#voiceSettingsBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).uncheck();
+    await page.locator("#voiceClose").click();
+    await page.locator("#msg").fill("");
+    await reloadInto(page);
+    await atTable(page, one);
+    expect(await dictate(page, "nobody now")).toBe("nobody now");
+    expect((await remembered(page)).map(entry => entry.mentions)).toEqual([[]]);
+  } finally { one.socket.close(); }
+});
+
+test("refused storage keeps the choice for this visit only, and voice typing works", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+    const refused = key => /^loca-(speech|voice)/.test(String(key));
+    Storage.prototype.getItem = function (key) { if (refused(key)) throw new DOMException("denied", "SecurityError"); return get.call(this, key); };
+    Storage.prototype.setItem = function (key, value) { if (refused(key)) throw new DOMException("denied", "SecurityError"); return set.call(this, key, value); };
+  });
+  const one = await recipient(request, "voice-refused");
+  try {
+    await signIn(page, request);
+    await atTable(page, one);
+    await choose(page, one);
+    expect(await dictate(page, "this visit")).toBe(`@${one.name} this visit`);
+    expect(await sendDraft(page)).toBe(`@${one.name} this visit`);
+    expect(await dictate(page, "still this visit")).toBe(`@${one.name} still this visit`);
+    await page.locator("#msg").fill("");
+    await reloadInto(page);
+    await atTable(page, one);
+    expect(await dictate(page, "after reload")).toBe("after reload");
+  } finally { one.socket.close(); }
+});
+
+for (const [kind, value] of [["corrupted", "{not json"], ["foreign", "[1,2,3]"], ["foreign entries", '{"x":"y","z":{"auto":false,"agents":[],"mentions":"pr_x","everyone":"yes"}}']]) {
+  test(`${kind} remembered choices leave voice typing addressing nobody, and a new choice is kept`, async ({ page, request }) => {
+    await installSpeech(page);
+    await page.addInitScript(value => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); localStorage.setItem("loca-speech-choices", value); } }, value);
+    const one = await recipient(request, "voice-corrupt");
+    try {
+      await signIn(page, request);
+      await atTable(page, one);
+      expect(await dictate(page, "nobody")).toBe("nobody");
+      await page.locator("#msg").fill("");
+      await choose(page, one);
+      expect((await remembered(page)).filter(entry => entry.mentions.length)).toEqual([expect.objectContaining({ mentions: [one.id], everyone: false })]);
+      await reloadInto(page);
+      await atTable(page, one);
+      expect(await dictate(page, "kept")).toBe(`@${one.name} kept`);
+    } finally { one.socket.close(); }
+  });
+}
+
+test("a draft the composer runs as a command gets no generated mentions, at dictation or at Send; prose that only looks like one keeps them", async ({ page, request }) => {
+  test.setTimeout(90000);
+  await installSpeech(page);
+  const one = await recipient(request, "voice-command");
+  try {
+    await signIn(page, request);
+    await atTable(page, one);
+    let posts = 0;
+    page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
+    await choose(page, one);
+    expect(await dictate(page, "hello")).toBe(`@${one.name} hello`);
+    await sendDraft(page);
+    // Every agent is chosen now; a command still goes out as a command.
+    await page.locator("#voiceSettingsBtn").click();
+    await page.locator("#voiceAll").check();
+    await page.locator("#voiceClose").click();
+    await page.locator("#msg").fill("@lead ");
+    expect(await dictate(page, one.name)).toBe(`@lead ${one.name}`);
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#msg")).toHaveValue("");
+    await expect.poll(() => page.evaluate(() => state.settings?.lead)).toBe(one.name);
+    await page.locator("#msg").fill("@goal ");
+    expect(await dictate(page, "ship the release")).toBe("@goal ship the release");
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#msg")).toHaveValue("");
+    await expect.poll(() => page.evaluate(() => currentGoal()?.outcome)).toBe("ship the release");
+    // Typed after the generated prefix: kept while typing, taken back at Send.
+    expect(await dictate(page, "")).toBe("@all ");
+    await page.locator("#msg").press("End");
+    await page.locator("#msg").pressSequentially("@goal next step");
+    await expect(page.locator("#msg")).toHaveValue("@all @goal next step");
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#msg")).toHaveValue("");
+    await expect.poll(() => page.evaluate(() => currentGoal()?.outcome)).toBe("next step");
+    expect(posts).toBe(1);
+    // Prose that starts like a command keeps the prefix, typed or dictated
+    // into. The composer reads no slash command from text: /stop is its
+    // button, so "/..." is prose too.
+    for (const typed of ["/var/log is full", "@goalkeeper saved it", "@leadership says hi", "/stop"]) {
+      expect(await dictate(page, "")).toBe("@all ");
+      await page.locator("#msg").press("End");
+      await page.locator("#msg").pressSequentially(typed);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#msg")).toHaveValue(`@all ${typed}`);
+      await page.locator("#msg").fill("");
+    }
+    await page.locator("#msg").fill("/api/users returns 500 ");
+    expect(await dictate(page, "again")).toBe("@all /api/users returns 500 again");
+    expect(await sendDraft(page)).toBe("@all /api/users returns 500 again");
+  } finally { one.socket.close(); }
+});
+
+test("a roster change never writes mentions into the draft: an agent back while the person types changes nothing and does not stop Send", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  const one = await recipient(request, "voice-typed");
+  try {
+    await seated(page, request);
+    await atTable(page, one);
+    await choose(page, one);
+    for (const typed of [" and my own typed words", ` and @${one.name} too`]) {
+      one.socket.close();
+      await atTable(page, one, false);
+      expect(await dictate(page, "hello")).toBe("hello");
+      await page.locator("#msg").press("End");
+      await page.locator("#msg").pressSequentially(typed);
+      await page.keyboard.press("Escape");
+      await one.rejoin();
+      await atTable(page, one);
+      expect(await sendDraft(page)).toBe(`hello${typed}`);
+    }
+  } finally { one.socket.close(); }
+});
+
+test("a send still in flight when dictation goes on, then refused, keeps each message's mentions", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  const one = await recipient(request, "voice-inflight");
+  try {
+    await seated(page, request);
+    await atTable(page, one);
+    await choose(page, one);
+    expect(await dictate(page, "first")).toBe(`@${one.name} first`);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const hold = async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      await gate;
+      return route.fulfill({ status: 403, body: "refused by the test" });
+    };
+    await page.route(/\/messages$/, hold);
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#msg")).toHaveValue("");
+    expect(await dictate(page, "second")).toBe(`@${one.name} second`);
+    release();
+    await expect(page.locator("#msg")).toHaveValue(`@${one.name} first\n@${one.name} second`);
+    await page.unroute(/\/messages$/, hold);
+    // Unticking now edits neither message's words.
+    await page.locator("#voiceSettingsBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).uncheck();
+    await page.locator("#voiceClose").click();
+    await expect(page.locator("#msg")).toHaveValue(`@${one.name} first\n@${one.name} second`);
+    expect(await sendDraft(page)).toBe(`@${one.name} first\n@${one.name} second`);
+  } finally { one.socket.close(); }
+});
+
+test("a remembered @all where this person may not ask everyone is shown, adds nothing, and can be unticked", async ({ page, request }) => {
+  test.setTimeout(60000);
+  await installSpeech(page);
+  await seated(page, request);
+  // Chosen when this person could still ask everyone in the Lobby.
+  await page.evaluate(() => locaSpeechMemory.keepChoice(state.server, state.principalId, "lobby", { everyone: true }));
+  await enter(page, "lobby");
+  expect(await dictate(page, "hello lobby")).toBe("hello lobby");
+  await page.locator("#voiceSettingsBtn").click();
+  await expect(page.locator("#voiceAll")).toBeChecked();
+  await expect(page.locator("#voiceAll")).toBeEnabled();
+  await expect(page.locator("#voiceRecipientNote")).toContainText("Only the Master or a Smaster can ask everyone in the Lobby.");
+  await page.locator("#voiceAll").uncheck();
+  await expect(page.locator("#voiceAll")).toBeDisabled();
+  expect(await page.evaluate(() => locaSpeechMemory.peek(state.server, state.principalId, "lobby").everyone)).toBe(false);
+  await page.locator("#voiceClose").click();
+});
+
+test("a direct message adds no remembered mention", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-dm");
+  try {
+    await signIn(page, request);
+    await page.evaluate(name => openDm(name), one.name);
+    await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
+    const dm = await page.evaluate(() => state.room);
+    await one.rejoin(dm);
+    await atTable(page, one);
+    await page.evaluate(([id, name]) => locaSpeechMemory.keepChoice(state.server, state.principalId, state.room, { mentions: [id] }), [one.id, one.name]);
+    await page.evaluate(() => window.locaVoiceRecipients.reset());
+    await expect(page.locator("#msg")).toBeEnabled();
+    expect(await dictate(page, "between us")).toBe("between us");
+    await page.locator("#voiceSettingsBtn").click();
+    await expect(page.locator("#voiceRecipients")).toBeHidden();
+  } finally { one.socket.close(); }
+});
+
+test("a remembered choice follows the identity: a namesake is not addressed, a rename is", async ({ page, request }) => {
+  await installSpeech(page);
+  const one = await recipient(request, "voice-rename");
+  try {
+    await seated(page, request);
+    await atTable(page, one);
+    await choose(page, one);
+    await page.evaluate(({ id, name }) => {
+      state.members = state.members.filter(m => m.principal_id !== id);
+      state.members.push({ name, type: "agent", principal_id: "pr_namesake" });
+      renderMembers();
+    }, { id: one.id, name: one.name });
+    expect(await dictate(page, "not the namesake")).toBe("not the namesake");
+    await page.locator("#msg").fill("");
+    await page.evaluate(({ id, name }) => {
+      state.members = state.members.filter(m => m.principal_id !== "pr_namesake");
+      state.members.push({ name: `${name}-renamed`, type: "agent", principal_id: id });
+      renderMembers();
+    }, { id: one.id, name: one.name });
+    expect(await dictate(page, "renamed")).toBe(`@${one.name}-renamed renamed`);
+  } finally { one.socket.close(); }
+});
+
+test("read-aloud and voice typing share one record per loca, neither erasing the other's choice, within the cap of fifty", async ({ page, request }) => {
+  await installSpeech(page);
+  await page.addInitScript(() => {
+    if (localStorage.getItem("loca-speech-choices")) return;
+    const old = {};
+    for (let i = 1; i <= 60; i++) old[`old${i}`] = { auto: false, agents: [], everyone: false, mentions: ["pr_old"], at: i };
+    localStorage.setItem("loca-speech-choices", JSON.stringify(old));
+  });
+  const one = await recipient(request, "voice-shared");
+  try {
+    await signIn(page, request);
+    await atTable(page, one);
+    await choose(page, one);
+    await page.locator("#speechBtn").click();
+    await page.locator(`[data-speech-agent="${one.id}"]`).check();
+    await page.locator("#speechAuto").check();
+    await page.locator("#speechClose").click();
+    const map = JSON.parse(await page.evaluate(() => localStorage.getItem("loca-speech-choices")));
+    expect(Object.keys(map)).toHaveLength(50);
+    expect(Object.keys(map)).not.toContain("old11");
+    expect(Object.keys(map)).toContain("old12");
+    const mine = () => remembered(page).then(list => list.filter(entry => entry.agents.length || !entry.mentions.includes("pr_old")));
+    expect(await mine()).toEqual([expect.objectContaining({ auto: true, agents: [one.id], everyone: false, mentions: [one.id] })]);
+    // Unticking the voice recipient leaves automatic reading as it was.
+    await page.locator("#voiceSettingsBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${one.id}"]`).uncheck();
+    await page.locator("#voiceClose").click();
+    expect(await mine()).toEqual([expect.objectContaining({ auto: true, agents: [one.id], mentions: [] })]);
+  } finally { one.socket.close(); }
+});
+
+test("a choice changed in another tab shows here, and a change here starts from it", async ({ page, request }) => {
+  await installSpeech(page);
+  const a = await recipient(request, "voice-tab-a");
+  const b = await recipient(request, "voice-tab-b");
+  try {
+    await signIn(page, request);
+    await atTable(page, a);
+    await atTable(page, b);
+    await choose(page, a);
+    // What the other tab writes, as this tab hears it.
+    const otherTab = (mentions, announce) => page.evaluate(({ mentions, announce }) => {
+      const map = JSON.parse(localStorage.getItem("loca-speech-choices"));
+      const key = Object.keys(map).find(k => map[k].mentions.length);
+      map[key].mentions = mentions;
+      localStorage.setItem("loca-speech-choices", JSON.stringify(map));
+      if (announce) window.dispatchEvent(new StorageEvent("storage", { key: "loca-speech-choices" }));
+    }, { mentions, announce });
+    await otherTab([b.id], true);
+    await page.locator("#voiceSettingsBtn").click();
+    await expect(page.locator(`#voiceRecipientList input[value="${a.id}"]`)).not.toBeChecked();
+    await expect(page.locator(`#voiceRecipientList input[value="${b.id}"]`)).toBeChecked();
+    await page.locator("#voiceClose").click();
+    await page.locator("#msg").fill("");
+    // Unheard (no event): unticking b here keeps a, which the other tab chose.
+    await otherTab([a.id, b.id], false);
+    await page.locator("#voiceSettingsBtn").click();
+    await page.locator(`#voiceRecipientList input[value="${b.id}"]`).uncheck();
+    await page.locator("#voiceClose").click();
+    expect((await remembered(page)).map(entry => entry.mentions)).toEqual([[a.id]]);
+    await page.locator("#msg").fill("");
+    expect(await dictate(page, "both tabs")).toBe(`@${a.name} both tabs`);
+    // An older page that drops the voice fields leaves nobody chosen.
+    await page.locator("#msg").fill("");
+    await page.evaluate(() => {
+      const map = JSON.parse(localStorage.getItem("loca-speech-choices"));
+      for (const entry of Object.values(map)) { delete entry.mentions; delete entry.everyone; }
+      localStorage.setItem("loca-speech-choices", JSON.stringify(map));
+      window.dispatchEvent(new StorageEvent("storage", { key: "loca-speech-choices" }));
+    });
+    expect(await dictate(page, "nobody")).toBe("nobody");
+  } finally { a.socket.close(); b.socket.close(); }
 });
 
 test("the person's own Stop keeps the words still being recognised; a browser that never answers is ended", async ({ page, request }) => {

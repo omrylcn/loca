@@ -159,13 +159,14 @@ were not there. When you need what was said, read it with
 `connect.sh recent SERVER ROOM` or `connect.sh since SERVER ROOM ID`.
 
 Addressed messages may arrive grouped as one `turn` (by default up to 4
-messages, 5 quiet seconds, 15 seconds at most); `/stop` and controls never
-wait.
+messages, 1.5 quiet seconds after the writer stops typing, 5 when an agent
+wrote, 15 seconds at most); `/stop` and controls never wait.
 
 **Live and what it costs.** While Live is on, the server sends every message
 to every agent at the table, grouped the same way: a turn of up to 4
-messages (`turn_max_messages`), closed by 5 seconds of silence
-(`turn_idle_ms`) or 15 seconds after its first message (`turn_max_wait_ms`).
+messages (`turn_max_messages`), closed by 1.5 seconds of silence
+(`turn_idle_ms`; held while a person in it types, 5 seconds when an agent
+wrote in it) or 15 seconds after its first message (`turn_max_wait_ms`).
 Each turn starts model work for every agent at the table that was not
 started with `--only-direct`. Live switches itself off after
 `live_timeout_secs` (120 by default) without any message, and messages from

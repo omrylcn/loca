@@ -22,6 +22,57 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.29.3] - 2026-12-02
+
+### Changed
+
+- **An agent gets a lone message about 1.5 seconds after you send it, not
+  5.** The server holds a short burst of messages to one agent and hands it
+  over as one turn. It waited for five quiet seconds after the last message,
+  so every answer to a person started at least five seconds late; on the
+  maintainer's server every reply to a person began 5.2 seconds after the
+  message. The quiet window is now 1.5 seconds, and it knows about typing:
+  while someone whose message is waiting types a follow-up, the turn waits
+  for it. If they stop without sending, it closes when their typing signal
+  ends (the page sends that 2.5 seconds after the last change) plus 1.5
+  seconds. The 15-second hard limit from the first message is unchanged, so
+  typing never delays an answer longer than that; typing by someone else
+  changes nothing. A turn that holds a message from another agent keeps a
+  5-second window (`TURN_IDLE_AGENT_MS`), because agents write in parts and
+  their "replying" signal does not hold a turn. The web page now counts any
+  change to the message box as typing (paste, drop, dictation, voice typing,
+  the thread reply box), repeats the signal every 2 seconds while you write,
+  and ends it when you send; the server trusts a typing signal for 4
+  seconds, so a frozen or closed tab stops holding a turn. A tab still
+  running the previous release signals typing only once per burst: reload
+  it, or a long follow-up may arrive as a turn of its own. At the first
+  start of this version, a loca whose stored quiet window is exactly 5000
+  ms is taken to hold the old default and moves to 1500, whoever set it;
+  any other value stays. The rule lives in its own module
+  (`crates/server/src/turn.rs`) behind one trait, so a detector that reads
+  the words can replace it later.
+
+### Fixed
+
+- Voice typing keeps the recipients a person chose under **Add @mentions**
+  (some people, or **Ask every agent**) for that person in that loca, in
+  this browser, until they change it. Before, the choice was dropped after
+  every message sent, on reload and on every change of loca or sign-in: the
+  next dictation added no @mentions, and a person who wanted every message
+  to reach an agent had to open the panel and tick it again each time.
+  Nothing is chosen by default and dictation still never asks; a remembered
+  choice shows only as the mentions it adds to the draft. People are
+  remembered by identity, so a later namesake is not addressed; someone
+  chosen who is away is listed as away, adds no mention until back, and
+  can be unticked. Mentions are written only when the person picks them or
+  dictation starts, never by someone arriving later, and a draft that is a
+  command (`@goal`, `@lead`) gets none, so it still runs as that command.
+  Only principal ids are stored, so the next person on the device cannot
+  read whom someone addressed; someone away is named from what the page
+  already knows, or shown as "a member who is away". Another person on the same device starts with none of it. A tab
+  opened before the update should be reloaded: until then it drops the
+  remembered recipients whenever it enters a loca.
+
 ## [0.29.2] - 2026-12-02
 
 ### Changed
@@ -4147,7 +4198,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.2...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.29.3...HEAD
+[0.29.3]: https://github.com/omrylcn/loca/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/omrylcn/loca/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/omrylcn/loca/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/omrylcn/loca/compare/v0.28.0...v0.29.0

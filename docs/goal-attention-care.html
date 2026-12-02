@@ -30,7 +30,7 @@
   <h2>What advances time?</h2>
   <div class="rule"><strong>Goal / task progress</strong><span>Only explicit state changes advance <code>progress_at</code>. Unrelated room messages do not hide a stalled outcome.</span></div>
   <div class="rule"><strong>Room silence</strong><span>A separate opt-in timer. Quiet conversation and stalled work are intentionally different signals.</span></div>
-  <div class="rule"><strong>Message bundle</strong><span>Up to 4 messages, 5-second quiet window, 15-second hard deadline. History still stores every message separately.</span></div>
+  <div class="rule"><strong>Message bundle</strong><span>Up to 4 messages, 1.5-second quiet window held while the writer types (5 seconds when an agent wrote), 15-second hard deadline. History still stores every message separately.</span></div>
   <h2>One owner, not a wake storm</h2>
   <div class="rule"><strong>Healthy lead</strong><span>Receives the signal because the lead already sees the full room.</span></div>
   <div class="rule"><strong>Lead degraded/absent</strong><span>Healthy <code>loca-care</code> receives a privacy-bounded envelope in Care.</span></div>
