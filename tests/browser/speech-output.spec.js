@@ -75,11 +75,17 @@ async function signIn(page, request) {
   await expect(page.locator("#speechBtn")).toBeVisible();
 }
 const row = (page, id) => page.locator(`#feed .row[data-id="${id}"]`);
-const button = (page, id) => row(page, id).locator("[data-speech-id]");
+// The bar's own read-aloud button: shown only while its message is read, as Stop.
+const button = (page, id) => row(page, id).locator(".lineacts > [data-speech-id]");
+const more = (page, id) => row(page, id).locator("[data-msg-more]");
+// Listen is an item of the message's ⋯ menu (msgactions.js).
+const menuListen = page => page.locator("#msgMenu [data-speech-id]");
 // Listen is the action itself: it never opens the settings dialog.
 async function listen(page, id) {
   await row(page, id).hover();
-  await button(page, id).click();
+  await more(page, id).click();
+  await menuListen(page).click();
+  await expect(page.locator("#msgMenu")).toHaveCount(0);
   await expect(page.locator("#speechPanel")).toBeHidden();
 }
 // Another person, seated in the loca by an invitation, on the same page.
@@ -130,7 +136,9 @@ test("reading is explicit by default, uses the selected voice/language, and Stop
   const who = await agent(request);
   const message = await post(request, who, "**Merhaba**, çalışıyorum.");
   await signIn(page, request);
-  await expect(button(page, message.id)).toBeVisible();
+  await expect(more(page, message.id)).toBeAttached();
+  // Not reading: the bar has no read-aloud button, the menu has Listen.
+  await expect(button(page, message.id)).toBeHidden();
   expect(await count(page)).toBe(0);
   await page.locator("#speechBtn").click();
   await expect(page.locator("#speechAuto")).not.toBeChecked();
@@ -142,11 +150,22 @@ test("reading is explicit by default, uses the selected voice/language, and Stop
   let posts = 0;
   page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
   await listen(page, message.id);
+  // While it reads, Stop is on the bar, and in the menu.
+  await expect(button(page, message.id)).toBeVisible();
   await expect(button(page, message.id)).toHaveText("■ Stop");
+  await page.mouse.move(1, 1);
+  for (const [look, file] of [["dark", "dark"], ["loca", "light"]]) {
+    await page.evaluate(look => applyAppearance({ ...cachedAppearance(), theme: look }), look);
+    await page.screenshot({ path: test.info().outputPath(`bar-reading-${file}.png`) });
+  }
+  await more(page, message.id).click();
+  await expect(menuListen(page)).toHaveText("■ Stop");
+  await page.keyboard.press("Escape");
   expect(await page.evaluate(() => ({ text: speechCalls[0].text, lang: speechCalls[0].lang, voice: speechCalls[0].voice })))
     .toEqual({ text: "Merhaba, çalışıyorum.", lang: "tr-TR", voice: "stub-tr" });
   await button(page, message.id).click();
   await expect(button(page, message.id)).toHaveText("▶ Listen");
+  await expect(button(page, message.id)).toBeHidden();
   expect(await page.evaluate(() => speechCancelCount)).toBe(1);
   await finish(page);
   expect(await count(page)).toBe(1);
@@ -290,10 +309,16 @@ test("a reply waiting for the page to be used is read once by its own Listen, by
   await expect(button(page, first.id)).toHaveText("■ Stop");
   expect(await page.evaluate(() => speechCalls.map(call => call.text))).toEqual(["waiting for a pointer"]);
   await finish(page);
-  // Enter on the waiting reply's own Listen.
+  // Enter on the waiting reply's own Listen: opening its menu and moving in
+  // it by keyboard does not read the reply yet; Enter on Listen does.
   await reloadInto(page, who);
   const second = await waitFor("waiting for Enter");
-  await button(page, second.id).focus();
+  await more(page, second.id).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#msgMenu [data-pin]")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menuListen(page)).toBeFocused();
+  expect(await count(page)).toBe(0);
   await page.keyboard.press("Enter");
   await expect(button(page, second.id)).toHaveText("■ Stop");
   expect(await page.evaluate(() => speechCalls.map(call => call.text))).toEqual(["waiting for Enter"]);
@@ -636,9 +661,7 @@ test("the language, voice and whom to read are remembered in this browser; Liste
   await expect(page.locator("#speechAuto")).toBeChecked();
   await expect(page.locator("#speechAgents input:checked")).toHaveCount(1);
   await page.locator("#speechClose").click();
-  await row(page, message.id).hover();
-  await button(page, message.id).click();
-  await expect(page.locator("#speechPanel")).toBeHidden();
+  await listen(page, message.id);
   expect(await page.evaluate(() => speechCalls.at(-1).voice)).toBe("stub-en");
 });
 

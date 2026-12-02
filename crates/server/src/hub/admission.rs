@@ -1,8 +1,10 @@
 //! Ways into the Building: the Master's pairing code, admission rights and join requests.
 
+mod arrivals;
+
 use super::{
     admission_name_refusal, AdminPairing, Approve, ChatMode, Hub, JoinRequestCreate, Message,
-    Ordering, RecoverMutex, SenderType, ServerFrame,
+    Ordering, RecoverMutex, RoomSettings, SenderType, ServerFrame, HISTORY_LIMIT,
 };
 
 impl Hub {
@@ -207,39 +209,99 @@ impl Hub {
     /// and broadcast, addressed to the lead (falling back to `all`) so a filtered
     /// runtime wakes. Never carries any secret — just the requested name/kind.
     pub(in crate::hub) fn announce_join_request(&self, name: &str, kind: &str) {
+        self.care_line(
+            |settings| settings.lead.clone().or_else(|| Some("all".into())),
+            format!("{name} ({kind}) wants to join — approve or deny it in Join requests."),
+            None,
+        );
+    }
+
+    /// A line from the server in Care, addressed to what `target` picks from
+    /// Care's settings. The event it reports has already happened, so the
+    /// line does not wait on its own write: if Care is not in memory yet it
+    /// is materialised with defaults (as `set_lead` does), and a failed
+    /// write still shows and broadcasts the line.
+    ///
+    /// `once`: the line is said at most once under this key, ever. The key
+    /// is stored with the line as its operation (`messages.principal` =
+    /// `loca`, `op_id` = the key; no request scope is `loca`), so the
+    /// operation's unique index decides it in the same insert, across a
+    /// restart and across two server processes on one database. Such a line
+    /// is shown only once its write succeeded; `false` when it was not said.
+    pub(in crate::hub) fn care_line(
+        &self,
+        target: impl FnOnce(&RoomSettings) -> Option<String>,
+        text: String,
+        once: Option<&str>,
+    ) -> bool {
         let room = self.home_room.as_ref().clone();
+        let operation = once.map(|key| ("loca".to_string(), key.to_string()));
         let mut rooms = self.rooms.lock_or_recover();
-        // Never silently drop the announce (review blocker): if the home loca is
-        // not in memory yet, use defaults and let `room_mut` materialise it — the
-        // same shape `set_lead` uses. And persist BEST-EFFORT: even if the DB
-        // write fails, still push to history + broadcast so the request always
-        // surfaces live. The request row already exists; the only job here is to
-        // make it visible, and that must not be conditional.
+        if let Some(key) = &operation {
+            if rooms
+                .get(&room)
+                .is_some_and(|r| r.operations.contains_key(key))
+            {
+                return false;
+            }
+        }
         let (mode, settings) = rooms
             .get(&room)
             .map(|r| (r.mode.clone(), r.settings.clone()))
             .unwrap_or_else(|| (ChatMode::Free, self.default_settings.clone()));
-        let target = settings.lead.clone().or_else(|| Some("all".into()));
         let msg = Message {
             attachments: Vec::new(),
             id: self.next_id.fetch_add(1, Ordering::Relaxed),
             room: room.clone(),
             sender: "loca".into(),
             sender_type: SenderType::User,
-            target,
-            text: format!("{name} ({kind}) wants to join — approve or deny it in Join requests."),
+            target: target(&settings),
+            text,
             reply_to: None,
             reply_to_sender: None,
             sender_principal: None,
             kind: protocol::MessageKind::Announce,
             ts: (self.now_ms)(),
         };
-        let _ = self
+        let stored = operation
+            .as_ref()
+            .map(|(scope, key)| (scope.as_str(), key.as_str()));
+        match self
             .store
-            .insert_message_with_room(&msg, &mode, &settings, None);
+            .insert_message_with_room(&msg, &mode, &settings, stored)
+        {
+            Ok(()) => {}
+            // Said before (the unique operation): nothing to say.
+            Err(rusqlite::Error::SqliteFailure(error, _))
+                if once.is_some() && error.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                return false;
+            }
+            Err(error) if once.is_some() => {
+                tracing::error!(%error, "could not record a line in Care; it is said next time");
+                return false;
+            }
+            Err(error) => {
+                tracing::error!(%error, "could not persist a line in Care; it is still shown")
+            }
+        }
         let r = Self::room_mut(&mut rooms, &room, &self.default_settings);
+        if let Some(key) = operation {
+            r.operations.insert(key.clone(), msg.clone());
+            r.operation_order.push_back(key);
+            while r.operation_order.len() > HISTORY_LIMIT {
+                if let Some(oldest) = r.operation_order.pop_front() {
+                    r.operations.remove(&oldest);
+                }
+            }
+        }
         r.history.push(msg.clone());
+        if r.history.len() > HISTORY_LIMIT {
+            let overflow = r.history.len() - HISTORY_LIMIT;
+            r.history.drain(0..overflow);
+        }
         let _ = r.tx.send(ServerFrame::Msg { message: msg });
+        true
     }
 
     /// Poll a join request with its secret. `Ok(None)`: unknown request or
@@ -293,7 +355,7 @@ impl Hub {
         // under `name_claims` until the new member is in the cache too, so a
         // member, a Smaster or a rename racing this approval sees it or is
         // seen by it.
-        let _claim = self.name_claims.lock_or_recover();
+        let claim = self.name_claims.lock_or_recover();
         if let Some(name) = self.pending_join_request_name(id) {
             if let Some(rule) = admission_name_refusal(&name) {
                 return Approve::NameRule(rule);
@@ -310,7 +372,12 @@ impl Hub {
                 // Mirror the committed DB row into the in-memory member cache.
                 self.members
                     .lock_or_recover()
-                    .insert(member.id.clone(), member);
+                    .insert(member.id.clone(), member.clone());
+                drop(claim);
+                // An agent that asked has its line already: its request's.
+                if member.kind == "user" {
+                    self.announce_admitted(&member);
+                }
                 Approve::Approved
             }
             crate::store::ApproveTxn::AlreadyDecided => Approve::AlreadyDecided,

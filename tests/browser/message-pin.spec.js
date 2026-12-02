@@ -44,11 +44,14 @@ test("message pin: personal, per-room, survives reload, task-independent", async
   );
   await expect(page.locator('.row[data-id="8001"]')).toBeVisible();
 
-  // The pin action is present in the message actions (alongside reply/task).
-  await expect(page.locator('[data-pin="8001"]')).toHaveCount(1);
+  // The pin action is in the message's ⋯ menu (msgactions.js), not on its bar.
+  await expect(page.locator('.row[data-id="8001"] .lineacts [data-pin]')).toHaveCount(0);
+  await page.locator('.row[data-id="8001"]').hover();
+  await page.locator('[data-msg-more="8001"]').click();
+  await expect(page.locator('#msgMenu [data-pin="8001"]')).toHaveCount(1);
 
   // Pinning shows the single pinned bar with the message and highlights the source.
-  await page.evaluate(() => window.togglePin(8001));
+  await page.locator('#msgMenu [data-pin="8001"]').click();
   await expect(page.locator("#pinnedBar")).toBeVisible();
   await expect(page.locator("#pinnedContent")).toContainText("pin this important note");
   await expect(page.locator('.row[data-id="8001"]')).toHaveClass(/pinned-source/);

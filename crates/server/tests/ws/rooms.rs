@@ -1627,7 +1627,17 @@ async fn care_loca_migration_preserves_history_and_reserves_the_loca() {
     let client = reqwest::Client::new();
 
     {
-        let (port, _g) = spawn_server_env("MASTER", &[("DB_PATH", db.clone())]).await;
+        // The Building before Care existed: an older server wrote nothing
+        // into `iye`. This one says who was admitted in its Care, so that
+        // Care is named apart here and `iye` stays free for the rename.
+        let (port, _g) = spawn_server_env(
+            "MASTER",
+            &[
+                ("DB_PATH", db.clone()),
+                ("LOCA_AGENT_ROOM", "care-before".into()),
+            ],
+        )
+        .await;
         create_test_room(port, "MASTER", "general").await;
         let base = format!("http://127.0.0.1:{port}");
         client

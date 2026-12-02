@@ -83,6 +83,7 @@ impl From<&str> for super::OperationScope {
     }
 }
 
+mod care_arrivals;
 mod claim_window;
 mod continuity_core;
 mod invite_delivery;

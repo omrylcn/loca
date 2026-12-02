@@ -188,6 +188,7 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
             "function speechPlainText",
         ),
         ("speech.css", "text/css", ".speechpanel"),
+        ("msgactions.js", "text/javascript", "function msgMoreHtml"),
         ("callsignals.js", "text/javascript", "const callSignals"),
         ("callwave.js", "text/javascript", "const callWave"),
         (

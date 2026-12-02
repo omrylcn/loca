@@ -72,7 +72,7 @@ pub(crate) async fn issue_key(
             // placeholder and the Building shows it as an unused key.
             let placeholder;
             let name = if name.is_empty() {
-                placeholder = format!("yeni-{:04x}", hub.now() & 0xffff);
+                placeholder = hub.unnamed_smaster_name();
                 placeholder.as_str()
             } else {
                 name

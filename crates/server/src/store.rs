@@ -507,7 +507,7 @@ impl Store {
             );
         }
         migrate_smaster_codes(&mut conn)?;
-        let reopened = smasters::reopen_stranded_ranks(&conn)?;
+        let reopened = smasters::open_upkeep(&conn, now)?;
         if reopened > 0 {
             tracing::warn!(
                 reopened,

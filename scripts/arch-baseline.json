@@ -7,13 +7,13 @@
     "crates/server/src/hub/groups.rs": 1369,
     "crates/server/src/hub/mentat.rs": 1314,
     "crates/server/src/store/identity.rs": 1239,
-    "crates/server/src/ws.rs": 940,
+    "crates/server/src/ws.rs": 939,
     "skill/agent-room/attention_store.py": 1899,
     "skill/agent-room/codex_adapter_v2.py": 1920,
     "skill/agent-room/connect.sh": 1230,
     "skill/agent-room/listen.py": 2039,
     "web/assets/profile.js": 1334,
-    "web/index.html": 1296
+    "web/index.html": 1295
   },
   "functions_8plus_params": {
     "crates/server/src/hub/room.rs::set_settings": 19,
@@ -51,7 +51,7 @@
     "crates/server/src/store/rooms.rs::rename_room": 140,
     "crates/server/src/store/wiki.rs::commit_wiki_checked": 201,
     "crates/server/src/ws.rs::ws_handler": 194,
-    "crates/server/src/ws.rs::ws_session": 431,
+    "crates/server/src/ws.rs::ws_session": 430,
     "desktop/src-tauri/src/main.rs::main": 281,
     "scripts/conformance-late-commentary.py::main": 151,
     "scripts/conformance-runtime-v2.py::main": 126,
@@ -74,8 +74,7 @@
     "skill/agent-room/runtime_consumer.py::run_delivery": 124,
     "web/assets/api.js::sendFrom": 204,
     "web/assets/session.js::takeSessionFor": 144,
-    "web/assets/socket.js::onFrame": 157,
-    "web/assets/state.js::renderRooms": 121
+    "web/assets/socket.js::onFrame": 157
   },
   "hub_mutex_fields": {
     "admin_pairing": 1,

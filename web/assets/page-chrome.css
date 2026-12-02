@@ -151,8 +151,6 @@ body:not(.locked) .side .room:not(.special) .caretag { color: var(--muted); bord
 
 /* Messages: a heading like a floor's, a dot for a person, * for an agent. */
 body:not(.locked) .side .dmsection { margin-top: 18px; }
-body:not(.locked) .side .rlabel.dmhead { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 6px;
-  color: var(--dim); font-size: 13px; letter-spacing: 0; line-height: 18px; }
 body:not(.locked) .side .dmnew { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; color: var(--dim); cursor: pointer; }
 body:not(.locked) .side .dmnew:hover, body:not(.locked) .side .dmnew[aria-expanded="true"] { color: var(--txt); background: color-mix(in srgb, var(--txt) 6%, transparent); }

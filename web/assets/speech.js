@@ -184,7 +184,8 @@
     for (const button of document.querySelectorAll("#feed [data-speech-id]")) {
       const reading = !!active && active.id === Number(button.dataset.speechId) && active.scope === scope;
       button.textContent = reading ? "■ Stop" : "▶ Listen";
-      button.setAttribute("aria-pressed", String(reading));
+      // The item in a message's ⋯ menu (msgactions.js) is a menu item, not a toggle.
+      if (button.getAttribute("role") !== "menuitem") button.setAttribute("aria-pressed", String(reading));
       button.setAttribute("aria-label", reading ? "Stop reading this message" : "Listen to this agent message");
     }
     $("speechStop").disabled = !active && !pending.length;
@@ -395,8 +396,15 @@
     if (!auto || !selected.has(message.sender_principal) || !verifiedAgent(message.sender_principal)) return;
     enqueue(message, true);
   };
+  // On the message's bar it shows only while that message is read, as Stop
+  // (feed.css); Listen itself is an item of the message's ⋯ menu.
   window.speechActionHtml = message => message.sender_type === "agent" && message.id
     ? `<button type="button" data-speech-id="${Number(message.id)}" aria-label="Listen to this agent message" aria-pressed="false">▶ Listen</button>` : "";
+  window.speechMenuItemHtml = message => {
+    if (message.sender_type !== "agent" || !message.id) return "";
+    const reading = !!active && active.id === Number(message.id) && active.scope === scope;
+    return `<button type="button" role="menuitem" tabindex="-1" class="seatmenuitem" data-speech-id="${Number(message.id)}" aria-label="${reading ? "Stop reading this message" : "Listen to this agent message"}">${reading ? "■ Stop" : "▶ Listen"}</button>`;
+  };
   window.speechNoteHtml = message => message.sender_type === "agent" && message.id
     ? `<div class="speechnote hidden" data-speech-note="${Number(message.id)}" role="status" aria-live="polite"></div>` : "";
 
@@ -483,11 +491,13 @@
   // The person's next click or key press on the page lets a waiting reply
   // be read. Only events that count as using the page start it (a touch's
   // pointerdown does not); a press on a Listen button is left to its own
-  // click, which reads that message first.
+  // click, which reads that message first. So is opening a message's ⋯ menu
+  // and moving in it: the Listen there may be what the person is reaching for.
   for (const type of ["click", "keydown"]) {
     document.addEventListener(type, event => {
       activated = true;
-      if (event.target?.closest?.("#feed [data-speech-id]")) return;
+      if (event.target?.closest?.("#feed [data-speech-id], #feed [data-msg-more]")) return;
+      if (type === "keydown" && event.target?.closest?.("#msgMenu")) return;
       blocked = false;
       if (!active && pending.length) nextMessage();
     }, true);

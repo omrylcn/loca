@@ -305,7 +305,11 @@ pub(crate) async fn rename_profile_route(
         .and_then(|v| v.as_str())
         .unwrap_or("");
     match hub.rename_profile(&actor, requested) {
-        Ok(profile) => (StatusCode::OK, Json(profile)).into_response(),
+        Ok(profile) => {
+            // A Smaster who signed in under a placeholder is known now.
+            hub.note_smaster_arrival(&profile.id);
+            (StatusCode::OK, Json(profile)).into_response()
+        }
         Err(hub::ProfileRenameError::AuthorityRequired) => (
             StatusCode::FORBIDDEN,
             "only a signed-in Master or Smaster renames its own profile here",
