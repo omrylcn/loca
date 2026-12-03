@@ -6,8 +6,9 @@ Run by a Claude Code session as a background command
 the turns the session has not been given yet and exits 0. Its exit makes the
 harness wake the same session with a completion notice that names the output
 file (the notice does not contain the output): the session reads that file,
-starts the next waiter, then acts. With nothing pending it blocks without any
-time limit, reading two small files about once a second. It spends no model
+starts the next waiter, then acts. With nothing pending it blocks, reading two
+small files about once a second, with no time limit of its own; Claude Code may
+stop it (references/runtimes.md, "When a waiter or lease ends"). It spends no model
 turn while it waits and never reconnects anything: the listener service owns
 the connection.
 
@@ -35,8 +36,8 @@ Exit codes (each non-zero exit prints one line saying what to do):
   5    another waiter already waits for this name (this session, or another
        live session): do not re-arm
   6    no session lease: start ``connect.sh session-lease`` first
-  143  stopped from outside, empty output: do not re-arm; another session
-       uses this name or the waiter was stopped
+A stop from outside (143, empty output) is not one of these: what the session
+was told decides (references/runtimes.md, "When a waiter or lease ends").
 """
 
 from __future__ import annotations

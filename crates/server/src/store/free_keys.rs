@@ -163,8 +163,14 @@ pub enum Filed {
     Asked,
     /// A request for this key is open already; nothing was filed.
     Open,
+    /// The key filed as many requests as one key may (`KEY_REQUESTS_PER_KEY`).
+    TooMany,
     KeyGone,
 }
+
+/// How many requests one free key may file in its life. A holder who cancels
+/// and asks again sends the Master a new notice each time; this bounds it.
+pub const KEY_REQUESTS_PER_KEY: i64 = 5;
 
 /// The Master's answer to a request.
 pub struct Decision<'a> {
@@ -494,6 +500,14 @@ impl Store {
         )?;
         if open {
             return Ok(Filed::Open);
+        }
+        let filed: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM free_key_requests WHERE free_key_id = ?1",
+            params![request.free_key_id],
+            |row| row.get(0),
+        )?;
+        if filed >= KEY_REQUESTS_PER_KEY {
+            return Ok(Filed::TooMany);
         }
         tx.execute(
             "INSERT INTO free_key_requests (id, free_key_id, email, account_id, username,

@@ -409,6 +409,11 @@ impl Hub {
                 DoorKey::Answer(DoorAnswer::waiting())
             }
             Ok(Filed::Open) => DoorKey::Answer(DoorAnswer::waiting()),
+            Ok(Filed::TooMany) => DoorKey::Answer(DoorAnswer::new(
+                409,
+                "refused",
+                "This key has asked the Master too many times. Sign in with your own e-mail, or ask the Master for a new key.",
+            )),
             Ok(Filed::KeyGone) => DoorKey::NotFree,
             Err(_) => DoorKey::Answer(DoorAnswer::new(
                 503,

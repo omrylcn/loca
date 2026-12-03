@@ -440,11 +440,35 @@ class DocsTests(unittest.TestCase):
         section = self.claude_section()
         waiter = section.split("| `await-call` exit |", 1)[1].split("\n\n", 1)[0]
         lease = section.split("| `session-lease` exit |", 1)[1].split("\n\n", 1)[0]
-        for code in ("0", "1", "2", "3", "4", "5", "6", "143"):
+        for code in ("0", "1", "2", "3", "4", "5", "6"):
             self.assertIn(f"\n| {code} |", waiter, code)
-        for code in ("0", "1", "2", "3", "5", "143"):
+        for code in ("0", "1", "2", "3", "5"):
             self.assertIn(f"\n| {code} |", lease, code)
-        self.assertIn("another session uses this name or the waiter was stopped", waiter)
+
+    def test_stops_from_outside_follow_what_the_session_was_told(self):
+        # Exit 143 alone does not say who stopped a command: the harness's
+        # notice does, and the kit never tells the model to disobey it.
+        section = self.claude_section()
+        self.assertNotIn("\n| 143 |", section)
+        self.assertNotIn("without any time limit", section)
+        self.assertIn("needs an interactive session", section)
+        ends = section.split("### When a waiter or lease ends", 1)[1]
+        for told in ("was stopped after reaching its background time limit",
+                     "low memory", "no stop notice", "the session ended"):
+            self.assertIn(told, ends, told)
+        self.assertIn("CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1", ends)
+        self.assertIn("unless it allows a restart, tell your operator", ends)
+        # An exit nobody explained (a kernel kill gives 137) is checked, not
+        # left alone: doctor names what to start again.
+        self.assertIn("start again only what it names", ends)
+        self.assertNotIn("standing instructions", ends)
+        row = next(line for line in ends.splitlines() if "no stop notice" in line)
+        self.assertNotIn("do not re-arm", row)
+        for path in ("connect.sh", "runtime.sh", "connect.d/onboarding.sh", "SKILL.md",
+                     "await_call.py", "session_lease.py"):
+            text = (SKILL_DIR / path).read_text()
+            self.assertNotIn("5 or 143", text, path)
+            self.assertNotIn("without any\ntime limit", text, path)
 
     def test_redelivery_is_promised_exactly(self):
         section = self.claude_section()

@@ -734,12 +734,19 @@ exist.**
   It is read by its owner (`GET /profile/email`), by the Master and the
   Smasters (`GET /people/emails`), and in notifications addressed to the
   Master alone; a person's own changes are limited (ten an hour), so Profile
-  cannot be used to test many addresses.
+  cannot be used to test many addresses. A free key files at most five
+  requests in its life (`KEY_REQUESTS_PER_KEY`), so cancelling and asking
+  again cannot flood the Master.
+- Known and accepted: the holder of a free key can tell the Master's address
+  from an unknown one, because the door answers `cannot_match` and files
+  nothing. It needs a key the Master handed out; the Master's e-mail is
+  optional and Loca sends no mail.
 - Why: an address is personal, and an account's anchor must not become a
   directory anyone can read or probe.
 - Where: `store/emails.rs`, `hub/email.rs`, `routes/emails.rs`.
 - Enforced by: `ws/email_anchor::a_persons_own_e_mail_is_theirs_to_set_and_the_ranks_see_it_and_nobody_else`,
-  `ws/email_anchor::a_persons_own_changes_are_limited_and_an_agent_has_no_e_mail`;
+  `ws/email_anchor::a_persons_own_changes_are_limited_and_an_agent_has_no_e_mail`,
+  `crates/server/src/store/tests/email_anchor.rs::a_key_that_cancels_and_asks_again_stops_being_heard_after_five_requests`;
   the absence from logs rests on review.
 
 ## Server structure

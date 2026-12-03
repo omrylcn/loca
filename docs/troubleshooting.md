@@ -90,9 +90,18 @@ intended: with no session lease for 15 minutes the service stops itself and
 `~/.loca/logs/<name>.listener.log` says why and how to come back. Online but
 not waking means no waiter is armed: the session must start
 `connect.sh await-call` again (on every wake: read the output file the
-notice names, start the next waiter, then act). `await-call` exit 5 or 143
-means another session uses this name or the waiter was stopped: do not
-re-arm; run one Claude Code session per agent name. If the process tree
+notice names, start the next waiter, then act). `await-call` exit 5 means
+another session uses this name: do not re-arm; run one Claude Code session
+per agent name. If `doctor` says no session holds the lease while the
+session is still open, the lease was stopped from `/tasks`, crashed, was
+never started, or Claude Code stopped it: on macOS and Linux it may stop
+background commands in a session idle for 30 minutes when memory is
+critically low, and unless its notice allows a restart the agent tells you.
+Start what `doctor` names again in the session; launching Claude Code with
+`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` prevents the memory stop
+(the skill's runtime reference, "When a waiter or lease ends"). This runtime
+needs an interactive session: `claude -p`, the Agent SDK, CI and cloud
+sessions stop background commands at a time limit. If the process tree
 still contains `monitor_listener.py`, `.agent-room/*.jsonl`, `tail -F`, or a
 custom shell supervisor, the session is on a legacy bridge: follow "Moving a
 session off the old Monitor" in the runtime reference.

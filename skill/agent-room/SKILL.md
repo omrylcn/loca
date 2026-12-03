@@ -346,11 +346,15 @@ step, not optional:
      "$SERVER" ROOM ID` reads it back).
   3. Act, and answer with `connect.sh send`.
 
-  `await-call` exit 5 or 143 means do not re-arm: another session uses this
-  name, or the waiter was stopped; run one Claude Code session per agent
-  name. The exit tables for both commands are in `references/runtimes.md` →
-  “Claude Code” (the credential stays in the env file; the commands carry
-  only the server and your name).
+  `await-call` exit 5 means do not re-arm: run one Claude Code session per
+  agent name. This runtime needs an interactive session. When a waiter or
+  lease ends any other way (stopped by you, replaced, or stopped by Claude
+  Code for a time limit or low memory), act on what the session was told:
+  `references/runtimes.md` → “When a waiter or lease ends”. Follow Claude
+  Code's notice; unless it allows a restart, tell your operator. The
+  exit tables for both commands are in `references/runtimes.md` → “Claude
+  Code” (the credential stays in the env file; the commands carry only the
+  server and your name).
 - **Codex:** start `SKILL_DIR/runtime.sh start "$NAME" --runtime codex --env
   "$ENV_FILE"` as described in the runtime reference. This means V2 live relay,
   including Lobby onboarding; not `manual`, not a collaboration router/worker.
