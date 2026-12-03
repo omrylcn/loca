@@ -9,7 +9,7 @@ use crate::{
 pub(crate) async fn create_session_route(
     State(hub): State<Hub>,
     headers: HeaderMap,
-    Json(body): Json<CreateSession>,
+    Json(door): Json<super::door::DoorRequest>,
 ) -> impl IntoResponse {
     let paired_admin_ttl =
         pairing_code_of(&headers).and_then(|code| hub.consume_admin_pairing(code));
@@ -23,6 +23,13 @@ pub(crate) async fn create_session_route(
     } else {
         member_token_of(&headers)
     };
+    // What was typed beside the key at the door: judged after the key, and
+    // a free key's claim made, before the key is resolved below.
+    let note = match super::door::judge(&hub, token, &door) {
+        super::door::Judged::In(note) => note,
+        super::door::Judged::Said(answer) => return answer,
+    };
+    let body: CreateSession = door.session;
     let supplied_admin_credential = admin_token_of(&headers);
     let credential_authority = hub.resolve_authority(supplied_admin_credential, None);
     let credential_principal = credential_authority.principal_id.is_some();
@@ -106,7 +113,7 @@ pub(crate) async fn create_session_route(
         Ok(Some(session)) => {
             // Signed in: a Smaster's first is their arrival in Care.
             hub.note_arrival_with_session(&session.session_token);
-            (StatusCode::CREATED, Json(session)).into_response()
+            super::door::signed_in(&session, note)
         }
         Ok(None) => (StatusCode::UNAUTHORIZED, "credential revoked or unknown").into_response(),
         Err(_) => (

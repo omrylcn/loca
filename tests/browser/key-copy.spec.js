@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -44,6 +45,7 @@ test("Key generator Copy works without a secure context, and the copied Smaster 
   await door.locator("#entryKind").selectOption("smaster");
   await door.locator("#name").fill("copy-check");
   await door.locator("#roomToken").fill(copied);
+  await door.locator("#doorEmail").fill(doorEmail(copied));
   await door.locator("#connectBtn").click();
   await expect.poll(() => door.evaluate(() => state.authStatus)).toBe("authenticated");
   await expect.poll(() => door.evaluate(() => state.name)).toBe("copy-check");

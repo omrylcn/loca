@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use super::Store;
 
 mod claim_window;
+mod email_anchor;
 mod invite_delivery;
 mod join_window;
 mod key_core;

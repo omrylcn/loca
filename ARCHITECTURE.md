@@ -286,6 +286,68 @@ it only when accepted.**
 - Enforced by: `ws/vault::the_vault_is_written_by_those_who_run_the_loca_and_read_by_everyone_seated`,
   `ws/lessons::a_no_go_and_a_reopen_propose_and_only_an_accepted_lesson_reaches_the_vault`.
 
+**AUTH-16. A key is access; the account id is identity; a human account's
+anchor is its e-mail.**
+- Rule: no key makes or names a person by itself. A key the Master generates
+  with no name (a free key) is not a credential and opens nothing until its
+  holder signs in with it and an e-mail: an address no account holds makes
+  one new account with the rank the key was made for, once a username nobody
+  wears is chosen; an address an account holds, or a taken username its
+  holder says is theirs, makes a request that only the Master answers, and
+  approving it binds the key to that account without changing its rank;
+  the account's other keys keep working, and the Master ends them in Keys
+  when the new key replaces a lost one. A request is filed only for an
+  account it could be approved for (never an agent's, never the Master's),
+  and its holder can cancel it. A human account's e-mail is unique across
+  every account ever made; agents have none. Only a person's own key (a
+  credential) is read with an e-mail; an invite never reads or writes one.
+  At the door the key is judged before the e-mail is read, so a key that
+  opens nothing gets the same answer whatever was typed. A person's key with
+  an address another account holds is refused, in words about the pair; with
+  an address nobody holds it signs in and changes nothing, and the page says
+  which address is on file, masked: a typo never locks anyone out. A
+  person's sign-in by hand needs an e-mail; the Master's does not (root key
+  and pairing recover that account), and the account check never asks the
+  Master.
+- Principles touched: *Membership layer* ("creating an identity is a
+  significant, rare action performed only through an authorized management
+  surface"): a free key makes an account at the door, but only under a key
+  the Master generated for one person, with its rank fixed by the Master and
+  the Master told; the key is that authorized surface handed over, not a
+  new one. *The human leads* ("warns but does not guess"): the door never
+  decides that a key and an account are the same person; it files a
+  request and the Master answers, and a mismatched address is a warning, not
+  a guess either way. *Simplicity is sacred* (two lines of `curl`): the
+  rules apply only when the body carries `email` or `by_hand`; a kit, an
+  older page and every exchange the page makes on its own send neither and
+  sign in as before. `by_hand` is a convention of the web page, not a
+  security control: a client that omits it skips a prompt, never a check.
+- Why: a key handed to someone who had signed out made a second person next
+  to them (0.29.0's "placeholder" Smaster); whoever loses a key must be found
+  again by what they remember.
+- Where: `hub/free_keys.rs` (`free_key_at_door`, `ask_by_username`),
+  `store/free_keys.rs` (the `free_keys` table, apart from `credentials`),
+  `hub/free_keys/answer.rs` (`decide_key_claim`), `hub/email.rs`
+  (`anchor_at_door`, `normalize_email`), `store/emails.rs`
+  (`principal_emails`), `routes/door.rs` (`judge`, called by
+  `create_session_route` before the key is resolved).
+- Enforced by: `ws/email_anchor::a_key_that_opens_nothing_is_answered_the_same_whatever_e_mail_is_typed`,
+  `ws/email_anchor::a_typo_at_the_first_sign_in_never_locks_the_person_out`,
+  `ws/email_anchor::an_invite_never_reads_or_writes_the_accounts_e_mail`,
+  `ws/email_anchor::a_free_keys_holder_cancels_the_request_and_the_key_is_free_again`,
+  `ws/email_anchor::a_claim_racing_an_approval_binds_the_key_once_and_makes_nobody`,
+  `ws/upgrade_v0_29_4` (a Building made by 0.29.4 keeps every row, key and
+  session, and a kit's exchange signs in as before),
+  `ws/email_anchor::a_free_key_and_a_new_address_make_one_new_account_with_the_keys_rank`,
+  `ws/email_anchor::a_free_key_with_an_accounts_address_waits_for_the_master_who_alone_binds_it`,
+  `ws/email_anchor::a_key_and_its_owners_e_mail_sign_in_and_another_address_is_refused`,
+  `ws/email_anchor::a_free_key_whose_holder_says_a_taken_username_is_theirs_waits_for_the_master`,
+  `ws/email_anchor::a_username_match_reveals_nothing_beyond_taken_and_never_files_for_an_agent`,
+  `ws/email_anchor::by_hand_a_persons_key_needs_an_e_mail_and_the_masters_does_not`,
+  `ws/keys::every_issued_code_is_in_the_ledger_and_no_secret_ever_is`
+  (a nameless key makes nobody), `ws/authority_matrix::authority_matrix`
+  (only the Master answers a request).
+
 ## Data and durability
 
 **DATA-1. Persist before broadcast; a failed write never reports success.**
@@ -507,7 +569,10 @@ it only when accepted.**
 - Where: `store/migrations.rs`, `store/schema.rs`, `hub/loca_name.rs`.
 - Enforced by: `ws/upgrade::a_database_written_by_the_published_v0_13_0_gives_the_same_answers_after_the_upgrade`
   (one published version's database; later schema changes rest on review
-  and the maintainers' trial on a copy of the production database).
+  and the maintainers' trial on a copy of the production database, except
+  the e-mail tables:
+  `crates/server/src/store/tests/email_anchor.rs::the_previous_releases_database_opens_unchanged_and_asks_its_people_once`
+  opens a database as 0.29.4 left it and checks that no row changed).
 
 **PROTO-8. One mention grammar for the server and the kit.**
 - Rule: which names the `@`-words of a message's text call (whole words,
@@ -646,6 +711,36 @@ exist.**
   `.gitleaks.toml`.
 - Enforced by: the release procedure ([release protocol](docs/release-protocol.md));
   the public repository's "Security gates" workflow runs gitleaks again.
+
+**AUTH-17. An account check tells a person once.**
+- Rule: an account check (`ACCOUNT_CHECKS`: an id, what a live account is
+  missing, a notice, a page action) tells each person at most once, ever,
+  from Loca: its once-key `account-check:<id>:<principal>` is written with
+  the notice in one transaction, and the e-mail check's notice counts as
+  read once the address is there. Checks run at start for every account and
+  where an account is made, never on a timer.
+- Why: a reminder repeated, or sent to someone it does not concern, is
+  noise; one never sent leaves an account that cannot be found again.
+- Where: `store/account_checks.rs`, `hub/admission/account_checks.rs`
+  (called from `hub/build.rs`, `Hub::admit_member_once`,
+  `Hub::approve_join_request`, `Hub::add_smaster`).
+- Enforced by: `crates/server/src/store/tests/email_anchor.rs::the_previous_releases_database_opens_unchanged_and_asks_its_people_once`,
+  `…::a_person_made_later_without_an_e_mail_is_told_once_and_one_with_an_address_is_not`,
+  `ws/email_anchor::a_person_made_without_an_e_mail_is_told_once_and_the_notice_opens_profile`.
+
+**SEC-10. A person's e-mail is seen by them and the ranks only.**
+- Rule: an e-mail lives in `principal_emails`, never in `PrincipalIdentity`,
+  so no profile list, roster, frame, `whoami`, kit answer or log carries it.
+  It is read by its owner (`GET /profile/email`), by the Master and the
+  Smasters (`GET /people/emails`), and in notifications addressed to the
+  Master alone; a person's own changes are limited (ten an hour), so Profile
+  cannot be used to test many addresses.
+- Why: an address is personal, and an account's anchor must not become a
+  directory anyone can read or probe.
+- Where: `store/emails.rs`, `hub/email.rs`, `routes/emails.rs`.
+- Enforced by: `ws/email_anchor::a_persons_own_e_mail_is_theirs_to_set_and_the_ranks_see_it_and_nobody_else`,
+  `ws/email_anchor::a_persons_own_changes_are_limited_and_an_agent_has_no_e_mail`;
+  the absence from logs rests on review.
 
 ## Server structure
 
@@ -966,6 +1061,7 @@ candidate for a check.
 | DATA-7 (part) | Every `NOT_ARCHIVED` table left out | the cited test checks invites and the Vault; a test over the whole list |
 | PROTO-7 (part) | Later schema changes | an upgrade fixture per published schema change |
 | SEC-4 (part) | No care from a direct message | a test like the group one for a direct message |
+| SEC-10 (part) | No e-mail in a log | a source scan of `tracing` fields in the e-mail and door modules |
 | SEC-9 | Leak checks before publication | the export and leak check in the gate |
 | KIT-3 (part) | Never `Monitor`, never polling | a kit test over the instructions and scripts |
 | SRV-3 (part) | `.expect(` is not a fix | count `.expect(` too, with a budget at today's 66 |

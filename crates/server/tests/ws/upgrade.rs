@@ -271,6 +271,32 @@ async fn post_with(base: &str, path: &str, header: &str, credential: &str) -> u1
         .as_u16()
 }
 
+/// Take the one-time e-mail notice out of a notifications answer: a
+/// person's list (with its unread mark), or the Master's Sent list, where
+/// the Master sees every notification the Building sent.
+fn set_aside_the_email_notice(body: &mut Value) {
+    let notice = |n: &Value| n["from"] == "Loca" && n["title"] == "Your profile has no e-mail";
+    if let Some(sent) = body.as_array_mut() {
+        sent.retain(|n| !notice(n));
+        return;
+    }
+    let Some(answer) = body.as_object_mut() else {
+        return;
+    };
+    let Some(list) = answer
+        .get_mut("notifications")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    let before = list.len();
+    list.retain(|n| !notice(n));
+    let removed = (before - list.len()) as u64;
+    if let Some(unread) = answer.get("unread").and_then(Value::as_u64) {
+        answer.insert("unread".into(), Value::from(unread.saturating_sub(removed)));
+    }
+}
+
 /// Ask every view v0.13.0 answered and compare. The views whose answers the
 /// newer rules change are fx-late's status, the suspended fx-paused's own
 /// key, and fx-team's tasks (the Loca Board's now), each checked on its own.
@@ -282,8 +308,14 @@ async fn replay(base: &str, fixture: &Fixture) {
         let path = view["path"].as_str().unwrap();
         let header = view["header"].as_str().unwrap();
         let credential = view["credential"].as_str().unwrap();
-        let (status, body) = ask(base, path, header, &fixture.credentials[credential]).await;
+        let (status, mut body) = ask(base, path, header, &fixture.credentials[credential]).await;
         let at = format!("GET {path} as {credential}");
+        if path.starts_with("/notifications") {
+            // The upgrade asks each person without an e-mail, once, to add
+            // one (`store/emails.rs`): that notice is new; the rest is as
+            // v0.13.0 answered it.
+            set_aside_the_email_notice(&mut body);
+        }
         if path == format!("/join-requests/{late}") {
             assert_eq!(status, 200, "{at}");
             assert_eq!(body["status"], "approved", "{at}");

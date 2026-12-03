@@ -2,8 +2,8 @@
 //! each person's preferences.
 
 use super::{
-    authority_from_principal, AdminSessionGrant, BuildingRole, Hub, LobbyEvent, NameClaimError,
-    RecoverMutex, RequestAuthority, SenderType,
+    authority_from_principal, AdminSessionGrant, BuildingRole, Hub, LobbyEvent, RecoverMutex,
+    RequestAuthority, SenderType,
 };
 
 impl Hub {
@@ -196,9 +196,11 @@ impl Hub {
         let code = self.new_invite_token().replacen("dv_", "sm_", 1);
         let now = (self.now_ms)();
         let record = self.store.add_smaster(&code, name, now)?;
+        let principal = record.principal_id.clone();
         self.smasters
             .lock_or_recover()
             .insert(record.principal_id.clone(), record);
+        self.check_accounts(Some(&principal));
         Ok(code)
     }
 
@@ -292,4 +294,19 @@ pub struct SmasterRemoval {
     pub keys_ended: usize,
     /// Sessions that were live and now are not.
     pub sessions_ended: usize,
+}
+
+/// Why `add_smaster` minted no code.
+#[derive(Debug)]
+pub enum NameClaimError {
+    /// Someone already wears it in some letter case.
+    Worn,
+    /// The store refused the write; nothing was changed.
+    Storage,
+}
+
+impl From<rusqlite::Error> for NameClaimError {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Storage
+    }
 }

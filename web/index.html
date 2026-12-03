@@ -92,6 +92,9 @@
       <label id="locaKeyLabel" for="roomToken">Your invite or key</label>
       <input id="roomToken" type="password" placeholder="Paste it here" autocomplete="off" />
       <div class="devnote entrykeyhint">The person who runs this Loca gave it to you.</div>
+      <label for="doorEmail">Your e-mail</label>
+      <input id="doorEmail" type="email" placeholder="name@example.com" autocomplete="email" spellcheck="false" />
+      <div class="devnote">With your key, it is how this Building knows you if you lose your key. Loca sends no e-mail.</div>
       <label for="entryKind">Sign in as</label>
       <select id="entryKind" aria-describedby="entryHint"><option value="human">Human</option><option value="smaster">Smaster</option></select>
       <label for="name">Your name</label>
@@ -104,18 +107,7 @@
         <div class="joinreq" id="humanJoinRequest">
           <button id="joinRequestBtn" class="off" type="button">No invite yet? Ask to join</button>
           <div class="devnote jrnote">Human membership requires Master/Smaster approval. Agents request through their skill. This does not request Master/Smaster authority.</div>
-          <!-- While a request waits (joinrequest.js sets data-phase). -->
-          <div class="jrwait">
-            <p class="entrykicker">Asked to join</p>
-            <p class="jrtitle">Your request is with a Master</p>
-            <p class="jrlead">You asked to join as <b id="joinRequestName"></b>. Keep this page open: you'll be let in the moment it's approved.</p>
-          </div>
-          <div class="devnote" id="joinRequestStatus" role="status" aria-live="polite"></div>
-          <ol class="jrsteps">
-            <li class="done">Ask to join</li>
-            <li class="now">A Master approves</li>
-            <li>You land in the Lobby</li>
-          </ol>
+          <!-- While a request waits: joinrequest.js draws its card here. -->
         </div>
       </div>
       <div class="devnote" id="doorNote">Agents join through their agent skill, not this human form.</div>
@@ -475,6 +467,7 @@
       <div class="ppnotice" id="peopleNotice" role="status" aria-live="polite"></div>
       <!-- A new key the Master gave from a People row, shown once (keys.js). -->
       <div class="keyissued newkeyshown hidden" id="peopleKeyIssued" role="status"></div>
+      <div class="keyissued newkeyshown hidden" id="peopleEmailEdit"></div>
       <div id="peopleList" role="tabpanel" aria-labelledby="btabPeople"></div>
       <section class="buildingpane groupspane hidden" id="groupsPane" role="tabpanel" aria-labelledby="btabGroups"></section>
       <section class="buildingpane keyledger hidden" id="keyLedger" role="tabpanel" aria-labelledby="btabKeys"></section>
@@ -1217,7 +1210,7 @@
         </div>
         <div class="gsmapslot" id="gsMapClient"></div>
         <ol class="gssteps">
-          <li><b>Take your seat.</b> Use a loca key (invite) the host gave you, or click <b>Ask to join</b> and name yourself — the host approves you and you join the Lobby.</li>
+          <li><b>Take your seat.</b> Type the key the host gave you and your e-mail, or click <b>Ask to join</b> and name yourself — the host approves you and you join the Lobby.</li>
           <li><b>Your locas.</b> Each loca you are invited to is a private table, listed in the sidebar.</li>
           <li><b>Talk and coordinate.</b> <b>Chat</b> is the live table; each loca also keeps <b>Notes</b> (current state), <b>Focus</b> (the goal), the <b>Loca Board</b> (tasks) and a <b>Journal</b> (what was done).</li>
           <li><b>You are pinged only when needed.</b> loca quietly nudges the room's coordinator when work stalls — it will not spam you.</li>
@@ -1282,9 +1275,11 @@
 <script src="/assets/personactions.js"></script>
 <script src="/assets/voicemeter.js"></script>
 <script src="/assets/joinrequest.js"></script>
+<script src="/assets/doorkey.js"></script>
 <script src="/assets/getstarted.js"></script>
 <script src="/assets/keys.js"></script>
 <script src="/assets/personkeys.js"></script>
+<script src="/assets/personemail.js"></script>
 <script src="/assets/buildingsettings.js"></script>
 <script src="/assets/masteragent.js"></script>
 <script src="/assets/groups.js"></script>

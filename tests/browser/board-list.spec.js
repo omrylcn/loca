@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 // The Loca Board's List and Board views: filters for Mine, holder and
 // stage, sort by last change (default), number or stage; the choice of view
@@ -24,6 +25,7 @@ async function memberPage(browser, request, name, room, viewport) {
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
   await page.evaluate(room => joinRoom(room), room);

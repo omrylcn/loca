@@ -2,6 +2,7 @@
 // start something, switch to the second, and then let the first one's
 // unfinished work come due.
 const { expect } = require("@playwright/test");
+const { doorEmail } = require("./door");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -42,6 +43,7 @@ async function signInWithKey(page, key) {
   // A name typed at a Smaster's door is the name it asks to be called.
   await page.locator("#name").fill("");
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
 }
 

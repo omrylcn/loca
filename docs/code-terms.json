@@ -83,6 +83,24 @@
       ]
     },
     {
+      "word": "free key",
+      "meaning": "a key the Master generated with no name: it makes nobody until its holder signs in with their e-mail, becoming a new person or asking to be matched to an account",
+      "identifiers": ["free_key", "FreeKey", "key_claims", "free_smaster", "free_member"],
+      "homes": [
+        {"path": "crates/server/src/hub/free_keys.rs", "symbol": "pub fn free_key_at_door("},
+        {"path": "crates/server/src/store/free_keys.rs", "symbol": "pub struct FreeKey"}
+      ]
+    },
+    {
+      "word": "e-mail (the account's anchor)",
+      "meaning": "how a human account is found again: unique, never sent to, shown only to its owner, the Master and the Smasters; agents have none",
+      "identifiers": ["principal_emails", "normalize_email", "anchor_at_door"],
+      "homes": [
+        {"path": "crates/server/src/hub/email.rs", "symbol": "pub fn anchor_at_door("},
+        {"path": "crates/server/src/store/emails.rs", "symbol": "pub fn set_email("}
+      ]
+    },
+    {
       "word": "Master, Smaster",
       "meaning": "the Building's owner, who holds the admin token, and its deputies",
       "identifiers": ["Master", "is_master", "admin", "ADMIN_TOKEN", "Smaster", "smaster"],
@@ -174,14 +192,14 @@
   "web_features": [
     {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "session", "socket", "clipboard"]},
     {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
-    {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "getstarted", "guide"]},
+    {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
     {"feature": "Chat", "stems": ["chat", "chatsurface", "chatprofiles", "msgactions", "feed", "composer", "addressing", "threads", "caretaker"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "speech", "speech-text"]},
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave"]},
     {"feature": "A loca's tabs: Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "calldialog", "page-manage"]},
     {"feature": "People, seats and Birebir", "stems": ["people", "roster", "personactions", "dm", "ranks", "kitversion", "avatar"]},
-    {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "keys", "personkeys", "groups", "floors", "notifications", "page-people"]},
+    {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "keys", "personkeys", "personemail", "groups", "floors", "notifications", "page-people"]},
     {"feature": "Profile, looks and sounds", "stems": ["profile", "personal", "appearance", "theme", "themes", "sounds"]}
   ]
 }

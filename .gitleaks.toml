@@ -10,3 +10,8 @@ regexes = ['''^dGhlIHNhbXBsZQ==$''']
 description = "Synthetic keys, hashes and join-request secrets in the v0.13.0 upgrade fixture (crates/server/tests/fixtures/upgrade-v0.13.0/README.md)"
 targetRules = ["generic-api-key"]
 paths = ['''^crates/server/tests/fixtures/upgrade-v0\.13\.0/(v0\.13\.0\.sql|expected\.json)$''']
+
+[[allowlists]]
+description = "Synthetic keys and hashes in the v0.29.4 upgrade fixture (crates/server/tests/fixtures/upgrade-v0.29.4/README.md)"
+targetRules = ["generic-api-key"]
+paths = ['''^crates/server/tests/fixtures/upgrade-v0\.29\.4/(v0\.29\.4\.sql|keys\.json)$''']

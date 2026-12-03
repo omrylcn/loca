@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 // Skip the first-open Getting Started guide (see notify-events.spec.js).
 test.beforeEach(async ({ page }) => {
@@ -32,6 +33,7 @@ test("message pin: personal, per-room, survives reload, task-independent", async
   await page.goto("/");
   await page.locator("#name").fill("pinuser");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
 
@@ -105,6 +107,7 @@ test("pin is keyed to the real principal and re-keys after identity hydration", 
   await page.goto("/");
   await page.locator("#name").fill("pinuser2");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
 

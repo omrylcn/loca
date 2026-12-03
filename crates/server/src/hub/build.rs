@@ -30,9 +30,7 @@ impl Hub {
             .map(|name| name.trim().to_string())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "Master".into());
-        store
-            .ensure_master_principal(&admin_token, &master_name, default_now_ms())
-            .expect("bootstrap Master principal");
+        start_accounts(&store, &admin_token, &master_name);
         let (lobby_tx, _) = broadcast::channel(BROADCAST_CAP);
         let pairing_now = default_now_ms();
         let hub = Hub {
@@ -500,5 +498,18 @@ impl Hub {
         hub.load_groups();
         hub.load_mentat_rooms();
         hub
+    }
+}
+
+/// The accounts as the server starts: the Master's principal made or found
+/// (`ensure_master_principal`), then every live account checked once for
+/// what its profile is missing (`store/account_checks.rs`; nobody is
+/// connected yet, so the notices wait in each person's list).
+fn start_accounts(store: &Store, admin_token: &str, master_name: &str) {
+    store
+        .ensure_master_principal(admin_token, master_name, default_now_ms())
+        .expect("bootstrap Master principal");
+    if let Err(error) = store.check_accounts(None, default_now_ms()) {
+        tracing::warn!(%error, "account checks could not run at start");
     }
 }

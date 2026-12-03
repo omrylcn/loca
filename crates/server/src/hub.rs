@@ -16,7 +16,9 @@ mod claims;
 mod credentials;
 mod dm;
 mod door;
+mod email;
 mod extensions;
+mod free_keys;
 mod groups;
 mod history;
 mod identity;
@@ -47,11 +49,14 @@ mod vault;
 mod wiki;
 mod work;
 
+pub use authority::NameClaimError;
 pub use building_settings::BuildingNameError;
 pub use claims::ClaimRefusal;
 pub use credentials::{counted, NewKeyError, SamePerson};
 pub use dm::{DmCandidate, DmError, DmView};
+pub use email::{DoorEmail, DoorRefusal, EmailError};
 pub use extensions::{normalize_extensions, ExtensionEdit, ExtensionError};
+pub use free_keys::{DoorAnswer, DoorKey, KeyClaimError};
 pub use groups::{GroupError, GroupView};
 pub use identity::{IdentityEdit, IdentityError};
 pub use keys::KeyRevokeError;
@@ -1286,21 +1291,6 @@ pub enum Approve {
     /// A DB error rolled the whole approval back (rare); nothing was persisted —
     /// no member, no consumed right — and the request stays pending for retry.
     Failed,
-}
-
-/// Why `add_smaster` minted no code.
-#[derive(Debug)]
-pub enum NameClaimError {
-    /// Someone already wears it in some letter case.
-    Worn,
-    /// The store refused the write; nothing was changed.
-    Storage,
-}
-
-impl From<rusqlite::Error> for NameClaimError {
-    fn from(_: rusqlite::Error) -> Self {
-        Self::Storage
-    }
 }
 
 /// Why `admit_member` admitted nobody.

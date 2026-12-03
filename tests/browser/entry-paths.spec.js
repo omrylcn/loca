@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 test.beforeEach(async ({ page, request }) => {
@@ -82,6 +83,7 @@ test("choosing Smaster cannot elevate a Human credential", async ({ page, reques
   await page.locator("#entryKind").selectOption("smaster");
   await page.locator("#name").fill("pretend-master");
   await page.locator("#roomToken").fill(member.token);
+  await page.locator("#doorEmail").fill(doorEmail(member.token));
   await page.evaluate(() => doConnect("entry-human"));
   const profile = await page.evaluate(async () => (await fetch("/profile", { headers: adminHeaders({}) })).json());
   expect(profile.building_role).toBe("member");

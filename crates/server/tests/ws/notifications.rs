@@ -160,9 +160,26 @@ async fn notify(base: &str, who: Who<'_>, title: &str, audience: Value) -> (u16,
     .await
 }
 
+/// A person's own list without what Loca's account checks told them (a
+/// profile with no e-mail): these tests are about what people send.
+async fn own_list(base: &str, who: Who<'_>) -> (u16, Value) {
+    let (status, mut v) = get(format!("{base}/notifications"), who).await;
+    if let Some(list) = v["notifications"].as_array_mut() {
+        let unread_checks = list
+            .iter()
+            .filter(|n| n.get("action").is_some() && n["read"] == false)
+            .count() as u64;
+        list.retain(|n| n.get("action").is_none());
+        if let Some(unread) = v["unread"].as_u64() {
+            v["unread"] = (unread - unread_checks).into();
+        }
+    }
+    (status, v)
+}
+
 /// (titles newest first, unread count)
 async fn inbox(base: &str, who: Who<'_>) -> (Vec<String>, u64) {
-    let (status, v) = get(format!("{base}/notifications"), who).await;
+    let (status, v) = own_list(base, who).await;
     assert_eq!(status, 200, "{v}");
     let titles = v["notifications"]
         .as_array()
@@ -257,14 +274,18 @@ async fn the_master_notifies_everyone_and_reads_are_per_person() {
     let (_, v) = get(format!("{base}/notifications"), Who::Session(&ali)).await;
     assert_eq!(v["notifications"][0]["read"], true);
 
-    // Read-all is per person too.
+    // Read-all is per person too (it marks Loca's own notice to them too).
+    let (_, all) = get(format!("{base}/notifications"), Who::Key(&veli_key)).await;
     let (status, v) = post(
         format!("{base}/notifications/read-all"),
         Who::Key(&veli_key),
         serde_json::json!({}),
     )
     .await;
-    assert_eq!((status, v["marked"].as_u64()), (200, Some(1)));
+    assert_eq!(
+        (status, v["marked"].as_u64()),
+        (200, all["unread"].as_u64())
+    );
     assert_eq!(inbox(&base, Who::Key(&veli_key)).await.1, 0);
     assert_eq!(inbox(&base, Who::Session(&kaan)).await.1, 1);
 
@@ -296,7 +317,9 @@ async fn the_master_notifies_everyone_and_reads_are_per_person() {
     )
     .await;
     assert_eq!(v["notifications"].as_array().unwrap().len(), 0);
-    assert_eq!(v["unread"], 1);
+    // The one this test sent, and Loca's own notice that Kaan's profile has
+    // no e-mail (the account check, when Kaan was admitted).
+    assert_eq!(v["unread"], 2);
 
     // Members and agents never send; a Smaster without a group cannot; only
     // the Master notifies everyone.
@@ -438,7 +461,7 @@ async fn limits_are_enforced() {
     }
     // Only the two valid ones were stored; plain text comes back exactly as
     // sent (no rendering, no stripping).
-    let (_, v) = get(format!("{base}/notifications"), Who::Key(&ali_key)).await;
+    let (_, v) = own_list(&base, Who::Key(&ali_key)).await;
     let list = v["notifications"].as_array().unwrap();
     assert_eq!(list.len(), 2);
     assert_eq!(list[0]["body"], "line one\nline two\t<b>not html</b>");
@@ -749,7 +772,7 @@ async fn notifications_and_reads_survive_a_restart() {
     let (port, _guard) = building(&db).await;
     let base = format!("http://127.0.0.1:{port}");
 
-    let (_, v) = get(format!("{base}/notifications"), Who::Key(&ali_key)).await;
+    let (_, v) = own_list(&base, Who::Key(&ali_key)).await;
     assert_eq!(v["notifications"][0]["title"], "Kept");
     assert_eq!(v["notifications"][0]["read"], true);
     assert_eq!(v["unread"], 0);

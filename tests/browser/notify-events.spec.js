@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
 // and its backdrop intercepts clicks. These specs drive the connected app, not
@@ -35,6 +36,7 @@ test("native-notify events: only mentions, directed attention and reminders noti
   await page.goto("/");
   await page.locator("#name").fill("notifyuser");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
   const me = await page.locator("#name").inputValue();
@@ -111,6 +113,7 @@ test("everyone reminder: many grouped Attention frames -> one @all bubble + one 
   await page.goto("/");
   await page.locator("#name").fill("alluser");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
 

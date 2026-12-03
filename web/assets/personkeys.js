@@ -61,7 +61,7 @@ function keyStillShown() {
 }
 
 function checkTypedName() {
-  if ($("keyKind")?.value !== "smaster" || keyStillShown()) return;
+  if (!["smaster", "member"].includes($("keyKind")?.value) || keyStillShown()) return;
   const same = samePersonTyped($("keyName").value);
   if (same) { if (keySame?.principal_id !== same.principal_id) askSamePerson(same); return; }
   if (keySame) {

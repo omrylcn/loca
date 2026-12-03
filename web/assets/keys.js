@@ -12,6 +12,8 @@ state.keyRevokeAsk = null;   // the ledger row whose "End it?" is open
 const KEY_KIND_LABEL = {
   master: "Master key",
   smaster: "Smaster key",
+  free_smaster: "Free key · Smaster",
+  free_member: "Free key · member",
   member: "Membership",
   davet: "Invite",
   admission: "Admission right",
@@ -76,6 +78,7 @@ function renderKeyLedger() {
     (k.kind === "master" && k.state === "unused") ||
     (k.kind === "smaster" && (k.state === "unused" || k.state === "active")) ||
     (k.kind === "key" && (k.state === "unused" || k.state === "active")) ||
+    ((k.kind === "free_smaster" || k.kind === "free_member") && k.state === "unused") ||
     (k.kind === "davet" && k.state === "active");
   const body = rows.length ? rows.map(k => {
     // The plain @name the key was issued for, and nothing more. A ledger row
@@ -83,7 +86,8 @@ function renderKeyLedger() {
     // to someone else, and their full name and icon must not appear on a key
     // that was never theirs.
     const holder = k.for_name ? esc(k.for_name) : "";
-    const whom = k.kind === "davet" ? `${holder} <span class="keyloca">#${esc(k.loca || "")}</span>` : (holder || "—");
+    const whom = k.kind === "davet" ? `${holder} <span class="keyloca">#${esc(k.loca || "")}</span>`
+      : k.kind.startsWith("free_") ? `<span class="keydim">nobody yet</span>` : (holder || "—");
     const useBy = k.use_by && (k.state === "unused") ? `<span class="keydim">use by ${esc(keyWhen(k.use_by))}</span>` : "";
     const used = k.last_used_at ? `last used ${esc(keyWhen(k.last_used_at))}` : (k.state === "unused" ? "never used" : "");
     const act = revocable(k)
@@ -109,11 +113,13 @@ function renderKeyLedger() {
       `<select id="keyKind" aria-label="Kind of key">` +
         `<option value="master">Master key — sign in as Master</option>` +
         `<option value="smaster">Smaster key — for a person</option>` +
+        `<option value="member">Member key — for a person</option>` +
         `<option value="admission">Admission rights — let people join</option>` +
       `</select>` +
-      `<input id="keyName" maxlength="64" placeholder="name (optional — they type it at sign-in)" aria-label="Person's name, optional" class="hidden" />` +
+      `<input id="keyName" maxlength="64" placeholder="their username, or empty for a free key" aria-label="Person's username; empty for a free key" class="hidden" />` +
       `<button type="submit" class="btn primary">Generate key</button>` +
-    `</form>` + keepIssued +
+    `</form>` +
+    `<div class="keydim keyfreehint hidden" id="keyFreeHint">No name: a free key. Its holder signs in with their e-mail and becomes a new person, or asks to be matched to an existing one. To re-key someone, use People → ⋯ → New key; a free key's holder who is already a member can also ask to be matched.</div>` + keepIssued +
     `<div class="keylisthead">Generated keys <span>${state.keyLedger.length}</span> <small>for whom, when, until when, and what became of each — only the first characters are kept</small></div>` +
     `<div class="keyfilters" role="group" aria-label="Filter keys">` +
       filters.map(([v, l]) => `<button type="button" class="chip${state.keyFilter === v ? " on" : ""}" data-key-filter="${v}">${l}</button>`).join("") +
@@ -135,6 +141,8 @@ function keyRevokeAskHtml(k) {
       ? `End the unused Smaster code for <b>${who}</b>? Nobody has signed in with it, so ${who} stops being a Smaster.`
       : `End <b>${who}</b>'s Smaster code? Only this code stops working; ${who} stays a Smaster with any other key. If it is their last key, they cannot sign in until you give them a new one. To remove ${who}, use Remove under Members.`,
     key: `End this key of <b>${who}</b>? Only this key stops working, and whoever is signed in with it is signed out.`,
+    free_smaster: "End this free key? Nobody has come in with it; whoever holds it can no longer use it, and a request it made closes.",
+    free_member: "End this free key? Nobody has come in with it; whoever holds it can no longer use it, and a request it made closes.",
     davet: `End this invite for <b>${who}</b>? It can no longer enter #${esc(k.loca || "")}.`,
   }[k.kind] || "End this key?";
   return `<div class="rankconfirm keyrevokeask" role="alertdialog" aria-label="End ${esc(KEY_KIND_LABEL[k.kind] || k.kind)} ${esc(k.fingerprint)}"><span>${question}</span>` +
@@ -143,8 +151,9 @@ function keyRevokeAskHtml(k) {
 }
 
 function syncKeyForm() {
-  const kind = $("keyKind")?.value;
-  $("keyName")?.classList.toggle("hidden", kind !== "smaster");
+  const person = ["smaster", "member"].includes($("keyKind")?.value);
+  $("keyName")?.classList.toggle("hidden", !person);
+  $("keyFreeHint")?.classList.toggle("hidden", !person || !!$("keyName")?.value.trim());
 }
 
 // A key shown once, as every key desk shows it: who it is for, what to do
@@ -170,7 +179,7 @@ async function issueKey(event) {
   if (keyStillShown()) return;
   const kind = $("keyKind").value;
   const body = { kind };
-  if (kind === "smaster") {
+  if (kind === "smaster" || kind === "member") {
     body.name = $("keyName").value.trim();
   }
   const gen = state.buildingGen;
@@ -196,13 +205,17 @@ async function issueKey(event) {
   if (k.kind === "admission") {
     showIssued(`<b>${k.minted} admission rights issued.</b> ${k.available} can be used now. People ask to join from the sign-in page; you approve them above.`);
   } else {
-    const who = k.kind === "smaster" ? (k.name.startsWith("yeni-") ? "for a new Smaster" : `for <b>${esc(k.name)}</b>`) : "to sign in as Master";
-    const life = k.kind === "smaster"
-      ? `They choose Smaster at sign-in and type their own name. Use within 7 days (by ${esc(keyWhen(k.use_by))}); once used it works until revoked.`
+    const rank = k.kind === "smaster" ? "Smaster" : "member";
+    const who = k.free ? `for a new ${rank}: a free key` : k.kind === "master" ? "to sign in as Master" : `for <b>${esc(k.name)}</b>`;
+    const life = k.free
+      ? `It belongs to nobody yet. Its holder signs in with it and their e-mail: an e-mail no account has makes them a new ${rank}; one that is someone's asks you, under Join requests, whether it is them. Unused for 7 days (by ${esc(keyWhen(k.use_by))}), it stops working.`
+      : k.kind === "smaster" ? `They sign in with it and their e-mail. Use within 7 days (by ${esc(keyWhen(k.use_by))}); once used it works until revoked.`
+      : k.kind === "member" ? "They sign in with it and their e-mail. It works until revoked."
       : `Use it once, by ${esc(keyWhen(k.use_by))}. The session it opens lasts ${k.session_hours} hours. Any earlier unused Master key stopped working.`;
     showIssued(keyShownOnceHtml(k.code, `Key ${who}`, life, "keySecret"));
   }
-  if (kind === "smaster") $("keyName").value = "";
+  if (kind === "smaster" || kind === "member") $("keyName").value = "";
+  syncKeyForm();
   await fetchKeyLedger();
   if (!buildingStale(gen)) fetchPeople();
 }
@@ -303,7 +316,7 @@ async function removeSmaster(name, principalId, button) {
 $("keyLedger").addEventListener("click", (event) => keyLedgerClick(event));
 $("keyLedger").addEventListener("change", (event) => { if (event.target.id === "keyKind") syncKeyForm(); newKeyChange(event); });
 $("keyLedger").addEventListener("submit", (event) => issueKey(event));
-$("keyLedger").addEventListener("input", (event) => { if (event.target.id === "keyName") checkTypedName(); });
+$("keyLedger").addEventListener("input", (event) => { if (event.target.id === "keyName") { syncKeyForm(); checkTypedName(); } });
 $("peopleList").addEventListener("change", (event) => newKeyChange(event));
 $("peopleList").addEventListener("click", (event) => {
   if (newKeyClick(event, "people")) return;
@@ -406,7 +419,7 @@ function closePeopleExtrasOfAnother() {
 }
 
 function syncJoinRequestsCount() {
-  const count = Array.isArray(state.joinRequests) ? state.joinRequests.length : 0;
+  const count = (Array.isArray(state.joinRequests) ? state.joinRequests.length : 0) + (state.keyClaims || []).length;
   const badge = $("btabRequestsCount");
   badge.textContent = count ? String(count) : "";
   badge.classList.toggle("hidden", !count);
@@ -478,9 +491,13 @@ function rowMenuHtml(name) {
   // The Master gives anyone but themself a new key (keys.js openNewKey).
   const keyFor = state.profile?.building_role === "master" && (person || rank?.role === "smaster")
     ? (person || rank)?.principal_id : "";
+  // And sets a person's e-mail, the address their account is found again by.
+  const emailFor = state.profile?.building_role === "master" && (person ? person.kind !== "agent" : !!rank)
+    ? (person || rank)?.principal_id : "";
   const access = keyFor
     ? `<div class="prowpophead" aria-hidden="true">Access</div>` +
-      `<button type="button" class="prowitem" role="menuitem" tabindex="-1" data-row-newkey="${esc(keyFor)}">New key…</button>`
+      `<button type="button" class="prowitem" role="menuitem" tabindex="-1" data-row-newkey="${esc(keyFor)}">New key…</button>` +
+      (emailFor ? `<button type="button" class="prowitem" role="menuitem" tabindex="-1" data-row-email="${esc(emailFor)}">E-mail…</button>` : "")
     : "";
   if (!person) return access;
   const locas = locasToSeat().filter(rm => canSeatIn(person, rm));
@@ -547,6 +564,13 @@ $("peopleList").addEventListener("click", (event) => {
 });
 
 $("peopleRowMenu").addEventListener("click", async (event) => {
+  const email = event.target.closest("[data-row-email]");
+  if (email && rowMenuFor !== null) {
+    const name = rowMenuFor;
+    closeRowMenu(false);
+    openPersonEmail(email.dataset.rowEmail, name);
+    return;
+  }
   const newKey = event.target.closest("[data-row-newkey]");
   if (newKey && rowMenuFor !== null) {
     const name = rowMenuFor;

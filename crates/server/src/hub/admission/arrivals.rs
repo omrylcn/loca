@@ -71,8 +71,11 @@ impl Hub {
         }
     }
 
-    /// The name a Smaster code minted without one wears until its holder
-    /// chooses theirs at sign-in.
+    /// The name a Smaster code minted without one wore until its holder
+    /// chose theirs at sign-in. A key with no name is a free key now, which
+    /// makes nobody; such placeholders remain only in Buildings that made
+    /// them before, and the tests make them to stand for those.
+    #[cfg(test)]
     pub fn unnamed_smaster_name(&self) -> String {
         format!("{UNNAMED}{:04x}", self.now() & 0xffff)
     }

@@ -265,6 +265,9 @@ pub(crate) fn is_public_path(path: &str) -> bool {
         || path == "/downloads/skills"
         || path.starts_with("/downloads/skills/")
         || path == "/sessions"
+        // A free key's holder asks how their request stands: the key is no
+        // Building credential until the Master (or the door) binds it.
+        || path == "/door/claim"
         || path == "/membership/claim"
         // The claim's ACK carries the same invite and claim id as the claim.
         || path == "/membership/claim/ack"

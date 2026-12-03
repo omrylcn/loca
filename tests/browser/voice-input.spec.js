@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -47,6 +48,7 @@ async function seated(page, request) {
   await page.goto("/");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), ROOM);
   await expect(page.locator("#curRoom")).toHaveText(ROOM);
   await expect(page.locator("#composer")).toBeVisible();

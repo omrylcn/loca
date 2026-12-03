@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -126,6 +127,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await reader.goto("/");
   await reader.locator("#name").fill(name);
   await reader.locator("#roomToken").fill(invite.token);
+  await reader.locator("#doorEmail").fill(doorEmail(invite.token));
   await reader.evaluate((room) => window.doConnect(room), room);
   await expect(reader.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
@@ -209,6 +211,7 @@ test("an extension switched off under an open tab closes its tab, returns the re
   await reader.goto("/");
   await reader.locator("#name").fill(name);
   await reader.locator("#roomToken").fill(invite.token);
+  await reader.locator("#doorEmail").fill(doorEmail(invite.token));
   await reader.evaluate((room) => window.doConnect(room), room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
   await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Notes", "Journal"]);

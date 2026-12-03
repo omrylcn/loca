@@ -50,7 +50,13 @@ pub fn fingerprint(code: &str) -> String {
 /// fingerprint, so the person (Profile → Keys) and the Master (the ledger)
 /// can tell which key was handed over. `given_key_fingerprint` reads it back.
 pub fn given_key_label(secret: &str) -> String {
-    format!("{GIVEN_KEY_LABEL}{}", fingerprint(secret))
+    given_key_label_for(&fingerprint(secret))
+}
+
+/// `given_key_label` for a key known only by its fingerprint (a free key
+/// the Master matched to a person: its secret is not stored).
+pub(super) fn given_key_label_for(fingerprint: &str) -> String {
+    format!("{GIVEN_KEY_LABEL}{fingerprint}")
 }
 
 const GIVEN_KEY_LABEL: &str = "From the Master · ";

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { MASTER, settle, openSignInForm } = require("./support/switch");
 const { provisionRooms } = require("./support/building");
 
@@ -32,6 +33,7 @@ async function signInHuman(page, name, key, room) {
   await openSignInForm(page);
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.evaluate(r => { doConnect(r); }, room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);

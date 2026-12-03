@@ -22,9 +22,10 @@ pub(crate) async fn list_keys(State(hub): State<Hub>, headers: HeaderMap) -> imp
     }
 }
 
-/// `POST /keys {"kind": "master" | "smaster" | "admission" | "master_agent", ...}` — the one
-/// generator. A Smaster code needs the real person's `name`; a Master code may
-/// carry `ttl_hours` (session length); admission takes `count` and
+/// `POST /keys {"kind": "master" | "smaster" | "member" | "admission" | "master_agent", ...}`
+/// — the one generator. A Smaster or member key with the person's `name`
+/// is that person's; without one it is a free key (`person_key`); a Master
+/// code may carry `ttl_hours` (session length); admission takes `count` and
 /// `ttl_hours`. The secret is returned once, here, and recorded only as a
 /// fingerprint.
 pub(crate) async fn issue_key(
@@ -61,60 +62,7 @@ pub(crate) async fn issue_key(
                 None => (StatusCode::CONFLICT, "this Building has no Master key").into_response(),
             }
         }
-        Some("smaster") => {
-            let name = body
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim();
-            // The name is optional: the person types their own at Smaster
-            // sign-in, which renames them. Until then the key wears a neutral
-            // placeholder and the Building shows it as an unused key.
-            let placeholder;
-            let name = if name.is_empty() {
-                placeholder = hub.unnamed_smaster_name();
-                placeholder.as_str()
-            } else {
-                name
-            };
-            let name = match hub::validate_display_name(name) {
-                Ok(name) => name,
-                Err(_) => {
-                    return (
-                        StatusCode::BAD_REQUEST,
-                        "use the person's own name (one word, not a title like smaster)",
-                    )
-                        .into_response()
-                }
-            };
-            // Who wears the name is told to a Master who is someone; an open
-            // sandbox's anonymous caller gets the plain refusal.
-            let identified = hub
-                .resolve_authority(admin_token_of(&headers), session_of(&headers))
-                .principal_id
-                .is_some();
-            let wearing = |name: &str| identified.then(|| hub.person_wearing(name)).flatten();
-            if let Some(same) = wearing(name) {
-                return name_worn(Some(same));
-            }
-            match hub.add_smaster(name) {
-                Ok(token) => (
-                    StatusCode::CREATED,
-                    Json(serde_json::json!({
-                        "kind": "smaster",
-                        "name": name,
-                        "code": token,
-                        "use_by": hub.now().saturating_add(Hub::SMASTER_USE_MS),
-                        "note": "unused for 7 days, it stops working; once used, it works until revoked",
-                    })),
-                )
-                    .into_response(),
-                Err(hub::NameClaimError::Worn) => name_worn(wearing(name)),
-                Err(hub::NameClaimError::Storage) => {
-                    (StatusCode::SERVICE_UNAVAILABLE, "could not save — try again").into_response()
-                }
-            }
-        }
+        Some(kind @ ("smaster" | "member")) => person_key(&hub, &headers, kind, &body),
         Some("admission") => {
             let count = body.get("count").and_then(|v| v.as_u64()).unwrap_or(5);
             if count == 0 || count > 100 {
@@ -141,7 +89,99 @@ pub(crate) async fn issue_key(
         Some("master_agent") => super::master_agent::issue_master_agent_key(&hub, &headers, &body),
         _ => (
             StatusCode::BAD_REQUEST,
-            "kind: master, smaster, admission or master_agent",
+            "kind: master, smaster, member, admission or master_agent",
+        )
+            .into_response(),
+    }
+}
+
+/// A key for a person, Smaster or member. With a name it is that person's,
+/// made now (a name someone wears answers 409 with who wears it). With no
+/// name it is a free key: it makes nobody, and its holder signs in with
+/// their e-mail, becoming a new person with this rank or asking to be
+/// matched to the account that e-mail is on.
+fn person_key(
+    hub: &Hub,
+    headers: &HeaderMap,
+    kind: &str,
+    body: &serde_json::Value,
+) -> axum::response::Response {
+    let name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let actor = hub.resolve_authority(admin_token_of(headers), session_of(headers));
+    if name.is_empty() {
+        return match hub.mint_free_key(&actor, kind) {
+            Ok((code, use_by)) => (
+                StatusCode::CREATED,
+                Json(serde_json::json!({
+                    "kind": kind,
+                    "free": true,
+                    "code": code,
+                    "use_by": use_by,
+                    "note": "a free key: its holder signs in with their e-mail and becomes a new person, or asks to be matched to an existing one; unused for 7 days, it stops working",
+                })),
+            )
+                .into_response(),
+            Err(why) => (StatusCode::CONFLICT, why).into_response(),
+        };
+    }
+    let name = match hub::validate_display_name(name) {
+        Ok(name) => name,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                "use the person's own name (one word, not a title like smaster)",
+            )
+                .into_response()
+        }
+    };
+    // Who wears the name is told to a Master who is someone; an open
+    // sandbox's anonymous caller gets the plain refusal.
+    let identified = actor.principal_id.is_some();
+    let wearing = |name: &str| identified.then(|| hub.person_wearing(name)).flatten();
+    if let Some(same) = wearing(name) {
+        return name_worn(Some(same));
+    }
+    if kind == "member" {
+        return match hub.admit_member_once(name, "user", "master") {
+            Ok((member, Some(code))) => (
+                StatusCode::CREATED,
+                Json(serde_json::json!({
+                    "kind": "member",
+                    "name": member.name,
+                    "code": code,
+                    "note": "it works until revoked",
+                })),
+            )
+                .into_response(),
+            Ok((_, None)) | Err(hub::AdmitError::Worn) => name_worn(wearing(name)),
+            Err(hub::AdmitError::Rule(rule)) => (StatusCode::BAD_REQUEST, rule).into_response(),
+            Err(hub::AdmitError::Storage) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "could not save — try again",
+            )
+                .into_response(),
+        };
+    }
+    match hub.add_smaster(name) {
+        Ok(token) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({
+                "kind": "smaster",
+                "name": name,
+                "code": token,
+                "use_by": hub.now().saturating_add(Hub::SMASTER_USE_MS),
+                "note": "unused for 7 days, it stops working; once used, it works until revoked",
+            })),
+        )
+            .into_response(),
+        Err(hub::NameClaimError::Worn) => name_worn(wearing(name)),
+        Err(hub::NameClaimError::Storage) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not save — try again",
         )
             .into_response(),
     }

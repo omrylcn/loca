@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // The Getting Started guide auto-shows on a fresh browser and its backdrop
@@ -32,6 +33,7 @@ test("inline attachment object URLs are revoked — no blob leak on load or repa
   await page.goto("/");
   await page.locator("#name").fill("attuser");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("e2e"));
   await expect(page.locator("#curRoom")).toHaveText("e2e");
 

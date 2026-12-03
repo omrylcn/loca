@@ -1148,12 +1148,12 @@ pub(super) struct NewPrincipal<'a> {
 
 /// Register a rank's identity (a Smaster's, a Master Agent's) in the
 /// identity-v2 principals + credentials tables: the principal `new`
-/// describes, and `token` as its first credential. Members are bound by
-/// `insert_member_record`.
+/// describes, and the key hashed to `key_hash` as its first credential.
+/// Members are bound by `insert_member_record`.
 pub(super) fn insert_principal_credential(
     tx: &rusqlite::Transaction<'_>,
     new: &NewPrincipal<'_>,
-    token: &str,
+    key_hash: &str,
 ) -> rusqlite::Result<()> {
     let NewPrincipal {
         id: principal_id,
@@ -1185,9 +1185,9 @@ pub(super) fn insert_principal_credential(
             credential_id,
             principal_id,
             label,
-            secret_hash(token),
+            key_hash,
             at,
-            format!("{role}:{}", secret_hash(token))
+            format!("{role}:{key_hash}")
         ],
     )?;
     Ok(())

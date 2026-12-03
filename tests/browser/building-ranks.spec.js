@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -193,6 +194,7 @@ test("a name typed at Smaster sign-in becomes the display name; a refused one is
   await expect(page.locator("#name")).toHaveAttribute("placeholder", /display name/);
   await page.locator("#name").fill("ui-chosen-name");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.profile?.principal?.display_name)).toBe("ui-chosen-name");
   await expect.poll(() => page.evaluate(() => state.name)).toBe("ui-chosen-name");
@@ -208,6 +210,7 @@ test("a name typed at Smaster sign-in becomes the display name; a refused one is
   await fresh.locator("#entryKind").selectOption("smaster");
   await fresh.locator("#name").fill("ui-chosen-name");
   await fresh.locator("#roomToken").fill(second.token);
+  await fresh.locator("#doorEmail").fill(doorEmail(second.token));
   await fresh.locator("#connectBtn").click();
   await expect(fresh.locator("#profileRenameNote")).toContainText('"ui-chosen-name" was not set');
   await expect.poll(() => fresh.evaluate(() => state.name)).toBe("ui-placeholder-two");

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
 // and its backdrop intercepts clicks. These specs drive the connected app, not
@@ -331,6 +332,7 @@ test("another key for the same name does not acknowledge a key this browser did 
   await openSignInForm(page);
   await page.locator("#name").fill("jr-twokeys");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("jr-two"));
   await expect(page.locator("#curRoom")).toHaveText("jr-two");
   await signedInAs(page, "jr-twokeys");

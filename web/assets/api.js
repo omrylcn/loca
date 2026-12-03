@@ -538,7 +538,7 @@ async function sendFrom(box) {
 // Connecting = applying the identity inputs + joining a room. Room clicks and
 // the connect button share this, so joining always uses what's typed in the
 // sidebar (no more "joined as the default name before pressing connect").
-async function doConnect(room) {
+async function doConnect(room, door = null) {
   setMobileSidebar(false);
   if (hostWithoutServer()) { showHostWithoutServer(); return; }
   // A connect is the latest word on who is here. An automatic retry still
@@ -585,7 +585,7 @@ async function doConnect(room) {
   // taken: this connect was for someone who is no longer here, and the rest
   // of it (the seat, the room, the remembered identity) is not theirs to set.
   const gen = state.buildingGen;
-  if (!(await takeSession()) || buildingStale(gen)) return;
+  if (!(await takeSession(door)) || buildingStale(gen)) return;
   if (state.authStatus === "unknown") {
     showAuthUnavailable();
     return;
@@ -631,6 +631,7 @@ async function doConnect(room) {
   await fetchProfile();
   if (buildingStale(gen)) return;
   if (renameRefused) showRenameRefusal(typedName, renameRefused);
+  showDoorNote();
   // Remember the seat: an auto-reloaded page retakes it without a click. The
   // The one-use master pairing code is deliberately NOT stored. After a reload
   // the master takes the next code from the server terminal; the root key
@@ -646,7 +647,7 @@ async function doConnect(room) {
   // tells the server the key arrived (joinrequest.js).
   document.dispatchEvent(new CustomEvent("loca:seat-taken", { detail: { gen } }));
 }
-$("connectBtn").onclick = () => { doConnect(state.room || state.homeRoom); };
+$("connectBtn").onclick = () => doorSignIn();
 
 // Where a connect lands. The loca asked for (the remembered seat: the last
 // loca this person was in, rememberLastLoca; else Care, which is the ranks'

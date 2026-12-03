@@ -21,10 +21,19 @@ impl Hub {
     /// The whole key ledger. A ledger that cannot be read is an error, never
     /// an empty one: "no keys were ever issued" and "the record could not be
     /// read" must not look the same to the Master deciding what to revoke.
+    /// Free keys nobody has claimed are rows of their own (`free_smaster`,
+    /// `free_member`); a claimed one is the key of the account it became.
     pub fn key_ledger(&self) -> rusqlite::Result<Vec<KeyRecord>> {
-        self.store
+        let mut ledger = self
+            .store
             .key_ledger(self.now(), Self::SMASTER_USE_MS)
-            .inspect_err(|error| tracing::error!(%error, "key ledger could not be read"))
+            .and_then(|mut ledger| {
+                ledger.extend(self.store.free_key_ledger(self.now())?);
+                Ok(ledger)
+            })
+            .inspect_err(|error| tracing::error!(%error, "key ledger could not be read"))?;
+        ledger.sort_by_key(|k| std::cmp::Reverse(k.issued_at));
+        Ok(ledger)
     }
 
     /// Take back unused Smaster codes past their use-by. Called by the
@@ -102,6 +111,9 @@ impl Hub {
         }
         if id.starts_with("cr_") {
             return self.revoke_given_key(id);
+        }
+        if id.starts_with("fk_") {
+            return self.revoke_free_key(id);
         }
         if id.starts_with("ivid_") {
             return match self.revoke_invite_ref(id) {

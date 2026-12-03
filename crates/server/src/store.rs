@@ -13,16 +13,24 @@
 // Room attachments (docs/rfc-room-attachments.md). `attachments` is the
 // content-addressed blob store (physical files); `attachment_index` is the
 // SQLite lifecycle over it (quotas, pending→referenced, refcount, sweep).
+mod account_checks;
 mod attachment_index;
 mod attachments;
 mod attention;
 mod building_settings;
 mod dm;
+mod emails;
+mod free_keys;
+pub use account_checks::account_check_action;
 pub(crate) use attachment_index::{AttachError, BlobServe};
 use claims::PAST_CLAIM_DELIVERY_DEADLINE;
 pub use claims::{MemberClaim, CLAIM_DELIVERY_WINDOW_MS, MEMBERSHIP_CLAIMS_PER_INVITE};
 pub use credentials::{CredentialGrant, GivenKey, IssuedCredential, Reseat};
 pub use dm::Dm;
+pub use emails::{AccountState, EmailChange, EmailHolder, EmailSet};
+pub use free_keys::{
+    Claimed, Created, Decided, Decision, Filed, FreeKey, NewAccount, NewRequest, Notice,
+};
 pub use groups::{GroupLogEntry, GroupRecord};
 pub use identity::{AdminSessionRecord, InviteRecord, MemberRecord};
 pub use keys::{given_key_label, KeyRecord};
@@ -268,21 +276,9 @@ impl Store {
             },
         )?;
         conn.execute_batch(schema::CORE_SCHEMA)?;
-        // Groups (PRINCIPLES "Groups"). An older database simply gains empty
-        // tables: no loca belongs to a group, so every loca stays default.
-        conn.execute_batch(groups::SCHEMA)?;
-        // Notifications (docs/concepts.md "Notifications"): new tables only.
-        conn.execute_batch(notifications::SCHEMA)?;
-        // The Vault's rules (PRINCIPLES "Vault"): a new table only.
-        conn.execute_batch(vault::SCHEMA)?;
-        // Lessons proposed for the Vault: a new table only.
-        conn.execute_batch(lessons::SCHEMA)?;
-        // Mentat rooms and the requests to consult them: new tables only.
-        conn.execute_batch(mentat::SCHEMA)?;
-        // A task's review history (the Loca Board): a new table only.
-        conn.execute_batch(task_reviews::SCHEMA)?;
-        // The Building's own settings (its name): a new table only.
-        conn.execute_batch(building_settings::SCHEMA)?;
+        for tables in schema::NEW_TABLES {
+            conn.execute_batch(tables)?;
+        }
         // The Smaster registry. A database written by v0.13.0 or earlier
         // already has an older `smasters` table holding the codes in clear
         // text; this is then a no-op and `migrate_smaster_codes` below
@@ -516,6 +512,9 @@ impl Store {
         }
         migrate_admin_session_tokens(&mut conn)?;
         migrate_member_keys(&mut conn)?;
+        // Every account is complete now: count what the start-up check
+        // counts.
+        emails::open_upkeep(&mut conn, now);
         // The Master Agent rank: its registry and the journal of the
         // Building setting, and an older `principals` widened once to hold
         // the role.

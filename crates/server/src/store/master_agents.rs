@@ -258,7 +258,7 @@ impl Store {
                 label: "Master Agent access",
                 at,
             },
-            code,
+            &ids.secret_hash,
         )?;
         tx.execute(
             "INSERT INTO master_agents

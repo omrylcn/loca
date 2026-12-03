@@ -686,6 +686,37 @@ const ROWS: &[Row] = &[
     // Master-only. Only the Master gives a person a key other than one they
     // make for themselves (owner's decision, 2026-11-30).
     row("POST /people/:principal_id/keys", Rule::MasterOnly, &[]).iso(PerRow),
+    // --- E-mail and free keys -------------------------------------------
+    // current behaviour, not stated in PRINCIPLES (owner's decision,
+    // 2026-12-04): a human account's e-mail is its own to read and set, and
+    // the ranks see everyone's; agents have none. Only the Master sets
+    // another's (the target here is an agent, so the Master is answered on
+    // the merits) and answers a free key's request; the page that waits
+    // presents the free key itself, which no caller here holds.
+    row(
+        "GET /profile/email",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .current(),
+    row(
+        "PUT /profile/email",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .current(),
+    row("GET /people/emails", Rule::Ranks, &[]).current(),
+    row("PUT /people/:principal_id/email", Rule::MasterOnly, &[])
+        .current()
+        .merits(),
+    row("POST /key-claims/:id/approve", Rule::MasterOnly, &[])
+        .current()
+        .iso(PerRow),
+    row("POST /key-claims/:id/refuse", Rule::MasterOnly, &[])
+        .current()
+        .iso(PerRow),
+    row("GET /door/claim", Rule::Nobody, &[]).current(),
+    row("DELETE /door/claim", Rule::Nobody, &[]).current(),
     // --- Lobby and caretaker --------------------------------------------
     // PRINCIPLES "Membership layer": "An agent remains reachable through a
     // loca-independent Lobby presence connection for as long as building
@@ -1477,6 +1508,9 @@ struct World {
     quarry_invite_ref: String,
     group: String,
     spare_principal: String,
+    /// A free key's request to be matched to `idler`'s account, by its
+    /// e-mail: what the Master approves or refuses.
+    key_claim: String,
     quarry_ref: String,
     second_smaster_ref: String,
     /// The management id (`maid_`) of the Master Agent.
@@ -1556,6 +1590,7 @@ impl World {
             quarry_invite_ref: String::new(),
             group: String::new(),
             spare_principal: String::new(),
+            key_claim: String::new(),
             quarry_ref: String::new(),
             second_smaster_ref: String::new(),
             master_agent_ref: String::new(),
@@ -1692,6 +1727,47 @@ impl World {
         let opal_id = principal("opal");
         let envoy_id = principal("envoy");
         w.spare_principal = principal("reserve");
+        // A free key whose holder types idler's e-mail at the door: a request
+        // only the Master answers.
+        ok(
+            w.call(
+                Who::Master,
+                "PUT",
+                &format!("/people/{}/email", principal("idler")),
+                Body::Json(serde_json::json!({"email": "idler@example.test"})),
+            )
+            .await,
+            "idler's e-mail",
+        );
+        let free = ok(
+            w.call(
+                Who::Master,
+                "POST",
+                "/keys",
+                Body::Json(serde_json::json!({"kind": "member"})),
+            )
+            .await,
+            "free key",
+        );
+        ok(
+            send(
+                &client,
+                "POST",
+                &url("/sessions"),
+                &[("x-room-token", free["code"].as_str().unwrap().to_string())],
+                Body::Json(serde_json::json!({
+                    "name": "probe", "kind": "user", "email": "idler@example.test"
+                })),
+            )
+            .await,
+            "free key at the door",
+        );
+        let claims = ok(
+            w.call(Who::Master, "GET", "/join-requests", Body::None)
+                .await,
+            "key claims",
+        );
+        w.key_claim = claims["key_claims"][0]["id"].as_str().unwrap().to_string();
         let residents = ok(
             w.call(Who::Master, "GET", "/residents", Body::None).await,
             "residents",
@@ -2256,6 +2332,7 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":id" if segs[1] == "join-requests" => w.join_request.clone(),
             ":id" if segs[1] == "notifications" => w.notification.clone(),
             ":id" if segs[1] == "keys" => w.key_id.clone(),
+            ":id" if segs[1] == "key-claims" => w.key_claim.clone(),
             ":id" if segs[1] == "master-agents" => w.master_agent_ref.clone(),
             ":principal_id" => w.spare_principal.clone(),
             ":credential_id" => w.credential_id.clone(),
@@ -2326,6 +2403,10 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "PUT /smasters/:token" => j(serde_json::json!({"name": format!("runnerup-{t}")})),
         "POST /keys" => j(serde_json::json!({"kind": "admission", "count": 1})),
         "POST /people/:principal_id/keys" => j(serde_json::json!({"revoke_others": false})),
+        "PUT /profile/email" => j(serde_json::json!({"email": format!("probe-{t}@example.test")})),
+        "PUT /people/:principal_id/email" => {
+            j(serde_json::json!({"email": format!("reserve-{t}@example.test")}))
+        }
         "POST /rooms/:id/admissions" => j(serde_json::json!({
             "name": format!("hand-{t}"),
             "claim_id": format!("cl_{t:0>40}"),

@@ -362,6 +362,14 @@ const NOT_WORK_RECORDS: &[&str] = &[
     "members",
     "member_suspensions",
     "principals",
+    // A person's e-mail, the count of their own changes, free keys and the
+    // requests to match one to an account: identity, never work.
+    "principal_emails",
+    "email_changes",
+    "free_keys",
+    "free_key_requests",
+    // The once-keys of what an account check told someone: a notice.
+    "account_checks",
     "credentials",
     "principal_sessions",
     "principal_preferences",

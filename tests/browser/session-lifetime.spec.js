@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // What the session cap does to a signed-in page. One credential holds at most
@@ -21,6 +22,7 @@ async function signIn(page, name, key) {
   await page.goto("/");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.evaluate((room) => window.doConnect(room), ROOM);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   return page.evaluate(() => state.session);

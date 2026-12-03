@@ -22,6 +22,28 @@
 // the next time that same person's seat is taken here. Someone else signing
 // in at the tab sends nothing, and neither does the same name signing in
 // with a different key before the collected one was seen kept.
+// The card a door shows while a Master decides; page-entry.css draws it from
+// its box's data-phase. A join request's waits in #humanJoinRequest (drawn
+// below, as the page loads); a free key's that asks to be matched to an
+// account waits under the sign-in button (doorkey.js). Words are the
+// caller's and are not escaped here.
+function doorWaitingCardHtml(card) {
+  const steps = card.steps.map((step, i) =>
+    `<li${i < card.now ? ' class="done"' : i === card.now ? ' class="now"' : ""}>${step}</li>`).join("");
+  return `<div class="jrwait"><p class="entrykicker">${card.kicker}</p>` +
+    `<p class="jrtitle">${card.title}</p><p class="jrlead">${card.lead}</p></div>` +
+    `<div class="devnote" id="${card.statusId}" role="status" aria-live="polite"></div>` +
+    `<ol class="jrsteps">${steps}</ol>`;
+}
+document.getElementById("humanJoinRequest").insertAdjacentHTML("beforeend", doorWaitingCardHtml({
+  kicker: "Asked to join",
+  title: "Your request is with a Master",
+  lead: `You asked to join as <b id="joinRequestName"></b>. Keep this page open: you'll be let in the moment it's approved.`,
+  statusId: "joinRequestStatus",
+  steps: ["Ask to join", "A Master approves", "You land in the Lobby"],
+  now: 1,
+}));
+
 (function () {
   function $(id) {
     return document.getElementById(id);
@@ -280,7 +302,7 @@
       if ($("roomToken")) $("roomToken").value = data.davet;
       if ($("pairingCode")) $("pairingCode").value = "";
       setStatus("joined — taking your seat in the Lobby…", "approved");
-      if ($("connectBtn")) $("connectBtn").click();
+      if ($("connectBtn")) doConnect(state.room || state.homeRoom);
     } catch (e) {
       if (!buildingStale(gen)) setStatus("could not reach the server");
     }

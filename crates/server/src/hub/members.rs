@@ -88,6 +88,9 @@ impl Hub {
             .insert(m.id.clone(), m.clone());
         drop(claim);
         self.announce_admitted(&m);
+        if let Some(principal) = &m.principal_id {
+            self.check_accounts(Some(principal));
+        }
         Ok((m, Some(key)))
     }
 

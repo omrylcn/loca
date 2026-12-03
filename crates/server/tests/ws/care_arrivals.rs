@@ -95,12 +95,22 @@ async fn a_smaster_is_announced_once_by_the_name_people_shows() {
     rename(&client, &base, &deputy, "deputy2").await;
     assert_eq!(care_lines(&client, &base).await, [DEPUTY]);
 
-    // A code without a name: nothing at sign-in (it wears a placeholder),
-    // the line when the person sets their name, nothing at a later rename.
+    // A code without a name is a free key: it makes nobody and says
+    // nothing until its holder comes in with their e-mail and a username of
+    // their own; that is the arrival, said once, and a rename says nothing.
     let unnamed = smaster_code(&client, &base, "").await;
-    assert_eq!(sign_in(&client, &base, &unnamed).await, 201);
     assert_eq!(care_lines(&client, &base).await.len(), 1);
-    rename(&client, &base, &unnamed, "ayse").await;
+    let claimed = client
+        .post(format!("{base}/sessions"))
+        .header("x-room-token", &unnamed)
+        .json(&serde_json::json!({
+            "name": "door", "kind": "user", "email": "ayse@example.test", "username": "ayse"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(claimed.status().as_u16(), 201);
+    assert_eq!(sign_in(&client, &base, &unnamed).await, 201);
     rename(&client, &base, &unnamed, "ayse2").await;
     assert_eq!(
         care_lines(&client, &base).await,

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 // A loca's identity (PRINCIPLES "A loca's identity"): the create panel sets
 // it, the same panel edits it from This Loca (read-only for a participant),
@@ -181,6 +182,7 @@ test("a participant reads the identity and cannot change it", async ({ browser, 
   await reader.goto("/");
   await reader.locator("#name").fill(name);
   await reader.locator("#roomToken").fill(invite.token);
+  await reader.locator("#doorEmail").fill(doorEmail(invite.token));
   await reader.evaluate((room) => window.doConnect(room), room);
   await expect(reader.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);

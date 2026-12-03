@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // The loca a socket of the page is for. A person's call channel (/audio/ws)
@@ -36,6 +37,7 @@ async function signIn(page, kind, name, key) {
   await page.locator("#entryKind").selectOption(kind);
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
 }
 

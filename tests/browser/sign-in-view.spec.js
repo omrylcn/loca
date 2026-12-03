@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { MASTER, smasterKey, freshDoor } = require("./support/switch");
 
 // Signed out, the sign-in form is the page. Signed in, it is gone: the
@@ -9,6 +10,7 @@ async function signInAsSmaster(page, key) {
   await page.locator("#entryKind").selectOption("smaster");
   await page.locator("#name").fill("");
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("smaster");

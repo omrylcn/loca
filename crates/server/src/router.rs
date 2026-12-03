@@ -1,11 +1,15 @@
 //! The HTTP router: every public route, and the fences layered over them.
 
+use axum::routing::{post, put};
+
 use crate::routes::{
-    ack_admission, admit_into_loca, ban_fence, delete_mentat, end_mentat_consultation,
-    get_master_agent_setting, get_mentat, get_mentat_history, give_new_key_route,
-    join_mentat_request, list_master_agents, list_mentats, master_agent_fence,
-    merge_mentat_request, open_mentat_request, pause_mentat_line, put_master_agent_setting,
-    put_mentat, resume_mentat_line, revoke_master_agent_route, withdraw_mentat_request,
+    ack_admission, admit_into_loca, approve_key_claim, ban_fence, delete_mentat, door_claim,
+    end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
+    give_new_key_route, join_mentat_request, list_master_agents, list_mentats, master_agent_fence,
+    merge_mentat_request, open_mentat_request, own_email, pause_mentat_line, people_emails,
+    put_master_agent_setting, put_mentat, refuse_key_claim, resume_mentat_line,
+    revoke_master_agent_route, set_own_email, set_person_email, withdraw_door_claim,
+    withdraw_mentat_request,
 };
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
@@ -83,22 +87,23 @@ pub(crate) fn router(hub: Hub) -> Router {
         .route("/join-requests/{id}", get(get_join_request_route))
         .route(
             "/join-requests/{id}/approve",
-            axum::routing::post(approve_join_request_route),
+            post(approve_join_request_route),
         )
-        .route(
-            "/join-requests/{id}/deny",
-            axum::routing::post(deny_join_request_route),
-        )
+        .route("/join-requests/{id}/deny", post(deny_join_request_route))
         .route(
             "/join-requests/{id}/bootstrap",
-            axum::routing::post(bootstrap_join_request_route),
+            post(bootstrap_join_request_route),
         )
-        .route(
-            "/join-requests/{id}/ack",
-            axum::routing::post(ack_join_request_route),
-        )
+        .route("/join-requests/{id}/ack", post(ack_join_request_route))
+        // A free key asking for an account: the Master's answer, its page's.
+        .route("/key-claims/{id}/approve", post(approve_key_claim))
+        .route("/key-claims/{id}/refuse", post(refuse_key_claim))
+        .route("/door/claim", get(door_claim).delete(withdraw_door_claim))
         .route("/whoami", get(whoami))
         .route("/profile", get(profile_view).put(rename_profile_route))
+        .route("/profile/email", get(own_email).put(set_own_email))
+        .route("/people/emails", get(people_emails))
+        .route("/people/{principal_id}/email", put(set_person_email))
         .route("/building/ranks", get(list_building_ranks))
         .route("/building/bans", get(list_building_bans))
         .route(
@@ -193,10 +198,7 @@ pub(crate) fn router(hub: Hub) -> Router {
             "/rooms/{id}/admissions/{member_id}/ack",
             axum::routing::post(ack_admission),
         )
-        .route(
-            "/rooms/{id}/release",
-            axum::routing::post(release_self_from_loca),
-        )
+        .route("/rooms/{id}/release", post(release_self_from_loca))
         .route("/smasters", get(list_smasters).post(create_smaster))
         .route(
             "/smasters/{token}",

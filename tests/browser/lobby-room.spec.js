@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 // The Lobby room (PRINCIPLES "Lobby"): everyone in the Building lands there
 // first and may talk. A member with no seat lands in it and talks there with
@@ -22,6 +23,7 @@ async function memberPage(browser, request, name) {
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.room)).toBe("lobby");
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);

@@ -3,6 +3,7 @@
 // (Theme, Reading). Each section shows what the server answered and nothing
 // it did not; each new choice applies at once and survives a reload.
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { MASTER, smasterKey } = require("./support/switch");
 
@@ -41,6 +42,7 @@ async function signInAsMember(page, request, name) {
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.profile?.principal?.display_name)).toBe(name);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(ROOM);
@@ -122,6 +124,7 @@ test("a Smaster is told what a rename does; the Master's roles are explained", a
   await smaster.page.locator("#entryKind").selectOption("smaster");
   await smaster.page.locator("#name").fill("");
   await smaster.page.locator("#roomToken").fill(key);
+  await smaster.page.locator("#doorEmail").fill(doorEmail(key));
   await smaster.page.locator("#connectBtn").click();
   await expect.poll(() => smaster.page.evaluate(() => state.profile?.building_role)).toBe("smaster");
   await openPanel(smaster.page);
