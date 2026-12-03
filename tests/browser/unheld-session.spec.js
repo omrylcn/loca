@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { MASTER, smasterKey, freshDoor, openSignInForm, signInWithKey, expectSignedInAs, signOut, settle, expectStill } = require("./support/switch");
 
 // A session nobody at the tab holds must not stay on the server. The page
@@ -694,6 +695,7 @@ test("a member whose invite for this loca is revoked keeps their session and is 
     await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
     await page.locator("#name").fill(name);
     await page.locator("#roomToken").fill(member.token);
+    await page.locator("#doorEmail").fill(doorEmail(member.token));
     await page.evaluate(r => { doConnect(r); }, room);
     await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
     await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);

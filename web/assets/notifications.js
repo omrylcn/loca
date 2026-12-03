@@ -252,7 +252,7 @@ function notifItemHtml(x) {
     `<div class="notifmain"><div class="notifitemhead"><b class="notiftitle">${esc(x.title)}</b>` +
       (unread ? `<button type="button" class="btn notifmark" data-notif-read="${x.id}" aria-label="Mark ${esc(x.title)} read">Mark read</button>` : "") +
     `</div>` +
-    (x.body ? `<p class="notifbody">${esc(x.body)}</p>` : "") +
+    (x.body ? `<p class="notifbody">${esc(x.body)}</p>` : "") + notifActionHtml(x) +
     `<div class="notifmeta"><span class="notiffrom">${esc(x.from)}</span>` +
       `<span class="notiffrom">to ${esc(notifAudienceLabel(x.audience))}</span><span aria-hidden="true">·</span>` +
       `<time datetime="${new Date(x.created_at).toISOString()}" title="${esc(fmtFull(x.created_at))}">${esc(notifWhen(x.created_at))}</time></div>` +
@@ -569,7 +569,9 @@ function onNotifInput(e) {
 }
 
 /* ---- toast: one at a time, dismissible, gone after a few seconds ---- */
-function showNotifToast(fresh) {
+// `whole`: the title is a sentence to read in full (doorkey.js showDoorNote),
+// so it wraps instead of being cut.
+function showNotifToast(fresh, whole = false) {
   let toast = $("notifToast");
   if (!toast) {
     toast = document.createElement("div");
@@ -586,6 +588,7 @@ function showNotifToast(fresh) {
     `<button type="button" class="notiftoastopen" data-notif-toast-open>` +
       `${NOTIF_BELL_SMALL}<span><b>${esc(first.title)}</b><small>from ${esc(first.from)}</small>${more}</span></button>` +
     `<button type="button" class="iconbtn" data-notif-toast-close aria-label="Dismiss">${NOTIF_X_ICON}</button>`;
+  toast.classList.toggle("whole", whole);
   toast.classList.remove("hidden");
   clearTimeout(state.notif.toastTimer);
   state.notif.toastTimer = setTimeout(() => hideNotifToast(), 8000);

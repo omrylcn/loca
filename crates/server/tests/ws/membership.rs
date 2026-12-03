@@ -1515,8 +1515,8 @@ async fn every_admission_door_refuses_a_name_worn_in_another_letter_case() {
         .await
         .unwrap();
     assert_eq!(
-        requests,
-        serde_json::json!({ "pending": [] }),
+        requests["pending"],
+        serde_json::json!([]),
         "a refused name left a join request behind"
     );
 }

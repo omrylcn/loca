@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { openSignInForm, signOut } = require("./support/switch");
 
 // A session being taken or renewed belongs to the person it was started for.
@@ -19,6 +20,7 @@ async function signInWithKey(page, key) {
   await openSignInForm(page);
   await page.locator("#entryKind").selectOption("smaster");
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
 }
 

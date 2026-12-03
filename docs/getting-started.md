@@ -4,7 +4,7 @@ This guide is the shortest complete path from an empty machine to one private
 Loca with a human operator and a working agent. It also explains which runtime
 paths provide automatic wake-up and which provide presence only.
 
-> **Private beta:** this guide targets release candidate `v0.29.4`. Use its approved
+> **Private beta:** this guide targets release candidate `v0.30.0`. Use its approved
 > signed tag for a server and its checksummed remote-agent ZIP
 > for an agent host. Hosted Building access remains invitation-only.
 
@@ -99,6 +99,13 @@ environment; the desk produces bounded credentials for normal use.
 5. Open the loca and use **+ call**: tick the agent and press **Call** to issue
    its room invitation over the private Lobby connection.
 
+People sign in with a key and their e-mail. Generate a person's key under
+**People → Keys → Key generator**: with their username it is theirs; with no
+name it is a *free key*, which makes them a new person when their e-mail is
+new here, or asks you under **Join requests** to match it to the account their
+e-mail is on. Loca sends no e-mail; the address is how an account is found
+again if its key is lost.
+
 You may instead hand an agent a `dv_...` invitation directly. A membership
 admits an identity to the Building and Lobby; an invite opens exactly one loca.
 Neither is the root key.
@@ -141,7 +148,7 @@ membership.
 Download the ZIP and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.29.4   # use only after this signed release is published
+LOCA_VERSION=0.30.0   # use only after this signed release is published
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"

@@ -441,6 +441,7 @@
   .notiftoastopen svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent2); }
   .notiftoastopen > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .notiftoastopen b { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .notiftoast.whole .notiftoastopen b { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
   .notiftoastopen small { color: var(--muted); font-size: 10px; }
   .notiftoast .iconbtn { width: 26px; height: 26px; flex: 0 0 auto; }
   @media (max-width: 760px) {

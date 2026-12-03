@@ -3,6 +3,7 @@
 // in there with the new key and every seat is theirs again, with its history
 // and their conversations, without anyone calling them back in.
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -29,9 +30,12 @@ async function say(request, headers, room, sender, text) {
   expect(r.ok(), await r.text()).toBeTruthy();
 }
 
-async function signIn(page, name, key) {
+// The person's address is the one their first key typed: a new key is the
+// same person, who signs in with the same e-mail.
+async function signIn(page, name, key, firstKey = key) {
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(firstKey));
   await page.locator("#connectBtn").click();
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
@@ -109,7 +113,7 @@ test("a person given a new key signs in with it and has every seat, its history 
   await expect(page.locator("main.main")).not.toContainText("could not read your locas");
 
   // The new key, typed where the old one was: the same person, every seat.
-  await signIn(page, name, newKey);
+  await signIn(page, name, newKey, oldKey);
   expect(await page.evaluate(() => state.principalId)).toBe(principal);
   for (const room of [first, second]) {
     await page.locator("#roomList .room", { hasText: room }).click();
@@ -130,6 +134,7 @@ test("a key typed at the door that the server refuses is said at the door, not w
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
   await page.locator("#name").fill(unique("sb-typo"));
   await page.locator("#roomToken").fill(`mb_${unique("nokey")}`);
+  await page.locator("#doorEmail").fill(doorEmail(`mb_${unique("nokey")}`));
   await page.locator("#connectBtn").click();
   await expect(page.locator("body")).toHaveClass(/locked/);
   await expect(page.locator("#doorline")).toHaveText("that key does not open this table.");

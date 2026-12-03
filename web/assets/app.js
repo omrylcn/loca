@@ -14,10 +14,10 @@ function setEntryPath(path) {
     : '<span class="entrygold">Master?</span> Sign in with a pairing code';
   $("masterEntryButton").setAttribute("aria-expanded", String(master));
   $("connectBtn").textContent = master ? "sign in as Master" : path === "smaster" ? "sign in as Smaster" : "sign in as Human";
-  $("name").placeholder = path === "smaster" ? "your display name — leave empty to keep it" : "name for a new human membership";
+  $("name").placeholder = path === "smaster" ? "your display name — leave empty to keep it" : "your username, if you are new here";
   $("entryHint").textContent = path === "smaster"
     ? "Use the personal credential issued by Master; it proves who you are. A name typed here becomes your display name."
-    : "Existing credentials verify your recorded identity; a typed name cannot replace it.";
+    : "Only someone new needs a username: a key you were given already knows who you are.";
   if (master) { $("roomToken").value = ""; state.roomToken = ""; }
   else { $("pairingCode").value = ""; state.pairing = ""; }
 }
@@ -51,7 +51,7 @@ function clearBuildingData() {
   closeLocaPanel();   // a loca's identity on screen, or a new one half typed
   state.keyLedger = []; state.keyLedgerError = false;
   state.people = []; state.ranks = []; state.bans = {};
-  state.joinRequests = null; state.joinRequestsError = false; state.admissionStock = null;
+  state.joinRequests = null; state.joinRequestsError = false; state.admissionStock = null; state.keyClaims = [];
   state.dmOverview = []; state.dms = []; state.lobby = [];
   state.groups = []; state.groupsLoaded = false; state.profilesList = null; state.groupMove = null;
   state.buildingTab = "people";

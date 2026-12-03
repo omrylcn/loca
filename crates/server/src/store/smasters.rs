@@ -51,44 +51,11 @@ impl Store {
     /// (`SmasterIds::minted`); the code itself is not stored.
     pub fn add_smaster(&self, code: &str, name: &str, at: u64) -> rusqlite::Result<SmasterRecord> {
         let ids = SmasterIds::minted(code);
-        let record = SmasterRecord {
-            secret_hash: ids.secret_hash.clone(),
-            principal_id: ids.principal_id.clone(),
-            management_id: ids.management_id.clone(),
-            name: name.to_string(),
-        };
         let Some(mut c) = self.conn() else {
-            return Ok(record);
+            return Ok(ids.record(name));
         };
         let tx = c.transaction()?;
-        insert_principal_credential(
-            &tx,
-            &NewPrincipal {
-                id: &ids.principal_id,
-                credential_id: &ids.credential_id,
-                role: "smaster",
-                kind: "user",
-                name,
-                label: "Smaster access",
-                at,
-            },
-            code,
-        )?;
-        tx.execute(
-            "INSERT INTO smasters
-             (management_id, secret_hash, principal_id, credential_id, fingerprint,
-              name, issued_at, revoked_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
-            params![
-                ids.management_id,
-                ids.secret_hash,
-                ids.principal_id,
-                ids.credential_id,
-                ids.fingerprint,
-                name,
-                at
-            ],
-        )?;
+        let record = insert_smaster(&tx, &ids, name, at)?;
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, "add_smaster failed"))?;
         Ok(record)
@@ -283,6 +250,46 @@ fn remove_rank(
     Ok(Some(ended))
 }
 
+/// Write a new Smaster inside `tx`: the principal, its first key (by the
+/// hash in `ids`) and the registry row. A code minted now (`add_smaster`)
+/// and a free key claimed as a Smaster (`free_keys.rs`) both come here.
+pub(super) fn insert_smaster(
+    tx: &rusqlite::Transaction<'_>,
+    ids: &SmasterIds,
+    name: &str,
+    at: u64,
+) -> rusqlite::Result<SmasterRecord> {
+    insert_principal_credential(
+        tx,
+        &NewPrincipal {
+            id: &ids.principal_id,
+            credential_id: &ids.credential_id,
+            role: "smaster",
+            kind: "user",
+            name,
+            label: "Smaster access",
+            at,
+        },
+        &ids.secret_hash,
+    )?;
+    tx.execute(
+        "INSERT INTO smasters
+         (management_id, secret_hash, principal_id, credential_id, fingerprint,
+          name, issued_at, revoked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
+        params![
+            ids.management_id,
+            ids.secret_hash,
+            ids.principal_id,
+            ids.credential_id,
+            ids.fingerprint,
+            name,
+            at
+        ],
+    )?;
+    Ok(ids.record(name))
+}
+
 /// What a store opening does for the Smaster registry: it records once who
 /// had already come in (`note_smasters_already_in`), then reopens stranded
 /// ranks (`reopen_stranded_ranks`, whose count it returns).
@@ -379,6 +386,30 @@ impl SmasterIds {
         Self {
             principal_id: new_principal_id(),
             ..Self::rederived_for_migration(code)
+        }
+    }
+
+    /// The ids of a free key claimed as a Smaster, from the key's hash (the
+    /// key itself is not stored): a random principal, and management and
+    /// credential ids no other key can share.
+    pub(crate) fn for_free_key(key_hash: &str, fingerprint: &str) -> Self {
+        let source = format!("free:{key_hash}");
+        Self {
+            secret_hash: key_hash.to_string(),
+            principal_id: new_principal_id(),
+            management_id: hashed_id("smid_", &source),
+            credential_id: hashed_id("cr_", &source),
+            fingerprint: fingerprint.to_string(),
+        }
+    }
+
+    /// The registry's record of these ids for `name`.
+    fn record(&self, name: &str) -> SmasterRecord {
+        SmasterRecord {
+            secret_hash: self.secret_hash.clone(),
+            principal_id: self.principal_id.clone(),
+            management_id: self.management_id.clone(),
+            name: name.to_string(),
         }
     }
 

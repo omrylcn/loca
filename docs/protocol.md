@@ -114,7 +114,8 @@ the speaker from the credential it checked.
   is the authoritative table (per header, per credential, per kind of loca,
   with line references) and records the divergence; this page does not repeat
   it.
-- `POST /sessions` (credential in a header, body `{"name", "kind"}`) returns
+- `POST /sessions` (credential in a header, body `{"name", "kind"}`, and
+  from the web door `email` and `username`, below) returns
   `{session_token, participant_id, name, admin, expires_at}` (`expires_at`
   is always set); `DELETE /sessions` ends it. A session that takes its name
   from the body (the building key, an open house) is refused 400 under `all`
@@ -188,14 +189,146 @@ the speaker from the credential it checked.
   answer to a caller with no Master principal. `POST /members` that finds the
   name already a member answers `200 {"already": true, "same_person": {…}}`
   to the Master the same way.
-- **What this closes, and what it does not.** The Master who knows whom a
-  key is for can no longer make a second identity for them: typing their
-  name is answered with who they are, and the new key goes to that same
-  principal. A Smaster key generated with an empty name still makes a
-  placeholder Smaster (`yeni-xxxx`) named at its first sign-in; a person who
-  already has an account can still end up with a second one that way. That
-  path, a nameless key claimed at its first sign-in, is reshaped in the next
-  release.
+- **A key is access; a person's e-mail anchors their account.** A human
+  account may carry one e-mail address: trimmed and lowercased, one `@`,
+  ASCII, at most 254 characters, nothing else folded; unique across every
+  account ever made, removed ones included. Agents have none. Loca sends no
+  mail and verifies nothing. The address is in no profile list, roster,
+  frame, `whoami`, `GET /profile` or kit answer: `GET /profile/email`
+  (`{"email": … | null}`) and `PUT /profile/email {"email"}` are the
+  person's own (a human principal signed in as themself; `403` for an agent,
+  `401` without a verified principal; `400` for a word that is no address;
+  `409` "This e-mail belongs to another account. Ask the Master." for one
+  another account holds; `429` with `retry-after` after ten changes or tries
+  in an hour); `GET /people/emails` (`[{"principal_id", "email"}]`, live and
+  suspended accounts) is the Master's and the Smasters'; `PUT
+  /people/:principal_id/email {"email": "…" | null}` is the Master's (sets,
+  changes or clears; `409` for an agent).
+- **The door reads an e-mail beside a key.** `POST /sessions` takes the
+  optional body fields `by_hand`, `email`, `username` and `match`, which the
+  web door sends with a sign-in pressed by hand (never a reload, a renewal
+  or a kit). By hand without an `email`, a key that proves a person who is
+  not the Master is answered `409 {"door": "email_needed"}`; the Master's
+  own key, an agent's and the shared building key sign in (the Master's
+  account is recovered with the root key and a pairing code; a pairing code
+  never sends these fields). The key
+  is judged first: one that opens nothing gets the answer it always got
+  (`401 "davet required"`), word for word, whatever was typed, and the
+  address is not read. Only a person's own key (a credential) is read this
+  way; an invite (a room key) and the shared building key sign in as they
+  always did and never read or write an account's e-mail. For a person's
+  key: their own address signs them in; a person without one is given the
+  address typed (`201` with `"email_attached": true` and `"email_note":
+  "<address> is now the e-mail on your account. Change it in Profile if it
+  is wrong."`, which the page shows once), or, when another account holds
+  it, signed in with nothing attached (`201` with `"email_note": "This
+  e-mail belongs to another account. Ask the Master."`). A person whose
+  account has another address is signed in all the same when no account
+  holds the one typed (a typo never locks anyone out), with nothing changed
+  and `"email_note": "This is not the e-mail on your account (a…@example.test).
+  You can change it in Profile."` (the address on file, masked); when
+  another account holds it, the pair is refused `403 {"door":
+  "pair_mismatch", "message": "This key and this e-mail do not go together.
+  Check the e-mail you typed; if it is right, ask the Master."}`, naming
+  nobody. An agent's key records nothing (`email_note` says so). A word
+  that is no address with a valid key is `400 {"door": "email_invalid"}`.
+  Without `email` and `by_hand`, every key signs in as it always did: a kit,
+  an older page and every exchange the page makes on its own (a reload, a
+  renewal, a join request's sign-in) send neither, and `by_hand` is a
+  convention of the web page, not a security control.
+- **A free key.** `POST /keys {"kind": "smaster" | "member"}` with no name
+  makes nobody: it answers `201 {"kind", "free": true, "code", "use_by",
+  "note"}` and keeps only the key's hash, its rank, its issuer and a use-by
+  seven days ahead, in a table of its own (`free_keys`), so the key opens
+  nothing (no session, socket, invite, `whoami`) until it is claimed. With a
+  name, `smaster` is a Smaster's code as before and `member` admits a person
+  (`409 {"same_person"}` when someone wears the name). Only a Master who is
+  someone mints one; a Building without a database answers `409` (type the
+  person's name). At the door its holder sends `email`:
+  - none: `409 {"door": "email_needed"}`;
+  - an address no account holds: `409 {"door": "choose_username"}` until a
+    `username` nobody wears is sent (the doors' name rule), then `201`: a new
+    account with the key's rank and that address, the key its first
+    credential, the Master told by a notification naming the @name, rank and
+    address. A username someone wears (any letter case: a live or suspended
+    member, a rank, a configured caretaker's name, the same answer the door
+    has always given) is answered `409 {"door": "choose_username", "taken":
+    "<the name as typed>"}`, which asks "Is @x you?". Sending it again with
+    `"match": true` files a request by username (`matched_by: "username"`)
+    for the person wearing it, with the same neutral `202 waiting`; nothing
+    is made until the Master answers. Approval binds the key to that
+    account, its rank unchanged, and records the typed address as its
+    e-mail when it has none (one it has stays, and the request says so). A
+    name no request could ever be approved for (an agent's, the Master's, or
+    one only a configured caretaker reserves) files nothing and is answered
+    at once `409 {"door": "choose_username"}`, "@x cannot be matched to a
+    key at the door";
+  - an address an account holds: `202 {"door": "waiting"}`, and a request
+    the Master alone answers. The request is one per key at a time, lives 72
+    hours, and an address the Master refused for this key is answered `409
+    {"door": "refused"}` without a new request. The Master's own address
+    files nothing: `409 {"door": "cannot_match"}`, "This account cannot be
+    matched to a key at the door." A removed account's address
+    first asks for a `username` (the same `choose_username` answer), and its
+    request, if approved, makes a new account under that name and moves the
+    address to it; a removed account is never restored.
+  Without `email`, a free key with a request is answered with its state
+  (`202 waiting`, `409 refused`, `409 expired`); that is how a reloaded page
+  finds its wait again. A revoked, claimed-and-ended or expired free key is
+  answered as a key that never existed. `GET /door/claim` with the free key
+  in `x-room-token` answers `200 {"door", "message"}` (`waiting`,
+  `approved`, `refused`, `expired`, `email_needed`) for the page that waits,
+  and `401` as `POST /sessions` does for anything else. `DELETE
+  /door/claim` with the same key is its holder cancelling the wait (`200
+  {"door": "withdrawn"}`): the request is closed as `withdrawn`, leaves the
+  Master's list, and the key is free again; `401` when nothing is open on
+  that key (the Master answered first: the page then takes the door again).
+- **What a free key's holder can learn.** A free key is generated by the
+  Master and handed to one person. For each address or username they type,
+  its holder learns whether some live account holds it (`waiting` instead
+  of `choose_username`; a username's `taken`, which the door has always
+  said), never which account, its name, rank or address. Each held address
+  files a request and a notification to the Master, cancelled ones too, so
+  trying addresses one after another is seen; the Master ends the key in
+  Keys. A key that opens nothing learns nothing (`401`, word for word).
+- **The Master's answer.** `GET /join-requests` carries `key_claims` for the
+  Master (`[]` for a Smaster): `{"id", "email", "created_at", "expires_at",
+  "key_role", "key_issued_at", "username", "account": {"principal_id",
+  "name", "full_name", "role", "state"} | null}` (`state`: `active`,
+  `suspended`, `removed`; `null` when the address left that account).
+  `matched_by` says how the request was made (`email`, `username`); for a
+  request by username `account` also carries `kind` and the account's own
+  `email`, and `email` is the address the visitor typed.
+  `POST /key-claims/:id/approve` and `/refuse` are the Master's alone
+  (`403` otherwise; `404` for an unknown id), in one transaction that
+  re-reads the request, the key and the address. Approval binds the key to
+  the account as a key the Master gave (it is listed as kind `key` and can be
+  ended there), never changes the account's rank, and tells the account in a
+  notification ("A key was matched to your account"); approving again
+  answers `200 "Already approved…"`. The account's other keys keep working;
+  when this key replaces a lost one, the Master ends the others in Keys (the
+  request and the approval both say so). `409` when the request was refused,
+  withdrawn or expired, the account is suspended (resume it first), removed or no longer
+  holds the address, the key was revoked meanwhile, or the address is the
+  Master's own (a free key never opens the Master's account). Refusal
+  leaves the key free. The ledger (`GET /keys`) lists an unclaimed free key
+  as kind `free_smaster` or `free_member` (`unused`, `expired`, `revoked`,
+  `for_name: null`); `DELETE /keys/fk_…` ends it and closes its request; a
+  claimed one is listed as the key of the account it became.
+- **Account checks.** A check finds something a live account is missing
+  and tells its person once, from `Loca`. One exists: `email` (a human
+  account without an address), whose notice "Your profile has no e-mail"
+  carries `"action": "profile-email"` in `GET /notifications` (the page's
+  button opens Profile at the e-mail). Checks run for every account when the
+  server starts, and for one account where it is made (a rank's or a Master
+  Agent's admission, an approved join request, a Smaster code minted for a
+  name); never on a timer. The Master is never asked. Each sent notice records its once-key
+  `account-check:<id>:<principal>` (table `account_checks`), so the same
+  person is never told twice by the same check, whatever they do later.
+  Once the person has an address, the `email` notice is marked read.
+  Loca's own notices (these, and the free-key notices to the Master and to a
+  matched account) are in their reader's list but in nobody's Sent list,
+  the Master's included.
 - **The ledger ends one key.** `DELETE /keys/:id` answers `200 {"message"}`
   saying what ended. A Smaster code (`smid_`) ends alone: the person stays a
   Smaster with any other key, and the message says when it was their last

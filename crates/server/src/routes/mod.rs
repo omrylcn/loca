@@ -13,7 +13,9 @@ mod board_off;
 mod building_settings;
 mod content;
 mod dm;
+mod door;
 mod downloads;
+mod emails;
 mod extensions;
 mod groups;
 mod join;
@@ -72,7 +74,11 @@ pub(crate) use dm::{
     dm_candidates_route, dm_close_route, dm_fence, dm_master_route, dm_overview_route,
     dm_seal_route, dm_witness_route, list_my_dms, open_dm_route,
 };
+pub(crate) use door::{door_claim, withdraw_door_claim};
 pub(crate) use downloads::{download_skill_bundle, skill_bundle_manifest, skill_bundles_index};
+pub(crate) use emails::{
+    approve_key_claim, own_email, people_emails, refuse_key_claim, set_own_email, set_person_email,
+};
 pub(crate) use extensions::{
     add_extension, extension_catalog, extension_fence, extension_off, get_extensions,
     put_extensions, remove_extension,

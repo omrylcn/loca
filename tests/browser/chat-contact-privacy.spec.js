@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -55,6 +56,7 @@ test("a member can open a chat contact without the admin directory or hidden flo
   await page.goto("/");
   await page.locator("#name").fill(viewer.name);
   await page.locator("#roomToken").fill(viewer.token);
+  await page.locator("#doorEmail").fill(doorEmail(viewer.token));
   await page.evaluate(room => doConnect(room), room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   const label = page.locator(`#feed .row[data-id="${messageId}"] .senderidentity[role="button"]`);

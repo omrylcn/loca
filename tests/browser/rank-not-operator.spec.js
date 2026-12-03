@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // Operator is a seat a person is appointed to in a loca; the Master holds the
@@ -49,6 +50,7 @@ async function appointedOperatorPage(browser, request, name, room) {
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
   await enter(page, room);
@@ -144,6 +146,7 @@ test("a line does not gain the rank or seat of someone else who now wears its wr
   await plain.locator("#entryKind").selectOption("human");
   await plain.locator("#name").fill("rank-reuse-plain");
   await plain.locator("#roomToken").fill(token);
+  await plain.locator("#doorEmail").fill(doorEmail(token));
   await plain.locator("#connectBtn").click();
   await expect.poll(() => plain.evaluate(() => state.authStatus)).toBe("authenticated");
   await enter(plain, "rank-name-reuse");

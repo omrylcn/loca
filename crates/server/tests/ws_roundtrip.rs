@@ -1746,6 +1746,8 @@ mod delivery;
 mod dm;
 #[path = "ws/downloads.rs"]
 mod downloads;
+#[path = "ws/email_anchor.rs"]
+mod email_anchor;
 #[path = "ws/extensions.rs"]
 mod extensions;
 #[path = "ws/groups.rs"]
@@ -1832,6 +1834,8 @@ mod task_view;
 mod typing;
 #[path = "ws/upgrade.rs"]
 mod upgrade;
+#[path = "ws/upgrade_v0_29_4.rs"]
+mod upgrade_v0_29_4;
 #[path = "ws/vault.rs"]
 mod vault;
 #[path = "ws/work.rs"]

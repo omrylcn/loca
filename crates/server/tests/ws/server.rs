@@ -200,6 +200,12 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
         ("callpanel.js", "text/javascript", "const callPanel"),
         ("calltones.js", "text/javascript", "const callTones"),
         ("personkeys.js", "text/javascript", "function openNewKey"),
+        (
+            "personemail.js",
+            "text/javascript",
+            "function profileEmailHtml",
+        ),
+        ("doorkey.js", "text/javascript", "function doorSignIn"),
         ("chatprofiles.js", "text/javascript", "chatProfileAttrs"),
         ("floors.css", "text/css", "--floor-6"),
         ("boardlist.css", "text/css", ".boardviewswitch"),

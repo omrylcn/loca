@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 
 const MASTER = { "x-admin-token": "MASTER" };
 // The bell rides the 5 s health poll: allow a couple of ticks.
@@ -72,6 +73,7 @@ async function openMember(browser, request, name) {
   await page.goto("/");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect(page.locator("#notifBell")).toBeVisible(TICK);
   return { page, token };

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 test.beforeEach(async ({ page, request }) => {
@@ -29,6 +30,7 @@ test("a Turkish file name and an HTML file upload under their own names", async 
   await page.goto("/");
   await page.locator("#name").fill("adsahibi");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("e2e"));
   await expect(page.locator("#curRoom")).toHaveText("e2e");
 

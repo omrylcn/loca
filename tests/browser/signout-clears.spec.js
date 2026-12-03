@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { signOut } = require("./support/switch");
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -272,6 +273,7 @@ async function endThenSignInAsSmaster(page, end, token, name) {
   const late = await endSession(page, end);
   await page.locator("#entryKind").selectOption("smaster");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("smaster");

@@ -406,9 +406,10 @@ async function fetchPeople() {
     // known list and flag the error — a fetch failure must never masquerade as
     // "no pending requests".
     if (resJoin.ok) {
-      const pending = (await resJoin.json()).pending || [];
+      const answer = await resJoin.json();
       if (buildingStale(scope.gen)) return;
-      state.joinRequests = pending;
+      state.joinRequests = answer.pending || [];
+      state.keyClaims = Array.isArray(answer.key_claims) ? answer.key_claims : [];
       state.joinRequestsError = false;
     } else {
       state.joinRequestsError = true;
@@ -432,6 +433,7 @@ async function fetchPeople() {
     if (!applyResidentSnapshot(people, { people: true, scope })) return;
     state.bans = bans;
     renderPeople();
+    loadPeopleEmails();
     fetchDmOverview();
     fetchKeyLedger();
   } catch (e) {
@@ -472,11 +474,11 @@ function joinRequestsHtml() {
         `<button class="btn" data-jr-deny="${esc(r.id)}">Deny</button></span></div>`;
     }).join("");
   }
-  const waiting = jr.length ? " waiting" : "";
+  const waiting = jr.length || (state.keyClaims || []).length ? " waiting" : "";
   return `<section class="jrsection${waiting}">` +
     `<div class="jrhead"><h2 class="bsection jrtitle">${jr.length ? `${jr.length} ${jr.length === 1 ? "person" : "people"} asked to join` : "Join requests"}</h2>` +
     `<span class="jrstock">${esc(gauge)}<button class="btn" data-jr-mint="5" title="add five admission rights">Mint 5</button></span></div>` +
-    rows +
+    rows + keyClaimsHtml() +
     `<div class="jrnotice" id="jrNotice"></div></section>`;
 }
 
@@ -572,7 +574,7 @@ function renderPeople() {
       ? removeSmasterAskHtml(r) : "";
     const groups = r.role === "master"
       ? `<span class="pnowhere">sees every floor</span>` : groupChipsHtml(r.name);
-    return `<div class="prow rankrow${r.unused ? " unusedcode" : ""}"><span class="pname">${kindMark("human")}${personNameHtml(r.name, cardOf(r))}</span>` +
+    return `<div class="prow rankrow${r.unused ? " unusedcode" : ""}"><span class="pname">${kindMark("human")}${personNameHtml(r.name, cardOf(r))}${peopleEmailHtml(r.principal_id, "human")}</span>` +
       `<span class="prank">${rankBadge(r.role)}<span class="pgroups">${groups}</span></span>` +
       `<span class="pwhere">${where}<span class="pstatuses">${status}</span></span>` +
       `<span class="pkit pkitnone"><span class="pnokit">—</span></span><span class="pacts">${remove}</span></div>` + ask +
@@ -612,7 +614,7 @@ function renderPeople() {
     const more = p && !p.suspended
       ? `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(name)}" title="More">⋯</button></span>` : "";
     return `<div class="prow${p?.suspended ? " suspended" : ""}${p?.online ? "" : " poff"}">` +
-      `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p))}${stage}</span>` +
+      `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p))}${peopleEmailHtml(p?.principal_id, kind)}${stage}</span>` +
       `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span></span>` +
       `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
       `<span class="pkit${kit ? "" : " pkitnone"}">${kit || `<span class="pnokit">—</span>`}</span>` +
@@ -746,9 +748,10 @@ async function refreshPeopleRuntime() {
     // Keep the admissions panel live while the tab is open: a request that
     // arrives (or is approved elsewhere) shows up within the poll interval.
     if (resJoin.ok) {
-      const pending = (await resJoin.json()).pending || [];
+      const answer = await resJoin.json();
       if (buildingStale(scope.gen)) return;
-      state.joinRequests = pending;
+      state.joinRequests = answer.pending || [];
+      state.keyClaims = Array.isArray(answer.key_claims) ? answer.key_claims : [];
       state.joinRequestsError = false;
     } else {
       state.joinRequestsError = true; // keep the last known list; flag the error
@@ -756,6 +759,7 @@ async function refreshPeopleRuntime() {
     if (resStock.ok) { const stock = await resStock.json(); if (buildingStale(scope.gen)) return; state.admissionStock = stock; }
     if (resRanks.ok) { const ranks = await resRanks.json(); if (buildingStale(scope.gen)) return; state.ranks = ranks; }
     renderPeople();
+    loadPeopleEmails();
   } catch (e) { /* the normal health indicator owns transport errors */ }
 }
 

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // The kit version a connected agent sent (`kit_version`, docs/protocol.md
@@ -38,6 +39,7 @@ async function memberPage(browser, request, name) {
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
   await enter(page);
@@ -145,6 +147,7 @@ test("the loca's Operator sees an agent's kit on the roster; a Smaster on the ro
   await operator.locator("#entryKind").selectOption("human");
   await operator.locator("#name").fill("kvv-op");
   await operator.locator("#roomToken").fill(key);
+  await operator.locator("#doorEmail").fill(doorEmail(key));
   await operator.locator("#connectBtn").click();
   await expect.poll(() => operator.evaluate(() => state.authStatus)).toBe("authenticated");
   await join(operator);

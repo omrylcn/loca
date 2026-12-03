@@ -276,7 +276,11 @@ pub(crate) async fn list_join_requests_route(
             serde_json::json!({ "id": id, "name": name, "kind": kind, "created_at": created_at })
         })
         .collect();
-    Json(serde_json::json!({ "pending": pending })).into_response()
+    // A free key asking for an account waits for the Master alone, here
+    // beside the join requests (`Hub::key_claims`).
+    let actor = hub.resolve_authority(crate::admin_token_of(&headers), crate::session_of(&headers));
+    Json(serde_json::json!({ "pending": pending, "key_claims": hub.key_claims(&actor) }))
+        .into_response()
 }
 
 /// POST /join-requests/:id/approve — Master consumes one stock right and issues

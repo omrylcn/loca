@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // The loca's Lead declares and assigns tasks from the Loca Board tab, like the
@@ -18,6 +19,7 @@ async function memberPage(browser, request, name, room) {
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
   await page.evaluate(room => joinRoom(room), room);

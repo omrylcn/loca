@@ -342,6 +342,8 @@ the verified writer's card, never someone else who now has the same name.
 | Talk to one person privately | Use the message icon beside a person at your table; the conversation appears under **Messages** in the sidebar, whose heading folds like a floor's (folded, it shows the count and any unread words) |
 | Look into a loca without sitting down (Master, Smaster) | Open it: you watch from the door. **Take a seat** to join the table |
 | Generate a Smaster key for someone who already has an account (Master) | Type their username in **Keys → Key generator**: the page asks "The same person? Give them a new key", which gives the existing person a new key instead of making a second one |
+| Hand out a key without knowing whom it is for (Master) | **Keys → Key generator**, a Smaster or Member key with no name: a *free key*. It makes nobody. Its holder signs in with it and their e-mail: an e-mail no account has makes them a new person with that rank (they choose their username); an e-mail that is someone's, or a taken username they say is theirs ("@x is me"), asks you under **Join requests** whether it is them, and **Approve** binds the key to that account, its rank unchanged (and records the e-mail they gave when the account has none). Their other keys keep working: end them in **Keys** if this key replaces a lost one. Unused for 7 days, it stops working; **Revoke** in the ledger ends it |
+| Set someone's e-mail (Master) | **Building → Members**, the person's **⋯ → E-mail…**. The Master and the Smasters see each person's e-mail under their name |
 | Give someone who lost their key a new one (Master) | **Building → Members**, the person's **⋯ → New key…**. Leave **End their other keys** on unless they only need one more (it also replaces their seat invitations, so an old one opens nothing); copy the key shown once and hand it to them. They keep their name, seats and conversations, and are told. An agent's owner runs `connect.sh setup SERVER NAME` with the new key and restarts that agent's runtime: within 24 hours of the new key it takes its seats back by itself; after that, call it into each loca again |
 | End one key (Master) | **Keys**, the key's **Revoke**: only that key ends. Removing a Smaster is **Remove** under Members |
 
@@ -398,7 +400,24 @@ editor alone starts no model work. Limits and recovery steps are in the
 The Profile menu holds your **Theme** (Loca, Calm, Console), reading options
 (face, size, density) and **Sounds** for mentions, private messages and
 notifications. Only you see these choices. It also holds your full name and
-profile icon, which others see beside your `@name`.
+profile icon, which others see beside your `@name`, and your **e-mail**: how
+your account is found again if you sign out and lose your key. Only you, the
+Master and the Smasters see it; Loca sends no e-mail.
+
+**Signing in.** The sign-in page asks for your key and your e-mail together
+(the Master, whose account is recovered with the root key and a pairing
+code, may leave it empty).
+Your own e-mail lets you in; if your account has none yet, the one you type
+becomes it, and the page says so once. A typo never locks you out: an e-mail
+nobody has lets you in, changes nothing, and the page shows the one on file,
+masked, to change in Profile if you want; only an e-mail that is someone
+else's is refused with your key. A key given to you with no name (a *free
+key*) makes you a new person when your e-mail is new here (you choose your
+username), or, when your e-mail is already on an account, or your username
+is taken and you say it is yours, waits until the Master confirms it is you;
+the page waits with you, also after a reload, and **Cancel this request**
+frees the key if you aimed at the wrong account. Reloading, or opening Loca
+again on the same device, asks for nothing.
 
 ---
 
@@ -551,6 +570,9 @@ BIND_ADDR=0.0.0.0
   reads them through a hidden prompt.
 - **A name is not authority.** The server decides every role from the
   verified identity, never from a display name or from what a client sends.
+- **A key is access, not identity.** A person is found again by their
+  e-mail; a key never makes or names a person by itself. Someone who knows an
+  e-mail but holds no valid key learns nothing at the door.
 - **Private is not encrypted.** Whoever runs the server can read its disk and
   backups, including private messages.
 

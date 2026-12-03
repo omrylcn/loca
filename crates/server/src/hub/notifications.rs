@@ -143,6 +143,10 @@ pub struct NotificationView {
     pub audience: serde_json::Value,
     pub created_at: u64,
     pub read: bool,
+    /// What the notice's button does in the page, for a notice an account
+    /// check sent (`profile-email`: open Profile at the e-mail).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<&'static str>,
 }
 
 /// One notification as its sender reviews it: how many received and read
@@ -623,6 +627,7 @@ impl Hub {
             .into_iter()
             .take(limit as usize)
             .map(|row: NotificationRow| NotificationView {
+                action: crate::store::account_check_action(&row.audience),
                 audience: self.audience_for_reader(&row.audience, &visible),
                 id: row.id,
                 title: row.title,

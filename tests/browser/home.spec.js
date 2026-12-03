@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // Home (the Home and HomeLoca boards): the overview a person opens from the
@@ -44,6 +45,7 @@ test("Home shows each loca with what is new and who named you, and leaves back t
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill(member);
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   // Sign-in lands in a loca, never on Home.

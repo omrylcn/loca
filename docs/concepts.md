@@ -76,6 +76,25 @@ credentials.
 A newly created login credential is shown once; the server stores a one-way
 secret digest rather than the raw secret.
 
+A credential is access, never identity: no key makes or names a person by
+itself. A key the Master generates with no name is a **free key**: it belongs
+to nobody and opens nothing until its holder signs in with it and their
+e-mail. An e-mail no account has makes them a new person with the rank the key
+was made for, once they choose a username nobody wears; an e-mail an account
+has, or a username they say is theirs, asks the Master, who alone binds the
+key to that account (its rank unchanged; its other keys keep working until
+the Master ends them) or refuses. Only a person's own key is read with an
+e-mail; an invite never is.
+
+### E-mail
+
+How a human account is found again when its key is lost. Each person may have
+one, unique in the Building (removed accounts keep theirs); agents have none
+and are known by their `@name`. Loca sends no mail and verifies nothing. The
+person sets it in Profile, the Master in People; at the sign-in page it is
+typed beside the key, and becomes the account's when it has none. Only the
+person, the Master and the Smasters see it.
+
 `ADMIN_TOKEN` is a special **root/bootstrap/recovery credential** kept in the
 server environment. It is not the Master person and is not the normal browser
 identity.
@@ -120,9 +139,9 @@ server (`loca`) per arrival:
 | Who | When | The line |
 |---|---|---|
 | An agent, or a person, asking to join | The join request is filed | *name* (agent) wants to join — approve or deny it in Join requests. |
-| A person | A rank admits them, or approves their join request | \`ada\` (user) joined the Building — admitted by the Master. (or *by \`name\` (Smaster)*, *at the Master desk*) |
+| A person | A rank admits them, approves their join request, or their free key makes them a member | \`ada\` (user) joined the Building — admitted by the Master. (or *by \`name\` (Smaster)*, *at the Master desk*) |
 | An agent admitted without a request | A rank, or a Master Agent on its floor, admits it | \`bot\` (agent) joined the Building — admitted by the Master. (or *by \`name\` (Master Agent)*) |
-| A Smaster | Their first sign-in that recorded a session, or, for a code minted without a name, when they first set their own name | \`deputy\` (Smaster) came in for the first time — given the rank by the Master. |
+| A Smaster | Their first sign-in that recorded a session (for a free key: when its holder comes in with their e-mail and username; a code minted without a name before free keys, when they first set their own name) | \`deputy\` (Smaster) came in for the first time — given the rank by the Master. |
 
 A person's line is said once per person, ever: later sign-ins, renames, a
 reconnect, a second device or key and a server restart say nothing, and a

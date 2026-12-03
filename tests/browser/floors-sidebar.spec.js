@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { MASTER } = require("./support/switch");
 
 // Building → Floor → Loca. A group is a floor in the interface and the default
@@ -56,6 +57,7 @@ async function openAsMember(browser, name, key) {
   await page.goto("/");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();

@@ -5,6 +5,10 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
     document.body.classList.remove("locked");
+    // A signed-in page has put the sign-in form away (api.js doConnect); left
+    // in the sidebar, the taller form (it asks for an e-mail too) pushes the
+    // loca list under the sidebar's tabs.
+    setConnOpen(false);
     document.querySelector(".main").classList.remove("global");
     document.querySelector(".main").style.setProperty("display", "flex", "important");
     state.room = "wiki-a"; state.locaContext = { room: "wiki-a", settingsReady: true };

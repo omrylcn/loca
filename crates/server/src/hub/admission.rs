@@ -1,5 +1,6 @@
 //! Ways into the Building: the Master's pairing code, admission rights and join requests.
 
+mod account_checks;
 mod arrivals;
 
 use super::{
@@ -377,6 +378,9 @@ impl Hub {
                 // An agent that asked has its line already: its request's.
                 if member.kind == "user" {
                     self.announce_admitted(&member);
+                }
+                if let Some(principal) = &member.principal_id {
+                    self.check_accounts(Some(principal));
                 }
                 Approve::Approved
             }

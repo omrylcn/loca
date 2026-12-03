@@ -106,8 +106,9 @@ async fn every_issued_code_is_in_the_ledger_and_no_secret_ever_is() {
     let (_, _, rows) = ledger(&base, MASTER).await;
     assert_eq!(rows.iter().filter(|k| k["kind"] == "master").count(), 3);
 
-    // A Smaster key may come without a name (the person types it at sign-in);
-    // a title is never a name.
+    // A Smaster key without a name is a free key: it makes nobody (no
+    // placeholder person), and the ledger lists it as free; a title is never
+    // a name.
     let (status, unnamed) = post_json(
         &base,
         "/keys",
@@ -116,7 +117,13 @@ async fn every_issued_code_is_in_the_ledger_and_no_secret_ever_is() {
     )
     .await;
     assert_eq!(status, 201, "{unnamed}");
-    assert!(unnamed["name"].as_str().unwrap().starts_with("yeni-"));
+    assert_eq!(unnamed["free"], true);
+    assert!(unnamed.get("name").is_none(), "{unnamed}");
+    let (_, text, rows) = ledger(&base, MASTER).await;
+    assert!(!text.contains(unnamed["code"].as_str().unwrap()));
+    assert!(rows
+        .iter()
+        .any(|k| k["kind"] == "free_smaster" && k["state"] == "unused" && k["for_name"].is_null()));
     assert_eq!(
         post_json(
             &base,

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 test("Smaster browser login derives Building authority from its credential", async ({ page, request }) => {
@@ -12,6 +13,7 @@ test("Smaster browser login derives Building authority from its credential", asy
   // The name field is left empty: the credential alone names the seat.
   // (A typed name becomes the display name — building-ranks.spec.js.)
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => doConnect("iye"));
   await expect(page.locator("#whoami")).toContainText("browser-deputy");
   await expect(page.locator("#adminToggle")).toBeVisible();
@@ -64,6 +66,7 @@ test("appointed human Operator: profile, real HTTP permissions and visible contr
   await page.goto("/");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => doConnect("operator-test"));
   await expect(page.locator("#leadSelect")).toBeVisible();
   const lead = await request.post("/rooms/operator-test/lead", { headers, data: { lead: name } });

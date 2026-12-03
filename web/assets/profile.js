@@ -533,7 +533,7 @@ function profileYouHtml(profile, principal) {
         `<div class="phkind">You · ${profileKindLabel(principal.kind)}</div>` +
       `</div></div>` +
     profileCardHtml(principal) +
-    profileRenameHtml(profile, principal) +
+    profileRenameHtml(profile, principal) + profileEmailHtml(principal) +
     `</section>`;
 }
 

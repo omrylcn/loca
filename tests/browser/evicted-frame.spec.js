@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { MASTER, settle, openSignInForm, signOut } = require("./support/switch");
 const { provisionRooms } = require("./support/building");
 
@@ -29,6 +30,7 @@ async function signIn(page, name, key, room) {
   await openSignInForm(page);
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.evaluate(r => { doConnect(r); }, room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await expect.poll(() => page.evaluate(r => state.room === r && !!state.session && state.ws && state.ws.readyState, room), { timeout: 15_000 }).toBe(1);

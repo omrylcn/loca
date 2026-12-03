@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
@@ -214,6 +215,7 @@ test("an invite controls identity and ambiguous retry stays exactly once", async
   await expect(page.locator("#search, .searchbar")).toHaveCount(0);
   await page.locator("#name").fill("mallory");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("e2e"));
 
   await expect(page.locator("#whoami")).toContainText("connected as alice");
@@ -280,6 +282,7 @@ test("an operation the server cannot attribute is sent again only by choice, as 
   await page.goto("/");
   await page.locator("#name").fill("erin");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("unclear-op"));
   await expect(page.locator("#whoami")).toContainText("connected as erin");
 
@@ -367,6 +370,7 @@ test("a retry under a renewed session that is refused for good is not called una
   await page.goto("/");
   await page.locator("#name").fill("gina");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("renewed-op"));
   await expect(page.locator("#whoami")).toContainText("connected as gina");
 

@@ -43,7 +43,10 @@ function requestJson(method, path, body) {
 // it from state.authStatus as before), false when the attempt was overtaken
 // and the caller must stop: whatever it was doing was for someone who is gone.
 let sessionTaking = null;   // { key, promise } while an attempt is out
-function takeSession() {
+// `door` is what a sign-in pressed by hand carries, for this one exchange
+// (doorkey.js doorSignIn): never kept, so a later exchange (a reload, a join
+// request's own sign-in, a renewal) carries nothing of it.
+function takeSession(door = null) {
   // Room navigation is not a new login. Keep the already-bound identity;
   // clearing it here made every loca click throw the master back to the door.
   if (!state.roomToken && !state.pairing && state.session) {
@@ -59,13 +62,13 @@ function takeSession() {
   if (sessionTaking && sessionTaking.key === key) return sessionTaking.promise;
   const current = () => !buildingStale(gen) && server === serverBase();
   const taking = { key, promise: null };
-  taking.promise = takeSessionFor(server, current).finally(() => {
+  taking.promise = takeSessionFor(server, current, false, door).finally(() => {
     if (sessionTaking === taking) sessionTaking = null;
   });
   sessionTaking = taking;
   return taking.promise;
 }
-async function takeSessionFor(server, current, hostRenewed = false) {
+async function takeSessionFor(server, current, hostRenewed = false, door = null) {
   state.authStatus = "unknown";
   state.session = null;
   state.adminSession = false;
@@ -164,14 +167,14 @@ async function takeSessionFor(server, current, hostRenewed = false) {
         ...(adminExchange ? { "x-pairing-code": state.pairing } : {}),
         ...(!adminExchange && state.roomToken ? { "x-room-token": state.roomToken } : {}),
       },
-      body: JSON.stringify({ name: adminExchange ? "" : state.name, kind: "user" }),
+      body: JSON.stringify(doorBody(adminExchange, door)),
     });
     if (!current()) {
       if (r.ok) endUnheldSession(server, (await r.json().catch(() => null))?.session_token);
       return false;
     }
     if (r.ok) {
-      const info = await r.json();
+      const info = doorNoted(await r.json());
       if (!current()) { endUnheldSession(server, info?.session_token); return false; }
       state.session = info.session_token || null;
       state.authStatus = state.session ? "authenticated" : "unauthenticated";
@@ -199,14 +202,55 @@ async function takeSessionFor(server, current, hostRenewed = false) {
         try { $("pairingCode").value = ""; } catch (e) {}
         try { $("roomToken").value = ""; } catch (e) {}
       }
-    } else if (r.status === 401 || r.status === 403) {
-      state.authStatus = "unauthenticated";
+    } else if (!(await heardAtTheDoor(r, current))) {
+      return false;
     }
   } catch (e) {
     // Retain unknown: transport failure is not an auth verdict. Overtaken, it
     // is not this page's failure at all.
     if (!current()) return false;
   }
+  return true;
+}
+// What the door answered a key with when it gave no session: a refusal in
+// its own words (the key is someone else's), a free key's state (waiting for
+// the Master, refused, a username to choose) or nothing (an unknown key, a
+// plain 401). The door shows it (doorkey.js paintDoorAnswer); any session
+// taken clears it.
+let doorAnswer = null;
+// The sentence a session the door gave came with (`email_note`: the e-mail
+// was attached, or not and why), shown once after sign-in (doorkey.js);
+// read from every answer the door gives with a 2xx (doorNoted).
+let doorNote = null;   // { text, attached }
+function doorNoted(info) {
+  // A 202 is an answer, not a session: a free key waiting for the Master.
+  doorAnswer = !info?.session_token && typeof info?.door === "string" && typeof info?.message === "string" ? info : null;
+  doorNote = typeof info?.email_note === "string" ? { text: info.email_note, attached: info.email_attached === true } : null;
+  return info;
+}
+function takeDoorNote() {
+  const note = doorNote;
+  doorNote = null;
+  return note;
+}
+// The answers the door gives a key, besides a session (routes/door.rs,
+// hub/free_keys.rs): each means "not signed in, and here is why".
+const DOOR_ANSWERS = ["email_needed", "email_invalid", "choose_username", "refused", "expired",
+  "cannot_match", "pair_mismatch"];
+// A refusal (401, 403) is the door's verdict, as it always was; a 400 or
+// 409 is one only when it is one of the door's own answers above (a plain
+// 400, such as an empty name in an open house, leaves the state as before).
+// Anything else (5xx, a network failure) is no verdict and leaves the state
+// unknown. False when the person it was for has gone meanwhile.
+async function heardAtTheDoor(r, current) {
+  if (![400, 401, 403, 409].includes(r.status)) return true;
+  let said = null;
+  try { said = JSON.parse(await r.text()); } catch (e) { said = null; }
+  if (!current()) return false;
+  const answer = said && DOOR_ANSWERS.includes(said.door) && typeof said.message === "string" ? said : null;
+  if ((r.status === 400 || r.status === 409) && !answer) return true;
+  doorAnswer = answer;
+  state.authStatus = "unauthenticated";
   return true;
 }
 // Loca Host only (the desktop app with its own server): its page's Master
@@ -319,8 +363,9 @@ function lockRefusedSession() {
   }
   // A key that has ended is of no use in the form: leave it empty for the
   // new one, so a paste does not land after the dead key.
-  if (state.roomToken && keyRememberedHere()) $("roomToken").value = "";
+  if (state.roomToken && keyRememberedHere() && !doorAnswer) $("roomToken").value = "";
   $("doorline").innerHTML = signedOutDoorline(held);
+  paintDoorAnswer();
 }
 // The door's line for someone not signed in. With a key, the key itself was
 // just refused. One this browser signed in with before (the seat it
@@ -332,6 +377,7 @@ function lockRefusedSession() {
 // (main.rs); its person holds no pairing code, so the Host's door names the
 // way that works.
 function signedOutDoorline(held) {
+  if (doorAnswer) return esc(doorAnswer.message);
   const host = isLocaHostPage();
   return state.roomToken
     ? (keyRememberedHere()

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // A file reaches the composer the way it does in other chat windows: pasted
@@ -27,6 +28,7 @@ test.beforeEach(async ({ page, request }) => {
   await page.goto("/");
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("e2e"));
   await expect(page.locator("#curRoom")).toHaveText("e2e");
 });

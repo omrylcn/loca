@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // Leaving the Building (PRINCIPLES "Authority and departure matrix": Leave)
@@ -20,6 +21,7 @@ test("a member leaves the building from the account menu, and the key stops work
   await page.locator("#entryKind").selectOption("human");
   await page.locator("#name").fill("leaving-lee");
   await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.room)).toBe(ROOM);
 

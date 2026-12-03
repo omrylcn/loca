@@ -95,12 +95,17 @@ html body.locked #connBox .devnote { margin: 6px 0 0; text-align: left; font-siz
 
 /* Continue: the one ink button. Its words stay the page's own (app.js);
    the board starts them with a capital. */
-html body.locked #connBox #connectBtn, html body.locked #connBox #connectBtn.off { width: 100%; height: 46px; min-height: 46px;
+/* A taken username's two choices are the same button (doorkey.js). */
+html body.locked #connBox #connectBtn, html body.locked #connBox #connectBtn.off,
+html body.locked #connBox #doorNameChoice button { width: 100%; height: 46px; min-height: 46px;
   margin: 18px 0 0; padding: 0 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent);
   font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: filter .15s, transform .05s; }
 html body.locked #connBox #connectBtn::first-letter { text-transform: uppercase; }
-html body.locked #connBox #connectBtn:hover { filter: brightness(1.1); }
-html body.locked #connBox #connectBtn:active { transform: translateY(1px); }
+html body.locked #connBox #connectBtn:hover, html body.locked #connBox #doorNameChoice button:hover { filter: brightness(1.1); }
+html body.locked #connBox #connectBtn:active, html body.locked #connBox #doorNameChoice button:active { transform: translateY(1px); }
+html body.locked #connBox #doorNameChoice { display: flex; flex-direction: column; }
+html body.locked #connBox #doorNameChoice[hidden], html body.locked #connBox #connectBtn[hidden] { display: none; }
+html body.locked #connBox #doorNameChoice button + button { margin-top: 10px; }
 
 /* The other ways in, as links under a line. */
 html body.locked #connBox .entrylinks { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; padding-top: 12px;
@@ -124,32 +129,40 @@ html body.locked #connBox #doorNote { margin-top: 14px; }
 html body.locked #connBox #pairingCode { height: 48px; font-family: var(--font-mono, var(--mono)); font-size: 18px; letter-spacing: .06em; }
 html body.locked #connBox[data-entry="master"] #masterEntryButton { color: var(--muted); }
 
-/* A join request that waits (board SignInFlows, "Asked to join"). */
-#humanJoinRequest .jrwait, #humanJoinRequest .jrsteps { display: none; }
+/* A join request that waits (board SignInFlows, "Asked to join"), and a
+   free key that waits for the Master to match it (doorkey.js): one card. */
+#humanJoinRequest .jrwait, #humanJoinRequest .jrsteps, #doorClaim .jrwait, #doorClaim .jrsteps { display: none; }
 html body.locked #connBox #humanJoinRequest[data-phase="waiting"],
-html body.locked #connBox #humanJoinRequest[data-phase="approved"] { gap: 14px; margin-top: 6px; padding: 20px;
+html body.locked #connBox #humanJoinRequest[data-phase="approved"],
+html body.locked #connBox #doorClaim[data-phase="waiting"] { gap: 14px; margin-top: 6px; padding: 20px;
   border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
-#humanJoinRequest[data-phase="waiting"] .jrwait, #humanJoinRequest[data-phase="approved"] .jrwait { display: flex;
+#humanJoinRequest[data-phase="waiting"] .jrwait, #humanJoinRequest[data-phase="approved"] .jrwait,
+#doorClaim[data-phase="waiting"] .jrwait { display: flex;
   flex-direction: column; gap: 8px; }
-#humanJoinRequest[data-phase="waiting"] .jrsteps, #humanJoinRequest[data-phase="approved"] .jrsteps { display: flex; }
+#humanJoinRequest[data-phase="waiting"] .jrsteps, #humanJoinRequest[data-phase="approved"] .jrsteps,
+#doorClaim[data-phase="waiting"] .jrsteps { display: flex; }
 #humanJoinRequest[data-phase="waiting"] .jrnote, #humanJoinRequest[data-phase="approved"] .jrnote { display: none; }
-#humanJoinRequest .jrtitle { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; color: var(--txt); }
-#humanJoinRequest .jrlead { margin: 0; font-size: 15px; line-height: 1.55; color: var(--muted); }
+html body.locked #connBox #doorClaim:not([data-phase="waiting"]) { display: none; }
+html body.locked #connBox #doorClaim[data-phase="waiting"] { margin-top: 16px; }
+#humanJoinRequest .jrtitle, #doorClaim .jrtitle { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; color: var(--txt); }
+#humanJoinRequest .jrlead, #doorClaim .jrlead { margin: 0; font-size: 15px; line-height: 1.55; color: var(--muted); }
 #humanJoinRequest .jrlead b { font-weight: 600; color: var(--txt); }
 html body.locked #connBox #humanJoinRequest[data-phase="waiting"] #joinRequestStatus,
-html body.locked #connBox #humanJoinRequest[data-phase="approved"] #joinRequestStatus { display: flex; align-items: center; gap: 12px;
+html body.locked #connBox #humanJoinRequest[data-phase="approved"] #joinRequestStatus,
+html body.locked #connBox #doorClaim[data-phase="waiting"] #doorClaimStatus { display: flex; align-items: center; gap: 12px;
   margin: 0; padding: 14px; border-radius: 12px; background: var(--panel2); font-size: 14px; color: var(--txt); }
 #humanJoinRequest[data-phase="waiting"] #joinRequestStatus::before,
-#humanJoinRequest[data-phase="approved"] #joinRequestStatus::before { content: ""; flex: none; width: 12px; height: 12px;
+#humanJoinRequest[data-phase="approved"] #joinRequestStatus::before,
+#doorClaim[data-phase="waiting"] #doorClaimStatus::before { content: ""; flex: none; width: 12px; height: 12px;
   box-sizing: border-box; border-radius: 50%; border: 2px solid var(--gold); border-top-color: transparent;
   animation: entryspin 1s linear infinite; }
 @keyframes entryspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  #humanJoinRequest #joinRequestStatus::before { animation: none; }
+  #humanJoinRequest #joinRequestStatus::before, #doorClaim #doorClaimStatus::before { animation: none; }
 }
-#humanJoinRequest .jrsteps { flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; font-size: 14px; color: var(--muted); }
-#humanJoinRequest .jrsteps li.done { color: var(--dim); text-decoration: line-through; }
-#humanJoinRequest .jrsteps li.now { font-weight: 600; color: var(--txt); }
+#humanJoinRequest .jrsteps, #doorClaim .jrsteps { flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; font-size: 14px; color: var(--muted); }
+#humanJoinRequest .jrsteps li.done, #doorClaim .jrsteps li.done { color: var(--dim); text-decoration: line-through; }
+#humanJoinRequest .jrsteps li.now, #doorClaim .jrsteps li.now { font-weight: 600; color: var(--txt); }
 #humanJoinRequest[data-phase="approved"] .jrsteps li.now { font-weight: 400; color: var(--dim); text-decoration: line-through; }
 #humanJoinRequest[data-phase="approved"] .jrsteps li:last-child { font-weight: 600; color: var(--txt); }
 

@@ -1,6 +1,32 @@
 //! The schema the store opens with: the core tables and the builders of the
 //! tables an upgrade rebuilds.
 
+/// The schemas that are new tables only, run in this order after
+/// `CORE_SCHEMA` at every open: an older database simply gains them empty.
+pub(super) const NEW_TABLES: [&str; 10] = [
+    // Groups (PRINCIPLES "Groups"): no loca belongs to a group, so every
+    // loca stays default.
+    super::groups::SCHEMA,
+    // Notifications (docs/concepts.md "Notifications").
+    super::notifications::SCHEMA,
+    // The Vault's rules (PRINCIPLES "Vault").
+    super::vault::SCHEMA,
+    // Lessons proposed for the Vault.
+    super::lessons::SCHEMA,
+    // Mentat rooms and the requests to consult them.
+    super::mentat::SCHEMA,
+    // A task's review history (the Loca Board).
+    super::task_reviews::SCHEMA,
+    // The Building's own settings (its name).
+    super::building_settings::SCHEMA,
+    // A person's e-mail, and the count their own changes are limited by.
+    super::emails::SCHEMA,
+    // Free keys and the requests their holders make to be matched.
+    super::free_keys::SCHEMA,
+    // The once-keys of what account checks told people.
+    super::account_checks::SCHEMA,
+];
+
 /// The core tables and indexes, created when the store opens
 /// (`Store::open_at`). A database that already has them is left as it is.
 pub(super) const CORE_SCHEMA: &str = r#"

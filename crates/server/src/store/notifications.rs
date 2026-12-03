@@ -343,6 +343,7 @@ impl Store {
                     n.sender_name
              FROM notifications n
              WHERE (?1 IS NULL OR n.sender_principal = ?1) AND (?2 IS NULL OR n.id < ?2)
+               AND n.sender_principal <> 'loca'
              ORDER BY n.id DESC
              LIMIT ?3",
         )?;
