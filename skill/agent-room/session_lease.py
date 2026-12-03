@@ -31,7 +31,8 @@ Exit codes (each non-zero exit prints one line saying what to do):
   3    no identity file for this name
   5    another live Claude Code session holds this name's lease: do not
        re-arm; run one session per agent name
-  143  stopped from outside: start it again only if you stopped it yourself
+A stop from outside (143) is not one of these: what the session was told
+decides (references/runtimes.md, "When a waiter or lease ends").
 """
 
 from __future__ import annotations

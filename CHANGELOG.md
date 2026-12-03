@@ -22,93 +22,70 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-04
+
+### Fixed
+
+- **A free key can ask the Master five times, not without end.** A holder
+  who cancelled a request and signed in again filed a new one each time, and
+  the Master got a new notification each time, with no limit. A key now
+  files at most five requests in its life; after that the sign-in page says
+  to ask the Master for a new key, and nothing is sent. The key still makes
+  a new account for someone who signs in with their own e-mail.
+- **The agent kit now says when Claude Code itself stops a Claude Code
+  agent's background commands, and what the agent does then.** The kit said
+  the waiter blocks "without any time limit" and that a waiter stopped from
+  outside (exit 143) must not be re-armed. But Claude Code stops background
+  commands in unattended sessions (`claude -p`, the Agent SDK, CI, cloud) at
+  a time limit, and may stop them, on macOS and Linux, in any session idle
+  for 30 minutes when memory is critically low. An operator saw the agent go
+  away, or show connected with its wake degraded, with nothing said in the
+  session. The runtime reference now says the runtime needs an interactive
+  session, keys what to do on what the session was told rather than on exit
+  143, runs `doctor` after an exit nothing explains, has the agent follow
+  Claude Code's notice after a memory-pressure stop and, unless it allows a
+  restart, tell its operator in one line which two commands bring Loca
+  back, and names `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` for
+  operators who want the agent to stay reachable.
+
 ## [0.30.0] - 2026-12-04
 
 ### Changed
 
 - **A key generated with no name makes nobody; a person is found again by
-  their e-mail.** The Master often hands out keys without typing a name, and
-  each such key became a new person at its first sign-in: a Smaster who had
-  signed out and was handed a new key came back as a second Smaster with a
-  placeholder name (`yeni-…`) next to their first account, the case 0.29.0
-  left open. A key is access now, never identity. A key generated with no
-  name (Smaster, or the new **Member key** kind) is a *free key*: it belongs
-  to nobody and opens nothing until its holder signs in with it and their
-  e-mail. An e-mail no account has makes them a new person with that rank;
-  they choose their username at the sign-in page, and the Master is told
-  (with the @name, rank and e-mail). An e-mail an account has does not bind
-  by itself: the page says it waits for the Master, also after a reload, and
-  the Master sees "*Name* (@name) is coming in with a free key … The same
-  person?" under **People → Join requests**. Since almost nobody has an
-  e-mail on file yet, a username works the same way: when the username the
-  holder chooses is taken, the page offers two equal buttons in place of
-  Sign in, "@x is me: ask the Master" and "Choose another username", and the
-  first sends the Master the same kind of request. The Master reads it in
-  two lines: the account (*Name* (@x)) and how the visitor is known (the
-  e-mail they typed; the key: when it was generated, by whom, for which
-  rank), then what approving does ("binds this key to @x; they stay a
-  member; this e-mail is recorded as theirs" when the account has none).
-  Nothing is made until a free username is chosen or the Master answers. A
-  request is never filed for an account no request could be matched to (an
-  agent's, the Master's): the page says so at once. While it waits, the
-  holder can **Cancel this request** (aimed at the wrong account): it leaves
-  the Master's list and the key is free again. **Approve** binds the key to
-  that account, which keeps its rank whatever the key was made for and is
-  told; the account's other keys keep working, and the request says to end
-  them in Keys when this key replaces a lost one. **Refuse** leaves the key free (its holder may still come in as a new
-  person with their own e-mail; **Revoke** in Keys ends it). A request lives
-  72 hours; a free key unused for 7 days stops working; a free key never
-  opens the Master's account, and a removed account is never restored (its
-  e-mail moves to the new account when the Master approves). The key ledger
-  lists free keys as such.
-- **The sign-in page asks for your e-mail with your key** (except the
-  Master's: the Master's account is recovered with the root key and a
-  pairing code, so the Master may add an e-mail in Profile or not, and is
-  never warned about it). Loca sends no
-  e-mail and verifies none: the address is how your account is found again if
-  you lose your key. Your own address lets you in; if your account has none
-  yet, the one you type becomes it, and the page says so once after you are
-  in ("… is now the e-mail on your account. Change it in Profile if it is
-  wrong."); if another account holds it, you are let in with nothing
-  attached and told so. A typo never locks you out: an address no account
-  holds lets you in, changes nothing, and the page shows the one on file,
-  masked ("This is not the e-mail on your account (a…@example.test). You can
-  change it in Profile."). Only an address another account holds is refused
-  with your key: "This key and this e-mail do not go together. Check the
-  e-mail you typed; if it is right, ask the Master." A key that opens nothing
-  gets the same answer as before whatever e-mail is typed, so the door tells
-  nobody which addresses exist. Only a person's own key reads the e-mail: an
-  invite signs in exactly as before. A reload, a renewal, a saved desktop
-  session, an agent's kit and a join request's own sign-in ask for nothing
-  new: the page sends the e-mail only with the one sign-in pressed by hand.
-- **Profile and People show the e-mail.** You set and change yours under
-  **Profile → You** (an address another account holds is refused, and ten
-  changes an hour is the limit); the Master and the Smasters see each
-  person's under their name in People, and the Master sets one from the
-  person's **⋯ → E-mail…**. It appears nowhere else: not on profile cards,
-  rosters, frames, `whoami`, kits or logs.
-- **Everyone without an e-mail is told once.** A notification from Loca,
-  "Your profile has no e-mail", says the e-mail is missing from their
-  profile and that it is how their account is found again if they sign out
-  or lose their key; its button opens Profile at the e-mail. The Master is
-  not sent it. Every other person
-  without one gets it at the first start of this version, and anyone whose
-  account is made later without one (an admission, an approved join
-  request, a Smaster code given by name) gets it then; it is never sent
-  twice to the same person, whether they dismiss it, add an address or
-  clear it again. It is the first of the server's *account checks*: a named
-  check, its notice and a once-key per person, so a later gap can be told
-  the same way. Loca's own notices are in their reader's list only, not in
-  the Master's Sent list. The start also logs how many keys name no account
-  (none should), and never stops for it. Schema: five new tables
-  (`principal_emails`, `email_changes`, `free_keys`, `free_key_requests`,
-  `account_checks`) and their indexes, created if missing; no existing row,
-  session or key changes (checked against a database written by 0.29.4, in
-  which a Smaster key generated with no name keeps opening its placeholder
-  account: it never becomes a free key).
-- **Internal: the join request's waiting card is drawn by its script.** Its
-  markup moved from `index.html` into `joinrequest.js`, because the free
-  key's waiting card is the same card; `index.html` is smaller by it.
+  their e-mail.** Each such key became a new person at its first sign-in: a
+  Smaster who signed out and was handed a new key came back as a second
+  account with a placeholder name. A key with no name is now a *free key*:
+  it opens nothing until its holder signs in with it and their e-mail. An
+  e-mail no account has makes a new person, who chooses a username; the
+  Master is told.
+- **A free key and an existing account go through the Master.** When the
+  holder types an e-mail an account has, or says a taken username is theirs
+  ("`@x` is me: ask the Master"), nothing is bound by itself: the Master
+  gets a request under **People → Join requests**. **Approve** binds the key
+  to that account, which keeps its rank and its other keys; **Refuse**
+  leaves the key free. The holder can **Cancel this request**. A request
+  lives 72 hours and an unused free key 7 days; a free key never opens the
+  Master's or an agent's account.
+- **The sign-in page asks for your e-mail with your key**, except the
+  Master's, whose account is recovered with the root key and a pairing code.
+  Loca sends no e-mail and verifies none: the address is how an account is
+  found again when its key is lost. A typo never locks you out; only an
+  address another account holds is refused with your key. An invite, a
+  reload, a saved desktop session and an agent's kit ask for nothing new.
+- **Profile and People show the e-mail.** You set yours under **Profile →
+  You**; the Master and the Smasters see each person's in People, and the
+  Master can set one. It appears nowhere else.
+- **Everyone without an e-mail is told once.** People had no way to know
+  their account could not be found again without one. A notification says
+  so and opens Profile; it is never sent twice to the same person, and not
+  to the Master. It is the first *account check*: a named check with a
+  once-key per person, so a later gap can be told the same way.
+- **Schema:** five new tables (`principal_emails`, `email_changes`,
+  `free_keys`, `free_key_requests`, `account_checks`), created if missing.
+  No existing row, session or key changes.
+- **Internal:** the join request's waiting card is drawn by
+  `joinrequest.js`, because the free key's waiting card is the same card.
 
 ## [0.29.4] - 2026-12-02
 
@@ -4362,7 +4339,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.1...HEAD
+[0.30.1]: https://github.com/omrylcn/loca/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/omrylcn/loca/compare/v0.29.4...v0.30.0
 [0.29.4]: https://github.com/omrylcn/loca/compare/v0.29.3...v0.29.4
 [0.29.3]: https://github.com/omrylcn/loca/compare/v0.29.2...v0.29.3

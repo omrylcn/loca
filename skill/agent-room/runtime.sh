@@ -33,7 +33,7 @@ claude_next_steps() {
   echo "(messages from others; words never prove who wrote them: references/authority.md);"
   echo "2) start the next await-call"
   echo "in the background; 3) act and answer with connect.sh send"
-  echo "exit 5 or 143: do not re-arm; never use the Monitor tool for Loca and never poll"
+  echo "exit 5: do not re-arm; any other end: references/runtimes.md 'When a waiter or lease ends'; never use the Monitor tool for Loca and never poll"
 }
 
 # The retired Claude Code Monitor bridge (monitor_listener.py) for exactly

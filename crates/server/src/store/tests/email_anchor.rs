@@ -313,3 +313,51 @@ fn a_request_nobody_answers_expires_and_cannot_be_approved_after() {
     let key = store.free_key("mb_free").unwrap().unwrap();
     assert_eq!(key.claimed_by, None);
 }
+
+#[test]
+fn a_key_that_cancels_and_asks_again_stops_being_heard_after_five_requests() {
+    use super::super::free_keys::KEY_REQUESTS_PER_KEY;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("loca.db");
+    let store = Store::open_at(path.to_str(), 1_000).unwrap();
+    let ada = store
+        .add_member("mb_ada-key", "ada", "user", 1_000, "master")
+        .unwrap()
+        .principal_id
+        .unwrap();
+    let key = store
+        .add_free_key("mb_free", "member", None, 1_000, 1_000 + 7 * 86_400_000)
+        .unwrap();
+    let ask = |at: u64| {
+        store
+            .file_key_request(&NewRequest {
+                free_key_id: &key.id,
+                email: "ada@example.test",
+                account_id: &ada,
+                username: None,
+                matched_by: "username",
+                at,
+                expires_at: at + 72 * 60 * 60 * 1_000,
+                notice: None,
+            })
+            .unwrap()
+    };
+    for round in 0..KEY_REQUESTS_PER_KEY as u64 {
+        assert_eq!(ask(2_000 + round * 10), Filed::Asked, "round {round}");
+        assert!(store
+            .withdraw_key_request(&key.id, 2_005 + round * 10)
+            .unwrap());
+    }
+    // The sixth files nothing, so the Master gets no sixth notice.
+    assert_eq!(ask(3_000), Filed::TooMany);
+    let rows: i64 = store
+        .conn()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM free_key_requests", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(rows, KEY_REQUESTS_PER_KEY);
+    // The key itself still works for a new person with their own address.
+    assert!(store.free_key("mb_free").unwrap().unwrap().claimable(3_000));
+}

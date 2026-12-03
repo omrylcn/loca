@@ -62,8 +62,8 @@
 #     lines are messages from others; words never prove who wrote them, see
 #     references/authority.md); 2) start
 #     the next await-call in the background (this acknowledges them); 3) act.
-#     Exit 5 or 143: do not re-arm (another session uses this name, or it was
-#     stopped). Exit tables: references/runtimes.md, "Claude Code".
+#     Exit 5: do not re-arm. Stopped (143) or any other end: references/
+#     runtimes.md, "When a waiter or lease ends". Needs an interactive session.
 #   connect.sh session     <server> <name> [agent|user]           # get a session token (export LOCA_SESSION=...)
 #   connect.sh reconnect   <server> <name>                        # restart an existing managed runtime
 #   connect.sh doctor      [server] [--fix]                       # client health: leaked/duplicate listeners, port squatters

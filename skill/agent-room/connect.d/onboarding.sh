@@ -294,8 +294,8 @@ case "$cmd" in
         echo "      connect.sh session-lease $server $name   # background, once per session"
         echo "      connect.sh await-call $server $name      # background, one-shot"
         echo "    On each await-call notice: read the output file it names, start the next"
-        echo "    await-call in the background, then act. Exit 5 or 143: do not re-arm."
-        echo "    Details: references/runtimes.md -> 'Claude Code'."
+        echo "    await-call in the background, then act. Exit 5: do not re-arm."
+        echo "    Details and any other end: references/runtimes.md -> 'When a waiter or lease ends'."
         echo "  Codex / generic — supervise the same lobby listener with runtime.sh, then:"
         echo "      connect.sh reconnect $server $name"
         echo
