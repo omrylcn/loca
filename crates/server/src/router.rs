@@ -30,9 +30,9 @@ use crate::{
     get_vault_history, get_wiki, get_wiki_page, getting_started_doc, group_fence, group_log_route,
     health, hub, index, issue_key, leave_building_route, list_attentions, list_building_bans,
     list_building_ranks, list_goals, list_groups, list_invites, list_join_requests_route,
-    list_keys, list_long_memory_entries, list_members, list_my_dms, list_notifications,
-    list_profile_credentials, list_profiles, list_residents, list_rooms, list_smasters, list_tasks,
-    list_waits, lobby_ws_handler, loca_archive, moderate, note_history,
+    list_keys, list_loca_files, list_long_memory_entries, list_members, list_my_dms,
+    list_notifications, list_profile_credentials, list_profiles, list_residents, list_rooms,
+    list_smasters, list_tasks, list_waits, lobby_ws_handler, loca_archive, moderate, note_history,
     notification_audiences_route, notification_recipients_route, open_dm_route, post_journal,
     post_lesson, post_message, post_typing, preview_loca_group_route, principles_en, principles_tr,
     profile_view, put_building_settings, put_extensions, put_profile_card, put_profile_preferences,
@@ -224,10 +224,10 @@ pub(crate) fn router(hub: Hub) -> Router {
         .route("/search", get(search_building))
         .route("/mentats", get(list_mentats))
         .route("/rooms/{id}/messages", get(get_messages).post(post_message))
+        .route("/rooms/{id}/attachments", get(list_loca_files))
         .route(
             "/rooms/{id}/attachments",
-            // The upload body carries a file, so this one route lifts the tiny
-            // global JSON body cap to the attachment limit (+ slack for headers).
+            // The upload's file body lifts the JSON body cap to the attachment limit.
             axum::routing::post(upload_attachment).layer(DefaultBodyLimit::max(
                 hub::attachment_max_bytes() as usize + 4096,
             )),

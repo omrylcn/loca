@@ -1,4 +1,5 @@
-//! Reading a loca's words: recent messages, pages after an id, its members and the room list.
+//! Reading a loca's words: recent messages, pages after an id, the files they
+//! carry, its members and the room list.
 
 use super::{Hub, Member, Message, Note, RecoverMutex, RoomSummary, SenderType};
 
@@ -79,6 +80,18 @@ impl Hub {
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    /// A page of the files this loca's messages carry, newest first: the
+    /// Files tab. Behind the same door as the history it is read from.
+    pub fn loca_files(
+        &self,
+        room: &str,
+        before: Option<crate::store::FilesCursor>,
+        name: &str,
+        limit: usize,
+    ) -> rusqlite::Result<crate::store::FilesPage> {
+        self.store.loca_files(room, before, name, limit)
     }
 
     pub fn members(&self, room: &str) -> Vec<Member> {

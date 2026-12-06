@@ -1778,6 +1778,8 @@ mod loca_board;
 mod loca_board_name;
 #[path = "ws/loca_delete.rs"]
 mod loca_delete;
+#[path = "ws/loca_files.rs"]
+mod loca_files;
 #[path = "ws/loca_identity.rs"]
 mod loca_identity;
 #[path = "ws/loca_names.rs"]

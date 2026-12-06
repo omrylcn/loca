@@ -196,7 +196,7 @@
     {"feature": "Chat", "stems": ["chat", "chatsurface", "chatprofiles", "msgactions", "feed", "composer", "addressing", "threads", "caretaker"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "speech", "speech-text"]},
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave"]},
-    {"feature": "A loca's tabs: Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
+    {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "calldialog", "page-manage"]},
     {"feature": "People, seats and Birebir", "stems": ["people", "roster", "personactions", "dm", "ranks", "kitversion", "avatar"]},
     {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "keys", "personkeys", "personemail", "groups", "floors", "notifications", "page-people"]},

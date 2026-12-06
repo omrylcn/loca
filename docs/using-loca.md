@@ -237,17 +237,20 @@ trace, and nothing pulses: the state is said by colour and words.
 After about five seconds the panel says plainly when your microphone is
 silent, when no sound arrives from the other person, when what arrives is
 silent ("@name's microphone is muted or silent": Loca cannot tell whether
-they pressed mute), or when this browser blocked playback. The round buttons are the microphone (**Mute microphone**; muted,
-it turns red and your trace gives way to "muted") and the red **End call**;
-an incoming call has **Accept** and **Decline**, named under their buttons.
+they pressed mute), or when this browser blocked playback. The round buttons, each named under it, are the microphone (**Mute**; muted,
+it turns red and your trace gives way to "muted"), the speaker (**Turn their
+sound off**: you stop hearing the other person, on your side only; they are
+not told, and the status says "their sound is off" until you turn it on
+again) and the red **End call**; an incoming call has **Accept** and
+**Decline**, named under their buttons.
 Both sides hear a short rising tone when the call connects and a falling one
 when it ends.
 
 The call follows you. **Minimize call panel**, or leaving the call's
 Birebir for another loca, Home or People, folds the panel into a pill at
 the top right of the screen, on every screen: the other person, the running
-time, a small trace of their sound, and the microphone and End call
-buttons. A press on the pill (or its **Show call panel** button) opens the
+time, a small trace of their sound, and the microphone, their sound and
+End call buttons. A press on the pill (or its **Show call panel** button) opens the
 call's Birebir with the panel in one step. Opening a profile or thread also
 folds it so the side panels do not overlap.
 In the call's Birebir the phone button in the header becomes **Return to
@@ -261,6 +264,10 @@ it holds it open, its ✕ (**Dismiss**) closes it at once, and a new call
 replaces it. A call that was connected, or one that failed for a reason you
 can act on (a microphone refused, a lost connection), stays until you
 dismiss it.
+An ended call has **Call again** (or **Call back**, when they had called
+you), which calls the same person from the panel or the pill, as the
+Birebir's phone does. It is not offered when the conversation no longer
+allows the call or the call was answered on another device.
 Whether this Building has a relay is said in view when it has none (see
 below); **Call information** expands the other connection and privacy
 details. The main accept, mute and end controls stay immediately available
@@ -360,8 +367,24 @@ chat into work.
 
 ### The tabs of a loca
 
-Chat is always on. The rest are **extensions** that the loca's operator turns
-on or off under **This Loca › Extensions**:
+Chat and **Files** are always on. Files lists every file shared in the
+loca's messages, newest first: its name, kind, size, who shared it and when.
+Type part of a name to find one; select the name to open it (text and images
+open in a new tab, other kinds download, as **Download** does), or **Show in
+chat** to see the message it came with (a message older than what Chat has
+loaded is said so, and the file stays openable from Files). Images up to
+1 MB show a small preview, downloaded when their row comes into view. It is a
+view of the messages, not a folder: nothing is uploaded, renamed or removed
+there, and a file is listed exactly as long as its message is, to exactly
+those who may read that message. A file shared while Files is open appears
+at the top; **Refresh** reads the list again. The order of several files
+sent in one message follows the order they are stored in, which is the order
+they were attached, and may change after database maintenance. A direct message shows only its
+conversation and the Lobby room is the Building's waiting room, so neither
+offers Files.
+
+The rest are **extensions** that the loca's operator turns on or off under
+**This Loca › Extensions**:
 
 | Tab | What it holds |
 |---|---|

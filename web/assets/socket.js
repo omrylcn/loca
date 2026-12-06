@@ -197,6 +197,7 @@ function joinRoom(room) {
   state.memoryError = "";
   state.memoryLoading = false;
   resetWikiForRoom();
+  resetFilesForRoom();
   $("notesDot").classList.remove("on");
   refreshRooms();
   fetchMemory();
@@ -342,7 +343,10 @@ function openWs() {
   };
   ws.onmessage = (ev) => {
     if (state.ws !== ws) return;
-    onFrame(JSON.parse(ev.data), { ws, gen });
+    const frame = JSON.parse(ev.data);
+    onFrame(frame, { ws, gen });
+    // The Files tab (files.js) keeps its list current from the same frames.
+    if (state.ws === ws && !buildingStale(gen)) filesHearFrame(frame);
   };
 }
 

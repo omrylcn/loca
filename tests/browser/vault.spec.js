@@ -31,7 +31,7 @@ test("the Vault tab: those who run the loca write the rules, a participant reads
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   // Focus's tab stays for whoever runs the loca: Waiting on and Reminders.
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Focus", "Journal", "Vault"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Focus", "Journal", "Vault"]);
   await page.locator("#tabVault").click();
   await expect(page.locator("#vaultStatus")).toHaveText("No rules yet.");
   await expect(page.locator("#vaultEdit")).toBeVisible();
@@ -56,7 +56,7 @@ test("the Vault tab: those who run the loca write the rules, a participant reads
   await reader.evaluate((room) => window.doConnect(room), room);
   await expect(reader.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
-  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Journal", "Vault"]);
+  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal", "Vault"]);
   await reader.locator("#tabVault").click();
   await expect(reader.locator("#vaultBody li")).toHaveText("run the checks before saying done");
   await expect(reader.locator("#vaultEdit")).toBeHidden();
@@ -76,7 +76,7 @@ test("the Vault tab: those who run the loca write the rules, a participant reads
 
   // Switched off, the tab closes for the reader and the server refuses the rules.
   expect((await request.delete(`/rooms/${room}/extensions/vault`, { headers: MASTER })).ok()).toBeTruthy();
-  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Journal"]);
+  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal"]);
   await expect.poll(() => reader.evaluate(() => state.tab)).toBe("chat");
   expect((await request.get(`/rooms/${room}/vault`, { headers: { "x-session-token": session.session_token } })).status()).toBe(403);
   await reader.close();

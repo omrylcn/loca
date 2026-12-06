@@ -589,18 +589,31 @@ function revokeInlineAttachmentUrls() {
 function attachmentBlobUrl(room, id) {
   return `${serverBase()}/rooms/${encodeURIComponent(room)}/attachments/${encodeURIComponent(id)}`;
 }
+// What a fetched attachment is said to be when the page hands it on: text as
+// UTF-8 text (the server stores text only for bytes that are UTF-8), an image
+// as its own image type, anything else as bytes to save, never to render.
+const ATTACHMENT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+function attachmentBlobType(mime) {
+  const kind = String(mime || "").split(";")[0].trim().toLowerCase();
+  if (kind === "text/plain") return "text/plain;charset=utf-8";
+  return ATTACHMENT_IMAGE_TYPES.includes(kind) ? kind : "application/octet-stream";
+}
+// Only text and images are opened in a tab; every other kind is saved.
+function attachmentViewable(mime) { return attachmentBlobType(mime) !== "application/octet-stream"; }
 // The GET is membership-gated, so an <img src>/<a href> (which can't carry the
 // session header) won't work; fetch WITH the header and hand back a same-origin
-// object URL. The CALLER owns revoking it.
-async function fetchAttachmentBlob(room, id) {
+// object URL of a blob whose type the page states (attachmentBlobType), never
+// one the browser guesses. The CALLER owns revoking it.
+async function fetchAttachmentBlob(room, id, mime) {
   const r = await fetch(attachmentBlobUrl(room, id), { headers: adminHeaders({}) });
   if (!r.ok) throw new Error(`attachment ${r.status}`);
-  return URL.createObjectURL(await r.blob());
+  const bytes = await r.blob();
+  return URL.createObjectURL(new Blob([bytes], { type: attachmentBlobType(mime ?? bytes.type) }));
 }
 // Save an attachment as a file: fetched with the session, handed over as an
 // object URL the page made, and that URL revoked once the save has had time.
 async function saveAttachment(room, a) {
-  const url = await fetchAttachmentBlob(room, a.id);
+  const url = await fetchAttachmentBlob(room, a.id, a.mime);
   const link = document.createElement("a");
   link.href = url;
   link.download = (a.name || "attachment").split(/[\\/]/).pop() || "attachment";
@@ -609,23 +622,43 @@ async function saveAttachment(room, a) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-// Open an attachment in a new tab, then revoke its URL after the tab has had
-// time to load it, so an opened file is never held for the process lifetime.
-// The desktop window opens no second window (main.rs), so there the file is
-// saved instead and the shell says where it went.
-function openAttachment(room, a) {
+// Open an attachment: text and images in a new tab, every other kind saved
+// under its own name (a PDF or a ZIP is a download, as the server serves it).
+// The tab is opened at the click, so the browser lets it through, and shown
+// the file once its bytes are here; a failed fetch closes it, so no blank tab
+// stays behind. Its URL is revoked once the tab has had time to load it. The
+// desktop window opens no second window (main.rs), so there the file is saved
+// instead and the shell says where it went. `report` hears what went wrong,
+// in one sentence; the promise says whether the file was opened or saved.
+async function openAttachment(room, a, report = addSys) {
   const gen = state.buildingGen;
-  if (window.__LOCA_DESKTOP__ === true) {
-    saveAttachment(room, a)
-      .catch(() => { if (!buildingStale(gen)) addSys(`could not save ${a.name || "attachment"}`); });
-    return;
+  const name = a.name || "attachment";
+  if (window.__LOCA_DESKTOP__ === true || !attachmentViewable(a.mime)) {
+    try {
+      await saveAttachment(room, a);
+      return true;
+    } catch (_) {
+      if (!buildingStale(gen)) report(`could not save ${name}`);
+      return false;
+    }
   }
-  fetchAttachmentBlob(room, a.id)
-    .then((url) => {
-      window.open(url, "_blank", "noopener");
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    })
-    .catch(() => { if (!buildingStale(gen)) addSys(`could not open ${a.name || "attachment"}`); });
+  const tab = window.open("", "_blank");
+  if (!tab) {
+    report(`the browser blocked the new tab for ${name}; allow pop-ups for this page, or use Download`);
+    return false;
+  }
+  tab.opener = null;
+  try {
+    const url = await fetchAttachmentBlob(room, a.id, a.mime);
+    if (buildingStale(gen)) { URL.revokeObjectURL(url); tab.close(); return false; }
+    tab.location.replace(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return true;
+  } catch (_) {
+    tab.close();
+    if (!buildingStale(gen)) report(`could not open ${name}`);
+    return false;
+  }
 }
 function attachmentChip(room, a) {
   const btn = document.createElement("button");
@@ -663,7 +696,7 @@ function renderAttachments(row, m) {
       img.loading = "lazy";
       wrap.appendChild(img);
       wrap.appendChild(attachmentChip(room, a));
-      fetchAttachmentBlob(room, a.id)
+      fetchAttachmentBlob(room, a.id, a.mime)
         .then((url) => {
           // The row may have been cleared (repaint/room change) while the blob
           // was in flight: free immediately and don't track a detached image.

@@ -70,10 +70,11 @@ function extensionName(id) {
 /// lands here, and again when the catalog arrives.
 function applyLocaExtensions() {
   const list = currentExtensions();
-  // Every loca tab but Chat belongs to the extension whose `tab_key` names
-  // it. It shows only once both the catalog and this loca's set say it is on.
+  // Every loca tab but Chat and the core ones (`data-core`: Files) belongs to
+  // the extension whose `tab_key` names it. It shows only once both the
+  // catalog and this loca's set say it is on.
   for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
-    if (tab.dataset.tab === "chat") continue;
+    if (tab.dataset.tab === "chat" || tab.dataset.core) continue;
     const spec = extensionOfTab(tab.dataset.tab);
     const on = !!list && !!spec && list.includes(spec.id);
     tab.classList.toggle("hidden", !on && !continuityShowsTab(tab.dataset.tab));

@@ -51,7 +51,7 @@ test("without Focus the operator keeps Waiting on and Reminders, and no goal or 
   const page = await masterPage(browser, request);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus", "Journal"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Journal"]);
 
   await page.locator("#tabTasks").click();
   await expect(page.locator("#tasksPanel")).toBeVisible();
@@ -77,7 +77,7 @@ test("without Focus a participant sees the tab once a wait is declared", async (
   const made = await request.post("/rooms", { headers: MASTER, data: { name: room, extensions: ["notes"] } });
   expect([201, 409]).toContain(made.status());
   const bob = await memberPage(browser, request, "cc-bob", room);
-  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Notes"]);
+  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Files", "Notes"]);
 
   // Someone declares that they wait for cc-bob, through a session of their
   // own (sessions are required here); the server names the waiter.
@@ -91,7 +91,7 @@ test("without Focus a participant sees the tab once a wait is declared", async (
   });
   expect(waited.ok(), await waited.text()).toBeTruthy();
   const { waiter: name } = await waited.json();
-  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Notes", "Focus"]);
+  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Files", "Notes", "Focus"]);
   await bob.locator("#tabTasks").click();
   await expect(bob.locator("#waitList")).toContainText(`${name} is waiting for cc-bob — the schema draft`);
   await expect(bob.locator("#focusGoalSection")).toBeHidden();
@@ -99,6 +99,6 @@ test("without Focus a participant sees the tab once a wait is declared", async (
   // The wait cleared: nothing left to show this participant.
   const cleared = await request.delete(`/rooms/${room}/waits/${encodeURIComponent(name)}`, { headers: as, data: { by: "x" } });
   expect(cleared.ok(), await cleared.text()).toBeTruthy();
-  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Notes"]);
+  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Files", "Notes"]);
   await bob.close();
 });

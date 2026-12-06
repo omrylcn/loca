@@ -139,6 +139,22 @@ const callPanel = (() => {
     attr(mute, "aria-label", muteLabel);
     attr(mute, "title", muteLabel);
     attr(mute, "aria-pressed", String(model.muted));
+    put($("audioCallMuteCaption"), model.muted ? "Unmute" : "Mute");
+    const hear = $("audioCallHear");
+    shown(hear, model.hear);
+    const hearLabel = model.theirsOff ? "Turn their sound on" : "Turn their sound off";
+    attr(hear, "aria-label", hearLabel);
+    attr(hear, "title", hearLabel);
+    attr(hear, "aria-pressed", String(model.theirsOff));
+    // An ended call's Call again (Call back, when they had called you).
+    const again = $("audioCallAgain");
+    shown(again, !!model.again);
+    if (model.again) {
+      again.disabled = model.again.disabled;
+      attr(again, "aria-label", model.again.name);
+      attr(again, "title", model.again.title);
+      put($("audioCallAgainCaption"), model.again.name);
+    }
 
     // What is wrong stays in view; the rest is one click away.
     put($("audioCallSupport"), model.support);

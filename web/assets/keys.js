@@ -478,7 +478,15 @@ async function seatInLoca(name, room) {
 // ---- A row's ⋯ menu ------------------------------------------------------
 // One menu for the page, placed under the ⋯ that opened it. The list is
 // drawn again on every poll, so the menu remembers whose it is and finds
-// that row's ⋯ again (syncRowMenu).
+// that row's ⋯ again (syncRowMenu). The menu element is this script's: it
+// is made here, the People panel's last child, and drawn on open.
+(function buildRowMenu() {
+  const menu = document.createElement("div");
+  menu.className = "prowpop hidden";
+  menu.id = "peopleRowMenu";
+  menu.setAttribute("role", "menu");
+  $("peoplePanel").appendChild(menu);
+})();
 let rowMenuFor = null;
 
 function rowMenuTrigger(name) {

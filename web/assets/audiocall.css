@@ -33,8 +33,12 @@
 #audioCallMute[aria-pressed="true"] .audio-call-disc { border-color: var(--bad); color: var(--bad);
   background: color-mix(in srgb, var(--bad) 14%, var(--panel)); }
 #audioCallMute[aria-pressed="true"] .mic-live, #audioCallMute[aria-pressed="false"] .mic-off { display: none; }
-/* Accept and Decline say so in words: colour and a turned glyph must not
-   carry the decision alone. */
+/* Their sound off: pressed like the microphone's mute. */
+#audioCallHear[aria-pressed="true"] .audio-call-disc { border-color: var(--bad); color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 14%, var(--panel)); }
+#audioCallHear[aria-pressed="true"] .sound-on, #audioCallHear[aria-pressed="false"] .sound-off { display: none; }
+/* The keys say what they do in words (Accept, Decline, Mute, Their sound,
+   End): colour and a glyph must not carry the decision alone. */
 .audio-call-caption { font-size: 12px; line-height: 16px; }
 #audioCallPanel .audio-call-key:has(.audio-call-caption) { border-radius: 12px; }
 #audioCallPanel .audio-call-head .audio-call-key { --key: 32px; }
@@ -192,6 +196,8 @@
 /* Accept and Decline keep their words in the strip too. */
 #audioCallPanel.minimized .audio-call-key:has(.audio-call-caption) { gap: 2px; margin: 4px 0; border-radius: 10px; }
 #audioCallPanel.minimized .audio-call-caption { font-size: 11px; line-height: 14px; }
+/* The call's own keys are named in the panel; the pill keeps them round. */
+#audioCallPanel.minimized :is(#audioCallMute, #audioCallHear, #audioCallEnd) .audio-call-caption { display: none; }
 #audioCallPanel.minimized .audio-call-disc svg { width: 17px; height: 17px; }
 /* The warning is the strip's second line: drawn last, and not focusable, so
    this order changes nothing for Tab. */

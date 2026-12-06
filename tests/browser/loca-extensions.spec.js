@@ -29,7 +29,7 @@ test("the + screen ticks the defaults and creates the loca with the chosen set",
   await page.evaluate(() => joinRoom("ext-home"));
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   // An existing loca keeps every tab and the live toggle.
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus", "Journal", "Loca Wiki"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Journal", "Loca Wiki"]);
   await expect(page.locator("#liveToggle")).toBeVisible();
 
   await page.locator("#newRoomName").fill("ext-new");
@@ -64,7 +64,7 @@ test("the + screen ticks the defaults and creates the loca with the chosen set",
 
   const server = await (await request.get("/rooms/ext-new/extensions", { headers: MASTER })).json();
   expect(server.enabled).toEqual(["notes", "focus", "journal"]);
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus", "Journal"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Journal"]);
   await expect(page.locator("#liveToggle")).toBeHidden();
   // The server refuses the Wiki, not just the tab.
   expect((await request.get("/rooms/ext-new/wiki", { headers: MASTER })).status()).toBe(403);
@@ -80,7 +80,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   // Focus is off, but its tab keeps Waiting on and Reminders for the
   // loca's operators (Wait and Reminder are core).
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus", "Journal"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Journal"]);
 
   await page.locator("#sideLocaTab").click();
   const block = page.locator("#locaSummary .locaext");
@@ -99,7 +99,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await expect(item("Live").locator("button")).toHaveText("Added");
   await item("Notes").locator("button").click();
   await expect(item("Notes").locator("button")).toHaveText("Add");
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Focus", "Journal", "Loca Wiki"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Focus", "Journal", "Loca Wiki"]);
   await expect(block.locator(".extchip")).toHaveText(["Journal", "Loca Wiki", "Live"]);
   await page.keyboard.press("Escape");
   await expect(manage).toBeHidden();
@@ -131,7 +131,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await reader.evaluate((room) => window.doConnect(room), room);
   await expect(reader.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
-  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Journal", "Loca Wiki"]);
+  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal", "Loca Wiki"]);
   await reader.locator("#sideLocaTab").click();
   await expect(reader.locator("#locaSummary .extchip")).toHaveText(["Journal", "Loca Wiki", "Live"]);
   await expect(reader.locator("#extManageOpen")).toHaveText("View");
@@ -143,7 +143,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
 
   // A change by the Master reaches the reader live.
   expect((await request.put(`/rooms/${room}/extensions/focus`, { headers: MASTER })).ok()).toBeTruthy();
-  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Focus", "Journal", "Loca Wiki"]);
+  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Focus", "Journal", "Loca Wiki"]);
   await reader.close();
   await page.close();
 });
@@ -178,7 +178,7 @@ test("settings that could not be read turn no extension on: no tabs, no extensio
     await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
 
     // Soft, so a regression reports all three: the tabs, the requests, the state.
-    expect.soft(await visibleTabs(page)).toEqual(["Chat"]);
+    expect.soft(await visibleTabs(page)).toEqual(["Chat", "Files"]);
     expect.soft(asked).toEqual([]);
     expect.soft(await page.evaluate(() => [isLocaContextReady("settings"), currentExtensions()])).toEqual([false, null]);
     await expect(page.locator("#liveToggle")).toBeHidden();
@@ -190,7 +190,7 @@ test("settings that could not be read turn no extension on: no tabs, no extensio
     await page.unroute(settingsUrl);
     // A later load that succeeds says what is on here, and only that is asked.
     await page.evaluate(() => fetchSettings());
-    await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus"]);
+    await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus"]);
     expect(await page.evaluate(() => currentExtensions())).toEqual(["notes"]);
     await expect(page.locator("#locaSummary .extchip")).toHaveText(["Notes"]);
     expect(asked.filter(name => name !== "notes")).toEqual([]);
@@ -214,7 +214,7 @@ test("an extension switched off under an open tab closes its tab, returns the re
   await reader.locator("#doorEmail").fill(doorEmail(invite.token));
   await reader.evaluate((room) => window.doConnect(room), room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
-  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Notes", "Journal"]);
+  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Notes", "Journal"]);
   await reader.locator(".tabs [role=tab]", { hasText: "Notes" }).click();
   await expect.poll(() => reader.evaluate(() => state.tab)).toBe("notes");
 
@@ -225,7 +225,7 @@ test("an extension switched off under an open tab closes its tab, returns the re
   reader.on("request", record);
   // Someone else turns Notes off while the reader is looking at it.
   expect((await request.delete(`/rooms/${room}/extensions/notes`, { headers: MASTER })).ok()).toBeTruthy();
-  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Journal"]);
+  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal"]);
   await expect.poll(() => reader.evaluate(() => state.tab)).toBe("chat");
   await expect(reader.locator("#tabChat")).toHaveClass(/active/);
   expect(asked).toEqual([]);
@@ -233,7 +233,7 @@ test("an extension switched off under an open tab closes its tab, returns the re
   // Back on: the tab returns, the reader is not moved, and only now are the
   // notes asked for again.
   expect((await request.put(`/rooms/${room}/extensions/notes`, { headers: MASTER })).ok()).toBeTruthy();
-  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Notes", "Journal"]);
+  await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Notes", "Journal"]);
   expect(await reader.evaluate(() => state.tab)).toBe("chat");
   await expect.poll(() => asked.length).toBeGreaterThan(0);
   reader.off("request", record);
@@ -254,12 +254,12 @@ test("the tabs come from the server's catalog, even when it arrives after the lo
   await expect.poll(() => page.evaluate(() => isLocaContextReady("settings"))).toBe(true);
   expect(await page.evaluate(() => currentExtensions())).toEqual(["notes", "focus"]);
   // Until the catalog says which tab is whose, the page does not guess.
-  expect(await visibleTabs(page)).toEqual(["Chat"]);
+  expect(await visibleTabs(page)).toEqual(["Chat", "Files"]);
   await page.locator("#sideLocaTab").click();
   await expect(page.locator("#locaSummary .extnone")).toHaveText("Loading…");
 
   release();
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus"]);
   await expect(page.locator("#locaSummary .extchip")).toHaveText(["Notes", "Focus"]);
   expect(await page.evaluate(() => extensionOfTab("tasks")?.id)).toBe("focus");
   await page.unroute("**/extensions");
@@ -284,13 +284,13 @@ test("a catalog that could not be read is asked for again, and the tabs appear w
   await expect.poll(() => page.evaluate(() => isLocaContextReady("settings"))).toBe(true);
   // The first attempt has failed: no tab is guessed, and This Loca waits.
   await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
-  expect(await visibleTabs(page)).toEqual(["Chat"]);
+  expect(await visibleTabs(page)).toEqual(["Chat", "Files"]);
   await page.locator("#sideLocaTab").click();
   await expect(page.locator("#locaSummary .extnone")).toHaveText("Loading…");
 
   // The server answers again: the page asks on its own, with no navigation.
   failing = false;
-  await expect.poll(() => visibleTabs(page), { timeout: 10_000 }).toEqual(["Chat", "Notes", "Focus"]);
+  await expect.poll(() => visibleTabs(page), { timeout: 10_000 }).toEqual(["Chat", "Files", "Notes", "Focus"]);
   await expect(page.locator("#locaSummary .extchip")).toHaveText(["Notes", "Focus"]);
   expect(await page.evaluate(() => state.room)).toBe(room);
   await page.unroute(CATALOG_READS);
@@ -323,12 +323,12 @@ test("a catalog that stays unreadable is asked for a few times, then This Loca s
   expect(mostOpen).toBe(2);
   await page.waitForTimeout(5_000);
   expect(reads).toBe(8);
-  expect(await visibleTabs(page)).toEqual(["Chat"]);
+  expect(await visibleTabs(page)).toEqual(["Chat", "Files"]);
 
   // Try again, with the server back: the tabs and chips come.
   await page.unroute(CATALOG_READS);
   await page.locator("#locaSummary #extRetry").click();
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus"]);
   await expect(page.locator("#locaSummary .extchip")).toHaveText(["Notes"]);
   await page.close();
 });

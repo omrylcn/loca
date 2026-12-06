@@ -82,6 +82,7 @@ function clearPersonWords() {
   revokeInlineAttachmentUrls();
   state.msgs = []; state.seen = new Set(); state.lastId = 0; lastDayKey = null;
   $("feed").innerHTML = "";
+  resetFilesForRoom();   // the Files tab's names and previews (files.js)
   renderDmBar();
 }
 // Signing out is materially different from releasing one loca. Ask

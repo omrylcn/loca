@@ -1,4 +1,4 @@
-/* ── the content pages: Notes, Journal, Loca Wiki, Vault and Focus ──────
+/* ── the content pages: Notes, Journal, Loca Wiki, Vault, Focus and Files ──
    Read from the design boards. The page is var(--bg); a card is raised in
    var(--panel) with a var(--line) border and 12px corners. Agents are
    blue with a *, people green. Only the theme tokens are used, so Loca,
@@ -203,9 +203,46 @@
 #vaultPanel .vaultlessonform input { flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--txt); font-family: inherit; font-size: 14px; }
 #vaultPanel .vaultlessonlist:empty { display: none; }
 
+/* ── Files: what this loca's messages carry (files.js). A search line, then
+   one card per file: its kind (or a small preview of an image), its name,
+   what it is, who shared it and when, and Download · Show in chat. */
+#filesPanel { padding: 24px 28px 40px; font-size: 15px; }
+#filesPanel > * { max-width: 860px; }
+#filesPanel .pageintro { margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--muted); max-width: 60ch; }
+#filesPanel .filesbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+#filesPanel #filesQuery { flex: 1 1 auto; min-width: 0; height: 38px; padding: 0 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--txt); font-family: inherit; font-size: 14px; }
+#filesPanel #filesQuery:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#filesPanel .pagebutton { height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--txt); font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+#filesPanel .pagebutton:hover { border-color: var(--muted); background: var(--panel2); }
+#filesPanel .pagebutton:disabled { opacity: .6; cursor: default; }
+#filesPanel .pagebutton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#filesPanel .filesstatus { margin: 0 0 12px; min-height: 1.4em; font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+#filesPanel .filesstatus.fileserror { color: var(--bad); }
+#filesPanel .fileslist { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+#filesPanel .filerow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#filesPanel .filetile { position: relative; display: grid; place-items: center; width: 40px; height: 48px; overflow: hidden; border-radius: 6px; background: var(--panel2); color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .02em; }
+#filesPanel .filetile[data-ext="pdf"] { background: var(--bad); color: var(--on-bad); }
+#filesPanel .filetile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#filesPanel .filemain { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+#filesPanel .filename { max-width: 100%; padding: 0; border: 0; background: none; color: var(--txt); font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.3; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+#filesPanel .filename:hover { color: var(--accent2); text-decoration: underline; }
+#filesPanel .filename:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+#filesPanel .filemeta { font-size: 12.5px; line-height: 1.4; color: var(--dim); overflow-wrap: anywhere; }
+#filesPanel .filewho { color: var(--muted); font-weight: 500; }
+#filesPanel .filewho.agent { color: var(--agent); }
+#filesPanel .filename:disabled { cursor: progress; opacity: .7; }
+#filesPanel .filerowstatus { font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+#filesPanel .filerowstatus:empty { display: none; }
+#filesPanel .filerowstatus.error { color: var(--bad); }
+#filesPanel .fileacts { display: flex; gap: 8px; }
+#filesPanel .filesmore { margin-top: 14px; }
+
 /* ── narrow windows ── */
 @media (max-width: 760px) {
-  #notesPanel, #journalPanel, #tasksPanel, #vaultPanel { padding: 16px 16px 32px; }
+  #notesPanel, #journalPanel, #tasksPanel, #vaultPanel, #filesPanel { padding: 16px 16px 32px; }
+  #filesPanel .filerow { grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; }
+  #filesPanel .fileacts { grid-column: 1 / -1; }
+  #filesPanel .fileacts .pagebutton { flex: 1 1 0; }
   #notesPanel .notegrid { grid-template-columns: 1fr; }
   #notesPanel .pageprimary { margin-left: 0; }
   #vaultPanel .vaultside { max-width: none; }

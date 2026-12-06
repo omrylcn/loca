@@ -39,6 +39,8 @@
     }
     stopStream(remote.srcObject); remote.srcObject = null;
     try { remote.pause(); } catch {}
+    // Their sound turned off is this call's choice; the next call is heard.
+    remote.muted = false;
   }
   const terminal = {
     declined: "The other person declined the call.", cancelled: "The call was cancelled.", ended: "Call ended.",
@@ -51,7 +53,10 @@
   // (callSignals.linger). Anything else that ends a call stays until
   // Dismiss: a call that was connected, and every failure that says what to
   // do about it.
-  function finish(message = "Call ended.", notify = true, brief = false) {
+  // `again`: whether the ended panel offers to call the same person again.
+  // Not where the call could not be (the conversation no longer allows it,
+  // this browser may not call) or was taken on another device.
+  function finish(message = "Call ended.", notify = true, brief = false, again = true) {
     const previous = current;
     current = null; // late microphone/SDP promises cannot revive an ended call
     // Only the Decline button says no (it sends "decline" itself); every
@@ -61,6 +66,7 @@
     if (previous?.connectedAt) callTones.play("ended");
     // The call's time is kept with how it ended: "Call ended. · 3:12".
     if (previous) view = { peer: previous.peer, room: previous.room, text: message, ended: true,
+      incoming: previous.incoming, again,
       lasted: previous.connectedAt ? Date.now() - previous.connectedAt : null,
       linger: brief && !previous.connectedAt ? {} : null };
     // Two people who call each other at the same moment: the one whose
@@ -100,6 +106,9 @@
   // starts the call through startCall, as the header's phone does.
   window.locaAudioCall = {
     busy: () => !!current && current.phase !== "incoming", reset,
+    // Whether the call is using the microphone now: muted, it is not, and
+    // voice typing may take it (voice.js).
+    microphone: () => !!current && current.phase !== "incoming" && !current.muted,
     // Shown only once this page has a call channel at all; read-only as the
     // header's would be in their Birebir (a closed one is known only once
     // open: the server then refuses the call and the panel says so).
@@ -300,7 +309,7 @@
   function peerOf(frame) { return frame.incoming ? frame.caller : frame.callee; }
   function createCall(frame, phase) {
     return { id: frame.call_id || null, room: frame.room, peer: peerOf(frame), incoming: !!frame.incoming,
-      phase, socket, stream: null, pc: null, muted: false, timer: null, disconnectTimer: null,
+      phase, socket, stream: null, pc: null, muted: false, theirsOff: false, timer: null, disconnectTimer: null,
       localIce: [], remoteIce: [], localSent: false, signals: Promise.resolve(), cancelled: false, acceptSent: false,
       watched: false, lastSound: 0, lastCheck: 0, asking: null,
       connectedAt: 0, levelTimer: null, levelReading: false, clockTimer: null, levels: null, history: {}, levelsChangedAt: 0, signalMemory: {}, warnings: [], blocked: false,
@@ -328,6 +337,22 @@
         : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : "Start an audio call",
     };
   }
+  function againFor(ended) {
+    const dm = (state.dms || []).find(b => b.room === ended.room);
+    const readOnly = !!dm?.read_only || (!!dm && dm.room === state.room && !!state.settings?.archived);
+    const phone = phoneFor({ peer: ended.peer.principal_id, kind: "user", readOnly });
+    return { disabled: !dm || phone.disabled, name: ended.incoming ? "Call back" : "Call again",
+      title: !dm ? "This conversation is not open to you." : phone.disabled ? phone.title : `Call @${ended.peer.name || "them"} again` };
+  }
+  // Call again: to their Birebir if the panel is shown elsewhere (the pill),
+  // then the same start as the header's phone there.
+  function callAgain() {
+    const ended = view;
+    if (current || !ended?.again || !ended.peer?.principal_id || againFor(ended).disabled) return;
+    if (isBuildingView()) switchTab("chat");
+    if (ended.room !== state.room) joinRoom(ended.room);
+    startCall(ended.peer.principal_id);
+  }
   function describe() {
     const dm = isDm(state.room) ? dmOf(state.room) : null;
     const call = current;
@@ -339,7 +364,8 @@
     const phases = { incoming: "Incoming audio call",
       microphone: call?.incoming ? "Waiting for microphone permission…" : "Calling…",
       requesting: "Calling…", ringing: "Ringing…", connecting: "Connecting audio…",
-      connected: call?.muted ? "Connected · your microphone is muted" : "Connected", cancelling: "Cancelling…" };
+      connected: ["Connected", call?.muted && "your microphone is muted", call?.theirsOff && "their sound is off"].filter(Boolean).join(" · "),
+      cancelling: "Cancelling…" };
     const asking = !!call?.asking;
     const levels = connected && call.levels && (call.levels.mine !== null || call.levels.theirs !== null) ? call.levels : null;
     // A side the browser reports no level for is null: unknown, not silent.
@@ -352,6 +378,9 @@
     if (call?.playError) warnings.push("Browser audio is blocked. Check this tab's sound permissions.");
     const launch = dm ? phoneFor({ peer: dm.peer_principal, kind: dm.peer_kind, room: state.room,
       readOnly: !!dm.read_only || !!state.settings?.archived }) : { shown: false, disabled: true, on: false, name: "Audio call", title: "Start an audio call" };
+    // An ended call calls the same person again from its panel: the phone
+    // of their Birebir, wherever the panel is shown.
+    const again = !call && view?.again && supported && view.peer?.principal_id ? againFor(view) : null;
     return {
       // The header's phone in a Birebir.
       launch,
@@ -377,6 +406,9 @@
       accept: phase === "incoming", acceptable: supported, reject: phase === "incoming",
       end: !!call && phase !== "incoming", endable: phase !== "cancelling",
       mute: !!call?.stream && phase !== "incoming", muted: !!call?.muted,
+      // Their sound, off on this side only: once the call has connected.
+      hear: !!call?.connectedAt, theirsOff: !!call?.theirsOff,
+      again,
       play: !!call && (call.playRefused || call.blocked),
       dismiss: !call,
       shown: !!call || !!view,
@@ -645,7 +677,8 @@
           not_allowed: "This conversation does not allow an audio call." };
         const unreachable = answersInvite && ["busy", "offline", "peer_offline"].includes(frame.code);
         if (unreachable) callTones.play("unreachable");
-        finish(codes[frame.code] || (typeof frame.message === "string" ? frame.message.slice(0, 240) : "Could not start the call. Try again."), false, unreachable);
+        finish(codes[frame.code] || (typeof frame.message === "string" ? frame.message.slice(0, 240) : "Could not start the call. Try again."), false, unreachable,
+          !["forbidden_call", "not_allowed"].includes(frame.code));
       }
       return;
     }
@@ -656,7 +689,8 @@
     // Declined, rang out, cancelled, answered elsewhere: an attempt, brief.
     // A connection lost, or a right to the conversation, stays to be read.
     if (frame.t === "ended") {
-      finish(terminal[frame.reason] || "Call ended.", false, !call.connectedAt && !["disconnected", "eligibility_changed"].includes(frame.reason));
+      finish(terminal[frame.reason] || "Call ended.", false, !call.connectedAt && !["disconnected", "eligibility_changed"].includes(frame.reason),
+        !["eligibility_changed", "answered_elsewhere"].includes(frame.reason));
       return;
     }
     if (frame.t === "accepted") {
@@ -733,8 +767,20 @@
     if (!current?.stream) return;
     current.muted = !current.muted;
     for (const track of current.stream.getAudioTracks()) track.enabled = !current.muted;
+    // Back on the call, your words go to it, not into the message box.
+    if (!current.muted) window.cancelVoiceInput?.();
     render();
   });
+  // Their sound off or on, here only: they are not told, and their
+  // microphone and the call go on.
+  $("audioCallHear").addEventListener("click", () => {
+    if (!current?.connectedAt) return;
+    current.theirsOff = !current.theirsOff;
+    remote.muted = current.theirsOff;
+    render();
+  });
+  // A held Enter must not end the new call: the focus goes to the fold.
+  $("audioCallAgain").addEventListener("click", () => { callAgain(); callPanel.focus("folded"); });
   $("audioCallMinimize").addEventListener("click", () => { minimize(); callPanel.focus("folded"); });
   $("audioCallRestore").addEventListener("click", () => { returnToCall(); callPanel.focus("folded"); });
   // The pill itself is the way back too, for a pointer; its buttons keep

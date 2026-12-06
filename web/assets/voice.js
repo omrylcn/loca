@@ -115,7 +115,7 @@
   function begin({ hold = false } = {}) {
     if (active) { finish(); return; }
     if (unavailable) { draw(unavailable); return; }
-    if (window.locaAudioCall?.busy()) { draw("End the audio call before starting voice typing."); return; }
+    if (window.locaAudioCall?.microphone()) { draw("Mute your microphone in the call to use voice typing."); return; }
     if (!editable()) { draw("Open a loca's chat before starting voice typing."); return; }
     window.cancelSpeechOutput?.();
     window.locaVoiceRecipients?.refresh();
