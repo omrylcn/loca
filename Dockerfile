@@ -1,5 +1,5 @@
 # ---- build ----
-FROM rust:1.99-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd AS build
+FROM rust:1.100-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS build
 WORKDIR /app
 # The skill-bundles crate packages the skill trees at compile time via
 # scripts/build-skill-bundles.sh, which needs bash (present), zip and python3.
@@ -35,7 +35,7 @@ RUN touch crates/server/src/main.rs crates/protocol/src/lib.rs \
  && cargo build --release --locked -p server
 
 # ---- runtime ----
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS runtime
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 # rusqlite is bundled (static), so no sqlite lib needed; just certs for good measure.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
