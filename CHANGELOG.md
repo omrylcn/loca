@@ -22,6 +22,55 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-06
+
+### Added
+
+- **A Files tab in every loca lists what was shared in it.** Until now a file
+  sent in a loca could be found again only by scrolling Chat back to its
+  message, and Chat loads only the recent messages, so an older file was out
+  of reach in the page; people asked for the Files section Teams and WhatsApp
+  have. Files shows every attachment of the loca's messages, newest first,
+  with its kind, size, who shared it and when, a small preview for images, a
+  box that finds a file by part of its name, **Load more** past fifty, and
+  **Download**, open and **Show in chat** for each (text and images open in
+  a new tab; a PDF, a ZIP and other kinds download). Text attachments are now
+  served as UTF-8 (`text/plain; charset=utf-8`), and the page states the type
+  of every file it opens, so a Turkish text file opened in a tab reads as
+  written instead of as mojibake. It is a view of the
+  messages, not a folder: nothing is uploaded, renamed or deleted there, a
+  file is listed exactly as long as its message exists, and whoever may read
+  a loca's history sees its files and nobody else
+  (`GET /rooms/:id/attachments`, behind the same door as
+  `GET /rooms/:id/messages`). It is read when the tab is opened, never at
+  sign-in, and a file shared while it is open appears without a reload. A
+  direct message still shows only its conversation, and the Lobby room is the
+  Building's waiting room, so neither offers Files.
+- An ended audio call offers **Call again** (**Call back** when the other
+  person had called you). Before, after a busy, unanswered or ended call the
+  panel offered only its ✕, and calling again meant dismissing it, finding
+  the Birebir and pressing its phone; from the pill on another screen, also
+  going back to that Birebir first.
+- **Turn their sound off** during a call: the other person's audio is
+  silenced on your side only, and the status says so. Before, the only way
+  to stop hearing someone without ending the call was the computer's own
+  volume, which also silences every other sound.
+- The call's keys are named under them in the panel (**Mute**, **Their
+  sound**, **End**), as Accept and Decline already were. The microphone key
+  was an unlabelled icon, and people did not find a way to mute.
+
+### Fixed
+
+- **Voice typing works during a call while your microphone is muted in it.**
+  Before, the whole call blocked voice typing ("End the audio call…"), so
+  someone on a call could not dictate a chat message even with the call's
+  microphone off. Unmuting gives the microphone back to the call and stops
+  the typing, so your words do not go to both.
+- **The microphone's settings arrow no longer spills out of its box** in the
+  message bar. The composer gave every tool button side padding, and the
+  16-pixel chevron beside the microphone kept it, so its arrow sat past the
+  group's right edge.
+
 ## [0.30.1] - 2026-12-04
 
 ### Fixed
@@ -4339,7 +4388,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.2...HEAD
+[0.30.2]: https://github.com/omrylcn/loca/compare/v0.30.1...v0.30.2
 [0.30.1]: https://github.com/omrylcn/loca/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/omrylcn/loca/compare/v0.29.4...v0.30.0
 [0.29.4]: https://github.com/omrylcn/loca/compare/v0.29.3...v0.29.4

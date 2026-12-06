@@ -137,7 +137,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/email.rs` [AUTH-16, SEC-10] — A person's e-mail: the anchor a human account is found again by, who reads and sets it, and what the door does with one typed beside a key. — ~300 lines
 - `crates/server/src/hub/extensions.rs` [DATA-8] — Loca extensions (PRINCIPLES "Loca extensions"): the catalog check, which are on in a loca, and turning them on or off. — ~300 lines
 - `crates/server/src/hub/groups.rs` [SEC-3] — Groups: a named set of people with their own locas (PRINCIPLES "Groups"). — ~1,400 lines
-- `crates/server/src/hub/history.rs` — Reading a loca's words: recent messages, pages after an id, its members and the room list. — ~200 lines
+- `crates/server/src/hub/history.rs` — Reading a loca's words: recent messages, pages after an id, the files they carry, its members and the room list. — ~200 lines
 - `crates/server/src/hub/identity.rs` — A loca's identity (PRINCIPLES "A loca's identity"): its title, purpose, seat count, icon, colour and labels. — ~900 lines
 - `crates/server/src/hub/invites.rs` [AUTH-4, AUTH-6, AUTH-12] — Invitations: issuing, reissuing, delivering and ending a loca's invites. — ~700 lines
 - `crates/server/src/hub/journal.rs` — The Journal: the append-only record of what landed in a loca. — under 100 lines
@@ -220,6 +220,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/join.rs` [AUTH-1] — Ways into the Building: admission rights and join requests, from filing to approval. — ~400 lines
 - `crates/server/src/routes/keys.rs` — One door for issuing codes, a person's new key from the Master, and the Master's ledger of every code issued. — ~400 lines
 - `crates/server/src/routes/lobby.rs` [DATA-1, SEC-1] — The Lobby: its WebSocket (`/lobby/ws`), calling a member into a loca, and a member releasing itself back to the Lobby. — ~500 lines
+- `crates/server/src/routes/loca_files.rs` — `GET /rooms/:id/attachments`: the files a loca's messages carry, for the Files tab. — under 100 lines
 - `crates/server/src/routes/loca_removal.rs` — The Master's delete of a closed loca, and the archive taken before it. — under 100 lines
 - `crates/server/src/routes/master_agent.rs` — Master Agent HTTP: the Master's switch and floor list, the appointed Master Agents, and the fence keeping one to its few routes. — ~400 lines
 - `crates/server/src/routes/members.rs` [AUTH-14] — The Building's people: members (admit, suspend, revoke), residents, profiles, ranks and Smasters. — ~400 lines
@@ -260,6 +261,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/identity.rs` [AUTH-1, SEC-2] — Identity on disk: principals, members, suspensions, sessions, invites, bans. — ~1,200 lines
 - `crates/server/src/store/keys.rs` — The key ledger: every code the Building has handed out, in one list. — ~400 lines
 - `crates/server/src/store/lessons.rs` — Lessons proposed for a loca's Vault (`protocol::LessonProposal`): one row per proposal, with its proposer, source and outcome. — ~200 lines
+- `crates/server/src/store/loca_files.rs` — A loca's files: the attachments its messages carry, for the Files tab. — ~200 lines
 - `crates/server/src/store/loca_removal.rs` [DATA-6, DATA-7] — Deleting a loca's records, and the archive of them the Master may take first. — ~200 lines
 - `crates/server/src/store/master_agent_admissions.rs` — A Master Agent's one-step admissions: the bounded window in which the same claim gets the same key back, and the counts its limits read. — ~200 lines
 - `crates/server/src/store/master_agent_locas.rs` — The locas a Master Agent opened. — ~100 lines
@@ -360,7 +362,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/calltones.js` — The sounds of an audio call (docs/using-loca.md "Audio calls in a Birebir"): a table of tones and one player. — under 100 lines
 - `web/assets/callwave.js` — The live trace of a voice, under each face of a call, in its minimized pill and wherever a microphone should be seen. — ~100 lines
 
-### A loca's tabs: Notes, Focus, Board, Vault, Wiki, memory, mentat
+### A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat
 
 - `web/assets/board.js` — The Lead's task controls. — ~300 lines
 - `web/assets/boardlist.css` — The Loca Board's view switch, filters, list and one-stage board on a phone (boardlist.js). — under 100 lines
@@ -368,11 +370,12 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/boardmove.css` — Moving a task on the Loca Board (boardmove.js) — under 100 lines
 - `web/assets/boardmove.js` — Moving a task on the Loca Board. — ~100 lines
 - `web/assets/continuity.js` — Waits and Reminders in the page: a loca's follow-up on declared waits and on an enabled silence check, whatever its extensions. — under 100 lines
+- `web/assets/files.js` — The Files tab: every file shared in this loca's messages, newest first. — ~500 lines
 - `web/assets/focus.js` — Journal, goals, tasks, waits, and bounded reminders. — ~400 lines
 - `web/assets/memory.js` — Archived, room-scoped loca memory, read-only. — ~200 lines
 - `web/assets/mentat.js` — Mentat rooms in the page: a loca where one expert agent, the mentat, is consulted in turn. — ~200 lines
 - `web/assets/notes.js` — The Notes tab: a loca's notes, editing them with kept drafts, and live note frames. — ~200 lines
-- `web/assets/page-content.css` — the content pages: Notes, Journal, Loca Wiki, Vault and Focus — ~200 lines
+- `web/assets/page-content.css` — the content pages: Notes, Journal, Loca Wiki, Vault, Focus and Files — ~300 lines
 - `web/assets/taskview.js` — One task's own view: a dialog with its number, title, stage, holder, source message and the actions this viewer may take. — ~200 lines
 - `web/assets/vault.js` — The Vault tab (the `vault` extension): the loca's rules document. — ~200 lines
 - `web/assets/wiki.js` — The Loca Wiki tab: reading and editing pages and the Wiki settings, with snapshots kept to one room/context. — ~400 lines
@@ -604,5 +607,5 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `skill/agent-room/tests/` — about 80 files
 - `skill/agent-room/tests/fixtures/` — 4 files
 - `skill/loca-care/tests/` — 1 file
-- `tests/browser/` — about 110 files
+- `tests/browser/` — about 120 files
 - `tests/browser/support/` — 3 files

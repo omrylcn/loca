@@ -85,7 +85,7 @@ test("the Loca Board tab works without Focus: declare, start, review, go", async
   expect(named.ok(), await named.text()).toBeTruthy();
   await boardOn(request, room);
   for (const page of [lead, bob]) {
-    await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Loca Board"]);
+    await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Loca Board"]);
     await page.locator("#tabBoard").click();
     await expect(page.locator("#boardPanel")).toBeVisible();
   }
@@ -117,7 +117,7 @@ test("Focus shows the board's counts and opens the Loca Board; it lists no task"
   const first = await declare(request, room, "check the rollback path");
   await declare(request, room, "draft the release note");
   const bob = await memberPage(browser, request, "lb-dan", room);
-  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Notes", "Focus", "Loca Board"]);
+  await expect.poll(() => visibleTabs(bob)).toEqual(["Chat", "Files", "Notes", "Focus", "Loca Board"]);
   await bob.locator("#tabTasks").click();
   await expect(bob.locator("#tasksPanel .task")).toHaveCount(0);
   const line = bob.locator("#focusBoardLine");
@@ -142,12 +142,12 @@ test("with the board off, Focus says where the stored tasks went and the operato
 
   const page = await masterPage(browser, request);
   await page.evaluate(room => joinRoom(room), room);
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus"]);
   await page.locator("#tabTasks").click();
   const line = page.locator("#focusBoardLine");
   await expect(line).toContainText("Tasks now live in the Loca Board tab, which needs a Lead.");
   await line.getByRole("button", { name: "Turn on Loca Board" }).click();
-  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Notes", "Focus", "Loca Board"]);
+  await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Loca Board"]);
   await page.locator("#tabBoard").click();
   await expect(column(page, "open").locator(".task", { hasText: "kept while off" })).toHaveCount(1);
   await page.close();

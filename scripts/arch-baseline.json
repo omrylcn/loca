@@ -13,7 +13,7 @@
     "skill/agent-room/connect.sh": 1230,
     "skill/agent-room/listen.py": 2039,
     "web/assets/profile.js": 1334,
-    "web/index.html": 1290
+    "web/index.html": 1289
   },
   "functions_8plus_params": {
     "crates/server/src/hub/room.rs::set_settings": 19,

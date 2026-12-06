@@ -34,6 +34,7 @@ pub use free_keys::{
 pub use groups::{GroupLogEntry, GroupRecord};
 pub use identity::{AdminSessionRecord, InviteRecord, MemberRecord};
 pub use keys::{given_key_label, KeyRecord};
+pub(crate) use loca_files::{FilesCursor, FilesPage};
 pub use master_agent_admissions::AdmissionClaim;
 pub use master_agents::{MasterAgentLimits, MasterAgentRecord, MasterAgentSetting, SettingChange};
 pub use notifications::{
@@ -49,6 +50,7 @@ mod groups;
 mod identity;
 mod keys;
 mod lessons;
+mod loca_files;
 pub(crate) mod loca_removal;
 mod master_agent_admissions;
 mod master_agent_locas;

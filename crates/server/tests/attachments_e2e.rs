@@ -351,7 +351,11 @@ async fn html_and_json_files_upload_as_plain_text() {
         .await
         .unwrap();
     assert_eq!(got.status(), 200);
-    assert_eq!(got.headers().get("content-type").unwrap(), "text/plain");
+    // Text is stored only when the bytes are UTF-8, and served saying so.
+    assert_eq!(
+        got.headers().get("content-type").unwrap(),
+        "text/plain; charset=utf-8"
+    );
     assert_eq!(
         got.headers().get("x-content-type-options").unwrap(),
         "nosniff"

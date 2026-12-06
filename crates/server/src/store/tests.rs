@@ -11,6 +11,7 @@ mod invite_delivery;
 mod join_window;
 mod key_core;
 mod key_scopes;
+mod loca_files;
 mod master_agent_roles;
 mod member_keys;
 mod notification_limit;

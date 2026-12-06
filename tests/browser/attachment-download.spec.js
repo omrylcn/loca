@@ -38,7 +38,8 @@ for (const desktop of [true, false]) {
       window.__LOCA_DESKTOP__ = desktop;
       window.__opened = 0;
       window.__notes = [];
-      window.open = () => { window.__opened += 1; };
+      // The tab is opened at the click and shown the file once it is here.
+      window.open = () => { window.__opened += 1; return { opener: window, close() {}, location: { replace(url) { window.__shown = url; } } }; };
       window.fetch = () => Promise.resolve(new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } }));
       const install = new Function("serverBase", "adminHeaders", "esc", "fmtBytes", "addSys", "state", "buildingStale",
         section + '\nreturn () => openAttachment("fixture", {id:"fixture", name:"photo.png", size:4, mime:"image/png"});');
@@ -53,6 +54,7 @@ for (const desktop of [true, false]) {
     } else {
       await page.evaluate(() => window.__openIt());
       await expect.poll(() => page.evaluate(() => window.__opened)).toBe(1);
+      await expect.poll(() => page.evaluate(() => window.__shown)).toMatch(/^blob:/);
     }
     expect(await page.evaluate(() => window.__notes)).toEqual([]);
   });

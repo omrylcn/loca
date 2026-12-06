@@ -649,6 +649,24 @@ addressing only says who is invited to answer.
 - **History.** `GET /rooms/:id/messages` returns the recent tail (at most 200);
   `?since=<id>&limit=<1..1000, default 200>` returns durable messages with
   `id > since`, oldest first. Ids only increase.
+- **Files.** `GET /rooms/:id/attachments[?q=<part of a name>&limit=<1..200,
+  default 50>&before=<message id>]` lists the attachments of the loca's
+  messages, newest message first, the files of one message in the order they
+  were attached: `{"files": [{id, sha256, name, mime, size, message_id,
+  sender, sender_type, ts}], "next": "<message id>" | null}`. A page holds
+  whole messages, so it may run up to three files over `limit`. With `q`,
+  one request reads at most 5,000 of the loca's attachment rows; a short page
+  with a `next` means the reading stopped there, and the caller asks on with
+  `before=<next>`. It is a read of the messages, not a second store: a file
+  is listed once per message that carries it, for as long as that message
+  exists, and the bytes stay at `GET /rooms/:id/attachments/:att_id`. Its
+  door is the history's (the same extractor and fences, so every caller gets
+  the answer `GET /rooms/:id/messages` gives them, a hidden loca's included).
+  `q` matches as search does (a case-insensitive part of the name) and may be
+  at most 255 bytes; `before` is a message id (otherwise 400). The bytes route
+  serves text as `text/plain; charset=utf-8`: text is stored only for bytes
+  that are UTF-8. A storage failure is `503`; a server without a database has no
+  attachments and answers an empty list.
 - **Search.** `GET /rooms/:id/search?q=<text>[&limit=<n>]` searches one loca
   (its full message archive and current notes) behind that loca's door.
   `GET /search?q=<text>[&limit=<n>]` searches messages across the Building:

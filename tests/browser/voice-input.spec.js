@@ -175,6 +175,13 @@ test("the first microphone tap listens at once, with the service notice once in 
   page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
   // Another person's mark on this device does not count for this one.
   await page.evaluate(() => localStorage.setItem("loca-voice-notice", "pr_someone_else"));
+  // The settings chevron's arrow stays inside the microphone's group.
+  const inside = await page.evaluate(() => {
+    const group = document.querySelector(".composer .voicegroup").getBoundingClientRect();
+    const arrow = document.querySelector("#voiceSettingsBtn svg").getBoundingClientRect();
+    return arrow.left >= group.left && arrow.right <= group.right;
+  });
+  expect(inside).toBe(true);
   await page.locator("#voiceBtn").click();
   await expect.poll(() => page.evaluate(() => speechRuns.length)).toBe(1);
   // No panel, no language question, nothing about recipients.

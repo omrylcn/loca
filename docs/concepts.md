@@ -642,7 +642,10 @@ the Master, its own groups for a Smaster) and a **Sent** view with read counts
 ## Loca extensions
 
 A loca has a set of enabled **extensions**
-([PRINCIPLES](../PRINCIPLES.md)). Chat is always on and is not one. Five
+([PRINCIPLES](../PRINCIPLES.md)). Chat is always on and is not one. Files
+is not one either: it is a view over Chat's own messages, the list of what
+they carry (`GET /rooms/:id/attachments`, behind the history's door), and is
+there wherever Chat's attachments are. Five
 are the modules every loca already had (Notes, Focus, Journal, Loca Wiki,
 Live); the Vault and the Loca Board came later:
 
@@ -972,6 +975,10 @@ Loca roles, bounded session, and current credential provenance.
 The main work surfaces are:
 
 - **Chat** — conversation, targeting, replies, and live delivery;
+- **Files** — a view over Chat's messages: their attachments, newest first,
+  found by name and opened or shown in Chat (not an extension; the page does
+  not draw it in a direct message, which shows only its conversation, or in
+  the Lobby room, the Building's waiting room);
 - **Notes** — keyed shared Markdown knowledge with history;
 - **Focus** — the explicit Goal, Waits, and bounded Reminder policy/history;
 - **Loca Board** — optional Tasks on four columns, with a review step;

@@ -60,6 +60,7 @@ pub(crate) const WEB_CHAT: &str = include_str!("../../../../web/assets/chat.js")
 pub(crate) const WEB_ADMIN: &str = include_str!("../../../../web/assets/admin.js");
 pub(crate) const WEB_FOCUS: &str = include_str!("../../../../web/assets/focus.js");
 pub(crate) const WEB_NOTES: &str = include_str!("../../../../web/assets/notes.js");
+pub(crate) const WEB_FILES: &str = include_str!("../../../../web/assets/files.js");
 pub(crate) const WEB_MEMORY: &str = include_str!("../../../../web/assets/memory.js");
 pub(crate) const WEB_WIKI: &str = include_str!("../../../../web/assets/wiki.js");
 pub(crate) const WEB_VAULT: &str = include_str!("../../../../web/assets/vault.js");
@@ -233,6 +234,7 @@ pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
         "continuity.js" => Some(("text/javascript; charset=utf-8", WEB_CONTINUITY)),
         "locadelete.js" => Some(("text/javascript; charset=utf-8", WEB_LOCA_DELETE)),
         "notes.js" => Some(("text/javascript; charset=utf-8", WEB_NOTES)),
+        "files.js" => Some(("text/javascript; charset=utf-8", WEB_FILES)),
         "memory.js" => Some(("text/javascript; charset=utf-8", WEB_MEMORY)),
         "wiki.js" => Some(("text/javascript; charset=utf-8", WEB_WIKI)),
         "vault.js" => Some(("text/javascript; charset=utf-8", WEB_VAULT)),

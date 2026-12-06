@@ -144,7 +144,7 @@ pub(crate) async fn get_attachment(
     let mut out = HeaderMap::new();
     out.insert(
         CONTENT_TYPE,
-        HeaderValue::from_str(&serve.mime)
+        HeaderValue::from_str(&served_type(&serve.mime))
             .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
     );
     // Never let the browser second-guess the type, and never inline-execute:
@@ -166,6 +166,18 @@ pub(crate) async fn get_attachment(
             .unwrap_or_else(|_| HeaderValue::from_static("attachment")),
     );
     (out, serve.bytes).into_response()
+}
+
+/// The `content-type` a stored blob is served with. `text/plain` is only ever
+/// stored for bytes that were valid UTF-8 at upload (`sniff_mime`), and the
+/// blob store serves only bytes that still hash to their id, so the charset
+/// is said rather than left for the browser to guess.
+fn served_type(mime: &str) -> String {
+    if mime == "text/plain" {
+        "text/plain; charset=utf-8".to_string()
+    } else {
+        mime.to_string()
+    }
 }
 
 /// Recognize a blob from its leading bytes. Returns the stored mime, or `None`
@@ -383,6 +395,14 @@ mod tests {
         assert_eq!(sniff_mime(&[0x00, 0x01, 0x02, 0x03]), None);
         // An ELF binary (script/executable) sent as bytes: rejected.
         assert_eq!(sniff_mime(&[0x7F, b'E', b'L', b'F', 0x00]), None);
+    }
+
+    #[test]
+    fn text_is_served_as_utf8_and_other_kinds_as_stored() {
+        assert_eq!(served_type("text/plain"), "text/plain; charset=utf-8");
+        for kind in ["image/png", "application/pdf", "application/zip"] {
+            assert_eq!(served_type(kind), kind);
+        }
     }
 
     #[test]

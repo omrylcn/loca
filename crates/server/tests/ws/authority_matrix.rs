@@ -854,6 +854,9 @@ const ROWS: &[Row] = &[
     row("GET /rooms/:id/messages", Rule::Room, &[]),
     row("POST /rooms/:id/messages", Rule::Room, &[]),
     row("POST /rooms/:id/attachments", Rule::Room, &[]),
+    // The Files tab lists the attachments of the loca's messages: the same
+    // rule as `GET /rooms/:id/messages`, cell for cell.
+    row("GET /rooms/:id/attachments", Rule::Room, &[]),
     row("GET /rooms/:id/attachments/:att_id", Rule::Room, &[]),
     row("GET /rooms/:id/reactions", Rule::Room, &[]),
     // Reacting to one's own message is refused on its merits.
@@ -2765,6 +2768,88 @@ async fn run_row(w: &World, row: &Row, callers: &[Who]) -> (Vec<String>, String)
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// The Files tab's list is the history's attachments, caller by caller: for
+/// every caller and kind of loca the matrix builds, `GET
+/// /rooms/:id/attachments` lists exactly the (message, file) pairs that
+/// `GET /rooms/:id/messages?since=0` carries for the same caller, and is
+/// refused with the same status and the same bytes where the history is.
+#[tokio::test]
+async fn the_files_list_is_the_historys_attachments_for_every_caller() {
+    let w = World::build().await;
+    let pairs = |messages: &Value| -> std::collections::BTreeSet<(u64, String)> {
+        messages
+            .as_array()
+            .expect("a list of messages")
+            .iter()
+            .flat_map(|m| {
+                let id = m["id"].as_u64().unwrap();
+                m["attachments"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(move |a| (id, a["id"].as_str().unwrap().to_string()))
+            })
+            .collect()
+    };
+    let mut readers = 0;
+    for kind in KINDS {
+        let loca = &w.locas[&kind];
+        for who in CALLERS {
+            let label = cell_label(who, Some(kind));
+            let history = w
+                .call(
+                    who,
+                    "GET",
+                    &format!("/rooms/{loca}/messages?since=0&limit=1000"),
+                    Body::None,
+                )
+                .await;
+            let files = w
+                .call(
+                    who,
+                    "GET",
+                    &format!("/rooms/{loca}/attachments?limit=200"),
+                    Body::None,
+                )
+                .await;
+            if history.status != 200 {
+                assert_eq!(
+                    (files.status, files.body.as_str()),
+                    (history.status, history.body.as_str()),
+                    "{label}: refused unlike the history"
+                );
+                continue;
+            }
+            assert_eq!(files.status, 200, "{label}: {}", files.body);
+            let listed = json(&files);
+            assert_eq!(listed["next"], Value::Null, "{label}");
+            let listed: std::collections::BTreeSet<(u64, String)> = listed["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| {
+                    (
+                        f["message_id"].as_u64().unwrap(),
+                        f["id"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect();
+            let carried = pairs(&json(&history));
+            assert!(
+                !carried.is_empty(),
+                "{label}: the seed's file is in the history"
+            );
+            assert_eq!(
+                listed, carried,
+                "{label}: the list is not the history's attachments"
+            );
+            readers += 1;
+        }
+    }
+    assert!(readers > KINDS.len(), "every kind has readers: {readers}");
+}
 
 /// A route the router serves without a row (or a row the router no longer
 /// serves) fails here, before any server starts.
