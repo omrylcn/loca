@@ -61,6 +61,7 @@ fn post(hub: &Hub, who: &str, sender_type: SenderType, kind: MessageKind) {
             reply_to: None,
             op_id: None,
             attachments: Vec::new(),
+            voice: false,
         },
         false,
         &who.into(),

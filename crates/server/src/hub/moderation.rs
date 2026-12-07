@@ -313,21 +313,14 @@ impl Hub {
         room: &str,
         actor: &RequestAuthority,
     ) -> Result<LocaOperatorAssignment, OperatorAssignmentError> {
-        if !actor.is_building_admin() {
+        if !actor.is_building_admin() || actor.principal_id.is_none() {
             return Err(OperatorAssignmentError::AuthorityRequired);
         }
-        let actor_id = actor
-            .principal_id
-            .as_deref()
-            .ok_or(OperatorAssignmentError::AuthorityRequired)?;
         let current = self
             .store
             .loca_operator(room)
             .ok_or(OperatorAssignmentError::NotFound)?;
-        if actor.building_role == Some(BuildingRole::Smaster)
-            && (current.appointed_by_role != BuildingRole::Smaster
-                || current.appointed_by_principal_id != actor_id)
-        {
+        if !Self::may_revoke(&current, actor) {
             return Err(OperatorAssignmentError::MasterProtected);
         }
         let mut operators = self.operators.lock_or_recover();
@@ -337,6 +330,85 @@ impl Hub {
             .map_err(map_loca_operator_error)?;
         operators.remove(room);
         Ok(revoked)
+    }
+
+    // Who may end or move a loca's Operator seat. Both rules are here, side
+    // by side, and differ on purpose in one case: a Smaster holding another
+    // Smaster's appointment may hand it over but not revoke it.
+
+    /// Whether `actor` may revoke the seat `current`: the Master always; a
+    /// Smaster only an appointment they made themselves. Either acts as a
+    /// principal: a caller the server names no principal for may not.
+    pub fn may_revoke(current: &LocaOperatorAssignment, actor: &RequestAuthority) -> bool {
+        let Some(actor_id) = actor.principal_id.as_deref() else {
+            return false;
+        };
+        actor.is_master()
+            || (actor.building_role == Some(BuildingRole::Smaster)
+                && current.appointed_by_role == BuildingRole::Smaster
+                && current.appointed_by_principal_id == actor_id)
+    }
+
+    /// Whether `actor` may hand the seat `current` to someone else. The Master
+    /// always; a Smaster when the seat is theirs or they appointed it, never
+    /// over the Master's appointment. An Operator without a rank may not: an
+    /// appointment comes from a rank (PRINCIPLES).
+    pub fn may_hand_over(current: &LocaOperatorAssignment, actor: &RequestAuthority) -> bool {
+        let Some(actor_id) = actor.principal_id.as_deref() else {
+            return false;
+        };
+        actor.is_master()
+            || (actor.building_role == Some(BuildingRole::Smaster)
+                && current.appointed_by_role != BuildingRole::Master
+                && (current.principal_id == actor_id
+                    || current.appointed_by_principal_id == actor_id))
+    }
+
+    /// Hand the seat from `from` (the holder the actor saw) to `to` in one
+    /// store write. A seat that changed hands meanwhile is a `Conflict`. The
+    /// seat goes only to someone at this loca's table (seated, or holding its
+    /// invitation) whom its floor admits.
+    pub fn hand_over_loca_operator(
+        &self,
+        room: &str,
+        from: &str,
+        to: &str,
+        actor: &RequestAuthority,
+    ) -> Result<LocaOperatorAssignment, HandOverError> {
+        if !actor.is_building_admin() {
+            return Err(OperatorAssignmentError::AuthorityRequired.into());
+        }
+        let actor_id = actor
+            .principal_id
+            .as_deref()
+            .ok_or(OperatorAssignmentError::AuthorityRequired)?;
+        let current = self
+            .store
+            .loca_operator(room)
+            .ok_or(OperatorAssignmentError::NotFound)?;
+        if current.principal_id != from {
+            return Err(OperatorAssignmentError::Conflict.into());
+        }
+        if !Self::may_hand_over(&current, actor) {
+            return Err(OperatorAssignmentError::MasterProtected.into());
+        }
+        if self.group_gate(room, &[to]) == Some(false) {
+            return Err(HandOverError::FloorRefuses);
+        }
+        let seated = self
+            .members(room)
+            .iter()
+            .any(|member| member.principal_id.as_deref() == Some(to));
+        if !seated && !self.principal_holds_invite(room, to) {
+            return Err(HandOverError::NotAtTheTable);
+        }
+        let mut operators = self.operators.lock_or_recover();
+        let assignment = self
+            .store
+            .hand_over_loca_operator(room, &current, to, actor_id, self.now())
+            .map_err(map_loca_operator_error)?;
+        operators.insert(room.to_string(), assignment.principal_id.clone());
+        Ok(assignment)
     }
 
     /// End an appointment because a rule requires it (the operator left the
@@ -355,6 +427,15 @@ impl Hub {
             .map_err(map_loca_operator_error)?;
         operators.remove(room);
         Ok(())
+    }
+
+    /// The store ended every seat of a principal leaving the Building, or
+    /// suspended, with that write itself (`store::operators::end_seats_of`);
+    /// the mirror follows.
+    pub(in crate::hub) fn forget_operator_seats_of(&self, principal_id: &str) {
+        self.operators
+            .lock_or_recover()
+            .retain(|_, holder| holder != principal_id);
     }
 
     /// Operator authority in one loca: Building authority everywhere, or the
@@ -405,4 +486,21 @@ impl Hub {
     }
 
     // ---- tasks: declared work (the guest object) ----
+}
+
+/// Why a hand-over did not happen: the seat's own refusals, or the person it
+/// would go to is not where the seat is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandOverError {
+    Seat(OperatorAssignmentError),
+    /// Neither seated at this loca's table nor holding its invitation.
+    NotAtTheTable,
+    /// The loca is on a floor that does not admit them.
+    FloorRefuses,
+}
+
+impl From<OperatorAssignmentError> for HandOverError {
+    fn from(error: OperatorAssignmentError) -> Self {
+        Self::Seat(error)
+    }
 }

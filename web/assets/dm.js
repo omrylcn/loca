@@ -54,6 +54,8 @@ async function fetchDms() {
     state.dms = [];
   }
   renderDmList();
+  // A Birebir may have turned read-only (talk.js ends a talk in it).
+  document.dispatchEvent(new CustomEvent("loca-dms"));
   if (isDm(state.room)) {
     $("curRoom").textContent = roomLabel(state.room);
     renderDmBar();

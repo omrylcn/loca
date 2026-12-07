@@ -5,8 +5,9 @@ use super::send_turn;
 use crate::turn::{self, TurnDetector};
 use crate::{Hub, SenderType, WsMessage};
 
-/// A message as the turn detector sees it. Nothing marks a fragment complete
-/// yet; voice input will.
+/// A message as the turn detector sees it. One said by voice
+/// (`Message::voice`) is complete: it closes its turn at once, with any typed
+/// words still pending in it.
 fn turn_fragment(message: protocol::Message, me: &str) -> turn::Fragment<protocol::Message> {
     turn::Fragment {
         sender: message.sender.clone(),
@@ -16,7 +17,7 @@ fn turn_fragment(message: protocol::Message, me: &str) -> turn::Fragment<protoco
             SenderType::Agent => turn::Origin::Agent,
         },
         announcement: message.kind == protocol::MessageKind::Announce,
-        complete: false,
+        complete: message.voice,
         message,
     }
 }

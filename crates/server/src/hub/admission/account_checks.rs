@@ -30,15 +30,7 @@ impl Hub {
         for notice in told {
             self.announce_notification(
                 std::slice::from_ref(&notice.principal_id),
-                &serde_json::json!({
-                    "t": "notification",
-                    "id": notice.id,
-                    "title": notice.title,
-                    "body": notice.body,
-                    "from": "Loca",
-                    "scope": "building",
-                    "created_at": self.now(),
-                }),
+                &notice.notification,
             );
         }
     }

@@ -23,6 +23,7 @@ from codex_rpc import AppServer, response_error
 import notification_state
 import role_context
 from notification_state import context_ids, plan_context, read_cached
+from voice_turn import voice_text
 from wiki_state import agent_event
 
 
@@ -403,8 +404,7 @@ def attention_prompt(
     if notifications is None:
         notifications = notification_packet(attention)[0]
     body += notification_text(notifications)
-    body += vault_text(attention)
-    body += role_text(attention)
+    body += vault_text(attention) + role_text(attention) + voice_text(event)
     return (
         f"Loca attention for {identity} in {room_phrase(str(attention['room']))}.\n"
         "Runtime context: this is an automatically dispatched headless Loca "

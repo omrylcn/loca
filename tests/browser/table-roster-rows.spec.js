@@ -50,10 +50,16 @@ async function masterPage(browser, request, viewport) {
   return page;
 }
 
-async function memberPage(browser, request, name, viewport) {
+// A member signed in at the door; `operator`: appointed the loca's Operator.
+async function memberPage(browser, request, name, viewport, { operator = false, room = ROOM } = {}) {
   const { token } = await (await request.post("/members", { headers: MASTER, data: { name, kind: "user" } })).json();
-  const invited = await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name } });
+  const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name } });
   expect(invited.ok(), await invited.text()).toBeTruthy();
+  if (operator) {
+    const { principal } = await (await request.get("/profile", { headers: { "x-admin-token": token } })).json();
+    const appointed = await request.post(`/rooms/${room}/operators`, { headers: MASTER, data: { principal_id: principal.id } });
+    expect(appointed.ok(), await appointed.text()).toBeTruthy();
+  }
   const page = await browser.newPage({ viewport });
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
   await page.goto("/");
@@ -63,12 +69,12 @@ async function memberPage(browser, request, name, viewport) {
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await enter(page);
+  await enter(page, room);
   return page;
 }
 
-async function enter(page) {
-  await page.evaluate(room => joinRoom(room), ROOM);
+async function enter(page, room = ROOM) {
+  await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await page.evaluate(() => {
     if (window.innerWidth <= 760) setMobileSidebar(true);
@@ -214,6 +220,117 @@ test("the ⋯ menu holds what this viewer may do: Message (and Call for a person
   // The Master, seated and connected, is someone the member may write to.
   await expect(member.locator("#onlineList .omem:not(.self) .dmbtn").first()).toBeVisible();
   for (const page of [master, member]) await page.close();
+});
+
+// A member's own session, kept in the slot where this browser keeps the
+// Master's: the page took it for the Master's and offered a participant
+// release, mute, Kick… and Ban… on every seat, all of which the server
+// refuses them (tests/ws/authority_matrix.rs, POST /rooms/:id/moderate).
+// The authority is what the server answers for the session. The loca's
+// Operator mutes; kick, ban and release end an invite, which the server lets
+// only a rank at least as high as its issuer do, so the Operator is not
+// offered them.
+test("a participant is offered Message and Call only; the loca's Operator also mute", async ({ browser, request }) => {
+  // A loca of its own: the shared one has no seat left for three more.
+  const room = "roster-moderation";
+  await provisionRooms(request, [room]);
+  const seated = "rr-seated-person";
+  const admitted = await request.post("/members", { headers: MASTER, data: { name: seated, kind: "user" } });
+  expect(admitted.status(), await admitted.text()).toBe(201);
+  const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: seated } });
+  expect(invited.ok(), await invited.text()).toBeTruthy();
+  const seatedSession = await (await request.post("/sessions", {
+    headers: { "x-room-token": (await admitted.json()).token }, data: { name: seated, kind: "user" },
+  })).json();
+  const host = new URL(test.info().project.use.baseURL).host;
+  const socket = new WebSocket(`ws://${host}/ws?room=${room}&name=${seated}&type=user`,
+    ["loca.v1", `loca.session.${seatedSession.session_token}`]);
+  await new Promise(resolve => socket.addEventListener("open", resolve));
+
+  const participant = "rr-participant";
+  const joined = await request.post("/members", { headers: MASTER, data: { name: participant, kind: "user" } });
+  expect(joined.status(), await joined.text()).toBe(201);
+  expect((await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: participant } })).ok()).toBeTruthy();
+  const session = await (await request.post("/sessions", {
+    headers: { "x-room-token": (await joined.json()).token }, data: { name: participant, kind: "user" },
+  })).json();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.addInitScript(({ token, expiresAt, name, room }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
+    localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
+  }, { token: session.session_token, expiresAt: session.expires_at, name: participant, room });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await enter(page, room);
+  await expect(seat(page, seated)).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => state.profile?.loca?.room)).toBe(room);
+  await expect(page.locator("#onlineList button.release, #onlineList [data-mod]")).toHaveCount(0);
+  await seat(page, seated).locator("[data-seat-menu]").click();
+  await expect(page.locator("#seatMenu")).toBeVisible();
+  await expect(page.locator("#seatMenu [role='menuitem']").first()).toHaveText("Message");
+  for (const item of await page.locator("#seatMenu [role='menuitem']").allTextContents()) {
+    expect(["Message", "Call"]).toContain(item.trim());
+  }
+  await expect(page.locator("#seatMenu [data-seat-ask], #seatMenu [role='separator']")).toHaveCount(0);
+
+  const operator = await memberPage(browser, request, "rr-operator", { width: 1280, height: 900 }, { operator: true, room });
+  await expect(seat(operator, seated)).toHaveCount(1);
+  await expect(seat(operator, seated).locator("[data-mod='mute']")).toBeVisible();
+  await expect(seat(operator, seated).locator("button.release")).toHaveCount(0);
+  await seat(operator, seated).locator("[data-seat-menu]").click();
+  await expect(operator.locator("#seatMenu")).toBeVisible();
+  await expect(operator.locator("#seatMenu [data-seat-ask], #seatMenu [role='separator']")).toHaveCount(0);
+  await operator.keyboard.press("Escape");
+  await seat(operator, seated).locator("[data-mod='mute']").click();
+  await expect(seat(operator, seated).locator("[data-mod='unmute']")).toHaveAttribute("aria-pressed", "true");
+  await expect(operator.locator("#feed .sysline", { hasText: "could not" })).toHaveCount(0);
+  socket.close();
+  for (const p of [page, operator]) await p.close();
+});
+
+// A refused act used to change nothing on the page and say nothing: a
+// Smaster's kick of a seat the Master invited (the server answers 403) left
+// the seat where it was, without a word.
+test("a moderation the server refuses says why in the feed", async ({ browser, request }) => {
+  const room = "roster-refusal";
+  await provisionRooms(request, [room]);
+  const target = "rr-master-invited";
+  const admitted = await request.post("/members", { headers: MASTER, data: { name: target, kind: "user" } });
+  expect(admitted.status(), await admitted.text()).toBe(201);
+  const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: target } });
+  expect(invited.ok(), await invited.text()).toBeTruthy();
+  const targetSession = await (await request.post("/sessions", {
+    headers: { "x-room-token": (await admitted.json()).token }, data: { name: target, kind: "user" },
+  })).json();
+  const host = new URL(test.info().project.use.baseURL).host;
+  const socket = new WebSocket(`ws://${host}/ws?room=${room}&name=${target}&type=user`,
+    ["loca.v1", `loca.session.${targetSession.session_token}`]);
+  await new Promise(resolve => socket.addEventListener("open", resolve));
+
+  const smaster = "rr-refused-smaster";
+  const code = await request.post("/smasters", { headers: MASTER, data: { name: smaster } });
+  expect(code.ok(), await code.text()).toBeTruthy();
+  const session = await (await request.post("/sessions", {
+    headers: { "x-admin-token": (await code.json()).token }, data: { name: smaster, kind: "user" },
+  })).json();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.addInitScript(({ token, expiresAt, name, room }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
+    localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
+  }, { token: session.session_token, expiresAt: session.expires_at, name: smaster, room });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await enter(page, room);
+  await seat(page, target).locator("[data-seat-menu]").click();
+  await page.locator("#seatMenu [data-seat-ask='kick']").click();
+  await page.locator("#onlineList [role='alertdialog'] button", { hasText: "Yes, kick" }).click();
+  await expect(page.locator("#feed .sysline", { hasText: `could not kick ${target}: ` }))
+    .toContainText("cannot override a higher authority");
+  await expect(seat(page, target)).toHaveCount(1);
+  socket.close();
+  await page.close();
 });
 
 test("kick asks a yes/no question in words; No changes nothing, Yes kicks", async ({ browser, request }) => {

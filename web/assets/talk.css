@@ -1,0 +1,33 @@
+/* Talking to an agent: the call panel's words box, tile notes and working dots, and the spoken mark in the chat. */
+/* talk.js says what is shown, callpanel.js paints it. */
+/* The words: settled in the text's colour, still being heard dimmer; what
+   was sent and the answer not yet reached are quiet; the sentence read now
+   is marked. */
+.talk-box { margin: 16px 0 0; text-align: center; }
+.talk-words { min-height: 44px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel2); font-size: 14px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
+.talk-words:empty { min-height: 22px; }
+.talk-words span + span { margin-left: .3em; }
+.talk-heard, .talk-you, .talk-answer { color: var(--muted); }
+.talk-now { color: var(--txt); background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 4px; }
+.talk-hint { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.talk-hint:empty { display: none; }
+.talk-box .btn { margin-top: 10px; }
+.talk-info { margin: 14px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* Under your face, what happens next; on the agent's, three dots while it works. */
+.talk-note { margin-top: 6px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.talk-note:empty { display: none; }
+.talk-dots { display: inline-flex; gap: 5px; height: 18px; align-items: center; margin-top: 6px; }
+.talk-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: talk-dots 1.2s ease-in-out infinite; }
+.talk-dots i:nth-child(2) { animation-delay: .2s; } .talk-dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes talk-dots { 50% { opacity: .3; } }
+/* No call travels between the two faces. */
+#audioCallPanel[data-stage="talk"] .audio-call-link { visibility: hidden; }
+#audioCallPanel[data-stage="talk"] .audio-call-dot { display: none; }
+@media (prefers-reduced-motion: reduce) { .talk-dots i { animation: none; } }
+:root[data-motion="reduced"] .talk-dots i { animation: none; }
+/* The words a message was spoken: a small mark beside its time in the chat. */
+.spoken { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 11px; color: var(--muted); }
+.spoken svg { flex: none; }
+/* Words a refused send kept, apart from what is being said. */
+.talk-unsent { color: var(--warn); }

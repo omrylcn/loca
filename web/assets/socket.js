@@ -158,8 +158,11 @@ function joinRoom(room) {
   state.editing = null;
   $("noteList").innerHTML = "";
   $("notesError").classList.add("hidden");
-  if (isBuildingView()) switchTab("chat");
+  // The view is the new loca's before anything announces it ("loca-view"
+  // names its room): the room and its transcript, still empty, then the tab.
+  if (room !== state.room) { state.msgs = []; state.seen = new Set(); state.lastId = 0; lastDayKey = null; }
   state.room = room;
+  if (isBuildingView()) switchTab("chat");
   if (!isDm(room)) { rememberLoca(room); rememberLastLoca(room); }
   joinedRoomNeedsBottom = true;
   resetLocaContext(room);
@@ -185,6 +188,9 @@ function joinRoom(room) {
   markRoomRead(room, state.roomLatest[room]);
   $("curRoom").textContent = roomLabel(room);
   $("roomAvatar").textContent = (roomLabel(room)[0] || "#").toUpperCase();
+  // Another loca on screen (talk.js ends a talk left behind; switchTab says it
+  // for a tab). `history`: the feed is cleared and rebuilt from the history.
+  document.dispatchEvent(new CustomEvent("loca-view", { detail: { room, tab: state.tab, history: true } }));
   revokeInlineAttachmentUrls();
   $("feed").innerHTML = "";
   loadPinned(); // this room's personal pin (localStorage), if any
@@ -488,20 +494,24 @@ function countUnread(room, message) {
   if (isMentionOfMe(message, state.name)) add(state.unreadMentions);
   if (callSignals.missedLine(message)) add(state.unreadMissed);
 }
+// The loca's history, sent on every (re)connect: the feed is rebuilt from it.
+function onHistory(f) {
+  for (const m of f.messages) addMsg(m);
+  rebuildReminderChatProjection();
+  renderReminderHistory();
+  markRoomRead(state.room, state.lastId);
+  if (!f.messages.length) addSys(isDm(state.room)
+    ? "nothing said yet — only the two of you will see what is said here."
+    : "an empty table — nobody has spoken here yet. words wait.");
+  if (keepScroll !== null) { $("feed").scrollTop = keepScroll; keepScroll = null; }
+  else scrollFeed(true);
+  joinedRoomNeedsBottom = false;
+  fetchReactions().catch(() => {});
+  // The feed is this loca's again: a line owed to it can be written now.
+  document.dispatchEvent(new CustomEvent("loca-history", { detail: { room: state.room } }));
+}
 function onFrame(f, from) {
-  if (f.t === "history") {
-    for (const m of f.messages) addMsg(m);
-    rebuildReminderChatProjection();
-    renderReminderHistory();
-    markRoomRead(state.room, state.lastId);
-    if (!f.messages.length) addSys(isDm(state.room)
-      ? "nothing said yet — only the two of you will see what is said here."
-      : "an empty table — nobody has spoken here yet. words wait.");
-    if (keepScroll !== null) { $("feed").scrollTop = keepScroll; keepScroll = null; }
-    else scrollFeed(true);
-    joinedRoomNeedsBottom = false;
-    fetchReactions().catch(() => {});
-  }
+  if (f.t === "history") onHistory(f);
   else if (f.t === "msg") {
     const mine = f.message.sender === state.name;
     // A message is the end of its sender's typing: "replying…" gives way to
@@ -538,7 +548,7 @@ function onFrame(f, from) {
       flashTitle(f.reaction.reactor);
     }
   }
-  else if (f.t === "members") { state.members = f.members; renderMembers(); refreshSenderTags(); fetchSeated(); fetchLobby(); }
+  else if (f.t === "members") { membersArrived(f.members); }
   else if (f.t === "relabelled") { onRelabelled(f.to, f.ids, f.reply_ids); }
   else if (f.t === "renamed") { onRenamed(f.from, f.to); }
   else if (f.t === "control") {
@@ -645,6 +655,13 @@ function onFrame(f, from) {
   }
 }
 
+// Who is at the table now: drawn, and told to the page (talk.js follows its
+// agent's presence by it).
+function membersArrived(members) {
+  state.members = members; renderMembers(); refreshSenderTags(); fetchSeated(); fetchLobby();
+  document.dispatchEvent(new CustomEvent("loca-members"));
+}
+
 /* ---- typing indicator ---- */
 const typers = new Map();  // name -> expiry timer
 function onTyping(name, on) {
@@ -672,6 +689,7 @@ async function moderate(action, name) {
     body: JSON.stringify({ action, name }),
   });
   if (r.status === 401) alert("admin token required");
+  else if (!r.ok) addSys(`could not ${action} ${name}: ${await r.text()}`);
   if (r.ok && ["release", "kick", "ban"].includes(action)) {
     fetchLobby();
     fetchSeated();
@@ -766,6 +784,8 @@ function renderTyping() {
   el.textContent = !names.length ? "" :
     names.length === 1 ? `${names[0]} is typing…` : `${names.slice(0, 2).join(", ")}${names.length > 2 ? " +" : ""} typing…`;
   renderTopStatus();   // typing also surfaces in the WhatsApp-style header
+  // Who is writing (an agent's "replying…"), for talking to an agent (talk.js).
+  document.dispatchEvent(new CustomEvent("loca-typers", { detail: names }));
 }
 // Any change to the words is writing: keys, paste, drop, dictation, voice
 // typing. `on` opens a burst and is repeated every 2 s while the words keep

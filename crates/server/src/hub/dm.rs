@@ -329,6 +329,20 @@ impl Hub {
         self.principal_name(&b.a).is_none() || self.principal_name(&b.b).is_none()
     }
 
+    /// Whether a post keeps its `voice` mark: only when its writer, the
+    /// principal the session proves (never the body), is a person and the
+    /// other side of this Birebir an agent. Anywhere else the mark is
+    /// dropped and the message is ordinary (docs/protocol.md).
+    pub(super) fn voice_honoured(&self, room: &str, writer: Option<&str>) -> bool {
+        let Some((dm, writer)) = self.dm(room).zip(writer) else {
+            return false;
+        };
+        let kind = |principal: &str| self.principal_name(principal).map(|(_, kind)| kind);
+        dm.other(writer).is_some_and(|peer| {
+            kind(writer) == Some(SenderType::User) && kind(peer) == Some(SenderType::Agent)
+        })
+    }
+
     /// The other side's current name, for a message posted by `sender`.
     pub(super) fn dm_peer_of(&self, room: &str, sender: &str) -> Option<String> {
         let b = self.dm(room)?;

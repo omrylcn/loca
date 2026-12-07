@@ -391,6 +391,8 @@ function messageSource(m, called = mentionedNames(m.text)) {
   return messageAddressed(m, called) ? `@${m.target} ${m.text}` : m.text;
 }
 
+// A message said while talking to an agent (talk.js) says so beside its time.
+const SPOKEN_MARK = `<span class="spoken" title="Said by voice while talking to the agent"><svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>spoken</span>`;
 function addMsg(m, { live = false } = {}) {
   if (m.kind !== "reminder") maybeDayChip(m.ts);
   if (m.id) {
@@ -449,7 +451,7 @@ function addMsg(m, { live = false } = {}) {
       <div class="line">
         <span class="glyph ${m.sender_type}">${glyph}</span>
         <span class="senderidentity" ${chatProfileAttrs(m.sender_principal, m.sender)}><span class="sendercard" data-writer="${esc(m.sender_principal || "")}">${senderCardHtml(m.sender_principal)}</span><span class="sender ${m.sender_type}">${esc(m.sender)}</span></span><span class="roletags" data-sender="${esc(m.sender)}" data-writer="${esc(m.sender_principal || "")}">${roleTagsFor(m.sender, m.sender_principal)}</span>
-        <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>
+        <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>${m.voice ? SPOKEN_MARK : ""}
       </div>${quote}
       <div class="body markdown chatmarkdown">${txt}</div>
       ${typeof speechNoteHtml === "function" ? speechNoteHtml(m) : ""}
@@ -488,6 +490,9 @@ function addMsg(m, { live = false } = {}) {
   if (m.id && typeof threadsNoteMessage === "function") threadsNoteMessage(m);
 
   if (live && typeof speechMessageArrived === "function") speechMessageArrived(m);
+  // Every message new to this page, live or from a replay after a reconnect:
+  // talking to an agent (talk.js) reads its answers from here.
+  if (m.id) document.dispatchEvent(new CustomEvent("loca-message", { detail: { message: m, live } }));
 
   // @mention notification: flash the tab title if not focused.
   if (mentionsMe && !mine && document.hidden) flashTitle(m.sender);

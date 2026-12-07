@@ -514,6 +514,54 @@ async fn a_free_key_with_an_accounts_address_waits_for_the_master_who_alone_bind
     assert!(key_claims(base, MASTER).await.is_empty());
 }
 
+/// Answering a decided request again says what was decided, whatever
+/// happened to the account or its address since.
+#[tokio::test]
+async fn a_decided_request_answered_again_says_what_was_decided() {
+    let b = building().await;
+    let base = b.base.as_str();
+    let (_, ada) = admit(base, "ada").await;
+    let (_, bob) = admit(base, "bob").await;
+    let (_, cem) = admit(base, "cem").await;
+    set_email(base, &ada, "ada@example.test").await;
+    set_email(base, &cem, "cem@example.test").await;
+    let request = |key: String, email: &'static str| async move {
+        assert_eq!(door(base, &key, Some(email), None).await.0, 202);
+        key_claims(base, MASTER)
+            .await
+            .into_iter()
+            .find(|claim| claim["email"] == email)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let approved = request(free_key(base, "member").await, "ada@example.test").await;
+    let refused = request(free_key(base, "member").await, "cem@example.test").await;
+    assert_eq!(decide(base, &approved, "approve", MASTER).await.0, 200);
+    assert_eq!(decide(base, &refused, "refuse", MASTER).await.0, 200);
+
+    // Both addresses leave the accounts the requests named.
+    set_email(base, &ada, "ada-new@example.test").await;
+    set_email(base, &bob, "ada@example.test").await;
+    set_email(base, &cem, "cem-new@example.test").await;
+
+    let (status, twice) = decide(base, &approved, "approve", MASTER).await;
+    assert_eq!(status, 200, "{twice}");
+    assert!(
+        twice["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Already approved"),
+        "{twice}"
+    );
+    let (status, again) = decide(base, &refused, "approve", MASTER).await;
+    assert_eq!(
+        (status, again["message"].clone()),
+        (409, json!("Already refused."))
+    );
+}
+
 #[tokio::test]
 async fn a_refused_request_leaves_the_key_free_and_the_same_address_is_not_asked_again() {
     let b = building().await;

@@ -829,9 +829,9 @@ pub(crate) fn handle_client_frame(
                     reply_to,
                     op_id,
                     kind: protocol::MessageKind::Say,
-                    // WS text sends carry no attachments (uploads use the
-                    // REST endpoint, then a REST/WS send cites their ids).
+                    // A WS send cites no uploads and is never spoken (docs/protocol.md).
                     attachments: Vec::new(),
+                    voice: false,
                 };
                 // In the Lobby room only a rank calls everyone.
                 hub.settle_lobby_call(room, &mut body, is_admin);

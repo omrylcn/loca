@@ -57,3 +57,48 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await page.close();
   });
 }
+
+// A person with an e-mail showed only "@" and the address: the address sat
+// beside the name and squeezed it out. And with the Joined column a full
+// name was cut short ("Deniz K…"). The name and @name keep the line; the
+// e-mail is a line under them.
+test("People at 1280: a full name and @name show whole, with the e-mail under them", async ({ browser, request }) => {
+  const people = [["lale-a", "Lale Arın", "lale-a@example.test"], ["deniz-k", "Deniz Kaya", null], ["mira-t", "Mira Toprak", null]];
+  for (const [name, fullName, email] of people) {
+    const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "user" } });
+    expect(admitted.status(), await admitted.text()).toBe(201);
+    const { token } = await admitted.json();
+    const signed = await request.post("/sessions", { headers: { "x-room-token": token }, data: { name, kind: "user" } });
+    expect(signed.ok(), await signed.text()).toBeTruthy();
+    const headers = { "x-session-token": (await signed.json()).session_token };
+    expect((await request.put("/profile/card", { headers, data: { full_name: fullName } })).ok()).toBeTruthy();
+    if (!email) continue;
+    const { principal } = await (await request.get("/profile", { headers })).json();
+    const set = await request.put(`/people/${principal.id}/email`, { headers: MASTER, data: { email } });
+    expect(set.ok(), await set.text()).toBeTruthy();
+  }
+  const page = await masterPage(browser, request, { width: 1280, height: 900 });
+  // The default look, whatever another test saved for the Master.
+  await page.evaluate(() => applyAppearance({ ...cachedAppearance(), theme: "loca", font_family: "sans", font_size: "normal" }));
+  await page.evaluate(() => switchTab("people"));
+  const lale = page.locator("#peopleList .prow", { hasText: "lale-a@example.test" });
+  await expect(lale.locator(".fullname")).toHaveText("Lale Arın");
+  await expect(lale.locator(".fullname")).toBeVisible();
+  await expect(lale.locator(".atname")).toHaveText("@lale-a");
+  await expect(lale.locator(".atname")).toBeVisible();
+  await expect(lale.locator(".pemail")).toBeVisible();
+  // The e-mail is under the name, not beside it.
+  const [name, mail] = await Promise.all([lale.locator(".pnametext").boundingBox(), lale.locator(".pemail").boundingBox()]);
+  expect(mail.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+  for (const [handle] of people) {
+    await expect(page.locator("#peopleList .prow", { hasText: `@${handle}` })).toHaveCount(1);
+  }
+  const cut = await page.evaluate(names => names.flatMap(handle => {
+    const row = [...document.querySelectorAll("#peopleList .prow")].find(r => r.textContent.includes(`@${handle}`));
+    return [...row.querySelectorAll(".pnametext, .pnametext .fullname")]
+      .filter(el => el.scrollWidth > el.clientWidth)
+      .map(el => `${handle}: ${el.textContent.trim()} (${el.scrollWidth} > ${el.clientWidth})`);
+  }), people.map(([handle]) => handle));
+  expect(cut).toEqual([]);
+  await page.close();
+});

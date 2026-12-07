@@ -163,6 +163,13 @@
       .map(p => [p.principal_id, p])).values());
   }
   function verifiedAgent(id) { return agents().find(p => p.principal_id === id); }
+  // The speaker shows only where there is something to read: an agent
+  // seated at this loca's table, connected or away (the seats this viewer
+  // can see), or the agent of this Birebir; never between people.
+  function somethingToRead() {
+    if (isDm(state.room)) return dmOf(state.room)?.peer_kind === "agent";
+    return agents().length > 0 || (state.seatedAway || []).some(seat => seat.kind === "agent");
+  }
   // The notice counts for the people who were shown it, on this device.
   const memory = window.locaSpeechMemory;
   const noticeSeen = () => !!memory?.noticeSeen(NOTICE_KEY, state.principalId);
@@ -199,6 +206,7 @@
     if (supported && previous) { try { synth.cancel(); } catch {} }
     updateButtons();
     if (message) status(message);
+    previous?.cancelled?.(message || "");
   }
   window.cancelSpeechOutput = () => cancel("Reading stopped. Use Listen to read a message again.");
 
@@ -247,11 +255,19 @@
   function voiceFor(messageLang) {
     const chosen = voices.find(v => v.voiceURI === $("speechVoice").value);
     const lang = $("speechLanguage").value || LANGUAGES[messageLang] || chosen?.lang || navigator.language || "en-US";
-    if (chosen && primary(chosen.lang) === primary(lang)) return { voice: chosen, lang: $("speechLanguage").value || chosen.lang };
-    const matching = voices.filter(v => primary(v.lang) === primary(lang));
-    const voice = matching.find(v => v.lang === lang && v.localService) || matching.find(v => v.localService)
-      || matching.find(v => v.lang === lang) || matching[0] || null;
+    const voice = voiceIn(lang);
+    if (voice && voice === chosen) return { voice, lang: $("speechLanguage").value || chosen.lang };
     return { voice, lang, missing: voices.length && !voice ? languageName(lang) : "" };
+  }
+  // A voice for `lang` (a tag such as "tr-TR"): the chosen voice where it
+  // speaks that language, else the closest this browser lists; none when it
+  // lists none for it.
+  function voiceIn(lang) {
+    const chosen = voices.find(v => v.voiceURI === $("speechVoice").value);
+    if (chosen && primary(chosen.lang) === primary(lang)) return chosen;
+    const matching = voices.filter(v => primary(v.lang) === primary(lang));
+    return matching.find(v => v.lang === lang && v.localService) || matching.find(v => v.localService)
+      || matching.find(v => v.lang === lang) || matching[0] || null;
   }
   function syncScope() {
     const next = context();
@@ -310,28 +326,51 @@
       say(WAITING); status(WAITING); updateButtons();
       return;
     }
-    const run = { id: item.id, scope, utterance: null, automatic: item.automatic, timeout: null, at: 0 };
+    const run = { id: item.id, scope, utterance: null, timeout: null, at: 0 };
+    say(words.shortened ? "Read-aloud is shortened to the first 2,000 characters. The full reply remains above." : "");
+    status(words.shortened ? "Reading the first 2,000 characters; this reply is shortened." : "Reading…");
+    play(run, words, voice, lang, notice, say, {
+      ended() {
+        status(words.shortened ? "Finished the first 2,000 characters. Read the message for the complete reply." : "Reading finished.");
+        nextMessage();
+      },
+      // Refused until the person uses the page: not a reason to switch
+      // automatic reading off. The reply waits, from its start, for the
+      // next click or key press; the queue keeps its size.
+      refused() {
+        pending.unshift({ id: item.id, automatic: item.automatic });
+        say(WAITING); status(WAITING);
+      },
+    });
+  }
+  // Speak `words` as `run`, one piece at a time: the next is handed over
+  // when this one ends. It ends in ended(), in refused() when the browser
+  // speaks only after the page is used, or in cancel() (a failure says why
+  // first). `say` writes under the message; run.piece(at) hears each piece
+  // start, and run.cancelled(text) a cancel.
+  function play(run, words, voice, lang, notice, say, { ended: finished, refused }) {
     active = run;
     const current = () => active === run && scope === run.scope && context() === run.scope && available();
-    // One piece at a time: the next is handed over when this one ends.
+    const fail = text => { say(text); cancel(text); };
     const speakPiece = () => {
       let utterance;
       try { utterance = new SpeechSynthesisUtterance(words.pieces[run.at]); }
-      catch { cancel("Could not start reading aloud. Try another browser voice."); return false; }
+      catch { cancel("Could not start reading aloud. Try another browser voice."); return; }
       if (voice) utterance.voice = voice;
       utterance.lang = lang;
       utterance.onend = ended;
       utterance.onerror = failed;
-      utterance.onstart = () => { if (active === run && notice) memory?.markNotice(NOTICE_KEY, state.principalId); };
+      utterance.onstart = () => {
+        if (active !== run) return;
+        if (notice) memory?.markNotice(NOTICE_KEY, state.principalId);
+        run.piece?.(run.at);
+      };
       run.utterance = utterance;
       // A stalled voice is noticed per piece, not per message.
       clearTimeout(run.timeout);
-      run.timeout = setTimeout(() => {
-        if (active === run) { say("Reading timed out. Use Listen to try again."); cancel("Reading timed out. Use Listen to try again."); }
-      }, 60000);
+      run.timeout = setTimeout(() => { if (active === run) fail("Reading timed out. Use Listen to try again."); }, 60000);
       try { synth.speak(utterance); }
-      catch { say("Could not start reading aloud. Try another voice."); cancel("Could not start reading aloud. Try another voice."); return false; }
-      return true;
+      catch { fail("Could not start reading aloud. Try another voice."); }
     };
     const ended = () => {
       if (!current()) { if (active === run) cancel(); return; }
@@ -340,20 +379,16 @@
       clearTimeout(run.timeout);
       active = null;
       updateButtons();
-      status(words.shortened ? "Finished the first 2,000 characters. Read the message for the complete reply." : "Reading finished.");
-      nextMessage();
+      finished();
     };
     const failed = event => {
       if (active !== run) return;
-      // Refused until the person uses the page: not a reason to switch
-      // automatic reading off. The reply waits, from its start, for the
-      // next click or key press; the queue keeps its size.
       if (event.error === "not-allowed") {
         clearTimeout(run.timeout);
         active = null;
         blocked = true;
-        pending.unshift({ id: item.id, automatic: item.automatic });
-        say(WAITING); status(WAITING); updateButtons();
+        refused();
+        updateButtons();
         return;
       }
       const errors = {
@@ -361,15 +396,37 @@
         "voice-unavailable": "This voice is unavailable. Choose another voice.",
         "network": "The browser's speech service could not connect. Try a local voice or read the message.",
       };
-      const text = errors[event.error] || "The browser could not read this message. Try another voice or read it as text.";
-      say(text);
-      cancel(text);
+      fail(errors[event.error] || "The browser could not read this message. Try another voice or read it as text.");
     };
-    say(words.shortened ? "Read-aloud is shortened to the first 2,000 characters. The full reply remains above." : "");
-    status(words.shortened ? "Reading the first 2,000 characters; this reply is shortened." : "Reading…");
     updateButtons();
     speakPiece();
   }
+  // Read one message now, outside the queue and this loca's automatic
+  // choice: what talking to an agent (talk.js) hears. At most `limit`
+  // characters, in `lang` (the language the person speaks), with the chosen
+  // voice where it speaks it. onPiece(at, pieces) as each piece starts;
+  // onEnd() once it was read; onFail({ blocked, empty, text }) when it was
+  // not read to its end: blocked until the person uses the page, nothing
+  // in it to say, or stopped or failed, with the reason.
+  function speak(message, { limit = MAX_CHARS, lang = "", onEnd, onFail, onPiece = () => {} }) {
+    cancel();
+    if (!supported) { onFail({ text: UNSUPPORTED }); return; }
+    renderVoices();
+    const spoken = speechPlainText(message.text, { max: limit, lang: primary(lang) });
+    const words = { text: spoken.text, shortened: spoken.truncated, pieces: speechSentences(spoken.text) };
+    if (!words.pieces.length) { onFail({ empty: true }); return; }
+    const voice = voiceIn(lang);
+    if (!voice) { onFail({ text: `This browser has no ${languageName(lang)} voice, so this message was not read.` }); return; }
+    if (mustWait()) { onFail({ blocked: true }); return; }
+    const notice = noticeSeen() ? "" : NOTICE;
+    const say = text => note(message.id, [notice, text].filter(Boolean).join(" "));
+    say("");
+    const run = { id: Number(message.id), scope, utterance: null, timeout: null, at: 0,
+      piece: at => onPiece(at, words.pieces), cancelled: text => onFail({ text }) };
+    play(run, words, voice, lang, notice, say, { ended: onEnd, refused: () => onFail({ blocked: true }) });
+  }
+  // A message's own note under it (read-aloud's: "not read", why).
+  window.locaSpeech = { speak, note, stop: () => cancel(), canSpeak: lang => supported && !!voiceIn(lang) };
   function enqueue(message, automatic) {
     if (!supported || !available() || message.room !== state.room || message.sender_type !== "agent") return;
     if (pending.length + Number(!!active) >= MAX_MESSAGES) {
@@ -394,7 +451,10 @@
     }
     seen.add(id);
     if (!auto || !selected.has(message.sender_principal) || !verifiedAgent(message.sender_principal)) return;
-    enqueue(message, true);
+    // While a talk to this agent goes on (talk.js), in this tab or another,
+    // the talk reads its answers: they are not read twice.
+    // A browser that cannot say who holds the lock reads it here.
+    locaTalk.reads(message.room).catch(() => false).then(talking => { if (!talking) enqueue(message, true); });
   };
   // On the message's bar it shows only while that message is read, as Stop
   // (feed.css); Listen itself is an item of the message's ⋯ menu.
@@ -502,11 +562,14 @@
       if (!active && pending.length) nextMessage();
     }, true);
   }
-  if (supported) synth.addEventListener?.("voiceschanged", () => renderVoices(true));
+  // A browser lists its voices some time after load: talking to an agent
+  // is offered once one speaks the person's language (talk.js).
+  if (supported) synth.addEventListener?.("voiceschanged", () => { renderVoices(true); document.dispatchEvent(new CustomEvent("loca-voices")); });
   for (const id of ["speechLanguage", "speechVoice", "speechAuto"]) $(id).disabled = !supported;
   new MutationObserver(() => {
     syncScope();
-    const show = !!state.room && state.tab === "chat" && !document.body.classList.contains("locked");
+    const show = !!state.room && state.tab === "chat" && !document.body.classList.contains("locked")
+      && (somethingToRead() || !panel.classList.contains("hidden"));
     if (toggle.classList.contains("hidden") === show) toggle.classList.toggle("hidden", !show);
     if (!show && !panel.classList.contains("hidden")) closePanel(false);
     renderAgents();

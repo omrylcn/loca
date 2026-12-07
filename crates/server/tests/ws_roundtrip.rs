@@ -1802,6 +1802,8 @@ mod mentat;
 mod moderation_kit;
 #[path = "ws/notifications.rs"]
 mod notifications;
+#[path = "ws/operator_handover.rs"]
+mod operator_handover;
 #[path = "ws/person_keys.rs"]
 mod person_keys;
 #[path = "ws/principles.rs"]
@@ -1842,6 +1844,8 @@ mod upgrade;
 mod upgrade_v0_29_4;
 #[path = "ws/vault.rs"]
 mod vault;
+#[path = "ws/voice.rs"]
+mod voice;
 #[path = "ws/work.rs"]
 mod work;
 

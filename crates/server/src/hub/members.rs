@@ -1,4 +1,4 @@
-//! Building membership: admitting, suspending and revoking members, and the names they may take.
+//! Building membership: admitting, suspending and revoking members, leaving the Building, and the names members may take.
 
 use super::{
     admission_name_refusal, secret_hash, AdmitError, BuildingRole, Hub, InviteRecord, LobbyEvent,
@@ -110,6 +110,14 @@ impl Hub {
         }
         let now = (self.now_ms)();
         self.store.revoke_member_cascade(member_id, now)?;
+        let principal = self
+            .members
+            .lock_or_recover()
+            .get(member_id)
+            .and_then(|member| member.principal_id.clone());
+        if let Some(principal) = principal {
+            self.forget_operator_seats_of(&principal);
+        }
         let member_invites: Vec<InviteRecord> = self
             .invites
             .lock_or_recover()
@@ -147,6 +155,21 @@ impl Hub {
         Ok(true)
     }
 
+    /// `principal_id` leaves the Building of their own accord (PRINCIPLES
+    /// "Authority and departure matrix": Leave), ending exactly as the
+    /// Master's removal of them ends: a Smaster as a removed Smaster
+    /// (`remove_smaster`), a member as a revoked membership. False when they
+    /// are neither.
+    pub fn leave_building(&self, principal_id: &str) -> rusqlite::Result<bool> {
+        if self.remove_smaster(principal_id)?.is_some() {
+            return Ok(true);
+        }
+        match self.member_id_of_principal(principal_id) {
+            Some(member_id) => self.revoke_member(&member_id),
+            None => Ok(false),
+        }
+    }
+
     pub fn set_member_suspended(
         &self,
         reference: &str,
@@ -163,6 +186,14 @@ impl Hub {
         }
         if !self.store.suspend_member(member_id, reason, self.now())? {
             return Ok(false);
+        }
+        let principal = self
+            .members
+            .lock_or_recover()
+            .get(member_id)
+            .and_then(|member| member.principal_id.clone());
+        if let Some(principal) = principal {
+            self.forget_operator_seats_of(&principal);
         }
         let member_invites: Vec<InviteRecord> = self
             .invites

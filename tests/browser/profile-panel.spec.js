@@ -306,6 +306,35 @@ test("the panel is a sheet that fits a phone, and Escape closes it (guard)", asy
   await context.close();
 });
 
+// The look's Preview stayed pinned near the top of the panel as it scrolled
+// (sticky), and lay over Theme and Reading beneath it.
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`at ${viewport.width}px the appearance Preview sits in its section and covers nothing as the panel scrolls`, async ({ browser, request }) => {
+    const { context, page } = await newPage(browser, viewport);
+    await signInAsMaster(page, request);
+    if (viewport.width <= 760) await page.evaluate(() => setMobileSidebar(true));
+    await openPanel(page);
+    await expect(page.locator("#profileAppearance .samplecard")).toBeVisible();
+    const covered = () => page.evaluate(() => {
+      const card = document.querySelector("#profileAppearance .samplecard").getBoundingClientRect();
+      return [...document.querySelectorAll("#profileAppearance .psec")].filter(sec => {
+        const r = sec.getBoundingClientRect();
+        return r.top < card.bottom - 1 && r.bottom > card.top + 1 && r.left < card.right - 1 && r.right > card.left + 1;
+      }).map(sec => sec.id);
+    });
+    expect(await covered()).toEqual([]);
+    // Scrolled until the first section stands just under the panel's head.
+    await page.evaluate(() => {
+      const panel = document.querySelector("#whoami .profilepanel");
+      const head = panel.querySelector(".profilepanelhead").getBoundingClientRect();
+      const first = document.querySelector("#profileAppearance .psec").getBoundingClientRect();
+      panel.scrollTop += first.top - head.bottom - 8;
+    });
+    expect(await covered()).toEqual([]);
+    await context.close();
+  });
+}
+
 test("About Loca names the version this server runs and where to read what it changed", async ({ browser, request }) => {
   const { context, page } = await newPage(browser);
   await signInAsMaster(page, request);

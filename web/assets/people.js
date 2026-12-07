@@ -281,7 +281,7 @@ function renderMembers() {
     for (const n of banned) {
       const d = document.createElement("div");
       d.className = "omem banned";
-      const act = isAdmin() ? `<span class="omacts" style="opacity:1"><button data-mod="unban" data-n="${esc(n)}" title="unban">unban</button></span>` : "";
+      const act = isLocaOperator() ? `<span class="omacts" style="opacity:1"><button data-mod="unban" data-n="${esc(n)}" title="unban">unban</button></span>` : "";
       d.innerHTML = `<span class="glyph" style="color:var(--bad)">×</span><span class="oname" style="color:var(--muted)">${esc(n)}</span><span class="otag" style="color:var(--bad)">banned</span>${act}`;
       ol.appendChild(d);
     }
@@ -556,7 +556,7 @@ function rankRowHtml(r) {
     ? removeSmasterAskHtml(r) : "";
   const groups = r.role === "master"
     ? `<span class="pnowhere">sees every floor</span>` : groupChipsHtml(r.name);
-  return `<div class="prow rankrow${r.unused ? " unusedcode" : ""}"><span class="pname">${kindMark("human")}${personNameHtml(r.name, cardOf(r))}${peopleEmailHtml(r.principal_id, "human")}</span>` +
+  return `<div class="prow rankrow${r.unused ? " unusedcode" : ""}"><span class="pname">${kindMark("human")}${personNameHtml(r.name, cardOf(r), r.principal_id, "human")}</span>` +
     `<span class="prank">${rankBadge(r.role)}<span class="pgroups">${groups}</span></span>` +
     `<span class="pwhere">${where}<span class="pstatuses">${status}</span></span>` +
     `<span class="pkit pkitnone"><span class="pnokit">—</span></span><span class="pdate">${peopleJoinedHtml(r.joined_at)}</span><span class="pacts">${remove}</span></div>` + ask +
@@ -591,7 +591,7 @@ function memberRowHtml(name, p, barred, isMaster) {
   const more = p && !p.suspended
     ? `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(name)}" title="More">⋯</button></span>` : "";
   return `<div class="prow${p?.suspended ? " suspended" : ""}${p?.online ? "" : " poff"}">` +
-    `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p))}${peopleEmailHtml(p?.principal_id, kind)}${stage}</span>` +
+    `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p), p?.principal_id, kind)}${stage}</span>` +
     `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span></span>` +
     `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
     `<span class="pkit${kit ? "" : " pkitnone"}">${kit || `<span class="pnokit">—</span>`}</span>` +
@@ -721,8 +721,11 @@ function renderPeople() {
 
 // A name opens that person's card (who they are, and their groups). `card`
 // comes from the row itself, which the server resolved to its principal.
-function personNameHtml(name, card) {
-  return `<button type="button" class="pnametext pnamebtn" data-person-card="${esc(name)}" title="Open ${esc(name)}'s card">${personLabelHtml(name, card || null)}</button>`;
+// The e-mail, for those who may see it, is a line under the name, never
+// beside it: the name and @name keep the column's width.
+function personNameHtml(name, card, principalId, kind) {
+  return `<span class="pwho"><button type="button" class="pnametext pnamebtn" data-person-card="${esc(name)}" title="Open ${esc(name)}'s card">${personLabelHtml(name, card || null)}</button>`
+    + `${peopleEmailHtml(principalId, kind)}</span>`;
 }
 
 // ---- Full name and profile icon ------------------------------------------

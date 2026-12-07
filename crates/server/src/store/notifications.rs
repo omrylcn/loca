@@ -93,10 +93,10 @@ pub struct NotificationPage {
     pub oldest_first: bool,
 }
 
-/// What sending stored: the new id and who it went to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What sending stored: the notification and who it went to.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedNotification {
-    pub id: i64,
+    pub notification: NotificationRow,
     /// Receipts written: people and agents.
     pub recipients: u64,
     /// How many of those receipts belong to agents.
@@ -114,7 +114,7 @@ pub struct SendLimit<'a> {
 }
 
 /// The outcome of a send that reached the database.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotificationSend {
     Created(CreatedNotification),
     /// The sender already has `max` notifications in the window; nothing was
@@ -191,7 +191,7 @@ impl Store {
                 .max(1);
             return Ok(Some(NotificationSend::Limited { retry_after_ms }));
         }
-        let id = insert_notification(
+        let notification = insert_notification(
             &tx,
             &NewNotification {
                 sender_principal,
@@ -208,12 +208,12 @@ impl Store {
                FROM notification_receipts r
                LEFT JOIN principals p ON p.id = r.principal_id
               WHERE r.notification_id = ?1",
-            params![id],
+            params![notification.id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         tx.commit()?;
         Ok(Some(NotificationSend::Created(CreatedNotification {
-            id,
+            notification,
             recipients: written.max(0) as u64,
             agents: agents.max(0) as u64,
         })))
@@ -446,14 +446,15 @@ pub(super) struct NewNotification<'a> {
 }
 
 /// Write a notification and one unread receipt per recipient inside the
-/// caller's transaction; its id. The one way a notification row is written:
-/// a send (`create_notification`) and a notice the server gives a person
-/// together with what it tells them about (a new key, `issue_credential`).
+/// caller's transaction; the row as its recipients read it. The one way a
+/// notification row is written: a send (`create_notification`) and a notice
+/// the server gives a person together with what it tells them about (a new
+/// key, `issue_credential`; an account check; a free key's request).
 pub(super) fn insert_notification(
     tx: &rusqlite::Transaction<'_>,
     note: &NewNotification<'_>,
     recipients: &[String],
-) -> rusqlite::Result<i64> {
+) -> rusqlite::Result<NotificationRow> {
     tx.execute(
         "INSERT INTO notifications
             (sender_principal, sender_name, audience, title, body, created_at)
@@ -475,5 +476,13 @@ pub(super) fn insert_notification(
     for principal in recipients {
         st.execute(params![id, principal])?;
     }
-    Ok(id)
+    Ok(NotificationRow {
+        id,
+        sender_name: note.sender_name.to_string(),
+        audience: note.audience.to_string(),
+        title: note.title.to_string(),
+        body: note.body.to_string(),
+        created_at: note.created_at,
+        read_at: None,
+    })
 }

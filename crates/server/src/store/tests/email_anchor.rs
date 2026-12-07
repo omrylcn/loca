@@ -275,7 +275,7 @@ fn a_request_nobody_answers_expires_and_cannot_be_approved_after() {
             notice: None,
         })
         .unwrap();
-    assert_eq!(filed, Filed::Asked);
+    assert_eq!(filed, Filed::Asked(None));
     // One open request per key.
     let again = store
         .file_key_request(&NewRequest {
@@ -343,7 +343,7 @@ fn a_key_that_cancels_and_asks_again_stops_being_heard_after_five_requests() {
             .unwrap()
     };
     for round in 0..KEY_REQUESTS_PER_KEY as u64 {
-        assert_eq!(ask(2_000 + round * 10), Filed::Asked, "round {round}");
+        assert_eq!(ask(2_000 + round * 10), Filed::Asked(None), "round {round}");
         assert!(store
             .withdraw_key_request(&key.id, 2_005 + round * 10)
             .unwrap());

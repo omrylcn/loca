@@ -165,7 +165,9 @@ online service; it does not wait for an answer and, once a voice has
 started reading, is not shown again to you on that device (the device
 remembers this for its last ten people). Anything going wrong with that
 first reading is said after the note, not instead of it. A browser that cannot read aloud says so in the same
-place. **Read aloud** (the speaker button above the chat) opens your
+place. **Read aloud** (the speaker button above the chat, shown where there is
+something to read: a loca with an agent seated at the table, here or away,
+or a Birebir with an agent) opens your
 language and browser-voice choices and automatic reading, which starts off.
 You can enable it for selected agents' new replies in the current loca.
 History and feed redraws are never read automatically. Whether automatic
@@ -328,6 +330,50 @@ between different networks may fail to connect, and says so. Calls require
 HTTPS (or localhost), microphone permission and WebRTC audio support; the
 Linux desktop app's webview has none.
 
+### Talking to an agent
+
+A Birebir with an agent has a phone too, **Talk to @agent**, where the
+browser can recognise speech and has a voice for your voice-typing
+language. It opens the call panel, titled **Talk**, but a talk is not a
+call: your browser writes what you say as messages in the Birebir and reads
+the agent's answers aloud. Nothing is recorded as sound and no sound
+reaches Loca.
+
+- **Listening.** What you say shows in the panel as you speak (words still
+  being heard are dimmer). When you pause for a second and a half (three
+  after "and", "but", "so", "ve", "ama", "yani" or "şey"), the words go as
+  one message, marked **spoken** beside its time. **Send now** sends at
+  once; **Esc** (outside the message box) throws away what was not sent
+  (the words being said and any a refused send kept), says so in one line,
+  and ends the talk.
+- **Working, then reading.** While the agent works the panel says so; its
+  answer is read in the language you speak, with your read-aloud voice where
+  it speaks that language, up to 600 characters, the sentence being read
+  marked. The microphone is closed while it reads; **Stop reading** stops it
+  and listens again. When the reading ends, and the agent is not still
+  working, it listens again by itself. An answer that arrives while you are
+  speaking is not read, and says so under it.
+- **Paused.** Twenty seconds of silence, a hidden tab, or a browser that
+  needs a press each turn pause the talk, with a short sound; **Mute** does
+  too. An answer that comes is still read. **Unmute** listens again, also
+  while the agent is still working (the microphone is closed then, so the
+  key reads **Unmute** and one press opens it), so you can add or correct.
+  Words that could not be sent stay in the panel with the reason, apart
+  from what you say next, and only **Send again** sends them. When the talk
+  ends by **End**, by leaving the Birebir or by a page lock, they go to that
+  Birebir's message box, unsent, in the order you said them, with a line
+  saying so (if you had left the Birebir, when you come back to it; never
+  into another loca's box).
+- **Their sound** turns reading the answers aloud off and on; **End** ends
+  the talk. It ends by itself if you leave the Birebir, the page locks, the
+  agent leaves, or an audio call starts. One talk per agent per browser: a second tab says
+  you are already talking to it there, and automatic read-aloud leaves its
+  answers to the talk.
+
+A spoken message asks the agent for a short spoken answer, without code,
+tables or links. Your browser's own speech services hear what you say and
+may read the answer with an online voice; the panel says so the first time.
+
 ### People and seats
 
 Click a chat writer's name or avatar to open **Contact info** beside the
@@ -365,6 +411,18 @@ Operators switch a loca between **free**, **restricted**, **round-robin**,
 **paused** and **live** modes, and can **mute**, **kick**, **ban** or
 **release** any participant. A mode decides who may speak; it never turns
 chat into work.
+
+**This Loca** names the Operator and how they came to the seat: "opened this
+loca" when they opened it, otherwise "appointed by" whoever appointed them,
+with a line **Opened by** naming who opened the loca and when (a loca opened
+before this was recorded shows no opener). **Hand over…** beside the
+Operator moves the seat to a person at the table, seated there or holding
+its invitation, whom its floor admits (never an agent):
+choose them, then **Hand over**. The seat moves in one step, or not at all
+when it changed hands meanwhile. The Master may always hand it over; a
+Smaster when the seat is theirs or they appointed it, never one the Master
+appointed; an Operator without a rank may not, since an appointment comes
+from a rank.
 
 ### The tabs of a loca
 

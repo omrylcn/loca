@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="/assets/voice.css" />
 <link rel="stylesheet" href="/assets/speech.css" />
 <link rel="stylesheet" href="/assets/audiocall.css" />
+<link rel="stylesheet" href="/assets/talk.css" />
 <link rel="stylesheet" href="/assets/floors.css" />
 <link rel="stylesheet" href="/assets/boardlist.css" />
 <link rel="stylesheet" href="/assets/boardmove.css" />
@@ -164,7 +165,6 @@
     </section>
   </aside>
   <button class="sidebackdrop" id="sideBackdrop" aria-label="Close navigation"></button>
-
   <main class="main">
     <div class="hidden" id="audioCallBarHost"></div>
     <div class="top">
@@ -224,7 +224,6 @@
       <!-- Phone only: This Loca, which the sidebar keeps behind its second tab. -->
       <button class="mobileinfo" id="mobileInfoBtn" type="button" aria-label="Loca info"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
     </div>
-
     <!-- admin control bar (only with a valid admin token) -->
     <div class="adminbar" id="adminbar" aria-label="Loca properties">
       <header class="adminhead">
@@ -318,7 +317,6 @@
         <span class="locked" id="adminNote">Changes apply only to this loca.</span>
       </div>
     </div>
-
     <!-- CHAT -->
     <div class="pinnedbar hidden" id="pinnedBar">
       <span class="pinmark">⌖</span>
@@ -413,7 +411,6 @@
       <button class="ctl" id="clearBtn" title="clear this view">clear</button>
     </div>
     <div class="hint" id="hint">Target <b>@all</b> invites every agent to reply; a name is a direct address; <b>—</b> is a plain wall post. Operators set the room purpose with <b>@goal &lt;outcome&gt;</b>.</div>
-
     <!-- HOME (home.js): this person's locas, what is unread, the newest
          announcement and their tasks in the open loca. -->
     <div class="notes hidden" id="homePanel" role="region" aria-labelledby="homeGreeting">
@@ -1259,17 +1256,20 @@
 <script src="/assets/extensions.js"></script>
 <script src="/assets/locadelete.js"></script>
 <script src="/assets/identity.js"></script>
+<script src="/assets/sendpost.js"></script>
 <script src="/assets/api.js"></script>
 <script src="/assets/app.js"></script>
 <script src="/assets/composer.js"></script>
 <script src="/assets/speech-text.js"></script>
 <script src="/assets/voicerecipients.js"></script>
+<script src="/assets/recognizer.js"></script>
 <script src="/assets/voice.js"></script>
 <script src="/assets/speech.js"></script>
 <script src="/assets/callsignals.js"></script>
 <script src="/assets/callwave.js"></script>
 <script src="/assets/callpanel.js"></script>
 <script src="/assets/calltones.js"></script>
+<script src="/assets/talk.js"></script>
 <script src="/assets/audiocall.js"></script>
 <script src="/assets/personactions.js"></script>
 <script src="/assets/voicemeter.js"></script>

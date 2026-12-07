@@ -71,10 +71,9 @@ impl Hub {
         let is_admin = matches!(rank, PostRank::Smaster | PostRank::Master);
         // Past a ban or mute.
         let above_restrictions = matches!(rank, PostRank::Master | PostRank::MasterBySocket);
-        // A sealed (deleted) loca does not come back on a post. Without this,
-        // `room_mut` (get-or-create) would resurrect a tombstoned room the
-        // moment anyone with a stale invite posted to it — the room the master
-        // shut would silently reopen. A permanent seal cannot be cleared by
+        // A sealed (deleted) loca does not come back on a post: `room_mut`
+        // (get-or-create) would otherwise resurrect the tombstoned room for
+        // anyone with a stale invite. A permanent seal cannot be cleared by
         // inviting or posting; create a different loca for new work.
         if self.is_deleted(room) {
             return Err(PostReject::Deleted);
@@ -290,6 +289,7 @@ impl Hub {
             reply_to_sender,
             ts: self.next_condition_generation(now, r.last_msg_ms),
             sender_principal: sender_principal.map(str::to_string),
+            voice: body.voice && self.voice_honoured(room, sender_principal),
         };
         // Nothing leaves a direct message or a group loca: a caretaker summons would
         // copy its words into Care, where every rank reads (PRINCIPLES

@@ -10,7 +10,7 @@
 
 use rusqlite::{params, Connection};
 
-use super::notifications::{insert_notification, NewNotification};
+use super::notifications::{insert_notification, NewNotification, NotificationRow};
 use super::Store;
 
 /// New tables only: the once-keys of the notices sent.
@@ -45,14 +45,12 @@ pub const ACCOUNT_CHECKS: &[AccountCheck] = &[AccountCheck {
     action: "profile-email",
 }];
 
-/// A notice a check sent: to whom, and which check.
+/// A notice a check sent: to whom, which check, and the notification stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckNotice {
     pub principal_id: String,
     pub check: &'static str,
-    pub title: &'static str,
-    pub body: &'static str,
-    pub id: i64,
+    pub notification: NotificationRow,
 }
 
 /// The page action of a notice whose stored audience names a check
@@ -90,7 +88,7 @@ pub(super) fn run_account_checks(
             .collect::<rusqlite::Result<_>>()?;
         for (principal_id, name) in people {
             let audience = serde_json::json!({ "person": name, "check": check.id }).to_string();
-            let id = insert_notification(
+            let notification = insert_notification(
                 &tx,
                 &NewNotification {
                     sender_principal: "loca",
@@ -109,9 +107,7 @@ pub(super) fn run_account_checks(
             told.push(CheckNotice {
                 principal_id,
                 check: check.id,
-                title: check.title,
-                body: check.body,
-                id,
+                notification,
             });
         }
     }

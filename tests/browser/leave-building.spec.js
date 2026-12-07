@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { smasterKey, freshDoor, signInWithKey, expectSignedInAs } = require("./support/switch");
 
 // Leaving the Building (PRINCIPLES "Authority and departure matrix": Leave)
 // from the account menu: a quiet link under Sign out opens a question that
@@ -40,6 +41,29 @@ test("a member leaves the building from the account menu, and the key stops work
   expect(members.map(m => m.name)).not.toContain("leaving-lee");
   const whoami = await request.get("/whoami", { headers: { "x-room-token": token } });
   expect(whoami.status()).not.toBe(200);
+});
+
+test("a Smaster leaves the building from the account menu, and the rank ends", async ({ browser, request }) => {
+  const key = await smasterKey(request, "leaving-sam");
+  const { context, page } = await freshDoor(browser);
+  await signInWithKey(page, key);
+  await expectSignedInAs(page, "leaving-sam");
+
+  await page.locator("#whoami .profilemenu > summary").click();
+  await page.locator("#leaveBuildingBtn").click();
+  await page.locator("#leaveBuildingWord").fill("leave");
+  await page.locator("#leaveBuildingYes").click();
+
+  await expect(page.locator("#doorline")).toContainText("you left the building");
+  await expect(page.locator("#leaveBuildingError")).toBeHidden();
+  expect(await page.evaluate(() => state.authStatus)).toBe("unauthenticated");
+  const smasters = await (await request.get("/smasters", { headers: MASTER })).json();
+  expect(smasters.map(s => s.name)).not.toContain("leaving-sam");
+  const signIn = await request.post("/sessions", {
+    headers: { "x-admin-token": key }, data: { name: "leaving-sam", kind: "user" },
+  });
+  expect(signIn.ok()).toBe(false);
+  await context.close();
 });
 
 test("the Master is not offered to leave their own building", async ({ browser, request }) => {

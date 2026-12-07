@@ -138,10 +138,13 @@ function isWatchingDoor() {
   return !roomSet(SEATED_ROOMS_KEY).has(state.room);
 }
 // The door: locked until this client is actually a member of the server.
+// A change is said with "loca-locked" (talk.js ends a talk on it).
 function setLocked(on) {
   if (state.authStatus === "unknown") return;
+  const was = document.body.classList.contains("locked");
   document.body.classList.toggle("locked", on);
   if (on) { setConnOpen(true); $("whoami").classList.remove("on"); }
+  if (was !== on) document.dispatchEvent(new CustomEvent("loca-locked"));
 }
 
 // The desktop Host's page talks only to the server its Host started, which

@@ -7,6 +7,32 @@ use super::{
     RoomSettings, Store, WaitState,
 };
 
+/// The columns every read of whole messages selects, in the order
+/// `message_from_row` reads them.
+pub(super) const MESSAGE_COLUMNS: &str =
+    "id, room, sender, sender_type, target, text, reply_to, ts, kind, \
+     attachments, sender_principal, voice";
+
+/// One stored message, from a row that selected `MESSAGE_COLUMNS`. The
+/// author it replies to is the hub's to resolve, never stored.
+pub(super) fn message_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
+    Ok(Message {
+        id: r.get(0)?,
+        room: r.get(1)?,
+        sender: r.get(2)?,
+        sender_type: parse_sender_type(&r.get::<_, String>(3)?),
+        target: r.get(4)?,
+        text: r.get(5)?,
+        reply_to: r.get(6)?,
+        reply_to_sender: None,
+        ts: r.get(7)?,
+        kind: parse_kind(&r.get::<_, String>(8)?),
+        attachments: attachments_from_json(r.get::<_, Option<String>>(9)?),
+        sender_principal: r.get(10)?,
+        voice: r.get::<_, Option<i64>>(11)?.is_some_and(|v| v != 0),
+    })
+}
+
 impl Store {
     /// Who wrote `message_id` in `room`, and its kind: `Ok(None)` when the
     /// message is unknown.
@@ -142,33 +168,9 @@ impl Store {
         let Some(mut c) = self.conn() else {
             return Ok(());
         };
-        let st = sender_type_str(m.sender_type);
-        let (principal, op_id) = operation
-            .map(|(principal, op_id)| (Some(principal), Some(op_id)))
-            .unwrap_or((None, None));
         let tx = c.transaction()?;
         Self::require_unsealed_room(&tx, &m.room)?;
-        tx.execute(
-            "INSERT INTO messages
-             (id, room, sender, sender_type, target, text, reply_to, ts, kind, principal, op_id,
-              attachments, sender_principal)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            params![
-                m.id,
-                m.room,
-                m.sender,
-                st,
-                m.target,
-                m.text,
-                m.reply_to,
-                m.ts,
-                kind_str(m.kind),
-                principal,
-                op_id,
-                attachments_to_json(&m.attachments),
-                m.sender_principal
-            ],
-        )?;
+        Self::write_message_row(&tx, m, operation)?;
         Self::reset_silence_care(&tx, &m.room, m.ts)?;
         // Attachment refs land in the SAME transaction as the message row, so a
         // message and its pending→referenced flip commit atomically — a crash
@@ -186,10 +188,22 @@ impl Store {
         };
         let tx = c.transaction()?;
         Self::require_unsealed_room(&tx, &m.room)?;
+        Self::write_message_row(&tx, m, None)?;
+        tx.commit()
+    }
+    /// The one INSERT of a message row, with the operation that posted it
+    /// (its principal and op id), inside the caller's transaction.
+    fn write_message_row(
+        tx: &rusqlite::Transaction<'_>,
+        m: &Message,
+        operation: Option<(&str, &str)>,
+    ) -> rusqlite::Result<()> {
+        let (principal, op_id) = operation.unzip();
         tx.execute(
             "INSERT INTO messages
-             (id, room, sender, sender_type, target, text, reply_to, ts, kind, sender_principal)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             (id, room, sender, sender_type, target, text, reply_to, ts, kind, principal, op_id,
+              attachments, sender_principal, voice)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 m.id,
                 m.room,
@@ -200,10 +214,14 @@ impl Store {
                 m.reply_to,
                 m.ts,
                 kind_str(m.kind),
-                m.sender_principal
+                principal,
+                op_id,
+                attachments_to_json(&m.attachments),
+                m.sender_principal,
+                m.voice.then_some(1)
             ],
         )?;
-        tx.commit()
+        Ok(())
     }
     /// Persist a message and the room state it advances as one commit. Used by
     /// round-robin chat, where accepting a message also moves the turn: a
@@ -218,32 +236,9 @@ impl Store {
         let Some(mut c) = self.conn() else {
             return Ok(());
         };
-        let (principal, op_id) = operation
-            .map(|(principal, op_id)| (Some(principal), Some(op_id)))
-            .unwrap_or((None, None));
         let tx = c.transaction()?;
         Self::write_room_state(&tx, &m.room, mode, settings)?;
-        tx.execute(
-            "INSERT INTO messages
-             (id, room, sender, sender_type, target, text, reply_to, ts, kind, principal, op_id,
-              attachments, sender_principal)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            params![
-                m.id,
-                m.room,
-                m.sender,
-                sender_type_str(m.sender_type),
-                m.target,
-                m.text,
-                m.reply_to,
-                m.ts,
-                kind_str(m.kind),
-                principal,
-                op_id,
-                attachments_to_json(&m.attachments),
-                m.sender_principal
-            ],
-        )?;
+        Self::write_message_row(&tx, m, operation)?;
         Self::reset_silence_care(&tx, &m.room, m.ts)?;
         // Attachment refs land in the SAME transaction as the message row, so a
         // message and its pending→referenced flip commit atomically — a crash
@@ -266,35 +261,12 @@ impl Store {
         let Some(mut c) = self.conn() else {
             return Ok(());
         };
-        let (principal, op_id) = operation
-            .map(|(principal, op_id)| (Some(principal), Some(op_id)))
-            .unwrap_or((None, None));
         let tx = c.transaction()?;
         Self::require_unsealed_room(&tx, &m.room)?;
         if let Some((mode, settings)) = room_state {
             Self::write_room_state(&tx, &m.room, mode, settings)?;
         }
-        tx.execute(
-            "INSERT INTO messages
-             (id, room, sender, sender_type, target, text, reply_to, ts, kind, principal, op_id,
-              attachments, sender_principal)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            params![
-                m.id,
-                m.room,
-                m.sender,
-                sender_type_str(m.sender_type),
-                m.target,
-                m.text,
-                m.reply_to,
-                m.ts,
-                kind_str(m.kind),
-                principal,
-                op_id,
-                attachments_to_json(&m.attachments),
-                m.sender_principal
-            ],
-        )?;
+        Self::write_message_row(&tx, m, operation)?;
         Self::reset_silence_care(&tx, &m.room, m.ts)?;
         // Attachment refs land in the SAME transaction as the message row, so a
         // message and its pending→referenced flip commit atomically — a crash
@@ -330,35 +302,12 @@ impl Store {
         let Some(mut c) = self.conn() else {
             return Ok(());
         };
-        let (principal, op_id) = operation
-            .map(|(principal, op_id)| (Some(principal), Some(op_id)))
-            .unwrap_or((None, None));
         let tx = c.transaction()?;
         Self::require_unsealed_room(&tx, &m.room)?;
         if let Some((mode, settings)) = room_state {
             Self::write_room_state(&tx, &m.room, mode, settings)?;
         }
-        tx.execute(
-            "INSERT INTO messages
-             (id, room, sender, sender_type, target, text, reply_to, ts, kind, principal, op_id,
-              attachments, sender_principal)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            params![
-                m.id,
-                m.room,
-                m.sender,
-                sender_type_str(m.sender_type),
-                m.target,
-                m.text,
-                m.reply_to,
-                m.ts,
-                kind_str(m.kind),
-                principal,
-                op_id,
-                attachments_to_json(&m.attachments),
-                m.sender_principal
-            ],
-        )?;
+        Self::write_message_row(&tx, m, operation)?;
         Self::reset_silence_care(&tx, &m.room, m.ts)?;
         // Attachment refs land in the SAME transaction as the message row, so a
         // message and its pending→referenced flip commit atomically — a crash
@@ -399,26 +348,12 @@ impl Store {
             return Ok(None);
         };
         c.query_row(
-            "SELECT id, sender, sender_type, target, text, reply_to, ts, kind, attachments,
-                    sender_principal
-             FROM messages WHERE room = ?1 AND principal = ?2 AND op_id = ?3",
+            &format!(
+                "SELECT {MESSAGE_COLUMNS} FROM messages
+                 WHERE room = ?1 AND principal = ?2 AND op_id = ?3"
+            ),
             params![room, principal, op_id],
-            |r| {
-                Ok(Message {
-                    attachments: attachments_from_json(r.get::<_, Option<String>>(8)?),
-                    id: r.get(0)?,
-                    room: room.to_string(),
-                    sender: r.get(1)?,
-                    sender_type: parse_sender_type(&r.get::<_, String>(2)?),
-                    target: r.get(3)?,
-                    text: r.get(4)?,
-                    reply_to: r.get(5)?,
-                    reply_to_sender: None,
-                    sender_principal: r.get(9)?,
-                    ts: r.get(6)?,
-                    kind: parse_kind(&r.get::<_, String>(7).unwrap_or_default()),
-                })
-            },
+            message_from_row,
         )
         .optional()
         .inspect_err(|e| tracing::error!(error = %e, "message_by_operation failed"))
@@ -442,34 +377,17 @@ impl Store {
         let Some(c) = self.conn() else {
             return Ok(None);
         };
-        let mut stmt = c.prepare(
-            "SELECT id, sender, sender_type, target, text, reply_to, ts, kind, attachments,
-                    sender_principal
-             FROM messages
+        let mut stmt = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages
              WHERE room = ?1 AND id > ?2 AND ts >= ?3 AND id <= ?4
              ORDER BY id
-             LIMIT ?5",
-        )?;
+             LIMIT ?5"
+        ))?;
         // SQLite integers are signed: "no ceiling" is the largest id it holds.
         let through_id = through_id.min(i64::MAX as u64);
         let rows = stmt.query_map(
             params![room, after_id, from_ts, through_id, limit as u64],
-            |r| {
-                Ok(Message {
-                    attachments: attachments_from_json(r.get::<_, Option<String>>(8)?),
-                    id: r.get(0)?,
-                    room: room.to_string(),
-                    sender: r.get(1)?,
-                    sender_type: parse_sender_type(&r.get::<_, String>(2)?),
-                    target: r.get(3)?,
-                    text: r.get(4)?,
-                    reply_to: r.get(5)?,
-                    reply_to_sender: None,
-                    sender_principal: r.get(9)?,
-                    ts: r.get(6)?,
-                    kind: parse_kind(&r.get::<_, String>(7).unwrap_or_default()),
-                })
-            },
+            message_from_row,
         )?;
         let messages = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Some(messages))

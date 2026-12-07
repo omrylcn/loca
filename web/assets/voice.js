@@ -15,10 +15,9 @@
   const HOLD_MS = 300, HOLD_CLICK_MS = 700, FINISH_MS = 4000, LINGER_MS = 4000;
   const stored = key => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
   const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const unavailable = !window.isSecureContext
+  const unavailable = !locaRecognizer.secure
     ? "Voice typing needs HTTPS or localhost. You can still type your message."
-    : !Recognition ? "This browser does not support voice typing. You can still type your message." : "";
+    : !locaRecognizer.present ? "This browser does not support voice typing. You can still type your message." : "";
   let active = null, inserting = false;
   // holdDown: the button (or Space on it) is down. holdStarted: this press
   // became a hold. holding: its recording is still open. holdAgain: pressed
@@ -81,7 +80,7 @@
     active = null;
     holding = false;
     if (!previous) hideLive();
-    if (previous) { clearTimeout(previous.finishTimer); try { previous.recognition.abort(); } catch {} }
+    if (previous) { clearTimeout(previous.finishTimer); previous.recognition.abort(); }
     draw(message);
   }
   // The person's own Stop keeps the words still being recognised: the
@@ -91,7 +90,7 @@
   function finish() {
     const run = active;
     if (!run) return;
-    if (run.finishing || typeof run.recognition.stop !== "function") { stop(); return; }
+    if (run.finishing || !run.recognition.graceful) { stop(); return; }
     run.finishing = true;
     draw("Finishing… your last words are being written.");
     try { run.recognition.stop(); } catch { stop(); return; }
@@ -116,32 +115,27 @@
     if (active) { finish(); return; }
     if (unavailable) { draw(unavailable); return; }
     if (window.locaAudioCall?.microphone()) { draw("Mute your microphone in the call to use voice typing."); return; }
+    if (locaTalk.listening()) { draw("Press Mute in the call to use voice typing."); return; }
     if (!editable()) { draw("Open a loca's chat before starting voice typing."); return; }
     window.cancelSpeechOutput?.();
     window.locaVoiceRecipients?.refresh();
     window.locaVoiceRecipients?.apply();
     const caret = window.locaVoiceRecipients?.rememberSelection();
-    let recognition;
-    try { recognition = new Recognition(); }
-    catch { draw("Voice typing is unavailable in this browser. You can still type."); return; }
     const run = {
-      recognition, context: context(), draft: input.value,
-      from: caret?.start ?? input.selectionStart, to: caret?.end ?? input.selectionEnd, processed: new Set(),
+      context: context(), draft: input.value,
+      from: caret?.start ?? input.selectionStart, to: caret?.end ?? input.selectionEnd,
       recipients: window.locaVoiceRecipients?.snapshot(),
     };
+    try { run.recognition = locaRecognizer.open({ start: started, result: heard, error: failed, end: ended }); }
+    catch { draw("Voice typing is unavailable in this browser. You can still type."); return; }
     // Whether the browser already allows the microphone: a hold let go
     // before listening started is then only short, not waiting for an answer.
     navigator.permissions?.query({ name: "microphone" }).then(answer => { run.permission = answer.state; }, () => { run.permission = ""; });
-    recognition.lang = language.value || navigator.language || "en-US";
-    recognition.continuous = true;
-    // Interim results are only shown, never written: the draft changes when
-    // the browser settles a phrase.
-    recognition.interimResults = true;
     active = run;
-    recognition.onstart = () => {
+    function started() {
       // A hold let go while the browser was still asking for the microphone
       // is over: the answer is not a reason to start listening now.
-      if (run.early) { recognition.abort(); return; }
+      if (run.early) { run.recognition.abort(); return; }
       if (!current(run)) return;
       run.started = true;
       // The first time this person listens on this device, the strip (or
@@ -149,17 +143,12 @@
       const notice = liveOn && !noticeSeen() ? " " + ($("voiceDisclosure")?.textContent || "") : "";
       window.locaSpeechMemory?.markNotice(NOTICE_KEY, state.principalId);
       draw((hold ? "Listening…" : "Listening… Speak, then stop and review your text.") + notice);
-    };
-    recognition.onresult = (event) => {
+    }
+    // Interim words are only shown, never written: the draft changes when
+    // the browser settles a phrase.
+    function heard({ finals, interim }) {
       if (!current(run)) return;
-      let heard = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (!result.isFinal) { heard += String(result[0]?.transcript || ""); continue; }
-        if (run.processed.has(i)) continue;
-        run.processed.add(i);
-        const words = String(result[0]?.transcript || "").trim();
-        if (!words) continue;
+      for (const words of finals) {
         const before = input.value.slice(0, run.from), after = input.value.slice(run.to);
         const text = (before && !/\s$/.test(before) ? " " : "") + words
           + (after && !/^\s|^[,.!?;:]/.test(after) ? " " : "");
@@ -171,21 +160,13 @@
           run.draft = input.value;
         } finally { inserting = false; }
       }
-      if (active === run) drawHeard(heard.trim().slice(-160));
-    };
-    recognition.onerror = (event) => {
+      if (active === run) drawHeard(interim.slice(-160));
+    }
+    function failed(code) {
       if (!current(run)) return;
-      const messages = {
-        "not-allowed": "Microphone or speech permission was denied. Allow it in browser settings to retry, or type your message.",
-        "service-not-allowed": "The browser's speech service is not allowed. You can still type your message.",
-        "audio-capture": "No microphone is available. Connect one or type your message.",
-        "no-speech": "No speech was detected. Start again when ready.",
-        "network": "The browser's speech service could not connect. Try again or type your message.",
-        "language-not-supported": "The selected speech language is unavailable. Choose another language or type your message.",
-      };
-      stop(messages[event.error] || "Voice typing stopped. Try again or type your message.");
-    };
-    recognition.onend = () => {
+      stop(locaRecognizer.errorText(code) || "Voice typing stopped. Try again or type your message.");
+    }
+    function ended() {
       if (active !== run) return;
       if (!current(run)) return;
       clearTimeout(run.finishTimer);
@@ -193,9 +174,9 @@
       holding = false;
       draw("Listening ended. Review your text, then send.");
       if (holdAgain && holdDown) { holdAgain = false; holdBegin(); }
-    };
+    }
     draw("Starting microphone…");
-    try { recognition.start(); }
+    try { run.recognition.start(); }
     catch { stop("Could not start voice typing. Check browser microphone permissions or type your message."); }
   }
 

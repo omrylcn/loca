@@ -1,8 +1,8 @@
 //! Notes, the Journal and message search on disk.
 
+use super::messages::{message_from_row, MESSAGE_COLUMNS};
 use super::{
-    attachments_from_json, params, parse_kind, parse_sender_type, search_fold, sender_type_str,
-    Connection, Message, Note, Store,
+    params, parse_sender_type, search_fold, sender_type_str, Connection, Message, Note, Store,
 };
 
 impl Store {
@@ -65,30 +65,14 @@ impl Store {
                 .collect::<Vec<_>>()
                 .join(", ");
             let mut stmt = c.prepare(&format!(
-                "SELECT id, room, sender, sender_type, target, text, reply_to, ts, kind,
-                        attachments, sender_principal FROM messages
+                "SELECT {MESSAGE_COLUMNS} FROM messages
                  WHERE room IN ({marks}) AND kind != 'call'
                    AND (instr(loca_fold(text), ?1) > 0 OR instr(loca_fold(sender), ?1) > 0)
                  ORDER BY id DESC LIMIT ?2"
             ))?;
             let mut values: Vec<&dyn rusqlite::ToSql> = vec![&needle, &limit_param];
             values.extend(chunk.iter().map(|room| room as &dyn rusqlite::ToSql));
-            let rows = stmt.query_map(values.as_slice(), |r| {
-                Ok(Message {
-                    attachments: attachments_from_json(r.get::<_, Option<String>>(9)?),
-                    id: r.get(0)?,
-                    room: r.get(1)?,
-                    sender: r.get(2)?,
-                    sender_type: parse_sender_type(&r.get::<_, String>(3)?),
-                    target: r.get(4)?,
-                    text: r.get(5)?,
-                    reply_to: r.get(6)?,
-                    reply_to_sender: None,
-                    sender_principal: r.get(10)?,
-                    ts: r.get(7)?,
-                    kind: parse_kind(&r.get::<_, String>(8)?),
-                })
-            })?;
+            let rows = stmt.query_map(values.as_slice(), message_from_row)?;
             for row in rows {
                 found.push(row?);
             }

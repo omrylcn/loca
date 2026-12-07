@@ -347,7 +347,8 @@
   #dmList .roomprefmenu { top: auto; bottom: calc(100% + 4px); }
   .roomprefmenu .roompref.danger { color: var(--bad); }
 
-  /* This Loca › Group: the Master moves a loca after seeing what changes. */
+  /* This Loca › Floor and › Operator: a loca moves to another floor, or its
+     seat to another person, after seeing what changes. */
   .groupmove { margin-top: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px;
     background: var(--panel2); display: grid; gap: 7px; font-size: 11px; }
   .gmfield { display: flex; flex-direction: column; gap: 4px; }

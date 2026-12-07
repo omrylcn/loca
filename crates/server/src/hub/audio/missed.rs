@@ -130,6 +130,7 @@ impl Hub {
             reply_to_sender: None,
             ts: self.next_condition_generation(now, r.last_msg_ms),
             sender_principal: Some(caller.principal_id.clone()),
+            voice: false,
         };
         // Durable before it is shown, as every message is.
         if let Err(error) = self.store.insert_server_record(&msg) {

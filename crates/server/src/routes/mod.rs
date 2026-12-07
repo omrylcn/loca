@@ -28,6 +28,7 @@ mod members;
 mod membership;
 mod mentat;
 mod notifications;
+mod operators;
 mod profile;
 mod rooms;
 mod search;
@@ -122,15 +123,18 @@ pub(crate) use notifications::{
     read_all_notifications_route, read_notification_route, send_notification_route,
     sent_notifications_route,
 };
+pub(crate) use operators::{
+    appoint_loca_operator_route, get_loca_operator, revoke_loca_operator_route,
+};
 pub(crate) use profile::{
     create_profile_credential_route, get_profile_preferences, list_profile_credentials,
     profile_view, put_profile_card, put_profile_preferences, revoke_profile_credential_route,
 };
 pub(crate) use rooms::{
-    actor_of, appoint_loca_operator_route, caller_reach, create_invite, create_loca_route,
-    delete_room, get_loca_operator, get_members, get_messages, get_mod, get_mode, get_settings,
-    implicit_loca_refusal, list_building_bans, list_invites, list_rooms, moderate, post_typing,
-    revoke_invite, revoke_loca_operator_route, room_decision_of, set_lead, set_mode, set_settings,
+    actor_of, caller_reach, create_invite, create_loca_route, delete_room, get_members,
+    get_messages, get_mod, get_mode, get_settings, implicit_loca_refusal, list_building_bans,
+    list_invites, list_rooms, moderate, post_typing, revoke_invite, room_decision_of, set_lead,
+    set_mode, set_settings,
 };
 pub(crate) use search::search_building;
 pub(crate) use sessions::{

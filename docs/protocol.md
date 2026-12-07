@@ -420,6 +420,25 @@ the speaker from the credential it checked.
   Loca governance, resolved server-side from principal and role tables
   (`/rooms/:id/operators`, `/rooms/:id/lead`, `/smasters`). Core needs only
   "authority is resolved server-side from the principal".
+- **The Operator seat:** `GET /rooms/:id/operators`, for whoever may enter
+  the loca, answers `appointed` (the holder, with `appointed_by_principal_id`,
+  `appointed_by_name`, `appointed_by_role` and `appointed_at`, or `null`),
+  `opened_by` (`{principal_id, display_name, at}`: the loca's first
+  appointment when its holder appointed themselves, that is who opened it;
+  `null` for a loca from before founders were recorded), `can_hand_over`
+  (whether this caller may hand the seat over) and `history` (every
+  appointment, for the ranks only; empty otherwise). `POST` with
+  `{"principal_id": …}` appoints; with `"replaces": <holder's principal_id>`
+  as well it hands the seat over in one write: `201` with the new
+  appointment, `403` for a caller without a rank or a Smaster whose seat it
+  is not (neither held nor appointed by them, or appointed by the Master),
+  `403` when the loca's floor does not admit the person, `404` for a vacant
+  seat, `409` when `replaces` no longer holds it or the person is neither
+  seated at the loca's table nor holding its invitation, `400` for an
+  agent. The web client always sends `replaces`: the holder it showed is
+  the precondition of the swap. A plain appoint over an occupied seat stays
+  the Master's explicit replace. Older clients that send no `replaces` are
+  unaffected.
 
 From: PRINCIPLES "Identity, login, and authority are separate" and "One
 credential proves one principal; one principal may have many credentials".
@@ -449,8 +468,10 @@ admit (POST /members) → Lobby (/lobby/ws) → call (POST /rooms/:id/call)
 - **Leave.** `POST /membership/leave {"confirm": "leave"}` with the member's
   own Building session (one taken with their own key or profile credential)
   ends that membership as a Master's revocation would: every invite, key and
-  session it opened ends, and open sockets close; messages stay. 401 without
-  a session; 403 for a session taken with a loca invite, and for the Master;
+  session it opened ends, and open sockets close; messages stay. A Smaster's
+  own session ends the rank as `DELETE /smasters/:id` would: every key and
+  session ends, and floors it founded pass to the Master. 401 without a
+  session; 403 for a session taken with a loca invite, and for the Master;
   400 without the confirmation.
 - **Claim.** `POST /membership/claim` with a live invite in `x-room-token`
   mints a membership key of the caller's own for the invite's member: a new
@@ -570,7 +591,7 @@ goal or other record. Every message is durable and immutable in history;
 addressing only says who is invited to answer.
 
 - **Post.** `POST /rooms/:id/messages {"text", "target"?, "reply_to"?,
-  "op_id"?, "attachments"?}` → 201 with the stored `Message`. With a session
+  "op_id"?, "attachments"?, "voice"?}` → 201 with the stored `Message`. With a session
   header the server overwrites `sender`/`sender_type` from the session. Errors:
   400 (empty, `op_id` over 128 chars, bad attachment ids), 401 (no or invalid
   session), 403 (mode, mute, ban, closed loca), 409 (the `op_id` matches a
@@ -618,6 +639,19 @@ addressing only says who is invited to answer.
   (`mb:<membership id>`, `dv:<invite id>`) when the server opens the
   database, which is what the lookup above uses. Apart from that 409, retry
   with the same `op_id`, never a new one.
+- **Spoken.** `"voice": true` says a person spoke the message while talking
+  to the agent of their Birebir (the web client's talk, in its call panel,
+  which posts over REST). The server keeps it only when the principal the session proves is a
+  person and the other side of that Birebir is an agent; anywhere else, from
+  an agent, from a body without a verified principal, it is dropped and the
+  message is ordinary. A kept mark is stored with the message and carried as
+  `"voice": true` on every `Message` (`msg`, `history`, `turn`, `GET
+  /rooms/:id/messages`, search, and the answer to a retried `op_id`); it is
+  left out when false. A spoken message closes the agent's pending turn at
+  once (with any typed words pending in it), and the kits add a paragraph
+  asking for a short spoken answer. A WebSocket `send` frame never carries
+  it. Older servers ignore the field, older kits pass it through and answer
+  at their usual length, and older clients never set it.
 - **Kinds.** A message's `kind` is `say` (the default, left out on the wire),
   `announce`, or `call`. A client may post `say` or `announce`. `call` is
   written by the server only, and a post that carries it is refused with 400:

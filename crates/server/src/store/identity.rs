@@ -1,4 +1,4 @@
-//! Identity on disk: principals, members, suspensions, sessions, invites, bans.
+//! Identity on disk: principals, member records, sessions, invites, bans.
 use super::{
     current_time_ms, hashed_id, new_principal_id, params, parse_sender_type, secret_hash,
     sender_type_str, BuildingRole, Connection, ModerationRecord, OptionalExtension,
@@ -6,72 +6,6 @@ use super::{
 };
 
 impl Store {
-    /// Persist the access cutoff before the Hub disconnects live sockets.
-    /// Credentials and principal IDs survive; existing sessions and invites do
-    /// not. `member_id` is the membership's id (`mbid_`).
-    pub fn suspend_member(&self, member_id: &str, reason: &str, at: u64) -> rusqlite::Result<bool> {
-        let Some(mut c) = self.conn() else {
-            return Err(rusqlite::Error::InvalidQuery);
-        };
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let principal: Option<String> = tx
-            .query_row(
-                "SELECT p.id FROM members m JOIN principals p ON p.id = m.principal_id
-             WHERE m.id = ?1 AND m.revoked_at IS NULL AND p.building_role = 'member'",
-                params![member_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(principal) = principal else {
-            return Ok(false);
-        };
-        tx.execute("INSERT OR IGNORE INTO member_suspensions(member_id, suspended_at, reason) VALUES (?1, ?2, ?3)", params![member_id, at, reason])?;
-        tx.execute(
-            "UPDATE principals SET disabled_at = ?2 WHERE id = ?1 AND disabled_at IS NULL",
-            params![principal, at],
-        )?;
-        tx.execute("UPDATE principal_sessions SET revoked_at = ?2 WHERE principal_id = ?1 AND revoked_at IS NULL", params![principal, at])?;
-        tx.execute(
-            "UPDATE invites SET revoked_at = ?2 WHERE member_id = ?1 AND revoked_at IS NULL",
-            params![member_id, at],
-        )?;
-        tx.commit()?;
-        Ok(true)
-    }
-
-    pub fn resume_member(&self, member_id: &str) -> rusqlite::Result<bool> {
-        let Some(mut c) = self.conn() else {
-            return Err(rusqlite::Error::InvalidQuery);
-        };
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let changed = tx.execute(
-            "DELETE FROM member_suspensions WHERE member_id = ?1
-             AND EXISTS(SELECT 1 FROM members WHERE id = ?1 AND revoked_at IS NULL)",
-            params![member_id],
-        )?;
-        if changed == 0 {
-            return Ok(false);
-        }
-        tx.execute(
-            "UPDATE principals SET disabled_at = NULL WHERE id IN
-            (SELECT principal_id FROM members WHERE id = ?1) AND building_role = 'member'",
-            params![member_id],
-        )?;
-        tx.commit()?;
-        Ok(true)
-    }
-
-    pub fn member_suspended(&self, member_id: &str) -> rusqlite::Result<bool> {
-        let Some(c) = self.conn() else {
-            return Ok(false);
-        };
-        c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM member_suspensions WHERE member_id = ?1)",
-            params![member_id],
-            |row| row.get(0),
-        )
-    }
-
     /// The live principal a presented credential proves, recording the use
     /// (`last_used_at`): this is a sign-in. A lookup that is not one asks
     /// `principal_holding`.
@@ -655,79 +589,6 @@ impl Store {
         insert_issued_invite(&tx, fresh, invite)?;
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, "reissue_invite failed"))
-    }
-    /// Record a newly admitted membership. The key is in hand only here, in
-    /// the request that mints it: its hash, management id and credential id
-    /// are derived from it now and the principal is a new random one
-    /// (`MemberIds::minted`), both bound in the same transaction; the key
-    /// itself is not stored.
-    pub fn add_member(
-        &self,
-        key: &str,
-        name: &str,
-        kind: &str,
-        joined_at: u64,
-        admitted_by: &str,
-    ) -> rusqlite::Result<MemberRecord> {
-        let ids = MemberIds::minted(key);
-        let mut record = MemberRecord {
-            id: ids.id.clone(),
-            secret_hash: ids.secret_hash.clone(),
-            principal_id: None,
-            name: name.to_string(),
-            kind: kind.to_string(),
-            joined_at,
-            admitted_by: admitted_by.to_string(),
-        };
-        let Some(mut c) = self.conn() else {
-            return Ok(record);
-        };
-        let tx = c.transaction()?;
-        let principal_id =
-            insert_member_record(&tx, "members", &ids, &record, None, "Member access")?;
-        tx.commit()
-            .inspect_err(|e| tracing::error!(error = %e, "add_member failed"))?;
-        record.principal_id = Some(principal_id);
-        Ok(record)
-    }
-    /// Revoke a building identity and every invite derived from it atomically.
-    pub fn revoke_member_cascade(&self, member_id: &str, at: u64) -> rusqlite::Result<()> {
-        let Some(mut c) = self.conn() else {
-            return Ok(());
-        };
-        let tx = c.transaction()?;
-        tx.execute(
-            "UPDATE members SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
-            params![member_id, at],
-        )?;
-        tx.execute(
-            "UPDATE invites SET revoked_at = ?2 WHERE member_id = ?1 AND revoked_at IS NULL",
-            params![member_id, at],
-        )?;
-        // Every credential of the member's principal: its original key, the
-        // keys its invites claimed and any added on the Profile. Disabling the
-        // principal already stops them; revoking them says so in every list
-        // and keeps them dead whatever later happens to the principal.
-        tx.execute(
-            "UPDATE credentials SET revoked_at = ?2
-             WHERE revoked_at IS NULL AND principal_id IN
-                 (SELECT principal_id FROM members WHERE id = ?1)",
-            params![member_id, at],
-        )?;
-        tx.execute(
-            "UPDATE principals SET disabled_at = ?2
-             WHERE disabled_at IS NULL AND id IN
-                 (SELECT principal_id FROM members WHERE id = ?1)",
-            params![member_id, at],
-        )?;
-        tx.execute(
-            "UPDATE principal_sessions SET revoked_at = ?2
-             WHERE revoked_at IS NULL AND principal_id IN
-                 (SELECT principal_id FROM members WHERE id = ?1)",
-            params![member_id, at],
-        )?;
-        tx.commit()
-            .inspect_err(|e| tracing::error!(error = %e, "revoke_member_cascade failed"))
     }
     /// Revoke every invite held by one displayed member in one loca atomically.
     pub fn revoke_invites_for(&self, room: &str, name: &str, at: u64) -> rusqlite::Result<()> {
