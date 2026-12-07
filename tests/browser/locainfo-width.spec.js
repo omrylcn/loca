@@ -11,7 +11,7 @@ const ROOM = "locainfo-width";
 
 async function masterAt(browser, request, viewport) {
   await provisionRooms(request, [ROOM]);
-  for (const name of ["muratkistan-like-name", "omnelo-dev-like"]) {
+  for (const name of ["selinkaya-like-name", "omnelo-dev-like"]) {
     const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } });
     expect([200, 201]).toContain(admitted.status());
     const invited = await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name } });

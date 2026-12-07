@@ -859,17 +859,6 @@ pub enum ProfileRenameError {
     Failed,
 }
 
-/// One Building rank and where it currently sits (see `Hub::building_ranks`).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct RankPresence {
-    pub name: String,
-    pub role: &'static str,
-    pub locas: Vec<String>,
-    /// A Smaster code that was issued but never used: a code, not a person.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub unused: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestAuthority {
     pub principal_id: Option<String>,

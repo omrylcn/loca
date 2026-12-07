@@ -73,7 +73,7 @@
 /* The last column holds a member's three actions (Message · Suspend ·
    Revoke) and the row's ⋯ on one line
    (tests/browser/people-actions-layout.spec.js). */
-#peoplePanel .peoplehead, #peoplePanel .prow { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, .8fr) 316px;
+#peoplePanel .peoplehead, #peoplePanel .prow { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, .7fr) 316px;
   column-gap: 16px; }
 #peoplePanel .peoplehead { padding: 12px 16px; border-bottom: 0; color: var(--muted); font-size: 13px; font-weight: 600;
   letter-spacing: 0; text-transform: none; }
@@ -98,10 +98,16 @@
 #peoplePanel .pstatuses { display: inline-flex; gap: 4px; }
 /* "Online in" and "Offline" already say it; the wake state of an agent stays. */
 #peoplePanel .prow .pstatus.connection, #peoplePanel .prow .pstatus.na { display: none; }
+/* A column heading that sorts: the heading's own words, the arrow on the
+   column in use (people.js peopleHeadHtml). */
+#peoplePanel .psort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+#peoplePanel .psort:hover, #peoplePanel .psort.on { color: var(--txt); }
+#peoplePanel .psortmark { margin-left: 4px; }
+#peoplePanel .pdate { color: var(--muted); font-size: 13px; white-space: nowrap; }
 #peoplePanel .pkit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
 #peoplePanel .pkit .kitver { color: inherit; font: 13px var(--mono); }
 #peoplePanel .pkit .kitold { color: var(--gold); font-size: 12px; }
-#peoplePanel .pnokit { color: var(--dim); }
+#peoplePanel :is(.pnokit, .pnodate) { color: var(--dim); }
 #peoplePanel .pacts { gap: 6px; }
 /* A row's ⋯: a quiet button, and the one menu it opens (keys.js). */
 #peoplePanel .prowmenu { display: inline-flex; flex: 0 0 auto; }
@@ -372,14 +378,19 @@
   #peoplePanel .buildingtabs { gap: 18px; overflow-x: auto; }
   #peoplePanel #peopleSearch { width: 100%; }
   #peoplePanel .pptools .grpfilter { padding-left: 0; border-left: 0; }
-  #peoplePanel .peoplehead { display: none; }
-  #peoplePanel .prow { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "rank" "where" "kit" "acts";
+  /* No columns on a phone: the headings that sort stay, as one line. */
+  #peoplePanel .peoplehead { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 10px 16px; }
+  #peoplePanel .peoplehead > span:not(:has(.psort)) { display: none; }
+  #peoplePanel .prow { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "rank" "where" "kit" "date" "acts";
     row-gap: 6px; }
   #peoplePanel .prow .pname { grid-area: name; }
   #peoplePanel .prow .prank { grid-area: rank; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   #peoplePanel .prow .pwhere { grid-area: where; }
   #peoplePanel .prow .pkit { grid-area: kit; }
   #peoplePanel .prow .pkit.pkitnone { display: none; }
+  #peoplePanel .prow .pdate { grid-area: date; }
+  #peoplePanel .prow .pdate:has(.pnodate) { display: none; }
+  #peoplePanel .prow .pjoined::before { content: "Joined "; }
   #peoplePanel .prow .pacts { grid-area: acts; justify-content: flex-start; }
   #peoplePanel .buildingpane { padding: 14px; }
   #keyLedger .keyhead { display: none; }

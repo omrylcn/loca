@@ -1754,6 +1754,8 @@ mod extensions;
 mod groups;
 #[path = "ws/hidden_locas.rs"]
 mod hidden_locas;
+#[path = "ws/joined_dates.rs"]
+mod joined_dates;
 #[path = "ws/key_ids.rs"]
 mod key_ids;
 #[path = "ws/keys.rs"]

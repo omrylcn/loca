@@ -532,6 +532,134 @@ function peopleWhereHtml(online, locas) {
     : `<span class="pnowhere">Offline</span>`;
 }
 
+// A Building rank's row: the Master or a Smaster.
+function rankRowHtml(r) {
+  const seated = (r.locas || []).length;
+  // Location already says where; the status only marks a live seat.
+  // An issued but never-used Smaster code is a code, not a person.
+  const status = r.unused
+    ? `<span class="pstatus warn" title="This Smaster code was issued but nobody has signed in with it">unused code</span>`
+    : seated
+      ? `<span class="pstatus connection ok" title="seated in a loca right now">seated</span>`
+      : "";
+  const where = r.unused
+    ? `<span class="pnowhere">nobody has signed in with it yet</span>`
+    : seated ? `<span class="pwhereword">In</span>${whereHtml(r.locas, "")}` : `<span class="pnowhere">not in a loca</span>`;
+  // A Smaster names themselves at sign-in; the Master only removes,
+  // after a yes in words under the row (keys.js removeSmaster).
+  const manage = state.profile?.building_role === "master" && r.role === "smaster";
+  const remove = manage
+    ? `<button type="button" class="btn danger" data-remove-smaster="${esc(r.name)}" title="Remove this Smaster from the Building">Remove</button>` +
+      `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(r.name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(r.name)}" title="More">⋯</button></span>`
+    : "";
+  const ask = manage && state.removingSmaster?.name === r.name && state.removingSmaster.gen === state.buildingGen
+    ? removeSmasterAskHtml(r) : "";
+  const groups = r.role === "master"
+    ? `<span class="pnowhere">sees every floor</span>` : groupChipsHtml(r.name);
+  return `<div class="prow rankrow${r.unused ? " unusedcode" : ""}"><span class="pname">${kindMark("human")}${personNameHtml(r.name, cardOf(r))}${peopleEmailHtml(r.principal_id, "human")}</span>` +
+    `<span class="prank">${rankBadge(r.role)}<span class="pgroups">${groups}</span></span>` +
+    `<span class="pwhere">${where}<span class="pstatuses">${status}</span></span>` +
+    `<span class="pkit pkitnone"><span class="pnokit">—</span></span><span class="pdate">${peopleJoinedHtml(r.joined_at)}</span><span class="pacts">${remove}</span></div>` + ask +
+    newKeyRowHtml(r.principal_id);
+}
+
+// A member's row; `barred` names the locas they are banned from.
+function memberRowHtml(name, p, barred, isMaster) {
+  const kind = p?.kind === "agent" ? "agent" : "human";
+  const locas = p?.locas || [];
+  const rt = p?.runtime;
+  let stage = "";
+  if (rt?.attention_id) {
+    const shortId = String(rt.attention_id).split(":").slice(-1)[0];
+    if (rt.final_response) stage = `<span class="pstage final" title="final response accepted by Loca · ${esc(shortId)}">responded</span>`;
+    else if (rt.turn_completed) stage = `<span class="pstage relay" title="Agent turn completed; final relay still pending · ${esc(shortId)}">relay pending</span>`;
+    else if (rt.first_response) stage = `<span class="pstage first" title="first response accepted; work continues · ${esc(shortId)}">replied</span>`;
+    else if (rt.accepted) stage = `<span class="pstage accepted" title="runtime accepted this attention · ${esc(shortId)}">accepted</span>`;
+    else if (rt.stored) stage = `<span class="pstage" title="attention stored durably · ${esc(shortId)}">queued</span>`;
+  }
+  const suspended = p?.suspended ? `<span class="pflag warn">Suspended</span>` : "";
+  const banTxt = barred.length
+    ? `<span class="pflag bad" title="banned from ${esc(barred.join(", "))}">banned: ${esc(barred.join(", "))}</span>` : "";
+  const unban = barred.map(r =>
+    `<button class="btn" data-unban="${esc(name)}" data-room="${esc(r)}">Unban #${esc(r)}</button>`).join("");
+  const manage = isMaster && p?.membership_id
+    ? `<button type="button" class="btn" data-suspend-member="${esc(p.membership_id)}" data-suspended="${p.suspended ? "0" : "1"}" data-member-name="${esc(name)}">${p.suspended ? "Resume" : "Suspend"}</button>` +
+      `<button type="button" class="btn danger" title="Revoke membership" data-revoke-member="${esc(p.membership_id)}" data-member-name="${esc(name)}">Revoke</button>` : "";
+  const kit = kitVersionHtml(p, "building", "pkind");
+  // The row's less common actions sit behind its ⋯ (keys.js row menu).
+  // Message, Suspend and Revoke stay on the row, one click away.
+  const more = p && !p.suspended
+    ? `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(name)}" title="More">⋯</button></span>` : "";
+  return `<div class="prow${p?.suspended ? " suspended" : ""}${p?.online ? "" : " poff"}">` +
+    `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p))}${peopleEmailHtml(p?.principal_id, kind)}${stage}</span>` +
+    `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span></span>` +
+    `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
+    `<span class="pkit${kit ? "" : " pkitnone"}">${kit || `<span class="pnokit">—</span>`}</span>` +
+    `<span class="pdate">${peopleJoinedHtml(p?.joined_at)}</span>` +
+    `<span class="pacts">${name !== state.name ? `<button type="button" class="btn" data-dm="${esc(name)}" title="Write to ${esc(name)} privately">Message</button>` : ""}${unban}${manage}${more}</span></div>` +
+    newKeyRowHtml(p?.principal_id);
+}
+
+// How the People table is ordered: a column, chosen by a press on its
+// heading, and its direction; a second press turns it round. `first` is the
+// direction a first press gives: names A to Z, online first, the oldest kit
+// first (the one to update), the newest arrival first. Kept in this browser.
+const PEOPLE_SORT_KEY = "loca-people-sort";
+const PEOPLE_SORTS = {
+  name: { label: "Name", first: 1, words: ["A to Z", "Z to A"] },
+  where: { label: "Where", first: -1, words: ["offline first", "online first"] },
+  kit: { label: "Kit", first: 1, words: ["oldest first", "newest first"] },
+  joined: { label: "Joined", first: -1, words: ["oldest first", "newest first"] },
+};
+function peopleSortStored() {
+  const fallback = { key: "name", dir: 1 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(PEOPLE_SORT_KEY) || "null");
+    return saved && PEOPLE_SORTS[saved.key] && (saved.dir === 1 || saved.dir === -1) ? saved : fallback;
+  } catch (e) { return fallback; }
+}
+let peopleSort = peopleSortStored();
+// Kept for the next visit where this browser's storage allows it; for this
+// page only where it refuses.
+function setPeopleSort(key) {
+  peopleSort = { key, dir: peopleSort.key === key ? -peopleSort.dir : PEOPLE_SORTS[key].first };
+  try { localStorage.setItem(PEOPLE_SORT_KEY, JSON.stringify(peopleSort)); } catch (e) { return; }
+}
+// Two values of one column: names by letter, kits part by part, the rest
+// by number.
+function peopleOrder(x, y) {
+  if (typeof x === "string") return x.localeCompare(y);
+  if (!Array.isArray(x)) return x - y;
+  const i = x.findIndex((part, at) => part !== y[at]);
+  return i < 0 ? 0 : x[i] - y[i];
+}
+// Rows by the chosen column; a row without the value (no kit, no date)
+// last either way, and equal ones by name.
+function sortPeopleRows(rows) {
+  const { key, dir } = peopleSort;
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  return rows.sort((a, b) => {
+    const x = a[key], y = b[key];
+    if (x === null || y === null) return x === y ? byName(a, b) : x === null ? 1 : -1;
+    return Math.sign(peopleOrder(x, y)) * dir || byName(a, b);
+  });
+}
+function peopleHeadHtml() {
+  const head = key => {
+    const on = peopleSort.key === key, { label, words } = PEOPLE_SORTS[key];
+    const now = on ? `, ${words[peopleSort.dir === 1 ? 0 : 1]}` : "";
+    const mark = on ? `<span class="psortmark" aria-hidden="true">${peopleSort.dir === 1 ? "↑" : "↓"}</span>` : "";
+    return `<span><button type="button" class="psort${on ? " on" : ""}" data-people-sort="${key}" aria-label="Sort by ${label}${now}">${label}${mark}</button></span>`;
+  };
+  return `<div class="peoplehead">${head("name")}<span>Rank</span>${head("where")}${head("kit")}${head("joined")}<span class="pplabel">Actions</span></div>`;
+}
+// When someone joined the Building: the date, with the time on hover.
+function peopleJoinedHtml(at) {
+  return at
+    ? `<span class="pjoined" title="${esc(fmtFull(at))}">${esc(new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }))}</span>`
+    : `<span class="pnodate">—</span>`;
+}
+
 function renderPeople() {
   const box = $("peopleList");
   // A search typed before a sign-out is not the next person's.
@@ -549,89 +677,37 @@ function renderPeople() {
 
   const jrHtml = joinRequestsHtml();
   // Ranks hold no Lobby membership, so the resident directory never lists
-  // them. They are still part of the Building: show them first, by name.
-  const rankRows = ranks.filter(r => (r.role === "master" || personInGroupFilter(r.name))
-    && personInPeopleFilter(r.name, "human", cardOf(r))).map(r => {
-    const seated = (r.locas || []).length;
-    // Location already says where; the status only marks a live seat.
-    // An issued but never-used Smaster code is a code, not a person.
-    const status = r.unused
-      ? `<span class="pstatus warn" title="This Smaster code was issued but nobody has signed in with it">unused code</span>`
-      : seated
-        ? `<span class="pstatus connection ok" title="seated in a loca right now">seated</span>`
-        : "";
-    const where = r.unused
-      ? `<span class="pnowhere">nobody has signed in with it yet</span>`
-      : seated ? `<span class="pwhereword">In</span>${whereHtml(r.locas, "")}` : `<span class="pnowhere">not in a loca</span>`;
-    // A Smaster names themselves at sign-in; the Master only removes,
-    // after a yes in words under the row (keys.js removeSmaster).
-    const manage = state.profile?.building_role === "master" && r.role === "smaster";
-    const remove = manage
-      ? `<button type="button" class="btn danger" data-remove-smaster="${esc(r.name)}" title="Remove this Smaster from the Building">Remove</button>` +
-        `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(r.name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(r.name)}" title="More">⋯</button></span>`
-      : "";
-    const ask = manage && state.removingSmaster?.name === r.name && state.removingSmaster.gen === state.buildingGen
-      ? removeSmasterAskHtml(r) : "";
-    const groups = r.role === "master"
-      ? `<span class="pnowhere">sees every floor</span>` : groupChipsHtml(r.name);
-    return `<div class="prow rankrow${r.unused ? " unusedcode" : ""}"><span class="pname">${kindMark("human")}${personNameHtml(r.name, cardOf(r))}${peopleEmailHtml(r.principal_id, "human")}</span>` +
-      `<span class="prank">${rankBadge(r.role)}<span class="pgroups">${groups}</span></span>` +
-      `<span class="pwhere">${where}<span class="pstatuses">${status}</span></span>` +
-      `<span class="pkit pkitnone"><span class="pnokit">—</span></span><span class="pacts">${remove}</span></div>` + ask +
-      newKeyRowHtml(r.principal_id);
-  });
+  // them. They are still part of the Building: show them first, in the
+  // table's order.
+  // The Master leads them whatever the order.
+  const rankRows = sortPeopleRows(ranks.filter(r => (r.role === "master" || personInGroupFilter(r.name))
+    && personInPeopleFilter(r.name, "human", cardOf(r))).map(r => ({
+    name: r.name, master: r.role === "master", where: (r.locas || []).length && !r.unused ? 1 : 0, kit: null, joined: r.joined_at ?? null,
+    html: () => rankRowHtml(r),
+  }))).sort((a, b) => b.master - a.master);
   const isMaster = state.profile?.building_role === "master";
   const shown = [...names].filter(personInGroupFilter).filter(name => {
     const p = people.find(x => x.name === name);
     return personInPeopleFilter(name, p?.kind === "agent" ? "agent" : "human", cardOf(p));
   });
-  const memberRows = shown.sort((a, b) => a.localeCompare(b)).map(name => {
+  const memberRows = sortPeopleRows(shown.map(name => {
     const p = people.find(x => x.name === name);
-    const kind = p?.kind === "agent" ? "agent" : "human";
-    const locas = p?.locas || [];
-    const barred = bans[name] || [];
-    const rt = p?.runtime;
-    let stage = "";
-    if (rt?.attention_id) {
-      const shortId = String(rt.attention_id).split(":").slice(-1)[0];
-      if (rt.final_response) stage = `<span class="pstage final" title="final response accepted by Loca · ${esc(shortId)}">responded</span>`;
-      else if (rt.turn_completed) stage = `<span class="pstage relay" title="Agent turn completed; final relay still pending · ${esc(shortId)}">relay pending</span>`;
-      else if (rt.first_response) stage = `<span class="pstage first" title="first response accepted; work continues · ${esc(shortId)}">replied</span>`;
-      else if (rt.accepted) stage = `<span class="pstage accepted" title="runtime accepted this attention · ${esc(shortId)}">accepted</span>`;
-      else if (rt.stored) stage = `<span class="pstage" title="attention stored durably · ${esc(shortId)}">queued</span>`;
-    }
-    const suspended = p?.suspended ? `<span class="pflag warn">Suspended</span>` : "";
-    const banTxt = barred.length
-      ? `<span class="pflag bad" title="banned from ${esc(barred.join(", "))}">banned: ${esc(barred.join(", "))}</span>` : "";
-    const unban = barred.map(r =>
-      `<button class="btn" data-unban="${esc(name)}" data-room="${esc(r)}">Unban #${esc(r)}</button>`).join("");
-    const manage = isMaster && p?.membership_id
-      ? `<button type="button" class="btn" data-suspend-member="${esc(p.membership_id)}" data-suspended="${p.suspended ? "0" : "1"}" data-member-name="${esc(name)}">${p.suspended ? "Resume" : "Suspend"}</button>` +
-        `<button type="button" class="btn danger" title="Revoke membership" data-revoke-member="${esc(p.membership_id)}" data-member-name="${esc(name)}">Revoke</button>` : "";
-    const kit = kitVersionHtml(p, "building", "pkind");
-    // The row's less common actions sit behind its ⋯ (keys.js row menu).
-    // Message, Suspend and Revoke stay on the row, one click away.
-    const more = p && !p.suspended
-      ? `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(name)}" title="More">⋯</button></span>` : "";
-    return `<div class="prow${p?.suspended ? " suspended" : ""}${p?.online ? "" : " poff"}">` +
-      `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p))}${peopleEmailHtml(p?.principal_id, kind)}${stage}</span>` +
-      `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span></span>` +
-      `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
-      `<span class="pkit${kit ? "" : " pkitnone"}">${kit || `<span class="pnokit">—</span>`}</span>` +
-      `<span class="pacts">${name !== state.name ? `<button type="button" class="btn" data-dm="${esc(name)}" title="Write to ${esc(name)} privately">Message</button>` : ""}${unban}${manage}${more}</span></div>` +
-      newKeyRowHtml(p?.principal_id);
-  });
+    return {
+      name, where: p?.online ? 2 : (p?.locas || []).length ? 1 : 0, kit: kitVersionCore(p?.kit_version), joined: p?.joined_at ?? null,
+      html: () => memberRowHtml(name, p, bans[name] || [], isMaster),
+    };
+  }));
   const empty = !names.size && !ranks.length
     ? "no members in the building yet"
     : state.peopleQuery.trim() || state.peopleKind !== "all" ? "nobody matches" : "nobody on this floor";
-  const rows = rankRows.join("") + memberRows.join("");
+  const rows = [...rankRows, ...memberRows].map(row => row.html()).join("");
   // Typing in the search keeps its place while the list is drawn again (the
   // tab polls, and every keystroke redraws).
   const search = document.activeElement?.id === "peopleSearch" ? document.activeElement : null;
   const caret = search ? [search.selectionStart, search.selectionEnd] : null;
   box.innerHTML = peopleToolsHtml() +
     `<section class="bblock ptable" aria-label="Members">` +
-    `<div class="peoplehead"><span>Name</span><span>Rank</span><span>Where</span><span>Kit</span><span class="pplabel">Actions</span></div>` +
+    peopleHeadHtml() +
     (rows || `<div class="callnone">${empty}</div>`) + `</section>` + jrHtml;
   if (caret) {
     const again = $("peopleSearch");
@@ -771,7 +847,9 @@ $("peopleList").addEventListener("input", (event) => {
 });
 $("peopleList").addEventListener("click", (event) => {
   const kind = event.target.closest("[data-people-kind]");
-  if (!kind) return;
-  state.peopleKind = kind.dataset.peopleKind;
+  const sort = event.target.closest("[data-people-sort]");
+  if (kind) state.peopleKind = kind.dataset.peopleKind;
+  else if (sort) setPeopleSort(sort.dataset.peopleSort);
+  else return;
   renderPeople();
 });

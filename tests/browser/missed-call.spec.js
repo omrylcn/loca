@@ -78,6 +78,10 @@ test("a call nobody answered is one quiet line for both people, unread for the o
   // Unread for the one called, in the sidebar.
   await callee.evaluate(() => refreshRooms());
   await expect(callee.locator("#dmList .unreadbadge")).toHaveText("1");
+  // Said in words beside the count, for the one called only.
+  await expect(callee.locator("#dmList .dmmissed")).toHaveText("Missed call");
+  await caller.evaluate(() => refreshRooms());
+  await expect(caller.locator("#dmList .dmmissed")).toHaveCount(0);
 
   await callee.evaluate(room => joinRoom(room), p.room);
   const theirs = callee.locator("#feed .callline");
@@ -87,6 +91,7 @@ test("a call nobody answered is one quiet line for both people, unread for the o
   await expect(theirs.locator("time")).toHaveText(` · ${clock(ts)}`);
   await expect(theirs.locator(".visuallyhidden")).toHaveText(`Deniz Aksoy called, not answered, at ${clock(ts)}.`);
   await expect(callee.locator("#dmList .unreadbadge")).toHaveCount(0);
+  await expect(callee.locator("#dmList .dmmissed")).toHaveCount(0);
 
   // A note, not a message: nothing to answer; its one control is Call back.
   await expect(theirs.locator("button:not(.callback), .lineacts, .reactions")).toHaveCount(0);

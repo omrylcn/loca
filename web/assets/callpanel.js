@@ -92,6 +92,8 @@ const callPanel = (() => {
     paintFace($("audioCallTheirs"), them, theirs);
     $("audioCallMine").classList.toggle("muted", model.muted);
     shown($("audioCallMuted"), model.muted);
+    $("audioCallTheirs").classList.toggle("muted", model.theirsMuted);
+    shown($("audioCallTheirsMuted"), model.theirsMuted);
     const handle = them.name ? `@${them.name}` : "";
     const fullName = them.card?.full_name || "";
     put($("audioCallFullName"), fullName);

@@ -180,6 +180,12 @@ async fn audio_is_private_explicit_and_first_accepting_device_owns_the_call() {
     )
     .await;
     assert_eq!(next(&mut alice, "error").await["code"], "invalid_state");
+    // Muted while it rings: nobody is in the call to tell yet, and no error.
+    send(
+        &mut alice,
+        serde_json::json!({"t":"mute","call_id":id,"muted":true}),
+    )
+    .await;
     send(
         &mut outsider,
         serde_json::json!({"t":"accept","call_id":id}),
@@ -234,6 +240,39 @@ async fn audio_is_private_explicit_and_first_accepting_device_owns_the_call() {
         serde_json::json!({"t":"connected","call_id":id}),
     )
     .await;
+    // A microphone muted or unmuted is shown to the other side, both ways.
+    send(
+        &mut bob,
+        serde_json::json!({"t":"mute","call_id":id,"muted":true}),
+    )
+    .await;
+    let muted = next(&mut alice, "peer_muted").await;
+    assert_eq!(
+        (muted["call_id"].as_str(), muted["muted"].as_bool()),
+        (Some(id), Some(true))
+    );
+    // The same value again is not passed on; the next change is.
+    for muted in [true, true, false] {
+        send(
+            &mut bob,
+            serde_json::json!({"t":"mute","call_id":id,"muted":muted}),
+        )
+        .await;
+    }
+    assert_eq!(next(&mut alice, "peer_muted").await["muted"], false);
+    send(
+        &mut alice,
+        serde_json::json!({"t":"mute","call_id":id,"muted":false}),
+    )
+    .await;
+    assert_eq!(next(&mut bob, "peer_muted").await["muted"], false);
+    // Someone outside the call cannot set it.
+    send(
+        &mut outsider,
+        serde_json::json!({"t":"mute","call_id":id,"muted":true}),
+    )
+    .await;
+    assert_eq!(next(&mut outsider, "error").await["code"], "forbidden_call");
     send(&mut alice, serde_json::json!({"t":"end","call_id":id})).await;
     assert_eq!(next(&mut bob, "ended").await["reason"], "ended");
     assert_eq!(next(&mut alice, "ended").await["reason"], "ended");

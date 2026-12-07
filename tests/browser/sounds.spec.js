@@ -77,13 +77,13 @@ test("the Sounds section shows its defaults, saves each change to the profile an
   await expect(page.locator('[data-profile-jump="profileSecSounds"]')).toHaveText("Sounds");
 
   // The defaults: on, but only for what is addressed to you, at medium, and
-  // only while Loca is not the window in front.
+  // also while Loca is the window in front.
   await expect(toggle(sounds, "Sounds")).toBeChecked();
   await expect(toggle(sounds, "Messages")).not.toBeChecked();
   await expect(toggle(sounds, "Mentions & replies to me")).toBeChecked();
   await expect(toggle(sounds, "Private messages")).toBeChecked();
   await expect(toggle(sounds, "Notifications")).toBeChecked();
-  await expect(toggle(sounds, "Only when Loca is in the background")).toBeChecked();
+  await expect(toggle(sounds, "Only when Loca is in the background")).not.toBeChecked();
   const volume = sounds.getByRole("radiogroup", { name: "Volume" });
   await expect(volume.getByRole("radio", { name: "Medium" })).toBeChecked();
   await expect(sounds.getByRole("button", { name: /^Play / })).toHaveCount(4);
@@ -105,7 +105,7 @@ test("the Sounds section shows its defaults, saves each change to the profile an
   const stored = await (await request.get("/profile/preferences", { headers: { "x-session-token": info.session_token } })).json();
   expect(stored).toMatchObject({
     sound: "on", sound_message: "on", sound_mention: "on", sound_dm: "on", sound_notice: "on",
-    sound_volume: "high", sound_background: "off",
+    sound_volume: "high", sound_background: "on",
   });
 
   // Another device knows nothing locally: the profile's copy is what shows.
@@ -115,7 +115,7 @@ test("the Sounds section shows its defaults, saves each change to the profile an
   await enter(page, ROOM);
   const again = await openSounds(page);
   await expect(toggle(again, "Messages")).toBeChecked();
-  await expect(toggle(again, "Only when Loca is in the background")).not.toBeChecked();
+  await expect(toggle(again, "Only when Loca is in the background")).toBeChecked();
   await expect(again.getByRole("radiogroup", { name: "Volume" }).getByRole("radio", { name: "High" })).toBeChecked();
 
   // Play previews a kind whatever the switches say.
@@ -157,7 +157,7 @@ test("a mention and a reminder to you play the mention sound; your own words, pl
   await page.context().close();
 });
 
-test("only in the background by default: a mention with Loca in front is silent until the person says otherwise", async ({ browser, request }) => {
+test("heard with Loca in front by default; Only when Loca is in the background quiets it there", async ({ browser, request }) => {
   const name = fresh("snd-can");
   const page = await openAs(browser, await smasterSession(request, name), name);
   await enter(page, ROOM);
@@ -168,17 +168,16 @@ test("only in the background by default: a mention with Loca in front is silent 
 
   await setHidden(page, false);
   await mention(991001);
-  expect(await played(page)).toEqual([]);
-  await setHidden(page, true);
-  await mention(991002);
   expect(await played(page)).toEqual(["mention"]);
 
   const sounds = await openSounds(page);
   const put = savedSounds(page);
   await toggle(sounds, "Only when Loca is in the background").click();
   await put;
-  await setHidden(page, false);
   await page.waitForTimeout(PAST_THROTTLE);
+  await mention(991002);
+  expect(await played(page)).toEqual(["mention"]);
+  await setHidden(page, true);
   await mention(991003);
   expect(await played(page)).toEqual(["mention", "mention"]);
   await page.context().close();

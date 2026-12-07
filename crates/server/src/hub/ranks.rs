@@ -2,8 +2,23 @@
 
 use super::{
     seat_rank, validate_display_name, BuildingRole, HashMap, Hub, Message, PrincipalIdentity,
-    ProfileRenameError, RankPresence, RecoverMutex, RequestAuthority, SenderType, ServerFrame,
+    ProfileRenameError, RecoverMutex, RequestAuthority, SenderType, ServerFrame,
 };
+
+/// One Building rank and where it currently sits (see `Hub::building_ranks`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RankPresence {
+    pub name: String,
+    pub role: &'static str,
+    pub locas: Vec<String>,
+    /// A Smaster code that was issued but never used: a code, not a person.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unused: bool,
+    /// When this person's account was made (ms since the epoch); absent
+    /// where the store keeps none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joined_at: Option<u64>,
+}
 
 impl Hub {
     pub fn master_principal(&self) -> Option<PrincipalIdentity> {
@@ -20,22 +35,25 @@ impl Hub {
     /// shows everyone who is part of the Building.
     pub fn building_ranks(&self) -> Vec<RankPresence> {
         let mut ranks: Vec<RankPresence> = Vec::new();
-        let mut add = |name: String, role: &'static str, unused: bool| {
+        let joined = self.store.principals_joined();
+        let mut add = |name: String, role: &'static str, unused: bool, joined_at: Option<u64>| {
             if !ranks.iter().any(|r| r.name == name && r.role == role) {
                 ranks.push(RankPresence {
                     name,
                     role,
                     locas: Vec::new(),
                     unused,
+                    joined_at,
                 });
             }
         };
         for profile in self.profiles() {
+            let joined_at = joined.get(&profile.id).copied();
             match profile.role {
-                BuildingRole::Master => add(profile.display_name, "master", false),
+                BuildingRole::Master => add(profile.display_name, "master", false, joined_at),
                 BuildingRole::Smaster => {
                     let unused = !self.principal_ever_used(&profile.id);
-                    add(profile.display_name, "smaster", unused)
+                    add(profile.display_name, "smaster", unused, joined_at)
                 }
                 // Listed on their own, by the Master only (`GET /master-agents`).
                 BuildingRole::Member | BuildingRole::MasterAgent => {}
@@ -44,7 +62,7 @@ impl Hub {
         // Memory-only mode persists no profiles; the live registry still knows
         // every Smaster.
         for record in self.smasters.lock_or_recover().values() {
-            add(record.name.clone(), "smaster", false);
+            add(record.name.clone(), "smaster", false, None);
         }
         let deleted = self.deleted.lock_or_recover().clone();
         let rooms = self.rooms.lock_or_recover();
@@ -71,6 +89,7 @@ impl Hub {
                         role,
                         locas: vec![room.clone()],
                         unused: false,
+                        joined_at: None,
                     }),
                 }
             }

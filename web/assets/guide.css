@@ -142,6 +142,8 @@
   .room.dm .dmname { display: inline-flex; align-items: center; gap: 6px; }
   .room.dm .dmname::before { content: none; }
   .dmmaster { font-size: 10px; color: var(--warn); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; margin-left: auto; }
+  .dmmissed { font-size: 10px; color: var(--bad); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; margin-left: auto; white-space: nowrap; }
+  .dmmaster + .dmmissed { margin-left: 4px; }
   .dmbtn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
     padding: 0; margin-left: 4px; background: none; border: 1px solid transparent; border-radius: 6px;
     color: var(--muted); cursor: pointer; flex: 0 0 auto; }

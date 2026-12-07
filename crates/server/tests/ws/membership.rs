@@ -2744,7 +2744,7 @@ async fn profile_preferences_are_private_validated_and_durable() {
             "theme": "loca", "accent": "teal", "density": "comfortable", "font_size": "normal",
             "font_family": "sans", "accent_custom": "", "layout": "bubbles", "time_format": "auto", "measure": "normal", "own_tint": "on", "motion": "system",
             "sound": "on", "sound_message": "off", "sound_mention": "on", "sound_dm": "on",
-            "sound_notice": "on", "sound_volume": "medium", "sound_background": "on"
+            "sound_notice": "on", "sound_volume": "medium", "sound_background": "off"
         })
     );
 
@@ -2764,7 +2764,7 @@ async fn profile_preferences_are_private_validated_and_durable() {
         "theme": "light", "accent": "violet", "density": "compact", "font_size": "normal",
         "font_family": "sans", "accent_custom": "", "layout": "bubbles", "time_format": "auto", "measure": "normal", "own_tint": "on", "motion": "system",
         "sound": "on", "sound_message": "off", "sound_mention": "on", "sound_dm": "on",
-        "sound_notice": "on", "sound_volume": "medium", "sound_background": "on"
+        "sound_notice": "on", "sound_volume": "medium", "sound_background": "off"
     });
     assert_eq!(saved, expected);
 
@@ -2892,7 +2892,7 @@ async fn profile_preferences_are_private_validated_and_durable() {
         "theme": "light", "accent": "violet", "density": "compact", "font_size": "large",
         "font_family": "serif", "accent_custom": "", "layout": "bubbles", "time_format": "auto", "measure": "normal", "own_tint": "on", "motion": "system",
         "sound": "on", "sound_message": "off", "sound_mention": "on", "sound_dm": "on",
-        "sound_notice": "on", "sound_volume": "medium", "sound_background": "on"
+        "sound_notice": "on", "sound_volume": "medium", "sound_background": "off"
     });
     let ada_after: Value = client
         .get(&url)

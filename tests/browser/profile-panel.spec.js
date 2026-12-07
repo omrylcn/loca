@@ -13,7 +13,7 @@ const DEFAULTS = {
   accent_custom: "", layout: "bubbles", time_format: "auto", measure: "normal", own_tint: "on", motion: "system",
   // Sounds (Profile → Sounds) share the document, at their defaults.
   sound: "on", sound_message: "off", sound_mention: "on", sound_dm: "on", sound_notice: "on",
-  sound_volume: "medium", sound_background: "on",
+  sound_volume: "medium", sound_background: "off",
 };
 
 async function newPage(browser, viewport) {

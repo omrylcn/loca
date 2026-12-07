@@ -111,7 +111,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/protocol/src/`
 
 - `crates/protocol/src/audio.rs` [CALL-2, PROTO-1] — The audio call frames of `/audio/ws` and the call's timeouts: personal, ephemeral signalling. — ~200 lines
-- `crates/protocol/src/lib.rs` [PROTO-1, PROTO-3, PROTO-4, PROTO-9] — The wire types the server, the web client and the kit share: messages, participants, and every WS and REST frame. — ~2,200 lines
+- `crates/protocol/src/building.rs` — The Building's directory on the wire: memberships, residents and runtime health. — ~100 lines
+- `crates/protocol/src/lib.rs` [PROTO-1, PROTO-3, PROTO-4, PROTO-9] — The wire types the server, the web client and the kit share: messages, participants, and every WS and REST frame. — ~2,100 lines
 
 ## Server (crates/server)
 
@@ -254,6 +255,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/claims.rs` — Membership keys claimed with an invite (`POST /membership/claim`). — ~300 lines
 - `crates/server/src/store/content.rs` — Notes, the Journal and message search on disk. — ~200 lines
 - `crates/server/src/store/credentials.rs` — A principal's keys (credentials): listing them, issuing one, revoking one. — ~500 lines
+- `crates/server/src/store/directory.rs` — When each person came into the Building, as People lists them. — under 100 lines
 - `crates/server/src/store/dm.rs` — Direct message: a private loca for exactly two principals (PRINCIPLES "Birebir"). — ~100 lines
 - `crates/server/src/store/emails.rs` [AUTH-16, SEC-10] — A person's e-mail on disk: the address a human account is found again by, one per account and one account per address. — ~300 lines
 - `crates/server/src/store/free_keys.rs` [AUTH-16] — Free keys on disk: keys the Master generated for nobody yet, and the requests their holders make to be matched to an account. — ~800 lines
@@ -286,7 +288,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/server/src/store/preferences/`
 
 - `crates/server/src/store/preferences.rs` — Personal preferences (the look, and sounds), one validated JSON document per principal. — ~200 lines
-- `crates/server/src/store/preferences/sounds.rs` — Sounds: which arrivals the web client chimes for, and how loudly. — under 100 lines
+- `crates/server/src/store/preferences/sounds.rs` — Sounds: which arrivals the web client chimes for, and how loudly. — ~100 lines
 
 ### `crates/server/src/ws/`
 
@@ -356,7 +358,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### Audio calls
 
 - `web/assets/audiocall.css` — The audio call panel's two forms: the right column during a Birebir call, and the pill at the top right of every screen when minimized. — ~200 lines
-- `web/assets/audiocall.js` [WEB-3, WEB-4] — The audio call in the browser: placing, ringing, answering and ending a Birebir call over WebRTC. — ~800 lines
+- `web/assets/audiocall.js` [WEB-3, WEB-4] — The audio call in the browser: placing, ringing, answering and ending a Birebir call over WebRTC. — ~900 lines
 - `web/assets/callpanel.js` [WEB-4] — The audio call panel's look (#audioCallPanel): paint() shows what audiocall.js describe() says and knows nothing of how a call works. — ~200 lines
 - `web/assets/callsignals.js` — What a call can tell a person about its sound: pure functions over the browser's getStats reports and the time. — ~100 lines
 - `web/assets/calltones.js` — The sounds of an audio call (docs/using-loca.md "Audio calls in a Birebir"): a table of tones and one player. — under 100 lines
@@ -395,7 +397,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/avatar.js` — A person's avatar: an icon (or their initials) on a colour, in a shape. — ~100 lines
 - `web/assets/dm.js` — Direct message: a private loca for exactly two people (PRINCIPLES "Birebir"). — ~500 lines
 - `web/assets/kitversion.js` — The agent kit version on a roster seat or a Building list row (`kit_version`): display only, never an authority. — under 100 lines
-- `web/assets/people.js` — Building lobby, room roster, presence, and people runtime health. — ~800 lines
+- `web/assets/people.js` — Building lobby, room roster, presence, and people runtime health. — ~900 lines
 - `web/assets/personactions.js` [WEB-3] — What one can do with a person from their card (profile.js) and from the ⋯ menu of their seat (roster.js): write to them, and call them. — under 100 lines
 - `web/assets/ranks.css` — People › Ranks (people.js renderPeople, keys.js removeSmaster) — under 100 lines
 - `web/assets/roster.css` — At the table (people.js renderMembers, roster.js) — under 100 lines
@@ -602,7 +604,7 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `crates/server/src/turn/tests/` — 1 file
 - `crates/server/tests/` — 4 files
 - `crates/server/tests/fixtures/` — 9 files
-- `crates/server/tests/ws/` — about 60 files
+- `crates/server/tests/ws/` — about 70 files
 - `crates/skill-bundles/tests/` — 1 file
 - `skill/agent-room/tests/` — about 80 files
 - `skill/agent-room/tests/fixtures/` — 4 files

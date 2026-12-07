@@ -31,11 +31,8 @@
 /* Where the microphone stood: after emoji and Aa, which the redesign
    orders as 5 (chatsurface.css). */
 :root:not([data-layout="classic"]) .composer .voicegroup { order: 5; }
-/* The composer's tools get side padding (chatsurface.css); the chevron is
-   16px wide and needs none, or its arrow spills past the group's edge. */
-:root:not([data-layout="classic"]) .composer .voicegroup button.tool.voicesettings { padding: 0; }
 .composer .voicegroup button.tool { border: 0; border-radius: 7px 0 0 7px; }
-.composer .voicegroup button.tool.voicesettings { min-width: 14px; width: 16px; padding: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; color: var(--muted); }
+.composer .voicegroup button.tool.voicesettings { order: 5; min-width: 14px; width: 16px; padding: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; color: var(--muted); }
 .composer .voicegroup:has(.listening) { border-color: var(--accent); }
 /* Dictation hears you: the live trace (or stepped bars) at the strip's
    start, and the panel's level bar (voicemeter.js). */

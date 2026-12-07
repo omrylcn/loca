@@ -464,6 +464,13 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
             },
         ),
         (
+            "PeerMuted",
+            F::PeerMuted {
+                call_id: id(),
+                muted: true,
+            },
+        ),
+        (
             "Ended",
             F::Ended {
                 call_id: id(),
@@ -541,6 +548,7 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
         json!({"t": "answer", "call_id": "ac_0123", "sdp": "v=0"}),
         json!({"t": "ice", "call_id": "ac_0123", "candidate": candidate}),
         json!({"t": "connected", "call_id": "ac_0123"}),
+        json!({"t": "mute", "call_id": "ac_0123", "muted": true}),
     ];
     let mut sampled = BTreeSet::new();
     for sample in samples {
@@ -554,6 +562,7 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
             F::Offer { call_id, sdp } => ("Offer", !call_id.is_empty() && !sdp.is_empty()),
             F::Answer { call_id, sdp } => ("Answer", !call_id.is_empty() && !sdp.is_empty()),
             F::Connected { call_id } => ("Connected", !call_id.is_empty()),
+            F::Mute { call_id, muted } => ("Mute", !call_id.is_empty() && muted),
             F::Ice { call_id, candidate } => (
                 "Ice",
                 !call_id.is_empty()
@@ -614,4 +623,5 @@ fn call_line_texts_match_the_list() {
         assert!(!is_talked_call_text(text), "{text}");
     }
     assert!(not_talked.contains(&UNANSWERED_CALL_TEXT) && not_talked.contains(&DECLINED_CALL_TEXT));
+    assert_eq!(texts["missed"], UNANSWERED_CALL_TEXT);
 }

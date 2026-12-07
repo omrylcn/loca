@@ -63,17 +63,19 @@ test("the readings and the warnings go by timestamps, whatever the number of rea
   expect(out.seldom).toEqual([[], [], ["Your microphone is silent. Check which microphone the browser uses."]]);
 });
 
-test("silence arriving is the other microphone muted or silent, unless this browser is not playing it", async ({ page }) => {
+test("silence arriving is the other microphone silent, unless they said they muted it or this browser is not playing it", async ({ page }) => {
   const out = await page.evaluate(() => {
-    const run = paused => {
+    const run = (paused, theirsMuted = false) => {
       const memory = {};
       let packets = 0, last = null;
-      for (let now = 0; now <= 6000; now += 500) last = callSignals.judge(memory, { mine: 0.2, theirs: 0, packets: packets += 10 }, now, { paused, name: "bob" });
+      for (let now = 0; now <= 6000; now += 500) last = callSignals.judge(memory, { mine: 0.2, theirs: 0, packets: packets += 10 }, now, { paused, theirsMuted, name: "bob" });
       return last;
     };
-    return { playing: run(false), paused: run(true) };
+    return { playing: run(false), muted: run(false, true), paused: run(true) };
   });
-  expect(out.playing).toEqual({ warnings: ["@bob's microphone is muted or silent."], blocked: false });
+  expect(out.playing).toEqual({ warnings: ["@bob's microphone is silent."], blocked: false });
+  // Muted on their side: their face says so; no sentence guesses.
+  expect(out.muted).toEqual({ warnings: [], blocked: false });
   // Paused: the level is 0 because nothing is decoded; the blocked playback is the whole message.
   expect(out.paused).toEqual({ warnings: ["Sound is arriving but this browser blocked playback."], blocked: true });
 });

@@ -873,7 +873,7 @@ changes under them.
 | `sound_dm` | `on`, `off` (a new private message) |
 | `sound_notice` | `on`, `off` (a Building notification) |
 | `sound_volume` | `medium`, `low`, `high` |
-| `sound_background` | `on` (only while Loca is not the window in front), `off` |
+| `sound_background` | `off`, `on` (only while Loca is not the window in front) |
 
 The `sound*` fields are set from the **Sounds** section of the Profile menu.
 The browser makes each sound itself (Web Audio, under 300 ms, no file or

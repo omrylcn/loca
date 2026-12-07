@@ -134,7 +134,10 @@ function renderDmList() {
       : "";
     const glyph = b.peer_kind === "agent" ? "*" : ".";
     const master = b.master_in ? `<span class="dmmaster" title="The Master is reading">Master in</span>` : "";
-    el.innerHTML = `<div class="rrow"><span class="rname dmname"><span class="glyph ${esc(b.peer_kind)}">${glyph}</span>${personLabelHtml(b.peer, dmPeerCard(b))}</span>${master}${badge}</div>`;
+    // A call they made that you did not take, still unread: said in words.
+    const missed = unread ? Number(state.unreadMissed[b.room] || 0) : 0;
+    const call = missed ? `<span class="dmmissed" title="${missed} missed call${missed > 1 ? "s" : ""}">Missed call</span>` : "";
+    el.innerHTML = `<div class="rrow"><span class="rname dmname"><span class="glyph ${esc(b.peer_kind)}">${glyph}</span>${personLabelHtml(b.peer, dmPeerCard(b))}</span>${master}${call}${badge}</div>`;
     el.onclick = () => { setMobileSidebar(false); joinRoom(b.room); };
     const item = document.createElement("div");
     item.className = "roomitem";
