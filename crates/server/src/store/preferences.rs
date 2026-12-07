@@ -7,7 +7,7 @@
 
 use super::{params, Connection, OptionalExtension, Store};
 
-mod sounds;
+pub(super) mod sounds;
 use sounds::SoundPreferences;
 
 /// `loca` (the default), `calm` and `console` are the redesign's three themes;

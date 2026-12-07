@@ -510,8 +510,8 @@ function callLinePeerName() {
   const card = typeof personCardById === "function" ? personCardById(dm.peer_principal) : null;
   return card?.full_name || `@${dm.peer}`;
 }
-// "Murat Kistan called · not answered", or "You called · declined" for the
-// caller; "You talked with Murat Kistan · 3:12" for a connected call, on
+// "Selin Kaya called · not answered", or "You called · declined" for the
+// caller; "You talked with Selin Kaya · 3:12" for a connected call, on
 // either side.
 function callLineWords(m) {
   if (callSignals.talkedLine(m)) {

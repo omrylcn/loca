@@ -8,7 +8,7 @@ const ROOM = "appearance-choices-room";
 // Sounds (Profile → Sounds) share the preferences document.
 const SOUND_DEFAULTS = {
   sound: "on", sound_message: "off", sound_mention: "on", sound_dm: "on", sound_notice: "on",
-  sound_volume: "medium", sound_background: "on",
+  sound_volume: "medium", sound_background: "off",
 };
 const DEFAULTS = {
   theme: "dark", accent: "teal", density: "comfortable", font_size: "normal", font_family: "mono",

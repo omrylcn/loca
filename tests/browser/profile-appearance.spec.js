@@ -75,7 +75,7 @@ test("appearance applies instantly, survives reload and follows the principal to
     accent_custom: "", layout: "bubbles", time_format: "auto", measure: "normal", own_tint: "on", motion: "system",
     // Sounds (Profile → Sounds) share the document, at their defaults.
     sound: "on", sound_message: "off", sound_mention: "on", sound_dm: "on", sound_notice: "on",
-    sound_volume: "medium", sound_background: "on" });
+    sound_volume: "medium", sound_background: "off" });
 
   // Reload: the cached copy is on <html> before any profile request resolves.
   let releaseProfile;

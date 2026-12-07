@@ -44,7 +44,7 @@ fn absent_keys_take_their_defaults_including_the_new_font_family() {
             "layout": "bubbles", "time_format": "auto", "measure": "normal",
             "own_tint": "on", "motion": "system",
             "sound": "on", "sound_message": "off", "sound_mention": "on", "sound_dm": "on",
-            "sound_notice": "on", "sound_volume": "medium", "sound_background": "on"
+            "sound_notice": "on", "sound_volume": "medium", "sound_background": "off"
         })
     );
 }
@@ -214,7 +214,7 @@ fn a_row_saved_in_the_old_four_key_shape_loads_unchanged() {
             "font_size": "large", "font_family": "sans",
             "accent_custom": "", "layout": "bubbles", "time_format": "auto", "measure": "normal", "own_tint": "on", "motion": "system",
             "sound": "on", "sound_message": "off", "sound_mention": "on", "sound_dm": "on",
-            "sound_notice": "on", "sound_volume": "medium", "sound_background": "on"
+            "sound_notice": "on", "sound_volume": "medium", "sound_background": "off"
         })
     );
     // An older client then writes only the four keys it knows: accepted, and
@@ -236,7 +236,7 @@ fn a_row_saved_in_the_old_four_key_shape_loads_unchanged() {
             "font_size": "normal", "font_family": "sans",
             "accent_custom": "", "layout": "bubbles", "time_format": "auto", "measure": "normal", "own_tint": "on", "motion": "system",
             "sound": "on", "sound_message": "off", "sound_mention": "on", "sound_dm": "on",
-            "sound_notice": "on", "sound_volume": "medium", "sound_background": "on"
+            "sound_notice": "on", "sound_volume": "medium", "sound_background": "off"
         })
     );
 }

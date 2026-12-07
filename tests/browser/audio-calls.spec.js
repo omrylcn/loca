@@ -686,7 +686,7 @@ test("a call that never connected makes no connected or ended tone", async ({ pa
 });
 
 test("what is wrong with the sound is said after five seconds and goes when it ends, in the panel and in the strip", async ({ page, request }) => {
-  const { p } = await connectedCall(page, request, [0.2, 0.2]);
+  const { p, signal } = await connectedCall(page, request, [0.2, 0.2]);
   const warning = page.locator("#audioCallWarning");
   const holds = async (levels, packets) => {
     await page.evaluate(([levels, packets]) => {
@@ -722,7 +722,15 @@ test("what is wrong with the sound is said after five seconds and goes when it e
   // Packets arrive, silent: their microphone.
   await holds([0.2, 0], "growing");
   await page.clock.runFor(1_500);
-  await expect(warning).toHaveText(`@${p.callee.name}'s microphone is muted or silent.`);
+  await expect(warning).toHaveText(`@${p.callee.name}'s microphone is silent.`);
+  // They say they muted it: their face shows it and the sentence goes.
+  signal.send({ t: "peer_muted", call_id: "call-test", muted: true });
+  await expect(page.locator("#audioCallTheirsMuted")).toBeVisible();
+  // The warnings follow the next reading (a tenth of a second; this clock is held).
+  await page.clock.runFor(500);
+  await expect(warning).toBeHidden();
+  signal.send({ t: "peer_muted", call_id: "call-test", muted: false });
+  await expect(page.locator("#audioCallTheirsMuted")).toBeHidden();
   // Sound arrives and this browser does not play it: offered to play.
   await holds([0.2, 0.2], "growing");
   await expect(warning).toBeHidden();
@@ -1409,8 +1417,9 @@ test("an ended call offers Call again: it rings the same person, from the panel 
   expect(invites(signal)[1]).toEqual({ t: "invite", room: p.room });
   await expect(page.locator("#audioCallPanel")).toHaveAttribute("data-stage", "calling");
   await expect(again).toBeHidden();
-  // A conversation that does not allow the call: no Call again.
-  signal.send({ t: "error", code: "not_allowed" });
+  // A conversation that does not allow the call (the server's
+  // `unavailable`, hub/audio.rs audio_invite): no Call again.
+  signal.send({ t: "error", code: "unavailable" });
   await expect(page.locator("#audioCallStatus")).toHaveText("This conversation does not allow an audio call.");
   await expect(again).toBeHidden();
   await page.getByRole("button", { name: "Dismiss" }).click();
@@ -1499,11 +1508,11 @@ test("their sound can be turned off and on during a call, on this side only, and
   await page.locator("#audioCallMute").click();
   await expect(page.locator("#audioCallMuteCaption")).toHaveText("Unmute");
   await expect(page.locator("#audioCallStatus")).toHaveText("Connected · your microphone is muted · their sound is off");
-  // Nobody is told: no frame leaves this page for it, and your microphone
-  // follows only its own key.
+  // Nobody is told of their sound: no frame leaves this page for it (your
+  // own mute is told, as "mute"), and your microphone follows only its key.
   await page.locator("#audioCallMute").click();
   expect(await page.evaluate(() => audioMock.tracks[0].enabled)).toBe(true);
-  expect(signal.frames.length).toBe(sent);
+  expect(signal.frames.slice(sent).map(f => f.t)).toEqual(["mute", "mute"]);
   await hear.click();
   expect(await page.evaluate(() => $("audioCallRemote").muted)).toBe(false);
   await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
@@ -1511,4 +1520,38 @@ test("their sound can be turned off and on during a call, on this side only, and
   await hear.click();
   await page.locator("#audioCallEnd").click();
   expect(await page.evaluate(() => $("audioCallRemote").muted)).toBe(false);
+});
+
+test("your mute is told to the other side, once accepted if you muted while it rang; theirs shows on their face", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  const mutes = () => signal.frames.filter(f => f.t === "mute");
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => invites(signal).length).toBe(1);
+  signal.send(ringing(p));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Ringing…");
+  // Muted while it rings: said, and said again once they are in the call.
+  await page.locator("#audioCallMute").click();
+  await expect.poll(mutes).toEqual([{ t: "mute", call_id: "call-test", muted: true }]);
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: true });
+  await expect.poll(() => mutes().length).toBe(2);
+  expect(mutes()[1]).toEqual({ t: "mute", call_id: "call-test", muted: true });
+  await expect.poll(() => signal.frames.some(f => f.t === "offer")).toBe(true);
+  signal.send({ t: "answer", call_id: "call-test", sdp: "stub-answer" });
+  await page.evaluate(() => audioMock.pcs.at(-1).connected());
+  await page.locator("#audioCallMute").click();
+  await expect.poll(() => mutes().at(-1)).toEqual({ t: "mute", call_id: "call-test", muted: false });
+  // Theirs: the mark under their face, as yours is under yours.
+  await expect(page.locator("#audioCallTheirsMuted")).toBeHidden();
+  signal.send({ t: "peer_muted", call_id: "call-test", muted: true });
+  await expect(page.locator("#audioCallTheirsMuted")).toBeVisible();
+  await expect(page.locator("#audioCallTheirsMuted")).toHaveText("muted");
+  await expect(page.locator("#audioCallTheirs")).toHaveClass(/muted/);
+  // Another call's frame changes nothing here.
+  signal.send({ t: "peer_muted", call_id: "call-other", muted: false });
+  await page.waitForTimeout(200);
+  await expect(page.locator("#audioCallTheirsMuted")).toBeVisible();
+  await page.locator("#audioCallEnd").click();
 });

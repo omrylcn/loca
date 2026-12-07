@@ -236,9 +236,9 @@ the most recent levels with the newest on the right, stand in for the
 trace, and nothing pulses: the state is said by colour and words.
 After about five seconds the panel says plainly when your microphone is
 silent, when no sound arrives from the other person, when what arrives is
-silent ("@name's microphone is muted or silent": Loca cannot tell whether
-they pressed mute), or when this browser blocked playback. The round buttons, each named under it, are the microphone (**Mute**; muted,
-it turns red and your trace gives way to "muted"), the speaker (**Turn their
+silent ("@name's microphone is silent"), or when this browser blocked playback. The round buttons, each named under it, are the microphone (**Mute**; muted,
+it turns red and your trace gives way to "muted"; the other person sees
+"muted" under your face too, and you see it under theirs when they mute), the speaker (**Turn their
 sound off**: you stop hearing the other person, on your side only; they are
 not told, and the status says "their sound is off" until you turn it on
 again) and the red **End call**; an incoming call has **Accept** and
@@ -276,19 +276,20 @@ Signing out, changing identity/server or leaving the page ends the call and
 releases the microphone. A dropped connection does not restart a call.
 
 Loca records no call and makes no transcript of one. A call that was not
-answered leaves one line in the Birebir, saying who called and when: "Murat
-Kistan called · not answered" (or "you declined", only when Decline was
+answered leaves one line in the Birebir, saying who called and when: "Selin
+Kaya called · not answered" (or "you declined", only when Decline was
 pressed) for the person called, "You called · not answered" for the caller. It
-counts as unread like a message. Calling again within a minute adds no second
+counts as unread like a message, and for the person called the Birebir list
+says **Missed call** beside the count until the conversation is opened. Calling again within a minute adds no second
 line. A call that connected leaves one line too, for both of you: "You talked
-with Murat Kistan · 3:12", its length as the server measured it from the
+with Selin Kaya · 3:12", its length as the server measured it from the
 moment the audio connected (when the panel's time starts) to its end. It is a
 conversation you were in, so it raises no unread count and plays no sound. A
 call that was accepted but whose audio never connected leaves no line, nor
 does a call cut by a server restart or by the end of one side's session. Where you could call
 now, a call line has a small phone at its end (shown when you point at the
 line or reach it with the keyboard, always on a touch screen), named "Call
-Murat Kistan back": it starts a call as the header's phone does.
+Selin Kaya back": it starts a call as the header's phone does.
 Voice typing and reading agent replies are paused while the call owns the
 microphone/audio; they do not restart themselves afterward. Text chat remains
 available. The existing **+ call** control still invites someone into a loca;

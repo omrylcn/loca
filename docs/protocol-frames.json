@@ -370,6 +370,15 @@
       },
       "when": "One connection candidate of the other side; null ends its list."
     },
+    "peer_muted": {
+      "socket": "audio",
+      "source": "AudioServerFrame::PeerMuted",
+      "fields": {
+        "call_id": "string",
+        "muted": "bool"
+      },
+      "when": "The other side muted or unmuted its microphone; the panel shows it on their face instead of guessing from silence."
+    },
     "ended": {
       "socket": "audio",
       "source": "AudioServerFrame::Ended",
@@ -457,10 +466,20 @@
         "call_id": "string"
       },
       "when": "Once, by each side's device in the call, when its audio connection first becomes connected. The first one after the answer passed starts the call's length; a call without one leaves no line."
+    },
+    "mute": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Mute",
+      "fields": {
+        "call_id": "string",
+        "muted": "bool"
+      },
+      "when": "This side's microphone was muted or unmuted in the call: once after accepted if already muted, then at each change. Not stored; the server passes it to the other side only when it changes."
     }
   },
   "call_line_texts": {
-    "$comment": "The texts of a `call` message (docs/protocol.md, Kinds). talked: seconds -> the line of a call whose audio connected (protocol::audio::talked_call_text); not_talked: texts that are not one, the two unanswered lines among them. The one list both sides are held to: crates/server/tests/protocol_frames.rs checks the server's functions, tests/browser/protocol-frames.spec.js the web client's callSignals.talkedLine.",
+    "$comment": "The texts of a `call` message (docs/protocol.md, Kinds). talked: seconds -> the line of a call whose audio connected (protocol::audio::talked_call_text); not_talked: texts that are not one, the two unanswered lines among them; missed: the line of a call nobody answered (protocol::audio::UNANSWERED_CALL_TEXT), the one text the Birebir list marks Missed call. The one list both sides are held to: crates/server/tests/protocol_frames.rs checks the server's functions, tests/browser/protocol-frames.spec.js the web client's callSignals.talkedLine and missedLine.",
+    "missed": "Audio call · not answered",
     "talked": {
       "0": "Audio call · 0:00",
       "9": "Audio call · 0:09",

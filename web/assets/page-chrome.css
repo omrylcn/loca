@@ -68,7 +68,7 @@ body:not(.locked) .side .buildingview { padding: 0 14px; overflow-x: hidden; ove
 body:not(.locked) .side .buildingview .rooms,
 body:not(.locked) .side .buildingview .rooms.dmsection { flex: 0 0 auto; min-height: 0; max-height: none; padding: 0; overflow: visible; }
 body:not(.locked) .side .buildingview .newroom { margin-top: auto; }
-body:not(.locked) .side #roomList > .floor + .floor { margin-top: 18px; }
+body:not(.locked) .side #roomList > .floor + .floor { margin-top: 24px; }
 
 /* The Lobby: a framed row at the head of the list (state.js renderLobbyRoomLink). */
 body:not(.locked) .side .lobbyroomlink { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 100%; margin: 0 0 18px;
@@ -81,11 +81,15 @@ body:not(.locked) .side .lobbyroomlink.active { background: var(--panel); box-sh
 body:not(.locked) .side .lobbyroomlink.has-unread .lobbyroomname { font-weight: 600; }
 body:not(.locked) .side .lobbyroomlink .lobbyroomcount { margin-left: auto; color: var(--dim); font-size: 12px; font-weight: 400; }
 
-/* A floor's heading: its name in sentence case. The arrow that closes it
-   shows on hover and while it is closed; the count only while closed. */
-body:not(.locked) .side .rgrouphead { gap: 6px; padding: 0 8px 6px; border-top: 0; color: var(--dim);
-  font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 18px; }
+/* A group's heading. The arrow that closes it shows on hover and while it
+   is closed; the count only while closed. A floor's heading is a label, set
+   as the sidebar's other labels are ("AT THE TABLE"): small capitals, so it
+   does not read as one more row; its locas sit indented under it. Messages'
+   heading is the one exception (below). */
+body:not(.locked) .side .rgrouphead { gap: 6px; padding: 0 8px 4px; border-top: 0; color: var(--dim);
+  font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; line-height: 18px; }
 body:not(.locked) .side .floor > summary.rgrouphead { position: relative; }
+body:not(.locked) .side .floor > .roomitem { margin-left: 10px; }
 body:not(.locked) .side .floor > summary.rgrouphead::before { order: 9; width: auto; font-size: 10px; opacity: 0; }
 body:not(.locked) .side .floor > summary.rgrouphead:hover::before,
 body:not(.locked) .side .floor > summary.rgrouphead:focus-visible::before,
@@ -149,8 +153,11 @@ body:not(.locked) .side .caretag { margin-left: auto; padding: 0 6px; border: 1p
   border-radius: 6px; color: var(--iye); font-size: 12px; letter-spacing: 0; text-transform: none; line-height: 18px; }
 body:not(.locked) .side .room:not(.special) .caretag { color: var(--muted); border-color: var(--line); }
 
-/* Messages: a heading like a floor's, a dot for a person, * for an agent. */
-body:not(.locked) .side .dmsection { margin-top: 18px; }
+/* Messages: not a floor. A line above it, its heading in sentence case a
+   step larger; a dot for a person, * for an agent. */
+body:not(.locked) .side .dmsection { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+body:not(.locked) .side .dmfold > summary.rgrouphead { padding-bottom: 6px; color: var(--muted);
+  font-size: 14px; letter-spacing: 0; text-transform: none; }
 body:not(.locked) .side .dmnew { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
   background: transparent; color: var(--dim); cursor: pointer; }
 body:not(.locked) .side .dmnew:hover, body:not(.locked) .side .dmnew[aria-expanded="true"] { color: var(--txt); background: color-mix(in srgb, var(--txt) 6%, transparent); }
@@ -163,10 +170,11 @@ body:not(.locked) .side .room.dm .glyph { flex: 0 0 auto; width: 8px; text-align
 body:not(.locked) .side .room.dm .glyph:not(.agent) { height: 8px; border-radius: 50%; background: var(--human); font-size: 0; }
 body:not(.locked) .side .room.dm .glyph.agent { color: var(--agent); font: 700 13px/1 var(--font-mono); }
 body:not(.locked) .side .dmsection.empty .dmhint { padding: 2px 8px 6px; color: var(--dim); font-size: 13px; }
-body:not(.locked) .side .dmmaster { font-size: 12px; border-radius: 6px; }
+body:not(.locked) .side :is(.dmmaster, .dmmissed) { font-size: 12px; border-radius: 6px; }
 
-/* Hidden locas, a new loca and the Lobby drawer: quiet, below the list. */
-body:not(.locked) .side .hiddenlocas { padding: 8px 8px 4px; border-top: 0; }
+/* Hidden locas close the floors, above Messages' line; a new loca and the
+   Lobby drawer stay quiet below the list. */
+body:not(.locked) .side .hiddenlocas { margin-top: 16px; padding: 8px 8px 4px; border-top: 0; }
 body:not(.locked) .side .hiddenlocas summary { color: var(--dim); font-size: 13px; letter-spacing: 0; text-transform: none; }
 body:not(.locked) .side .hiddenroom { font-size: 13px; }
 body:not(.locked) .side .newroom { gap: 6px; padding: 12px 0 4px; border-top: 0; }

@@ -740,6 +740,12 @@ Older clients ignore the field and older servers ignore the query key, so an
 older kit keeps working and shows no version. There is no minimum version
 and no refusal; a minimum can be added if the wire ever breaks.
 
+**Joined** (`joined_at`). Each `/residents` row carries when that member was
+admitted to the Building, and each `/building/ranks` row when that person's
+account was made (milliseconds since the epoch). Display only: People shows it
+as a date and can order the table by it. Absent where the server keeps none
+(a Smaster known only to a memory-only server); older servers send none.
+
 **Turn queue** (`filter=mentions`, `turn_max` > 1). Addressed messages from
 others are held per connection and flushed as one frame when `turn_max` are
 pending, when the quiet window closes, or `turn_max_wait_ms` after the first,

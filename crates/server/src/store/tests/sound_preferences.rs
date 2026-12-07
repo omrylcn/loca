@@ -38,7 +38,7 @@ fn sound_keys() -> [(&'static str, &'static [&'static str]); 7] {
         ("sound_dm", ON_FIRST),
         ("sound_notice", ON_FIRST),
         ("sound_volume", &["medium", "low", "high"]),
-        ("sound_background", ON_FIRST),
+        ("sound_background", &["off", "on"]),
     ]
 }
 
@@ -54,7 +54,10 @@ fn sounds_default_to_on_for_what_is_addressed_to_you_and_off_for_plain_chatter()
     assert_eq!(prefs["sound_dm"], "on");
     assert_eq!(prefs["sound_notice"], "on");
     assert_eq!(prefs["sound_volume"], "medium");
-    assert_eq!(prefs["sound_background"], "on");
+    assert_eq!(
+        prefs["sound_background"], "off",
+        "heard while Loca is in front too"
+    );
     // Each list starts with its default, as the look's lists do.
     for (key, allowed) in sound_keys() {
         assert_eq!(prefs[key], allowed[0], "{key} default is its list's first");
@@ -149,4 +152,77 @@ fn a_stored_sound_value_no_longer_allowed_falls_back_to_its_default() {
     assert_eq!(loaded["sound_volume"], "medium");
     assert_eq!(loaded["sound_message"], "off");
     assert_eq!(loaded["sound"], "on");
+}
+
+/// A row as a server before 0.30.3 saved it: every value written out, the
+/// sounds at the defaults of that time, plus `changes`.
+fn old_row(store: &Store, principal: &str, changes: serde_json::Value) {
+    let mut row = json!({
+        "theme": "paper", "sound": "on", "sound_message": "off", "sound_mention": "on",
+        "sound_dm": "on", "sound_notice": "on", "sound_volume": "medium", "sound_background": "on",
+    });
+    for (key, value) in changes.as_object().unwrap() {
+        row[key] = value.clone();
+    }
+    store
+        .conn()
+        .unwrap()
+        .execute(
+            "INSERT OR REPLACE INTO principal_preferences (principal_id, json, updated_at) VALUES (?1, ?2, ?3)",
+            params![principal, row.to_string(), T0],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_saved_row_that_never_set_sounds_hears_them_in_front_after_the_next_opening_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let (ada, bea, cem) = {
+        let store = open(&directory);
+        let ids = (
+            member(&store, "ada"),
+            member(&store, "bea"),
+            member(&store, "cem"),
+        );
+        // Ada changed only her look; Bea chose a quieter volume; Cem turned
+        // Messages on. All three kept "only in the background" as stored.
+        old_row(&store, &ids.0, json!({}));
+        old_row(&store, &ids.1, json!({ "sound_volume": "low" }));
+        old_row(&store, &ids.2, json!({ "sound_message": "on" }));
+        // The opening that made this database ran the fix already: run it
+        // again as a fresh database would by forgetting that it did.
+        store
+            .conn()
+            .unwrap()
+            .execute(
+                "DELETE FROM building_settings WHERE key = 'sounds_in_front'",
+                [],
+            )
+            .unwrap();
+        ids
+    };
+    let store = open(&directory);
+    assert_eq!(
+        as_json(&store, &ada)["sound_background"],
+        "off",
+        "never set Sounds: the new default"
+    );
+    assert_eq!(
+        as_json(&store, &ada)["theme"],
+        "paper",
+        "the rest of her row is kept"
+    );
+    assert_eq!(
+        as_json(&store, &bea)["sound_background"],
+        "on",
+        "she set Sounds: her row is hers"
+    );
+    assert_eq!(as_json(&store, &cem)["sound_background"], "on");
+    // Once: a later choice of "only in the background" stays after another opening.
+    store
+        .merge_principal_preferences(&ada, &json!({ "sound_background": "on" }), T0 + 1)
+        .unwrap();
+    drop(store);
+    let store = open(&directory);
+    assert_eq!(as_json(&store, &ada)["sound_background"], "on");
 }

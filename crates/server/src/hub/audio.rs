@@ -48,6 +48,23 @@ struct AudioCall {
     /// here. None: it never connected, and it leaves no line.
     connected_at: Option<Instant>,
     ice: HashMap<u64, usize>,
+    /// The last mute state each side's socket passed on: a repeat is not
+    /// passed again, so the frame cannot be used to flood the other side.
+    muted: HashMap<u64, bool>,
+}
+
+impl AudioCall {
+    /// Who hears that `socket` muted or unmuted: the other side, and only
+    /// when it is a change. Before the call is accepted there is nobody to
+    /// tell and nothing is recorded: the caller says it again on `accepted`.
+    fn mute_heard_by(&mut self, socket: u64, caller: bool, muted: bool) -> Option<u64> {
+        let other = if caller {
+            self.callee_socket?
+        } else {
+            self.caller_socket
+        };
+        (self.muted.insert(socket, muted) != Some(muted)).then_some(other)
+    }
 }
 
 #[derive(Default)]
@@ -75,6 +92,13 @@ impl AudioBook {
     /// decline racing the ring timeout) finds nothing here.
     fn finish(&mut self, hub: &Hub, id: &str, reason: &'static str) {
         self.finish_as(hub, id, reason, Unanswered::from_reason(reason));
+    }
+    /// Pass a frame of the call to the other side's socket; a side that can
+    /// no longer be reached ends the call.
+    fn pass(&mut self, hub: &Hub, id: &str, target: u64, frame: AudioServerFrame) {
+        if !self.deliver(target, frame) {
+            self.finish(hub, id, "disconnected");
+        }
     }
     /// `finish`, with the line an unanswered call leaves given apart from
     /// the reason the clients are told.
@@ -321,6 +345,121 @@ impl Hub {
             .lock_or_recover()
             .deliver(socket, AudioServerFrame::error("invalid_request", None));
     }
+    /// An invite: ring every device of the person called, or say at once
+    /// why not (no such conversation, busy, offline, too many).
+    fn audio_invite(
+        &self,
+        book: &mut AudioBook,
+        socket: u64,
+        token: &str,
+        principal: String,
+        room: String,
+        now: Instant,
+    ) {
+        if room.len() > 128 {
+            book.deliver(socket, AudioServerFrame::error("unavailable", None));
+            return;
+        }
+        let Some((caller, callee)) = self.audio_pair(token, &room) else {
+            book.deliver(socket, AudioServerFrame::error("unavailable", None));
+            return;
+        };
+        if book.calls.len() >= MAX_CALLS || book.invites.len() >= MAX_SOCKETS {
+            book.deliver(socket, AudioServerFrame::error("capacity", None));
+            return;
+        }
+        // Every attempt counts, the refused ones too: "busy" must not be
+        // a free way to ask, over and over, whether someone is in a call.
+        let times = book.invites.entry(principal).or_default();
+        times.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+        if times.len() >= 4
+            || times
+                .back()
+                .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(2))
+        {
+            book.deliver(socket, AudioServerFrame::error("rate_limited", None));
+            return;
+        }
+        times.push_back(now);
+        let caller_busy = book.busy.contains_key(&caller.principal_id);
+        if caller_busy || book.busy.contains_key(&callee.principal_id) {
+            book.deliver(socket, AudioServerFrame::error("busy", None));
+            // Only the other person being in a call is a call they
+            // missed; the caller's own call is not.
+            if !caller_busy {
+                self.write_call_line(
+                    book,
+                    &room,
+                    &caller,
+                    CallLine::Unanswered(Unanswered::NotAnswered),
+                );
+            }
+            return;
+        }
+        let ringing: HashSet<_> = book
+            .sockets
+            .iter()
+            .filter(|(_, s)| {
+                s.principal == callee.principal_id && self.audio_pair(&s.session, &room).is_some()
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if ringing.is_empty() {
+            book.deliver(socket, AudioServerFrame::error("offline", None));
+            self.write_call_line(
+                book,
+                &room,
+                &caller,
+                CallLine::Unanswered(Unanswered::NotAnswered),
+            );
+            return;
+        }
+        // Non-secret opaque identifier. Possessing it grants no authority.
+        let id = format!("ac_{:032x}", rand::random::<u128>());
+        let ring_frame = |incoming| AudioServerFrame::Ringing {
+            call_id: id.clone(),
+            room: room.clone(),
+            caller: caller.clone(),
+            callee: callee.clone(),
+            incoming,
+        };
+        let mut delivered = HashSet::new();
+        for target in ringing {
+            if book.deliver(target, ring_frame(true)) {
+                delivered.insert(target);
+            }
+        }
+        if delivered.is_empty() {
+            book.deliver(socket, AudioServerFrame::error("offline", None));
+            self.write_call_line(
+                book,
+                &room,
+                &caller,
+                CallLine::Unanswered(Unanswered::NotAnswered),
+            );
+            return;
+        }
+        book.deliver(socket, ring_frame(false));
+        book.busy.insert(caller.principal_id.clone(), id.clone());
+        book.busy.insert(callee.principal_id.clone(), id.clone());
+        book.calls.insert(
+            id,
+            AudioCall {
+                room,
+                caller,
+                callee,
+                caller_socket: socket,
+                callee_socket: None,
+                ringing: delivered,
+                deadline: Some(now + Duration::from_millis(RING_TIMEOUT_MS)),
+                offered: false,
+                answered: false,
+                connected_at: None,
+                ice: HashMap::new(),
+                muted: HashMap::new(),
+            },
+        );
+    }
     pub(crate) fn audio_frame(&self, socket: u64, frame: AudioClientFrame) {
         let mut book = self.audio.lock_or_recover();
         let Some(endpoint) = book.sockets.get_mut(&socket) else {
@@ -338,109 +477,7 @@ impl Hub {
         let token = endpoint.session.clone();
         let principal = endpoint.principal.clone();
         if let AudioClientFrame::Invite { room } = frame {
-            if room.len() > 128 {
-                book.deliver(socket, AudioServerFrame::error("unavailable", None));
-                return;
-            }
-            let Some((caller, callee)) = self.audio_pair(&token, &room) else {
-                book.deliver(socket, AudioServerFrame::error("unavailable", None));
-                return;
-            };
-            if book.calls.len() >= MAX_CALLS || book.invites.len() >= MAX_SOCKETS {
-                book.deliver(socket, AudioServerFrame::error("capacity", None));
-                return;
-            }
-            // Every attempt counts, the refused ones too: "busy" must not be
-            // a free way to ask, over and over, whether someone is in a call.
-            let times = book.invites.entry(principal).or_default();
-            times.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
-            if times.len() >= 4
-                || times
-                    .back()
-                    .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(2))
-            {
-                book.deliver(socket, AudioServerFrame::error("rate_limited", None));
-                return;
-            }
-            times.push_back(now);
-            let caller_busy = book.busy.contains_key(&caller.principal_id);
-            if caller_busy || book.busy.contains_key(&callee.principal_id) {
-                book.deliver(socket, AudioServerFrame::error("busy", None));
-                // Only the other person being in a call is a call they
-                // missed; the caller's own call is not.
-                if !caller_busy {
-                    self.write_call_line(
-                        &mut book,
-                        &room,
-                        &caller,
-                        CallLine::Unanswered(Unanswered::NotAnswered),
-                    );
-                }
-                return;
-            }
-            let ringing: HashSet<_> = book
-                .sockets
-                .iter()
-                .filter(|(_, s)| {
-                    s.principal == callee.principal_id
-                        && self.audio_pair(&s.session, &room).is_some()
-                })
-                .map(|(id, _)| *id)
-                .collect();
-            if ringing.is_empty() {
-                book.deliver(socket, AudioServerFrame::error("offline", None));
-                self.write_call_line(
-                    &mut book,
-                    &room,
-                    &caller,
-                    CallLine::Unanswered(Unanswered::NotAnswered),
-                );
-                return;
-            }
-            // Non-secret opaque identifier. Possessing it grants no authority.
-            let id = format!("ac_{:032x}", rand::random::<u128>());
-            let ring_frame = |incoming| AudioServerFrame::Ringing {
-                call_id: id.clone(),
-                room: room.clone(),
-                caller: caller.clone(),
-                callee: callee.clone(),
-                incoming,
-            };
-            let mut delivered = HashSet::new();
-            for target in ringing {
-                if book.deliver(target, ring_frame(true)) {
-                    delivered.insert(target);
-                }
-            }
-            if delivered.is_empty() {
-                book.deliver(socket, AudioServerFrame::error("offline", None));
-                self.write_call_line(
-                    &mut book,
-                    &room,
-                    &caller,
-                    CallLine::Unanswered(Unanswered::NotAnswered),
-                );
-                return;
-            }
-            book.deliver(socket, ring_frame(false));
-            book.busy.insert(caller.principal_id.clone(), id.clone());
-            book.busy.insert(callee.principal_id.clone(), id.clone());
-            book.calls.insert(
-                id,
-                AudioCall {
-                    room,
-                    caller,
-                    callee,
-                    caller_socket: socket,
-                    callee_socket: None,
-                    ringing: delivered,
-                    deadline: Some(now + Duration::from_millis(RING_TIMEOUT_MS)),
-                    offered: false,
-                    answered: false,
-                    connected_at: None,
-                    ice: HashMap::new(),
-                },
-            );
+            self.audio_invite(&mut book, socket, &token, principal, room, now);
             return;
         }
         let id = match &frame {
@@ -450,7 +487,8 @@ impl Hub {
             | AudioClientFrame::Offer { call_id, .. }
             | AudioClientFrame::Answer { call_id, .. }
             | AudioClientFrame::Ice { call_id, .. }
-            | AudioClientFrame::Connected { call_id } => call_id,
+            | AudioClientFrame::Connected { call_id }
+            | AudioClientFrame::Mute { call_id, .. } => call_id,
             AudioClientFrame::Invite { .. } => unreachable!(),
         }
         .clone();
@@ -548,15 +586,15 @@ impl Hub {
                     return;
                 }
                 call.offered = true;
-                if !book.deliver(
+                book.pass(
+                    self,
+                    &id,
                     target,
                     AudioServerFrame::Offer {
                         call_id: id.clone(),
                         sdp,
                     },
-                ) {
-                    book.finish(self, &id, "disconnected");
-                }
+                );
             }
             AudioClientFrame::Answer { sdp, .. } if callee && call.offered && !call.answered => {
                 if !valid_sdp(&sdp) {
@@ -566,15 +604,15 @@ impl Hub {
                 call.answered = true;
                 call.deadline = None;
                 let target = call.caller_socket;
-                if !book.deliver(
+                book.pass(
+                    self,
+                    &id,
                     target,
                     AudioServerFrame::Answer {
                         call_id: id.clone(),
                         sdp,
                     },
-                ) {
-                    book.finish(self, &id, "disconnected");
-                }
+                );
             }
             AudioClientFrame::Ice { candidate, .. } if (caller || callee) && call.offered => {
                 let count = call.ice.entry(socket).or_default();
@@ -592,14 +630,25 @@ impl Hub {
                     book.deliver(socket, AudioServerFrame::error("invalid_state", Some(id)));
                     return;
                 };
-                if !book.deliver(
+                book.pass(
+                    self,
+                    &id,
                     target,
                     AudioServerFrame::Ice {
                         call_id: id.clone(),
                         candidate,
                     },
-                ) {
-                    book.finish(self, &id, "disconnected");
+                );
+            }
+            AudioClientFrame::Mute { muted, .. } if caller || callee => {
+                if let Some(target) = call.mute_heard_by(socket, caller, muted) {
+                    let call_id = id.clone();
+                    book.pass(
+                        self,
+                        &id,
+                        target,
+                        AudioServerFrame::PeerMuted { call_id, muted },
+                    );
                 }
             }
             // The audio connected on one side of the call. Passing the answer

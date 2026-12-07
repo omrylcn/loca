@@ -22,6 +22,69 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.30.3] - 2026-12-07
+
+### Added
+
+- **The README says what Loca does today.** It showed how to start and two
+  pictures from before the call, sidebar and People changes, and named none
+  of the tabs, voice features, floors or roles a visitor would want to know
+  about. It now has a short "What is in it" table and new screenshots of a
+  loca's chat, Notes and People, with invented names.
+- **People shows when each one joined, and orders by any column.** A
+  Building with many members and agents had one fixed order (ranks, then
+  names) and no dates, so "who came in this week" or "whose kit is oldest"
+  meant reading the whole list. **Joined** is a new column, and a press on
+  **Name**, **Where**, **Kit** or **Joined** orders the table by it (online
+  first, oldest kit first, newest arrival first); a second press turns it
+  round. The Building's ranks stay above the members, the Master first,
+  and the choice is kept in this browser. On a phone the headings stay as one line above the cards.
+- **A missed call says so in the Birebir list.** A call nobody answered left
+  its line in the conversation and raised the unread count, but the list
+  showed it as any other unread message, so a missed call looked like a
+  missed text. The row now says **Missed call** beside the count until the
+  conversation is opened; only for the person who was called.
+
+### Changed
+
+- **Sounds play while Loca is the window in front too.** "Only when Loca
+  is in the background" started on, so a mention, a private message or the
+  bell made no sound while you were looking at Loca, which read as no sound
+  at all. It now starts off. A saved preferences row kept every value, so
+  for anyone who never set Sounds (only the look, say) the server turns it
+  off once at its next start; anyone who changed a sound setting keeps their
+  row as it is.
+- **A muted microphone is shown to the other person in a call.** Before,
+  muting was kept on your own side: the other person saw silence and, after
+  five seconds, the guess "@name's microphone is muted or silent". Each
+  side now tells the other over the call channel (frames `mute` and
+  `peer_muted`, passed on and kept nowhere), and "muted" shows under the
+  face of whoever muted. The warning now says only "silent", for a
+  microphone that is on and sends nothing.
+- **The sidebar tells floors, Messages and hidden locas apart.** A floor's
+  heading looked like one more loca row, and **Hidden locas** sat under the
+  Messages list as if it were part of it. A floor's heading is now a small
+  label with its locas indented under it, Messages stands below a line with
+  a larger heading, and Hidden locas closes the floors, above that line.
+
+### Fixed
+
+- **"Call again" no longer appears where a call cannot be made.** The call
+  panel expected an error code the server never sends; the server's
+  `unavailable` (a conversation that does not allow a call) showed a generic
+  "Try again" and offered Call again. It now says why and offers neither.
+- **A repeated mute is not passed on.** The call channel relayed every
+  `mute` frame, so a page could flood the other side; it now passes a mute
+  state only when it changes.
+
+### Security
+
+- **serde_json 1.0.157** (RUSTSEC-2026-0650, RUSTSEC-2026-0649, published
+  2026-12-06): parsing a JSON value from untrusted input could overflow the
+  stack, and deserializing a RawValue from a map skipped JSON validation. The
+  server parses request bodies with it, so a crafted body could crash it.
+  Updated in the server's and the desktop app's lockfiles.
+
 ## [0.30.2] - 2026-12-06
 
 ### Added
@@ -505,7 +568,7 @@ went wrong or who noticed:
   version was only under Profile, About and in the Building settings, where
   someone asking "which version am I on" did not look.
 - A call that was connected leaves one line in its Birebir, under the
-  caller: "You talked with Murat Kistan · 3:12" on both sides, the length the
+  caller: "You talked with Selin Kaya · 3:12" on both sides, the length the
   server measured from the moment the audio connected to its end (`Audio call
   · 3:12` on the wire, `H:MM:SS` from an hour). The browser in the call says
   when its audio connects with a new call-channel frame, `connected`, the
@@ -519,7 +582,7 @@ went wrong or who noticed:
   count and plays no sound (the two were in it), and the one-line-a-minute
   rule stays with unanswered calls only.
 - Call back on a call's line: a quiet phone at its end, seen on hover or
-  focus (always on a touch screen), named "Call Murat Kistan back", shown only
+  focus (always on a touch screen), named "Call Selin Kaya back", shown only
   where the header's phone could start a call now. A missed call used to
   need a trip to the header to return it.
 - A person's card has **Message** and **Call** under their name, and the ⋯ of
@@ -571,7 +634,7 @@ went wrong or who noticed:
 ### Added
 
 - An audio call in a Birebir that ends without being answered leaves one
-  line there: "Murat Kistan called · not answered" (or "you declined", only
+  line there: "Selin Kaya called · not answered" (or "you declined", only
   when Decline was pressed) for the person called, "You called · not
   answered" for the caller, with the time. It counts as unread. A missed
   call used to leave no trace, so someone who was away never learned that
@@ -4388,7 +4451,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.2...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.3...HEAD
+[0.30.3]: https://github.com/omrylcn/loca/compare/v0.30.2...v0.30.3
 [0.30.2]: https://github.com/omrylcn/loca/compare/v0.30.1...v0.30.2
 [0.30.1]: https://github.com/omrylcn/loca/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/omrylcn/loca/compare/v0.29.4...v0.30.0

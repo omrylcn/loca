@@ -76,7 +76,9 @@ body.locainfo-on .locainfo .sideview { display: block; }
   min-height: 40px; padding: 10px 2px; }
 :root:not([data-layout="classic"]) .composer button.send { order: 4; height: 40px; padding: 0 18px; border-radius: 8px;
   font-weight: 600; text-transform: capitalize; }
-:root:not([data-layout="classic"]) .composer button.ctl:not(.attach) { order: 5; height: 30px; padding: 0 8px;
+/* The microphone's settings arrow is not one of these: it is the narrow
+   half of the microphone's button, drawn by voice.css. */
+:root:not([data-layout="classic"]) .composer button.ctl:not(.attach, .voicesettings) { order: 5; height: 30px; padding: 0 8px;
   font-size: 12px; border-color: transparent; }
 :root:not([data-layout="classic"]) #hint { display: none; }
 :root:not([data-layout="classic"]) .addressline { margin: 0 28px 6px; }

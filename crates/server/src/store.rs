@@ -18,6 +18,7 @@ mod attachment_index;
 mod attachments;
 mod attention;
 mod building_settings;
+mod directory;
 mod dm;
 mod emails;
 mod free_keys;
@@ -514,9 +515,9 @@ impl Store {
         }
         migrate_admin_session_tokens(&mut conn)?;
         migrate_member_keys(&mut conn)?;
-        // Every account is complete now: count what the start-up check
-        // counts.
+        // Every account is complete now: count what the start-up check counts.
         emails::open_upkeep(&mut conn, now);
+        preferences::sounds::sounds_in_front_once(&mut conn, now)?;
         // The Master Agent rank: its registry and the journal of the
         // Building setting, and an older `principals` widened once to hold
         // the role.

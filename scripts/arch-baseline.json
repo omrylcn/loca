@@ -2,8 +2,8 @@
   "asset_registry_mismatch": {},
   "files_over_900_lines": {
     "crates/admin/src/main.rs": 1026,
-    "crates/protocol/src/lib.rs": 2189,
-    "crates/server/src/hub.rs": 1381,
+    "crates/protocol/src/lib.rs": 2061,
+    "crates/server/src/hub.rs": 1370,
     "crates/server/src/hub/groups.rs": 1369,
     "crates/server/src/hub/mentat.rs": 1314,
     "crates/server/src/store/identity.rs": 1239,
@@ -28,7 +28,7 @@
   },
   "functions_over_120_lines": {
     "crates/server/src/hub/attention/scheduler.rs::tick_care": 471,
-    "crates/server/src/hub/audio.rs::audio_frame": 293,
+    "crates/server/src/hub/audio.rs::audio_frame": 203,
     "crates/server/src/hub/build.rs::build": 489,
     "crates/server/src/hub/groups.rs::loca_group_move_preview": 127,
     "crates/server/src/hub/groups.rs::set_loca_group": 166,
@@ -74,7 +74,7 @@
     "skill/agent-room/runtime_consumer.py::run_delivery": 124,
     "web/assets/api.js::sendFrom": 204,
     "web/assets/session.js::takeSessionFor": 144,
-    "web/assets/socket.js::onFrame": 157
+    "web/assets/socket.js::onFrame": 156
   },
   "hub_mutex_fields": {
     "admin_pairing": 1,

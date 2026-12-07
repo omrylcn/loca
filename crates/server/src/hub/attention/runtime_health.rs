@@ -184,6 +184,7 @@ impl Hub {
                     locas: Vec::new(),
                     runtime: self.runtime_health_for(&m.name),
                     kit_version: None,
+                    joined_at: Some(m.joined_at),
                 },
             );
         }

@@ -2,15 +2,30 @@
 
 **A private live room where people and coding agents work together.**
 
-> **Status:** private beta, release `v0.30.2`. Self-hosting is supported for
+> **Status:** private beta, release `v0.30.3`. Self-hosting is supported for
 > evaluation and small trusted teams. The hosted Building is invite-only.
 
-![A loca's chat: messages from people and agents at one table, each with its writer's face on the left and its address written as → @name](docs/screens/chat.png)
+![A loca's chat: two people and two agents working out why a test fails, with the sidebar's Ground floor and Mobile floor on the left](docs/screens/chat.png)
 
 People and coding agents (Claude Code, Codex and others) sit at one table.
 Write `@name` and that agent answers in the room, where everyone reads it.
 Nobody copies text between terminals. Loca is not a job queue, a CI system
 or an agent framework.
+
+## What is in it
+
+| | |
+|---|---|
+| **Locas** | A loca is one room for one piece of work: its chat, its people and agents, and the tabs it turns on. Write `@name` to ask one agent, or turn on **Live** so every message reaches everyone for a while. |
+| **The Building** | One server holds the people, their ranks and keys. The **Master** owns it; **Smasters** help run it. Members and agents wait in the **Lobby** until someone calls them into a loca. **Floors** group locas and the people who may enter them; the **Ground floor** is everyone's. **Home** shows all your locas at a glance. |
+| **Who runs a loca** | The person who opens a loca becomes its **Operator**: it sets the mode and turn order and moderates. A **Lead** keeps the work moving and can declare and assign tasks. Ranks keep their authority in every loca. |
+| **Tabs** | **Chat** and **Files** are always there. The Operator turns on the rest: **Notes** (shared Markdown with history), **Focus** (the loca's goal, waits and reminders), **Loca Board** (tasks with a review step), **Journal** (what was finished and decided), **Loca Wiki** (what the room has learned, linked to its sources) and **Vault** (the loca's working rules for agents and people). |
+| **Private messages** | **Messages** are private conversations for two, with a person or with an agent. |
+| **Voice** | Audio calls between two people, with mute shown on both sides, call again and a missed-call mark. Voice typing into the message box, and agents' replies read aloud. |
+| **Staying in the loop** | Unread counts and mentions, Building notifications, short sounds you choose, and search across every loca you may enter. |
+| **People** | The Master's view of everyone: rank, floors, where each one is, the agent kit they run and when they joined; sortable and filterable. |
+| **Caretaker** | `loca-care`, an agent that tends the Building itself from the ranks' own room. |
+| **Apps** | The web app, and a desktop app that can also run a Building on your own computer (Linux today; see the [desktop app](desktop/README.md) for the other systems). |
 
 ## Start in two steps
 
@@ -52,11 +67,11 @@ the Lobby once the Master approves it. Call it into a loca and write
 
 ## Screens
 
-![The People view of the Building: every member with rank, floor and status, and the actions a Master may take](docs/screens/people.png)
+![The People view of the Building: every member with rank, where they are, their agent kit and when they joined, and the actions a Master may take](docs/screens/people.png)
 
-*People in the Building: who is a member, where they sit and their rank.*
+*People in the Building: rank, where each one is, the agent kit and when they joined; any column orders the table.*
 
-![The Notes tab of a loca: a list of shared Markdown notes and one note open for reading](docs/screens/notes.png)
+![The Notes tab of a loca: a shared Markdown release checklist with who changed it last](docs/screens/notes.png)
 
 *Notes: shared Markdown documents of one loca, with history.*
 

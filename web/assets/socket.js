@@ -480,6 +480,14 @@ function liveExpiredText(cmd) {
   const span = n % 60 === 0 ? `${n / 60} minute${n === 60 ? "" : "s"}` : `${n} seconds`;
   return `Live ended: nobody but agents has written for ${span}.`;
 }
+// One more unread message in `room`: the count, and whether it names you or
+// is a call you missed (the sidebar says those apart).
+function countUnread(room, message) {
+  const add = counts => { counts[room] = Number(counts[room] || 0) + 1; };
+  add(state.unread);
+  if (isMentionOfMe(message, state.name)) add(state.unreadMentions);
+  if (callSignals.missedLine(message)) add(state.unreadMissed);
+}
 function onFrame(f, from) {
   if (f.t === "history") {
     for (const m of f.messages) addMsg(m);
@@ -510,8 +518,7 @@ function onFrame(f, from) {
     if (mine || (state.tab === "chat" && !document.hidden)) {
       markRoomRead(state.room, mid);
     } else if (mid > Number(state.readCursors[state.room] || 0) && !callSignals.talkedLine(f.message)) {
-      state.unread[state.room] = Number(state.unread[state.room] || 0) + 1;
-      if (isMentionOfMe(f.message, state.name)) state.unreadMentions[state.room] = Number(state.unreadMentions[state.room] || 0) + 1;
+      countUnread(state.room, f.message);
       state.unreadChecked[state.room] = mid;
       renderRooms();
     }

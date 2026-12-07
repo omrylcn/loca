@@ -40,7 +40,7 @@ const callSignals = (() => {
   /// the last packet count). A condition is told once it has held for five
   /// seconds, and no longer once it ends. `blocked`: sound arrives and this
   /// browser does not play it, so the panel offers to play it.
-  function judge(memory, reading, now, { muted = false, paused = false, name = "someone" } = {}) {
+  function judge(memory, reading, now, { muted = false, theirsMuted = false, paused = false, name = "someone" } = {}) {
     const known = typeof reading.packets === "number";
     const growing = known && typeof memory.packets === "number" ? reading.packets > memory.packets : null;
     if (known) memory.packets = reading.packets;
@@ -57,10 +57,11 @@ const callSignals = (() => {
     // are the other person's microphone. Without packet counts, silence is
     // all that can be said.
     if (held("none", growing === false || (growing === null && silent(reading.theirs)))) warnings.push(`No sound is arriving from @${name}.`);
-    // No mute crosses the wire: a muted microphone sends silence too. And a
-    // paused element is not decoded, so its level reads 0: while playback is
-    // blocked, that is the whole message.
-    if (held("quiet", growing === true && silent(reading.theirs) && !paused)) warnings.push(`@${name}'s microphone is muted or silent.`);
+    // Their mute comes over the call channel and shows on their face, so
+    // silence while it is on says nothing more. A paused element is not
+    // decoded, so its level reads 0: while playback is blocked, that is the
+    // whole message.
+    if (held("quiet", growing === true && silent(reading.theirs) && !paused && !theirsMuted)) warnings.push(`@${name}'s microphone is silent.`);
     const blocked = held("blocked", arriving && paused);
     if (blocked) warnings.push("Sound is arriving but this browser blocked playback.");
     return { warnings, blocked };
@@ -124,5 +125,12 @@ const callSignals = (() => {
     return message?.kind === "call" && /^Audio call · \d+:\d{2}(:\d{2})?$/.test(message.text || "");
   }
 
-  return { read, judge, elapsed, meter, remember, bars, ring, linger, LINGER, talkedLine };
+  /// Whether a message is the line of a call nobody answered (protocol's
+  /// UNANSWERED_CALL_TEXT, listed as call_line_texts.missed): written in the caller's name, so for the other
+  /// person it is a call they missed. A declined call is not: they said no.
+  function missedLine(message) {
+    return message?.kind === "call" && message.text === "Audio call · not answered";
+  }
+
+  return { read, judge, elapsed, meter, remember, bars, ring, linger, LINGER, talkedLine, missedLine };
 })();

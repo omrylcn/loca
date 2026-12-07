@@ -23,7 +23,7 @@ const SOUND_CHOICES = {
   sound_dm: ["on", "off"],
   sound_notice: ["on", "off"],
   sound_volume: ["medium", "low", "high"],
-  sound_background: ["on", "off"],
+  sound_background: ["off", "on"],
 };
 // Each list starts with its default, as on the server (preferences/sounds.rs).
 const SOUND_DEFAULTS = Object.fromEntries(Object.entries(SOUND_CHOICES).map(([key, values]) => [key, values[0]]));

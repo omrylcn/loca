@@ -65,14 +65,19 @@ test("the call panel handles every frame of the call channel and sends only its 
 // texts is the server's too (crates/server/tests/protocol_frames.rs).
 test("the web client reads the call line texts as the server writes them", async ({ page }) => {
   await page.goto("/");
-  const { talked, not_talked: notTalked } = LIST.call_line_texts;
-  const out = await page.evaluate(([talked, notTalked]) => ({
+  const { talked, not_talked: notTalked, missed } = LIST.call_line_texts;
+  const out = await page.evaluate(([talked, notTalked, missed]) => ({
     talked: talked.map(text => callSignals.talkedLine({ kind: "call", text })),
     notTalked: notTalked.map(text => callSignals.talkedLine({ kind: "call", text })),
     // Anyone may type those words: only the server's kind counts.
     said: talked.map(text => callSignals.talkedLine({ kind: "say", text })),
-  }), [Object.values(talked), notTalked]);
+    // Missed call: the unanswered line, and no other call line.
+    missed: [missed, ...talked, ...notTalked].filter(text => callSignals.missedLine({ kind: "call", text })),
+    missedSaid: callSignals.missedLine({ kind: "say", text: missed }),
+  }), [Object.values(talked), notTalked, missed]);
   expect(out.talked.every(Boolean)).toBe(true);
   expect(out.notTalked.some(Boolean)).toBe(false);
   expect(out.said.some(Boolean)).toBe(false);
+  expect(out.missed).toEqual([missed, missed]);
+  expect(out.missedSaid).toBe(false);
 });

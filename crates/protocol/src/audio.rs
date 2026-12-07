@@ -110,6 +110,13 @@ pub enum AudioClientFrame {
     Connected {
         call_id: String,
     },
+    /// This side's microphone was muted or unmuted, so the other side can
+    /// show it instead of guessing from silence. Sent once the call is
+    /// accepted if already muted, then at each change.
+    Mute {
+        call_id: String,
+        muted: bool,
+    },
 }
 
 #[derive(Clone, Serialize)]
@@ -150,6 +157,11 @@ pub enum AudioServerFrame {
         call_id: String,
         candidate: Option<IceCandidate>,
     },
+    /// The other side muted or unmuted its microphone.
+    PeerMuted {
+        call_id: String,
+        muted: bool,
+    },
     Ended {
         call_id: String,
         reason: &'static str,
@@ -188,6 +200,7 @@ impl AudioServerFrame {
             | Self::Offer { call_id, .. }
             | Self::Answer { call_id, .. }
             | Self::Ice { call_id, .. }
+            | Self::PeerMuted { call_id, .. }
             | Self::Ended { call_id, .. } => Some(call_id),
             Self::Ready { .. } | Self::Error { .. } => None,
         }

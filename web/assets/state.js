@@ -7,6 +7,8 @@ Object.assign(state, { memory: null, memoryEntries: [], memoryStatus: "loading",
 // direct address). Counted from the same unread tail as the count itself;
 // Home (home.js) shows them.
 state.unreadMentions = {};
+// Unread lines of calls this person missed, per Birebir (dm.js shows them).
+state.unreadMissed = {};
 // Building data belongs to whoever was signed in when it was asked for.
 // Sign-out moves this generation on (app.js); every Building fetch notes it
 // when it starts and writes nothing once it has moved, so an answer still in
@@ -339,6 +341,9 @@ function foldHeadingHtml({ name, title = name, count, countLabel, unread, folded
 // not, and its name with the unread count while folded.
 function drawFold(details, folded, { label, unread = 0 }) {
   const head = details.querySelector(":scope > summary");
+  // A group for a screen reader, named by its heading: its rows are in it.
+  details.setAttribute("role", "group");
+  details.setAttribute("aria-label", label);
   head.setAttribute("aria-expanded", String(!folded));
   head.setAttribute("aria-label", folded && unread ? `${label}, ${unread} unread` : label);
   details.dataset.drawnOpen = String(!folded);
@@ -480,6 +485,7 @@ function ensureReadCursors() {
   state.readStorageKey = key;
   state.unread = {};
   state.unreadMentions = {};
+  state.unreadMissed = {};
   state.roomLatest = {};
   state.unreadChecked = {};
   try {
@@ -503,6 +509,7 @@ function markRoomRead(room, through) {
   state.unreadChecked[room] = latest;
   state.unread[room] = 0;
   state.unreadMentions[room] = 0;
+  state.unreadMissed[room] = 0;
   saveReadCursors();
   renderRooms();
 }
@@ -569,6 +576,7 @@ async function updateUnreadCounts(rooms) {
       // A connected call's line (callSignals.talkedLine) is no unread message.
       state.unread[room] = messages.filter(m => m.sender !== state.name && !callSignals.talkedLine(m)).length;
       state.unreadMentions[room] = messages.filter(m => isMentionOfMe(m, state.name)).length;
+      state.unreadMissed[room] = messages.filter(m => m.sender !== state.name && callSignals.missedLine(m)).length;
       state.unreadChecked[room] = latest;
     } catch (e) {}
   }));
