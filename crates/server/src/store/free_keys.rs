@@ -13,7 +13,7 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use super::emails::{account_in, holder_in, write_email, AccountState, EmailHolder};
 use super::identity::{insert_member_record, MemberIds};
 use super::keys::given_key_label_for;
-use super::notifications::{insert_notification, NewNotification};
+use super::notifications::{insert_notification, NewNotification, NotificationRow};
 use super::smasters::{insert_smaster, SmasterIds};
 use super::{
     hashed_id, new_principal_id, random_token, secret_hash, BuildingRole, KeyRecord, MemberRecord,
@@ -136,7 +136,11 @@ impl Created {
 /// What a claim did.
 #[derive(Debug, Clone)]
 pub enum Claimed {
-    Created(Created),
+    /// The account, and the notice stored with it.
+    Created {
+        created: Box<Created>,
+        notice: Option<NotificationRow>,
+    },
     /// The key was claimed, revoked or expired meanwhile.
     KeyGone,
     /// The address was taken meanwhile.
@@ -159,8 +163,8 @@ pub struct NewRequest<'a> {
 /// What filing did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Filed {
-    /// Filed, with the Master's notice.
-    Asked,
+    /// Filed, with the Master's notice as stored.
+    Asked(Option<NotificationRow>),
     /// A request for this key is open already; nothing was filed.
     Open,
     /// The key filed as many requests as one key may (`KEY_REQUESTS_PER_KEY`).
@@ -188,12 +192,15 @@ pub struct Decision<'a> {
 /// What deciding did.
 #[derive(Debug, Clone)]
 pub enum Decided {
-    /// Bound to the account `principal_id`; `email` is the address the
-    /// account has now, `recorded` whether the request's own became it.
+    /// Bound to the account `principal_id`, named `name`; `email` is the
+    /// address the account has now, `recorded` whether the request's own
+    /// became it; `notice` the notice it was given, as stored.
     Bound {
         principal_id: String,
+        name: String,
         email: Option<String>,
         recorded: bool,
+        notice: Option<NotificationRow>,
     },
     /// A new account was made and given the address.
     Created(Created),
@@ -269,7 +276,7 @@ fn expire_requests(tx: &Transaction<'_>, now: u64) -> rusqlite::Result<()> {
     .map(|_| ())
 }
 
-fn notify(tx: &Transaction<'_>, notice: &Notice<'_>, at: u64) -> rusqlite::Result<()> {
+fn notify(tx: &Transaction<'_>, notice: &Notice<'_>, at: u64) -> rusqlite::Result<NotificationRow> {
     insert_notification(
         tx,
         &NewNotification {
@@ -282,7 +289,6 @@ fn notify(tx: &Transaction<'_>, notice: &Notice<'_>, at: u64) -> rusqlite::Resul
         },
         &[notice.to.to_string()],
     )
-    .map(|_| ())
 }
 
 /// Write the account a free key becomes, inside `tx`: the principal with
@@ -474,11 +480,15 @@ impl Store {
             claim.admitted_by,
             claim.at,
         )?;
-        if let Some(notice) = &claim.notice {
-            notify(&tx, notice, claim.at)?;
-        }
+        let notice = match &claim.notice {
+            Some(notice) => Some(notify(&tx, notice, claim.at)?),
+            None => None,
+        };
         tx.commit()?;
-        Ok(Claimed::Created(created))
+        Ok(Claimed::Created {
+            created: Box::new(created),
+            notice,
+        })
     }
 
     /// File a request to match a free key to the account holding an
@@ -525,11 +535,12 @@ impl Store {
                 request.expires_at as i64
             ],
         )?;
-        if let Some(notice) = &request.notice {
-            notify(&tx, notice, request.at)?;
-        }
+        let notice = match &request.notice {
+            Some(notice) => Some(notify(&tx, notice, request.at)?),
+            None => None,
+        };
         tx.commit()?;
-        Ok(Filed::Asked)
+        Ok(Filed::Asked(notice))
     }
 
     /// The open requests, oldest first, each with the account it names as
@@ -582,6 +593,14 @@ impl Store {
         Ok(request)
     }
 
+    /// The account a request names, as it stands now (`named_account`).
+    pub fn account_named_by(&self, request: &KeyRequest) -> rusqlite::Result<Option<EmailHolder>> {
+        let Some(c) = self.conn() else {
+            return Ok(None);
+        };
+        named_account(&c, request)
+    }
+
     /// The Master's answer, in one IMMEDIATE transaction that re-reads the
     /// request, the key and the address. Deciding twice changes nothing the
     /// second time (`Already`).
@@ -631,7 +650,7 @@ impl Store {
             return Ok(Decided::KeyGone);
         };
         let holder = named_account(&tx, &request)?;
-        let outcome = match (&holder, decision.new_account) {
+        let mut outcome = match (&holder, decision.new_account) {
             (Some(holder), _) if holder.role == BuildingRole::Master => {
                 return Ok(Decided::TheMaster)
             }
@@ -648,12 +667,14 @@ impl Store {
                 }
                 Decided::Bound {
                     principal_id: holder.principal_id.clone(),
+                    name: holder.display_name.clone(),
                     email: if recorded {
                         Some(request.email.clone())
                     } else {
                         holder.email.clone()
                     },
                     recorded,
+                    notice: None,
                 }
             }
             (Some(holder), Some((name, admitted_by))) if holder.state == AccountState::Removed => {
@@ -673,8 +694,10 @@ impl Store {
             (holder, _) => return Ok(Decided::AccountNotLive(holder.as_ref().map(|h| h.state))),
         };
         close(&tx, "approved")?;
-        if let (Decided::Bound { .. }, Some(notice)) = (&outcome, &decision.notice) {
-            notify(&tx, notice, decision.at)?;
+        if let (Decided::Bound { notice: told, .. }, Some(notice)) =
+            (&mut outcome, &decision.notice)
+        {
+            *told = Some(notify(&tx, notice, decision.at)?);
         }
         tx.commit()?;
         Ok(outcome)
@@ -768,7 +791,7 @@ impl Store {
 
 /// The account a request names, as it stands now (see `open_key_requests`).
 fn named_account(
-    tx: &Transaction<'_>,
+    tx: &rusqlite::Connection,
     request: &KeyRequest,
 ) -> rusqlite::Result<Option<EmailHolder>> {
     if request.matched_by == "username" {

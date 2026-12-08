@@ -130,14 +130,26 @@ docs/               guides, protocol, ADRs, architecture pages
   stays vacant until someone is appointed explicitly; it is never silently
   given to the Master. A Smaster fills only an empty seat; only the Master
   replaces an appointed Operator. Old name-only operator records migrate
-  only when they resolve to exactly one human principal.
+  only when they resolve to exactly one human principal. A disabled
+  principal holds no seat: leaving the Building (a removed or departed
+  Smaster, a revoked or departed member) and a suspension end every
+  appointment it held in the same transaction, resuming revives none, and
+  the history keeps each with its end. Seats a database kept for such
+  people before this rule are ended once at start.
 - Why: a name is not a person; an agent or a guessed Master in the seat
-  would hold moderation nobody gave it.
+  would hold moderation nobody gave it, and a seat held by someone gone
+  would look filled while nobody can run the loca.
 - Where: `store/operators.rs` (`create_room_with_operator`,
-  `appoint_loca_operator`: `EmptySeatRequired` for a Smaster),
-  `hub/locas.rs` (`open_loca`), `hub/moderation.rs`.
+  `appoint_loca_operator`: `EmptySeatRequired` for a Smaster; `SEATED`;
+  `end_seats_of`, called by `store/smasters.rs::remove_rank`,
+  `store/members.rs::revoke_member_cascade` and `::suspend_member`;
+  `close_seats_of_disabled_once`), `hub/locas.rs` (`open_loca`),
+  `hub/moderation.rs`.
 - Enforced by: `crates/server/tests/ws_roundtrip.rs::loca_operator_is_one_human_principal_scoped_to_one_room`,
-  `crates/server/tests/ws_roundtrip.rs::legacy_operator_names_migrate_only_when_one_human_principal_is_unambiguous`.
+  `crates/server/tests/ws_roundtrip.rs::legacy_operator_names_migrate_only_when_one_human_principal_is_unambiguous`,
+  `ws/leave_building::an_operator_who_leaves_or_is_removed_leaves_the_seat_vacant`,
+  `ws/leave_building::a_suspension_ends_the_seat_and_resuming_does_not_bring_it_back`,
+  `crates/server/src/store/tests/operator_seats.rs::seats_kept_by_disabled_people_end_once_at_start`.
 
 **AUTH-4. A rank's decision cannot be undone from below.**
 - Rule: a mute, ban or invite keeps the authority it was issued with, across
@@ -268,12 +280,15 @@ reviewed by whoever gave it or by an operator.**
 - Rule: only the Master suspends, resumes or revokes another's Building
   membership. Suspension ends sessions and invitations; resume restores
   sign-in only. A member may end its own membership with Leave
-  (`POST /membership/leave`); the Master cannot leave its own Building.
+  (`POST /membership/leave`), and a Smaster its own rank, as the Master's
+  removal of a Smaster ends it; the Master cannot leave its own Building.
 - Why: PRINCIPLES reserves membership lifecycle to the Master.
-- Where: `hub/members.rs`, `routes/members.rs`.
+- Where: `hub/members.rs` (`leave_building`), `routes/members.rs`,
+  `routes/membership.rs`.
 - Enforced by: `ws/authority_matrix::authority_matrix` (the suspension and
   revoke rows), `ws/suspension::a_suspended_members_own_key_is_told_suspended_until_resume`,
-  `ws/suspension::a_revoked_suspended_membership_is_answered_like_any_revoked_one`.
+  `ws/suspension::a_revoked_suspended_membership_is_answered_like_any_revoked_one`,
+  `ws/leave_building::a_smaster_leaves_the_building_as_a_removed_smaster_ends`.
 
 **AUTH-15. The Vault is written by those who run the loca; a lesson enters
 it only when accepted.**
@@ -498,7 +513,7 @@ anchor is its e-mail.**
   (`ServerFrame`, `ClientFrame`), `crates/protocol/src/audio.rs`.
 - Enforced by:
   `crates/server/tests/protocol_frames.rs::every_server_frame_variant_is_listed_with_its_fields`,
-  `…::every_hand_built_server_frame_is_listed`,
+  `…::every_hand_built_server_frame_is_listed_with_its_fields`,
   `…::every_client_frame_variant_is_listed_with_its_fields`,
   `…::every_audio_server_frame_is_listed_with_its_fields`,
   `…::not_sent_yet_frames_are_not_emitted`; `wait_for` in
@@ -508,12 +523,15 @@ anchor is its e-mail.**
 
 **PROTO-2. Server frames are built in a form the check can see.**
 - Rule: a server frame is a `ServerFrame` variant or a
-  `serde_json::json!({"t": "<literal>", …})`; never `format!` or a tag in a
-  variable.
+  `serde_json::json!({"t": "<literal>", …})` that names `"t"` first and
+  every field in that literal; never `format!`, a tag in a variable, or a
+  field added after the object is built.
 - Why: the static check in PROTO-1 cannot see any other form.
 - Where: `crates/server/src`.
-- Enforced by: not enforced: review only (the check sees only the two
-  allowed forms, so it cannot flag a third).
+- Enforced by: partly,
+  `crates/server/tests/protocol_frames.rs::every_hand_built_server_frame_is_listed_with_its_fields`
+  (a `json!` frame must name `"t"` first, and the keys it names must be the
+  listed fields); a third form is invisible to it, so review covers the rest.
 
 **PROTO-3. The extension catalog is the one registry.**
 - Rule: `protocol::EXTENSIONS` holds every extension's id, name, tab,
@@ -599,6 +617,22 @@ anchor is its e-mail.**
   wire or on disk.
 - Where: `crates/protocol/src/lib.rs`.
 - Enforced by: not enforced: review only.
+
+**PROTO-10. Only a person's words to the agent of their Birebir keep the spoken mark.**
+- Rule: a post's `voice: true` is kept only when the principal the session
+  proves is a person and the other side of the Birebir is an agent
+  (`Hub::voice_honoured`, from the principals' stored kinds, never the
+  body); anywhere else it is dropped. A kept mark is stored with the message,
+  returned by every read of it, and closes the agent's pending turn at once.
+  A WebSocket `send` never carries it.
+- Why: the mark changes how the agent answers and skips the turn window; a
+  body that could claim it, or a group loca where it would close every
+  listening agent's turn, would turn one person's words into a steer.
+- Where: `hub/dm.rs` (`voice_honoured`), `hub/post.rs`,
+  `store/messages.rs` (`write_message_row`, `message_from_row`),
+  `ws/turns.rs` (`turn_fragment`).
+- Enforced by: `ws/voice::only_a_persons_own_words_to_the_agent_of_their_birebir_keep_the_spoken_mark`,
+  `ws/voice::a_spoken_word_closes_the_agents_turn_at_once_with_the_typed_words_before_it`.
 
 ## Security and privacy
 
@@ -728,6 +762,28 @@ exist.**
   `…::a_person_made_later_without_an_e_mail_is_told_once_and_one_with_an_address_is_not`,
   `ws/email_anchor::a_person_made_without_an_e_mail_is_told_once_and_the_notice_opens_profile`.
 
+**AUTH-18. The Operator seat is handed over by rank, in one write.**
+- Rule: a hand-over moves the seat from the holder the caller saw to a
+  human principal in one transaction, or writes nothing when the seat
+  changed since, and only to someone seated at the loca's table or holding
+  its invitation whom its floor admits. The Master may always; a Smaster
+  when the seat is theirs or they appointed it, never over the Master's
+  appointment; an Operator without a rank never. Revoking is narrower in
+  one case: a Smaster revokes only an appointment they made, so one holding
+  another Smaster's appointment may hand it over but not revoke it. Who opened a loca is its first appointment when the
+  holder appointed themselves, and it stays after the seat moves.
+- Why: PRINCIPLES says an appointment comes from a rank; a revoke followed
+  by an appoint from the client would leave the seat empty, or filled by
+  someone else, between the two.
+- Where: `store/operators.rs` (`hand_over_loca_operator`, `loca_founder`),
+  `hub/moderation.rs` (`Hub::may_revoke` and `Hub::may_hand_over` side by
+  side, `Hub::hand_over_loca_operator`),
+  `routes/operators.rs` (`replaces`, `can_hand_over`, `opened_by`).
+- Enforced by: `ws/operator_handover::the_operator_seat_hand_over_authority_matrix`,
+  `crates/server/src/store/tests/operator_founder.rs::the_opener_is_the_first_self_appointment_and_survives_a_hand_over`,
+  `…::a_loca_whose_first_row_is_an_appointment_has_no_recorded_opener`,
+  `tests/browser/operator-handover.spec.js`.
+
 **SEC-10. A person's e-mail is seen by them and the ranks only.**
 - Rule: an e-mail lives in `principal_emails`, never in `PrincipalIdentity`,
   so no profile list, roster, frame, `whoami`, kit answer or log carries it.
@@ -836,7 +892,11 @@ exist.**
 - Rule: `callPanel.paint()` (`web/assets/callpanel.js`) is the only code
   that writes what the call panel shows; `audiocall.js` describes the
   call's state (`describe()`) and only attaches listeners to the panel and
-  its controls (it writes nothing there).
+  its controls (it writes nothing there). Talking to an agent uses the same
+  panel: `talk.js` says what it shows (`locaTalk.over`, which
+  `audiocall.js` applies to its model), `audiocall.js` routes the panel's
+  keys to it while a talk holds the panel (`locaTalk.press`), and
+  `callpanel.js` paints that too, with the words the model gives it.
 - Why: a restyle changes `callpanel.js`, the markup and `audiocall.css`,
   never the call logic.
 - Where: `web/assets/callpanel.js`, `web/assets/audiocall.js`.
@@ -846,7 +906,8 @@ exist.**
 - Rule: dictation only edits the current draft and never sends or runs a
   command; read-aloud speaks what arrived. Loca captures and stores no
   audio for either; the browser's own speech service is disclosed before
-  first use.
+  first use. The one voice path that sends is talking to an agent (CALL-7),
+  and only after the person pressed its phone.
 - Why: a misheard sentence must not reach an agent as an instruction.
 - Where: `web/assets/voice.js`, `web/assets/speech.js`.
 - Enforced by: `tests/browser/voice-input.spec.js` ("dictation is explicit,
@@ -962,6 +1023,24 @@ exist.**
 - Where: `hub/audio.rs` (`audio_sweep`, `audio_sweep_locked`).
 - Enforced by: `ws/audio::audio_revoked_session_or_closed_dm_ends_both_sides_without_reconnection`.
 
+**CALL-7. Talking to an agent is messages, not a call.**
+- Rule: the phone of a Birebir with an agent starts `talk.js`, never
+  `/audio/ws` or WebRTC. What the person says leaves the browser only as a
+  posted message marked spoken (PROTO-10), shown while it settles and
+  dropped by Esc; the answers are read by the browser's voice. The
+  microphone is closed while an answer is read, and is never open in a
+  hidden tab. One talk per Birebir per browser (a Web Lock), and
+  automatic read-aloud leaves that Birebir to it. The interface calls it a
+  talk, never a call.
+- Why: PRINCIPLES "Audio calls": an agent neither calls nor is called, and
+  nothing is recorded; a microphone open while the agent's voice plays
+  would send that voice back as the person's next message.
+- Where: `web/assets/talk.js`, `web/assets/recognizer.js`,
+  `web/assets/speech.js` (`locaSpeech.speak`).
+- Enforced by: `tests/browser/agent-talk.spec.js` (the closed microphone
+  while reading, the hidden tab, the second tab, automatic read-aloud left
+  out); that no sound reaches the server rests on review.
+
 ## Testing and release
 
 **REL-1. The private repository's gate is the local Docker gate.**
@@ -1045,7 +1124,7 @@ in the same pull request.
 - **V-8. A reserved Care still has two other doors** (narrows AUTH-12;
   breaks PRINCIPLES "İye"). First, an appointed Operator: the Master, or a
   Smaster while the seat is empty, can appoint any active human member as
-  Care's Operator (`routes/rooms.rs::appoint_loca_operator_route` refuses only
+  Care's Operator (`routes/operators.rs::appoint_loca_operator_route` refuses only
   a mentat room; `hub/moderation.rs::appoint_loca_operator` and
   `store/operators.rs::appoint_loca_operator` check only that the principal
   is human and the empty-seat rule), and `hub/door.rs::enter_decision` lets
@@ -1090,6 +1169,7 @@ candidate for a check.
 | WEB-3 | One call start path | a source scan for callers of `startCall` |
 | WEB-4 | One call panel painter | a source scan for writes to `#audioCallPanel` |
 | CALL-2 | Nothing of a call stored | a test that a call leaves no rows but its line |
+| CALL-7 (part) | No sound leaves the browser while talking to an agent | a source scan of `talk.js` for `getUserMedia`, `RTCPeerConnection` and `/audio/ws` |
 | KIT-4 | Delivery, wake, reply, ACK | `make delivery-check` in the gate |
 | REL-1 | The local gate | the gate script in the repository |
 | REL-2, REL-3 | Exact SHA; release order | branch protection and a release script |

@@ -39,8 +39,8 @@ pub(crate) struct Fragment<M> {
     pub(crate) origin: Origin,
     /// A room announcement: delivered at once, with whatever is pending.
     pub(crate) announcement: bool,
-    /// The sender says this turn is complete (voice input will, at the end of
-    /// an utterance): the turn closes at once.
+    /// The sender says this turn is complete (a message said by voice):
+    /// the turn closes at once.
     pub(crate) complete: bool,
 }
 

@@ -34,16 +34,17 @@ async function installSpeech(page, { unsupported = false, voices: given = null }
     });
   }, { unsupported, given });
 }
-async function agent(request, suffix = "a") {
+// An agent at the table of `at`: the speaker shows only where one is.
+async function agent(request, suffix = "a", at = room) {
   const name = `speak-${Date.now().toString(36)}-${suffix}`;
   const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } });
   expect(admitted.ok(), await admitted.text()).toBeTruthy();
   const { token } = await admitted.json();
-  expect((await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name } })).ok()).toBeTruthy();
+  expect((await request.post(`/rooms/${at}/invites`, { headers: MASTER, data: { name } })).ok()).toBeTruthy();
   const sessionResponse = await request.post("/sessions", { headers: { "x-room-token": token }, data: { name, kind: "agent" } });
   expect(sessionResponse.ok(), await sessionResponse.text()).toBeTruthy();
   const { session_token: session } = await sessionResponse.json();
-  const who = { name, session, socket: null, room };
+  const who = { name, session, socket: null, room: at };
   await connect(who);
   return who;
 }
@@ -242,8 +243,10 @@ test("automatic reading and its agents are remembered per person and loca, throu
   await finish(page);
   await reopened();
   // Another loca has its own choice; coming back restores this one.
+  const there = await agent(request, "there", otherRoom);
   await page.evaluate(other => joinRoom(other), otherRoom);
   await expect(page.locator("#curRoom")).toHaveText(otherRoom);
+  await atTable(page, there);
   await page.locator("#speechBtn").click();
   await expect(page.locator("#speechAuto")).not.toBeChecked();
   await page.locator("#speechClose").click();
@@ -352,8 +355,10 @@ test("entering a loca counts as using its choice: the cap drops the loca least r
   await page.evaluate(room => joinRoom(room), room);
   await atTable(page, who);
   // A fifty-first loca's choice now pushes out the oldest of the others.
+  const there = await agent(request, "there", otherRoom);
   await page.evaluate(other => joinRoom(other), otherRoom);
   await expect(page.locator("#curRoom")).toHaveText(otherRoom);
+  await atTable(page, there);
   await page.locator("#speechBtn").click();
   await page.locator("#speechAuto").check();
   await page.locator("#speechClose").click();
@@ -697,11 +702,13 @@ test("room, identity, other-view and sign-out changes cancel output and discard 
   await post(request, who, "live before leaving");
   await expect.poll(() => count(page)).toBe(3);
   await post(request, who, "queued before leaving");
+  const there = await agent(request, "there", otherRoom);
   await page.evaluate(other => joinRoom(other), otherRoom);
   await expect(page.locator("#curRoom")).toHaveText(otherRoom);
   expect(await page.evaluate(() => speechCancelCount)).toBe(3);
   await finish(page);
   expect(await count(page)).toBe(3);
+  await atTable(page, there);
   await page.locator("#speechBtn").click();
   await expect(page.locator("#speechAuto")).not.toBeChecked();
   await page.locator("#speechClose").click();

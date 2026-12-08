@@ -1,9 +1,10 @@
 //! A loca's own rows on disk: saving and loading its state, renaming and
 //! sealing it, and the records an old Lobby left in it.
 
+use super::messages::{message_from_row, MESSAGE_COLUMNS};
 use super::{
-    attachments_from_json, current_time_ms, params, parse_kind, parse_sender_type, ChatMode,
-    Connection, Message, Note, OptionalExtension, RoomSettings, RoomSnapshot, Store,
+    current_time_ms, params, ChatMode, Connection, Note, OptionalExtension, RoomSettings,
+    RoomSnapshot, Store,
 };
 
 /// The quiet window every loca was created with before turn detection counted
@@ -515,28 +516,12 @@ impl Store {
         let mut max_msg_id = 0u64;
         // Hot context only: the archive can be huge, memory holds the tail.
         {
-            let mut stmt = c.prepare(
-                "SELECT id, sender, sender_type, target, text, reply_to, ts, kind, attachments,
-                        sender_principal FROM
+            let mut stmt = c.prepare(&format!(
+                "SELECT {MESSAGE_COLUMNS} FROM
                (SELECT * FROM messages WHERE room = ?1 ORDER BY id DESC LIMIT 200)
-             ORDER BY id",
-            )?;
-            let rows = stmt.query_map(params![room], |r| {
-                Ok(Message {
-                    attachments: attachments_from_json(r.get::<_, Option<String>>(8)?),
-                    id: r.get(0)?,
-                    room: room.to_string(),
-                    sender: r.get(1)?,
-                    sender_type: parse_sender_type(&r.get::<_, String>(2)?),
-                    target: r.get(3)?,
-                    text: r.get(4)?,
-                    reply_to: r.get(5)?,
-                    reply_to_sender: None,
-                    ts: r.get(6)?,
-                    kind: parse_kind(&r.get::<_, String>(7)?),
-                    sender_principal: r.get(9)?,
-                })
-            })?;
+             ORDER BY id"
+            ))?;
+            let rows = stmt.query_map(params![room], message_from_row)?;
             for m in rows {
                 let m = m?;
                 max_msg_id = max_msg_id.max(m.id);

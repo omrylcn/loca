@@ -261,10 +261,6 @@ function renderLocaSidebar() {
       `<p class="lobbyroomabout">Everyone in the building lands here first. Say hello, ask who is around; work happens in locas.</p>`;
     return;
   }
-  const assignment = isLocaContextReady("operator") ? state.locaOperator?.appointed : null;
-  const operator = !isLocaContextReady("operator") ? "Loading…"
-    : assignment?.display_name || "Not assigned";
-  const operatorSource = assignment ? "appointed" : "";
   const lead = !isLocaContextReady("settings") ? "Loading…" : state.settings?.lead || "No lead";
   const roles = isLocaContextReady("profile") ? state.profile?.loca?.roles || [] : [];
   const myRole = !isLocaContextReady("profile") ? "Loading…" : roles.length
@@ -282,14 +278,108 @@ function renderLocaSidebar() {
       `<span class="lifecycle ${lifecycle.toLowerCase()}">${esc(lifecycle)}</span></div>` +
     locaIdentityBlock() +
     `<dl class="locafacts">` +
-      `<div><dt>Operator</dt><dd>${esc(operator)}${operatorSource ? `<small>${esc(operatorSource)}</small>` : ""}</dd></div>` +
+      operatorFacts() +
       `<div><dt>Lead</dt><dd>${esc(lead)}</dd></div>` +
       `<div class="myrole"><dt>Your role</dt><dd>${esc(myRole)}</dd></div>` +
       (typeof locaGroupFact === "function" ? locaGroupFact() : "") +
     `</dl>` +
+    operatorHandoverHtml() +
     (typeof locaGroupMoveHtml === "function" ? locaGroupMoveHtml() : "") +
     locaExtensionsBlock();
 }
+
+// ---- This Loca › Operator: who holds the seat, who opened the loca, and
+// handing the seat over. The server says whether this viewer may hand it
+// over (`can_hand_over`); the seat goes only to a person at the table.
+let operatorHandover = null;   // { gen, room, from, fromName, to, busy, error }
+
+function operatorFacts() {
+  if (!isLocaContextReady("operator")) return `<div><dt>Operator</dt><dd>Loading…</dd></div>`;
+  const seat = state.locaOperator || {};
+  const holder = seat.appointed;
+  const opened = seat.opened_by;
+  const source = !holder ? ""
+    : opened?.principal_id === holder.principal_id ? "opened this loca"
+    : `appointed by ${holder.appointed_by_name}`;
+  const handOver = holder && seat.can_hand_over && !handoverOpenHere()
+    ? `<button type="button" class="extlink" data-operator-handover>Hand over…</button>` : "";
+  const openedRow = opened && opened.principal_id !== holder?.principal_id
+    ? `<div class="locaopened"><dt>Opened by</dt><dd>${esc(`${opened.display_name}, ${dayLabel(opened.at)}`)}</dd></div>` : "";
+  return `<div class="locaoperator"><dt>Operator</dt><dd><span>${esc(holder?.display_name || "Not assigned")}` +
+    `${source ? ` <small>· ${esc(source)}</small>` : ""}</span>${handOver}</dd></div>` + openedRow;
+}
+
+function handoverOpenHere() {
+  return !!operatorHandover && operatorHandover.room === state.room && !buildingStale(operatorHandover.gen);
+}
+
+// People seated at the table who could take the seat: humans with a verified
+// principal, each once, not the holder.
+function handoverCandidates(from) {
+  const people = new Map();
+  for (const member of state.members || []) {
+    if (member.type === "user" && member.principal_id && member.principal_id !== from) {
+      people.set(member.principal_id, member.name);
+    }
+  }
+  return [...people].map(([id, name]) => ({ id, name }));
+}
+
+function operatorHandoverHtml() {
+  if (!handoverOpenHere()) return "";
+  const h = operatorHandover;
+  const people = handoverCandidates(h.from);
+  const chosen = people.find(person => person.id === h.to);
+  const options = [`<option value="">Choose a person</option>`].concat(people.map(person =>
+    `<option value="${esc(person.id)}"${person.id === h.to ? " selected" : ""}>${esc(person.name)}</option>`));
+  const line = h.error ? `<div class="gmerror">${esc(h.error)}</div>`
+    : !people.length ? `<div class="gmline">Nobody else is at the table. The seat goes to a person seated here.</div>`
+    : chosen ? `<div class="gmline"><b>${esc(chosen.name)}</b> becomes this loca's Operator; ${esc(h.fromName)} no longer is.</div>`
+    : "";
+  return `<div class="groupmove" role="group" aria-label="Hand the Operator seat over">` +
+    `<label class="gmfield"><span>Hand over to</span><select data-operator-handover-to>${options.join("")}</select></label>` +
+    line +
+    `<div class="gmacts"><button type="button" class="btn" data-operator-handover-cancel>Cancel</button>` +
+    `<button type="button" class="btn primary" data-operator-handover-confirm${chosen && !h.busy ? "" : " disabled"}>Hand over</button></div></div>`;
+}
+
+async function handOverOperatorSeat() {
+  const h = operatorHandover;
+  if (!h || !h.to || h.busy) return;
+  h.busy = true; h.error = "";
+  renderLocaSidebar();
+  let error = "";
+  try {
+    const response = await requestJson("POST", `/rooms/${encodeURIComponent(h.room)}/operators`,
+      { principal_id: h.to, replaces: h.from });
+    if (!response.ok) error = (await response.text()) || `HTTP ${response.status}`;
+  } catch (e) {
+    error = "could not reach the server — the seat did not move";
+  }
+  if (buildingStale(h.gen) || operatorHandover !== h) return;
+  if (error) { h.busy = false; h.error = error; renderLocaSidebar(); return; }
+  operatorHandover = null;
+  fetchLocaSidebar();
+}
+
+$("locaSummary").addEventListener("click", (event) => {
+  if (event.target.closest("[data-operator-handover]")) {
+    const holder = state.locaOperator?.appointed;
+    if (!holder) return;
+    operatorHandover = { gen: state.buildingGen, room: state.room, from: holder.principal_id, fromName: holder.display_name, to: "", busy: false, error: "" };
+    renderLocaSidebar();
+    document.querySelector("#locaSummary [data-operator-handover-to]")?.focus();
+    return;
+  }
+  if (event.target.closest("[data-operator-handover-cancel]")) { operatorHandover = null; renderLocaSidebar(); return; }
+  if (event.target.closest("[data-operator-handover-confirm]")) handOverOperatorSeat();
+});
+$("locaSummary").addEventListener("change", (event) => {
+  if (!event.target.closest("[data-operator-handover-to]") || !handoverOpenHere()) return;
+  operatorHandover.to = event.target.value;
+  operatorHandover.error = "";
+  renderLocaSidebar();
+});
 
 async function fetchLocaSidebar() {
   const room = state.room;

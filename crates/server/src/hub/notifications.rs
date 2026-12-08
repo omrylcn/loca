@@ -275,6 +275,26 @@ fn parse_audience(text: &str) -> serde_json::Value {
     serde_json::from_str(text).unwrap_or_else(|_| serde_json::json!({}))
 }
 
+/// The live `notification` frame of a stored notification: the row as its
+/// recipients read it, with the fields `docs/protocol-frames.json` lists. It
+/// carries no credential and no group name.
+fn notification_frame(row: &NotificationRow) -> serde_json::Value {
+    let scope = if parse_audience(&row.audience).get("groups").is_some() {
+        "group"
+    } else {
+        "building"
+    };
+    serde_json::json!({
+        "t": "notification",
+        "id": row.id,
+        "title": row.title,
+        "body": row.body,
+        "from": row.sender_name,
+        "scope": scope,
+        "created_at": row.created_at,
+    })
+}
+
 impl Hub {
     /// Is this viewer the configured caretaker, as the one active agent
     /// principal wearing that name? A display name alone is a label.
@@ -481,28 +501,11 @@ impl Hub {
                 })
             }
         };
-        let id = created.id;
-        let scope = if stored_audience.get("groups").is_some() {
-            "group"
-        } else {
-            "building"
-        };
-        self.announce_notification(
-            &recipients,
-            &serde_json::json!({
-                "t": "notification",
-                "id": id,
-                "title": title,
-                "body": body,
-                "from": sender_name,
-                "scope": scope,
-                "created_at": created_at,
-            }),
-        );
+        self.announce_notification(&recipients, &created.notification);
         // Nothing after the commit can fail: the counts were taken in the
         // transaction that stored it.
         Ok(SentNotificationView {
-            id,
+            id: created.notification.id,
             from: sender_name,
             delivered: 0,
             title,
@@ -536,13 +539,12 @@ impl Hub {
     }
 
     /// Agents hear a stored notification on their Lobby line; browsers pick
-    /// it up with the health poll. The frame (`t: notification`) carries no
-    /// credential and no group name: one frame goes to every recipient's
-    /// socket.
-    pub(super) fn announce_notification(&self, recipients: &[String], frame: &serde_json::Value) {
+    /// it up with the health poll. One frame (`notification_frame`) goes to
+    /// every recipient's socket.
+    pub(super) fn announce_notification(&self, recipients: &[String], row: &NotificationRow) {
         let _ = self.lobby_tx.send(LobbyEvent::Notification {
             recipients: Arc::new(recipients.iter().cloned().collect::<HashSet<_>>()),
-            frame: Arc::new(frame.to_string()),
+            frame: Arc::new(notification_frame(row).to_string()),
         });
     }
 

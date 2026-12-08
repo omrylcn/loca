@@ -36,7 +36,7 @@ mod master_agent;
 mod master_agent_admissions;
 mod members;
 mod mentat;
-mod moderation;
+pub(crate) mod moderation;
 mod notes;
 mod notifications;
 mod post;

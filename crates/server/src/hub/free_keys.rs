@@ -404,8 +404,10 @@ impl Hub {
             }),
         });
         match filed {
-            Ok(Filed::Asked) => {
-                self.tell_the_master(&master_id, "A free key asks for an account", body, now);
+            Ok(Filed::Asked(notice)) => {
+                if let Some(notice) = &notice {
+                    self.announce_notification(std::slice::from_ref(&master_id), notice);
+                }
                 DoorKey::Answer(DoorAnswer::waiting())
             }
             Ok(Filed::Open) => DoorKey::Answer(DoorAnswer::waiting()),
@@ -541,8 +543,8 @@ impl Hub {
                 body: &body,
             }),
         });
-        let created = match claimed {
-            Ok(Claimed::Created(created)) => created,
+        let (created, notice) = match claimed {
+            Ok(Claimed::Created { created, notice }) => (created, notice),
             Ok(Claimed::KeyGone) => return DoorKey::NotFree,
             Ok(Claimed::EmailTaken) => {
                 return DoorKey::Answer(DoorAnswer::new(
@@ -562,7 +564,9 @@ impl Hub {
         };
         self.remember_created(&created);
         drop(claim);
-        self.tell_the_master(&master_id, title, &body, now);
+        if let Some(notice) = &notice {
+            self.announce_notification(std::slice::from_ref(&master_id), notice);
+        }
         DoorKey::Claimed
     }
 
@@ -630,25 +634,6 @@ impl Hub {
                 member.name.clone()
             }
         }
-    }
-
-    /// The Master's notification, already stored with what it tells about,
-    /// on its way to an open page.
-    fn tell_the_master(&self, master_id: &str, title: &str, body: &str, at: u64) {
-        if master_id.is_empty() {
-            return;
-        }
-        self.announce_notification(
-            &[master_id.to_string()],
-            &serde_json::json!({
-                "t": "notification",
-                "title": title,
-                "body": body,
-                "from": "Loca",
-                "scope": "building",
-                "created_at": at,
-            }),
-        );
     }
 }
 

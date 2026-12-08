@@ -68,6 +68,20 @@ function takeSession(door = null) {
   sessionTaking = taking;
   return taking.promise;
 }
+// A stored session the server answered for (/whoami). The name and the
+// authority are the server's: a token kept in this browser's Master slot is
+// not the Master's for being kept there.
+function acceptStoredSession(identity, cached) {
+  state.adminSession = identity.admin === true;
+  if (identity.name) {
+    state.name = identity.name;
+    $("name").value = state.name;
+    cached.name = state.name;
+  }
+  localStorage.setItem("loca-admin-session", JSON.stringify(cached));
+  sessionStorage.removeItem("loca-admin-session");
+  state.authStatus = "authenticated";
+}
 async function takeSessionFor(server, current, hostRenewed = false, door = null) {
   state.authStatus = "unknown";
   state.session = null;
@@ -92,7 +106,6 @@ async function takeSessionFor(server, current, hostRenewed = false, door = null)
       heldStored = !!cached?.token;
       if (cached?.token && Number(cached.expiresAt) > Date.now()) {
         state.session = cached.token;
-        state.adminSession = true;
         state.sessionExpires = Number(cached.expiresAt);
         // A cached token is provisional until the server resolves it. Network
         // and 5xx failures keep auth unknown; only an explicit 401 means absent.
@@ -125,14 +138,7 @@ async function takeSessionFor(server, current, hostRenewed = false, door = null)
         if (!who.ok) return true;
         const identity = await who.json();
         if (!current()) return false;
-        if (identity.name) {
-          state.name = identity.name;
-          $("name").value = state.name;
-          cached.name = state.name;
-        }
-        localStorage.setItem("loca-admin-session", JSON.stringify(cached));
-        sessionStorage.removeItem("loca-admin-session");
-        state.authStatus = "authenticated";
+        acceptStoredSession(identity, cached);
         return true;
       }
       localStorage.removeItem("loca-admin-session");

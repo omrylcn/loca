@@ -10,6 +10,14 @@ use super::{
     PAST_JOIN_BOOTSTRAP_DEADLINE, STORE_BUSY_TIMEOUT,
 };
 
+/// The data fixes that run once per database while the store opens, each
+/// guarded by its own `building_settings` row.
+pub(super) fn once_fixes(conn: &mut Connection, now: u64) -> rusqlite::Result<()> {
+    super::preferences::sounds::sounds_in_front_once(conn, now)?;
+    super::operators::close_seats_of_disabled_once(conn, now)?;
+    Ok(())
+}
+
 /// Add one column to an existing table while the store opens. A database that
 /// already has the column answers "duplicate column name", and only that
 /// answer counts as success. Every other failure (a missing table, a locked or

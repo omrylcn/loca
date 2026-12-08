@@ -26,7 +26,11 @@ pub(crate) const WEB_COMPOSER_STYLES: &str = include_str!("../../../../web/asset
 pub(crate) const WEB_COMPOSER: &str = include_str!("../../../../web/assets/composer.js");
 pub(crate) const WEB_VOICE_STYLES: &str = include_str!("../../../../web/assets/voice.css");
 pub(crate) const WEB_VOICE: &str = include_str!("../../../../web/assets/voice.js");
+pub(crate) const WEB_RECOGNIZER: &str = include_str!("../../../../web/assets/recognizer.js");
 pub(crate) const WEB_AUDIO_CALL: &str = include_str!("../../../../web/assets/audiocall.js");
+pub(crate) const WEB_TALK: &str = include_str!("../../../../web/assets/talk.js");
+pub(crate) const WEB_TALK_STYLES: &str = include_str!("../../../../web/assets/talk.css");
+pub(crate) const WEB_SEND_POST: &str = include_str!("../../../../web/assets/sendpost.js");
 pub(crate) const WEB_CALL_SIGNALS: &str = include_str!("../../../../web/assets/callsignals.js");
 pub(crate) const WEB_CALL_WAVE: &str = include_str!("../../../../web/assets/callwave.js");
 pub(crate) const WEB_VOICE_METER: &str = include_str!("../../../../web/assets/voicemeter.js");
@@ -177,7 +181,24 @@ pub(crate) async fn getting_started_doc() -> impl IntoResponse {
 /// this route from becoming a filesystem server, while `include_str!` keeps a
 /// deployed binary self-contained and makes missing assets a compile failure.
 pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
-    let asset = match name.as_str() {
+    match embedded(&name) {
+        Some((content_type, body)) => (
+            StatusCode::OK,
+            [
+                ("content-type", content_type),
+                ("cache-control", "no-store"),
+                ("x-content-type-options", "nosniff"),
+            ],
+            body,
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, "asset not found").into_response(),
+    }
+}
+
+/// The allow-list: an embedded asset's content type and body, by its name.
+fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
         "favicon.svg" => Some(("image/svg+xml; charset=utf-8", WEB_FAVICON)),
         "styles.css" => Some(("text/css; charset=utf-8", WEB_STYLES)),
         "sidebar.css" => Some(("text/css; charset=utf-8", WEB_BASE_SIDEBAR_STYLES)),
@@ -197,6 +218,10 @@ pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
         "composer.js" => Some(("text/javascript; charset=utf-8", WEB_COMPOSER)),
         "voice.css" => Some(("text/css; charset=utf-8", WEB_VOICE_STYLES)),
         "voice.js" => Some(("text/javascript; charset=utf-8", WEB_VOICE)),
+        "talk.js" => Some(("text/javascript; charset=utf-8", WEB_TALK)),
+        "talk.css" => Some(("text/css; charset=utf-8", WEB_TALK_STYLES)),
+        "sendpost.js" => Some(("text/javascript; charset=utf-8", WEB_SEND_POST)),
+        "recognizer.js" => Some(("text/javascript; charset=utf-8", WEB_RECOGNIZER)),
         "audiocall.js" => Some(("text/javascript; charset=utf-8", WEB_AUDIO_CALL)),
         "callsignals.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_SIGNALS)),
         "callwave.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_WAVE)),
@@ -278,18 +303,5 @@ pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
         "search.js" => Some(("text/javascript; charset=utf-8", WEB_SEARCH)),
         "search.css" => Some(("text/css; charset=utf-8", WEB_SEARCH_STYLES)),
         _ => None,
-    };
-    match asset {
-        Some((content_type, body)) => (
-            StatusCode::OK,
-            [
-                ("content-type", content_type),
-                ("cache-control", "no-store"),
-                ("x-content-type-options", "nosniff"),
-            ],
-            body,
-        )
-            .into_response(),
-        None => (StatusCode::NOT_FOUND, "asset not found").into_response(),
     }
 }

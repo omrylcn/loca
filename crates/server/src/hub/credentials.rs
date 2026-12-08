@@ -294,20 +294,8 @@ impl Hub {
         self.forget_ended_keys(&issued);
         let invites_replaced = self.swap_reseated(&reseat, &issued.reseated);
         drop(lifecycle);
-        if let Some(id) = issued.notification {
-            let (title, body) = tell(issued.ended_credentials.len(), issued.ended_sessions.len());
-            self.announce_notification(
-                std::slice::from_ref(&person.id),
-                &serde_json::json!({
-                    "t": "notification",
-                    "id": id,
-                    "title": title,
-                    "body": body,
-                    "from": by_name,
-                    "scope": "building",
-                    "created_at": at,
-                }),
-            );
+        if let Some(notice) = &issued.notification {
+            self.announce_notification(std::slice::from_ref(&person.id), notice);
         }
         Ok(NewKey {
             person,

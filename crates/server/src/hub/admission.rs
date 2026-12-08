@@ -261,6 +261,7 @@ impl Hub {
             reply_to: None,
             reply_to_sender: None,
             sender_principal: None,
+            voice: false,
             kind: protocol::MessageKind::Announce,
             ts: (self.now_ms)(),
         };

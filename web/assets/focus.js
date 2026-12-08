@@ -348,6 +348,7 @@ function switchTab(tab) {
   // Leaving the Building view takes a key shown once off the page.
   if (tab !== "people") forgetShownKeys();
   state.tab = tab;
+  document.dispatchEvent(new CustomEvent("loca-view", { detail: { room: state.room, tab } }));
   const global = isBuildingView(tab);
   const main = document.querySelector(".main");
   main.classList.toggle("global", global);

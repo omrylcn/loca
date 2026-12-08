@@ -190,12 +190,12 @@
     }
   ],
   "web_features": [
-    {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "session", "socket", "clipboard"]},
+    {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "sendpost", "session", "socket", "clipboard"]},
     {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
     {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
     {"feature": "Chat", "stems": ["chat", "chatsurface", "chatprofiles", "msgactions", "feed", "composer", "addressing", "threads", "caretaker"]},
-    {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "speech", "speech-text"]},
-    {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave"]},
+    {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},
+    {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave", "talk"]},
     {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "calldialog", "page-manage"]},
     {"feature": "People, seats and Birebir", "stems": ["people", "roster", "personactions", "dm", "ranks", "kitversion", "avatar"]},

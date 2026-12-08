@@ -88,6 +88,7 @@ mod claim_window;
 mod continuity_core;
 mod invite_delivery;
 mod join_window;
+mod key_claim_answer;
 mod key_ids;
 mod lead_principal;
 mod live_expiry;
@@ -96,6 +97,7 @@ mod loca_title;
 mod mentat;
 mod name_claims;
 mod notification_limit;
+mod operator_authority;
 mod profile_card;
 mod reissue;
 mod session_lifetime;
@@ -811,6 +813,7 @@ fn a_rename_carries_the_rank_s_past_messages_but_not_a_member_s() {
                     reply_to: None,
                     op_id: op.map(Into::into),
                     attachments: Vec::new(),
+                    voice: false,
                 },
                 true,
                 &principal.into(),
@@ -1020,6 +1023,7 @@ fn critical_message_counter_includes_sealed_history() {
                 reply_to: None,
                 reply_to_sender: None,
                 sender_principal: None,
+                voice: false,
                 ts: 1,
                 attachments: vec![],
             },
@@ -1173,6 +1177,7 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         reply_to: Some(1),
         reply_to_sender: Some("care-two".into()),
         sender_principal: None,
+        voice: false,
         ts: 1,
         attachments: Vec::new(),
     };
@@ -1200,6 +1205,7 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
     let non_caretaker = protocol::Message {
         reply_to_sender: Some("someone-else".into()),
         sender_principal: None,
+        voice: false,
         ..base.clone()
     };
     assert!(hub.addressed_caretakers(&non_caretaker).is_empty());
@@ -1557,6 +1563,7 @@ fn goal_care_ages_from_explicit_progress_not_unrelated_chat() {
             reply_to: None,
             op_id: None,
             attachments: Vec::new(),
+            voice: false,
         },
         true,
         &"operator".into(),
@@ -1941,6 +1948,7 @@ fn arm_silence(hub: &Hub, room: &str, sender: &str) {
             reply_to: None,
             op_id: None,
             attachments: Vec::new(),
+            voice: false,
         },
         true,
         &sender.into(),
@@ -2977,6 +2985,7 @@ fn reminder_is_recorded_and_published_before_a_healthy_owner_exists() {
                 reply_to: None,
                 op_id: None,
                 attachments: Vec::new(),
+                voice: false,
             },
             true,
             &"operator".into(),
@@ -3092,6 +3101,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 reply_to: None,
                 op_id: None,
                 attachments: Vec::new(),
+                voice: false,
             },
             true,
             &"operator".into(),
@@ -3125,6 +3135,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 reply_to: None,
                 op_id: None,
                 attachments: Vec::new(),
+                voice: false,
             },
             true,
             &"operator".into(),
@@ -3890,6 +3901,7 @@ fn an_agents_all_target_narrows_to_its_mentions_but_a_human_and_at_all_stay() {
                 reply_to: None,
                 op_id: None,
                 attachments: Vec::new(),
+                voice: false,
             },
             true,
             &sender.into(),
@@ -4245,6 +4257,7 @@ fn say_in(hub: &Hub, room: &str, principal: &str, text: &str) {
             reply_to: None,
             op_id: None,
             attachments: Vec::new(),
+            voice: false,
         },
         true,
         &principal.into(),
@@ -4507,6 +4520,7 @@ fn rename_case_say(
             reply_to,
             op_id: op.map(Into::into),
             attachments: Vec::new(),
+            voice: false,
         },
         true,
         &principal.into(),
@@ -5038,6 +5052,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                     reply_to: None,
                     reply_to_sender: None,
                     sender_principal: writer.map(Into::into),
+                    voice: false,
                     ts: 1_767_225_600_000 + id,
                     attachments: vec![],
                 },
@@ -5060,6 +5075,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                 reply_to: None,
                 op_id: Some(op.into()),
                 attachments: Vec::new(),
+                voice: false,
             },
             false,
             scope,
@@ -5092,6 +5108,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
             reply_to: None,
             op_id: Some("old-1".into()),
             attachments: Vec::new(),
+            voice: false,
         },
         false,
         &ayse_scope,
@@ -5161,6 +5178,7 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 reply_to: None,
                 reply_to_sender: None,
                 sender_principal: None,
+                voice: false,
                 ts: 1_767_225_660_000,
                 attachments: vec![],
             },
@@ -5180,6 +5198,7 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 reply_to: None,
                 op_id: Some(op.into()),
                 attachments: Vec::new(),
+                voice: false,
             },
             false,
             scope,

@@ -8,10 +8,11 @@
 //!   compile here until it has a sample below, and the sample's serialized tag
 //!   and fields must match the list.
 //! * Hand-built frames (`serde_json::json!({"t": …})` in the server) — by a
-//!   source scan of `crates/server/src`. It sees only that idiom: a frame
-//!   built with a non-literal tag, `format!`, or another serializer is
-//!   invisible to it. Their fields are checked on the wire instead, by
-//!   `wait_for` in `ws_roundtrip.rs`, for every frame a round trip observes.
+//!   source scan of `crates/server/src`: the tag, and the keys the object
+//!   names. It sees only that idiom: a frame built with a non-literal tag,
+//!   `format!`, or another serializer, or given a key after it is built, is
+//!   invisible to it. Fields are also checked on the wire, by `wait_for` in
+//!   `ws_roundtrip.rs`, for every frame a round trip observes.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -205,9 +206,18 @@ fn every_server_frame_variant_is_listed_with_its_fields() {
     assert_eq!(listed, sampled, "listed ServerFrame variants vs the enum");
 }
 
-/// `"t": "<literal>"` inside non-comment lines of server source files that are
-/// not test modules.
-fn hand_built_frame_tags() -> BTreeSet<String> {
+/// One hand-built frame: its tag, the keys its `json!` object names at the
+/// top level, and where it is built.
+struct HandBuilt {
+    tag: String,
+    keys: BTreeSet<String>,
+    place: String,
+}
+
+/// Every `json!({"t": "<literal>", …})` in the non-comment lines of server
+/// source files that are not test modules, with the keys of that object.
+/// `"t"` is the object's first key, as every frame writes it.
+fn hand_built_frames() -> Vec<HandBuilt> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();
@@ -224,36 +234,95 @@ fn hand_built_frame_tags() -> BTreeSet<String> {
     }
     let mut files = Vec::new();
     walk(&repo_root().join("crates/server/src"), &mut files);
-    let mut tags = BTreeSet::new();
+    let mut frames = Vec::new();
     for file in files {
-        let source = std::fs::read_to_string(&file).unwrap();
-        for line in source.lines() {
-            if line.trim_start().starts_with("//") {
+        let source = std::fs::read_to_string(&file)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut from = 0;
+        while let Some(found) = source[from..].find("\"t\"") {
+            let at = from + found;
+            from = at + 3;
+            let Some(tag) = source[from..]
+                .trim_start()
+                .strip_prefix(':')
+                .and_then(|after| after.trim_start().strip_prefix('"'))
+                .and_then(|value| value.split('"').next())
+            else {
                 continue;
-            }
-            let mut rest = line;
-            while let Some(at) = rest.find("\"t\"") {
-                rest = &rest[at + 3..];
-                let after = rest.trim_start();
-                let Some(after) = after.strip_prefix(':') else {
-                    continue;
-                };
-                let Some(value) = after.trim_start().strip_prefix('"') else {
-                    continue;
-                };
-                if let Some(end) = value.find('"') {
-                    tags.insert(value[..end].to_string());
-                }
-            }
+            };
+            let place = format!(
+                "{}: t={tag}",
+                file.strip_prefix(repo_root()).unwrap_or(&file).display()
+            );
+            let open = source[..at].trim_end();
+            assert!(
+                open.ends_with('{'),
+                "{place}: a hand-built frame names \"t\" first"
+            );
+            frames.push(HandBuilt {
+                tag: tag.to_string(),
+                keys: top_level_keys(&source[open.len() - 1..]),
+                place,
+            });
         }
     }
-    tags
+    frames
 }
 
+/// The keys of the object `text` starts with (at its `{`): each string at
+/// depth one that a `:` follows, `"t"` left out. A string is skipped whole,
+/// so a bracket inside one does not count.
+fn top_level_keys(text: &str) -> BTreeSet<String> {
+    let bytes = text.as_bytes();
+    let mut keys = BTreeSet::new();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' | b'[' | b'(' => depth += 1,
+            b'}' | b']' | b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            b'"' => {
+                let start = i + 1;
+                i = start;
+                while bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                let rest = text[i + 1..].trim_start();
+                if depth == 1 && rest.starts_with(':') && !rest.starts_with("::") {
+                    keys.insert(text[start..i].to_string());
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    keys.remove("t");
+    keys
+}
+
+fn hand_built_frame_tags() -> BTreeSet<String> {
+    hand_built_frames()
+        .into_iter()
+        .map(|frame| frame.tag)
+        .collect()
+}
+
+/// Every hand-built frame is listed, and names exactly the listed fields;
+/// one listed `optional` may be left out.
 #[test]
-fn every_hand_built_server_frame_is_listed() {
+fn every_hand_built_server_frame_is_listed_with_its_fields() {
     let list = frame_list();
-    let listed: BTreeSet<String> = list["server_frames"]
+    let frames = &list["server_frames"];
+    let listed: BTreeSet<String> = frames
         .as_object()
         .unwrap()
         .iter()
@@ -265,6 +334,25 @@ fn every_hand_built_server_frame_is_listed() {
         listed,
         "json!({{\"t\": …}}) frames in crates/server/src vs docs/protocol-frames.json"
     );
+    for frame in hand_built_frames() {
+        let entry = &frames[&frame.tag];
+        let fields = listed_fields(entry);
+        let optional: BTreeSet<String> = entry["optional"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|name| name.as_str().map(str::to_string))
+            .collect();
+        let required: BTreeSet<String> = fields.difference(&optional).cloned().collect();
+        assert!(
+            frame.keys.is_subset(&fields) && required.is_subset(&frame.keys),
+            "{} names {:?}; docs/protocol-frames.json lists {:?}, optional {:?}",
+            frame.place,
+            frame.keys,
+            fields,
+            optional
+        );
+    }
 }
 
 #[test]

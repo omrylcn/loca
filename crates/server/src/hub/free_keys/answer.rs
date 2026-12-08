@@ -157,34 +157,30 @@ impl Hub {
             .key_request(request_id, now)
             .map_err(|_| KeyClaimError::Storage)?
             .ok_or(KeyClaimError::NoSuchRequest)?;
-        let holder = if request.matched_by == "username" {
-            self.store.account(&request.account_id).ok().flatten()
+        // Only an approval tells the account, so only an approval reads it.
+        // One that is gone is the store's to answer, with the request's
+        // own state first.
+        let holder = if approve {
+            self.store.account_named_by(&request).map_err(|error| {
+                tracing::error!(%error, request = request_id, "the account a free key request names could not be read");
+                KeyClaimError::Storage
+            })?
         } else {
-            self.store
-                .email_holder(&request.email)
-                .ok()
-                .flatten()
-                .filter(|h| h.principal_id == request.account_id)
+            None
         };
-        let name = holder
+        let audience = holder
             .as_ref()
-            .map(|h| h.display_name.clone())
-            .unwrap_or_default();
-        let audience = serde_json::json!({ "person": name }).to_string();
+            .map(|h| serde_json::json!({ "person": h.display_name }).to_string());
         let body = format!(
             "The Master matched a free key to your account on {}: whoever holds it signs in as you. If it was not you, tell the Master: they can end that key under Keys.",
             utc_minute(now)
         );
-        let account = holder
-            .as_ref()
-            .map(|h| h.principal_id.clone())
-            .unwrap_or_default();
         // A removed account's address makes a new account under the name the
         // visitor chose; the name is checked and written under the lock
         // every new name is.
         let _claim = self.name_claims.lock_or_recover();
         let new_name = match (&holder, &request.username) {
-            (Some(h), Some(username)) if approve && h.state == AccountState::Removed => {
+            (Some(h), Some(username)) if h.state == AccountState::Removed => {
                 if self.username_refusal(username, &request.key_role).is_some() {
                     return Err(KeyClaimError::NameTaken);
                 }
@@ -200,9 +196,9 @@ impl Hub {
                 at: now,
                 approve,
                 new_account: new_name.as_deref().map(|name| (name, "master")),
-                notice: Some(Notice {
-                    to: &account,
-                    audience: &audience,
+                notice: audience.as_deref().map(|audience| Notice {
+                    to: &request.account_id,
+                    audience,
                     title: "A key was matched to your account",
                     body: &body,
                 }),
@@ -211,20 +207,14 @@ impl Hub {
         match decided {
             Decided::Bound {
                 principal_id,
+                name,
                 email,
                 recorded,
+                notice,
             } => {
-                self.announce_notification(
-                    std::slice::from_ref(&principal_id),
-                    &serde_json::json!({
-                        "t": "notification",
-                        "title": "A key was matched to your account",
-                        "body": body,
-                        "from": "Loca",
-                        "scope": "building",
-                        "created_at": now,
-                    }),
-                );
+                if let Some(notice) = &notice {
+                    self.announce_notification(std::slice::from_ref(&principal_id), notice);
+                }
                 let address = match (request.matched_by.as_str(), recorded, email) {
                     ("username", true, Some(email)) => format!(" {email} is their e-mail now."),
                     ("username", false, Some(email)) => format!(" Their e-mail stays {email}."),

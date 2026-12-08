@@ -56,6 +56,7 @@ pub(crate) mod loca_removal;
 mod master_agent_admissions;
 mod master_agent_locas;
 mod master_agents;
+mod members;
 mod memory;
 mod mentat;
 mod messages;
@@ -77,7 +78,7 @@ pub use lessons::LessonDecision;
 use migrations::{
     add_column, add_invite_delivery_columns, attribute_messages_once, expire_delivery_copies,
     expire_invite_copies, migrate_admin_session_tokens, migrate_member_keys, migrate_smaster_codes,
-    record_owed_checkpoint, rewrite_key_scopes, scrub_secret_residue,
+    once_fixes, record_owed_checkpoint, rewrite_key_scopes, scrub_secret_residue,
     settle_owed_checkpoint_logged, DeliveryCopies,
 };
 pub use preferences::{PreferenceError, Preferences};
@@ -177,6 +178,7 @@ pub struct LocaOperatorAssignment {
     pub display_name: String,
     pub kind: SenderType,
     pub appointed_by_principal_id: String,
+    pub appointed_by_name: String,
     pub appointed_by_role: BuildingRole,
     pub appointed_at: u64,
     pub revoked_at: Option<u64>,
@@ -328,12 +330,12 @@ impl Store {
         add_column(&conn, "bans", "authority_rank INTEGER NOT NULL DEFAULT 3")?;
         add_column(&conn, "bans", "decided_by TEXT")?;
         add_column(&conn, "messages", "op_id TEXT")?;
-        // Attachments ride on the message row as a JSON array of the ref
-        // objects (id/sha/name/mime/size), so a reloaded message shows its
-        // chips exactly like the live broadcast — the word AND its files are
-        // durable together. NULL/absent means no attachments. Older databases
-        // predate the column; adding it is a no-op once present.
+        // Attachments ride on the message row as a JSON array of their refs,
+        // so a reloaded message shows its chips like the live broadcast; NULL
+        // means none. Adding the column is a no-op once present.
         add_column(&conn, "messages", "attachments TEXT")?;
+        // 1 on a message said by voice to an agent (`Message::voice`), else NULL.
+        add_column(&conn, "messages", "voice INTEGER")?;
         // Memory frames carry a durable monotonic revision. Existing rows begin
         // at zero and advance on every owner or body mutation.
         add_column(&conn, "loca_memory", "version INTEGER NOT NULL DEFAULT 0")?;
@@ -517,7 +519,7 @@ impl Store {
         migrate_member_keys(&mut conn)?;
         // Every account is complete now: count what the start-up check counts.
         emails::open_upkeep(&mut conn, now);
-        preferences::sounds::sounds_in_front_once(&mut conn, now)?;
+        once_fixes(&mut conn, now)?;
         // The Master Agent rank: its registry and the journal of the
         // Building setting, and an older `principals` widened once to hold
         // the role.

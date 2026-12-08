@@ -66,6 +66,7 @@ skill/agent-room/runtime_consumer.py
 skill/agent-room/session_lease.py
 skill/agent-room/setup.ps1
 skill/agent-room/stop_listener.py
+skill/agent-room/voice_turn.py
 skill/agent-room/wake_inbox.py
 skill/agent-room/wake_output.py
 skill/agent-room/wiki_context.py

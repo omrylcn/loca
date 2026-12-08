@@ -180,8 +180,8 @@
 
 /* ── Theme and Reading ── */
 .profilepanel .profileappearance { margin: 0; padding: 0; border: 0; display: block; }
-.samplecard { position: sticky; top: 64px; z-index: 2; margin-top: 16px; padding: 12px 14px; border-radius: 14px;
-  border: 1px solid var(--line); background: var(--bg); box-shadow: 0 10px 24px rgba(0,0,0,.18); }
+.samplecard { margin-top: 16px; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--bg); }
 .samplecard > small { display: block; margin-bottom: 6px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
 .profilepanel .appearancepreview { display: flex; flex-direction: column; gap: 6px; }
 .profilepanel .appearancepreview .row { width: 100%; }

@@ -1,5 +1,5 @@
-//! A loca over HTTP: the list, opening one, its Operator and Lead, mode,
-//! settings and identity, invites, messages, moderation and typing.
+//! A loca over HTTP: the list, opening one, its Lead, mode, settings and
+//! identity, invites, messages, moderation and typing.
 
 use crate::{
     admin_token_of, extension_off, hub, is_admin_req, is_master_req, member_token_of, session_of,
@@ -140,104 +140,6 @@ pub(crate) fn name_refusal(error: &hub::LocaNameError) -> axum::response::Respon
 pub(crate) fn implicit_loca_refusal(hub: &Hub, room: &str) -> Option<axum::response::Response> {
     hub.refuse_implicit_loca(room)
         .map(|error| name_refusal(&error))
-}
-
-#[derive(serde::Deserialize)]
-pub(crate) struct AppointLocaOperator {
-    principal_id: String,
-}
-
-pub(crate) async fn get_loca_operator(
-    State(hub): State<Hub>,
-    access: RoomAccess,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let history = if is_admin_req(&hub, &headers) {
-        hub.loca_operator_history(&access.room)
-    } else {
-        Vec::new()
-    };
-    Json(serde_json::json!({
-        "building_master": hub.master_principal().map(|master| serde_json::json!({
-            "principal_id": master.id,
-            "display_name": master.display_name,
-            "kind": master.kind,
-            "building_role": "master",
-            "source": "building",
-        })),
-        "appointed": hub.loca_operator(&access.room),
-        "history": history,
-    }))
-}
-
-pub(crate) async fn appoint_loca_operator_route(
-    State(hub): State<Hub>,
-    access: RoomAccess,
-    headers: HeaderMap,
-    Json(body): Json<AppointLocaOperator>,
-) -> impl IntoResponse {
-    if hub.is_mentat_room(&access.room) {
-        return (
-            StatusCode::CONFLICT,
-            "a mentat room has no Operator seat: its mentat runs the line",
-        )
-            .into_response();
-    }
-    let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    match hub.appoint_loca_operator(&access.room, body.principal_id.trim(), &actor) {
-        Ok(assignment) => (StatusCode::CREATED, Json(assignment)).into_response(),
-        Err(hub::OperatorAssignmentError::AuthorityRequired) => {
-            (StatusCode::FORBIDDEN, "Building authority required").into_response()
-        }
-        Err(hub::OperatorAssignmentError::EmptySeatRequired) => (
-            StatusCode::CONFLICT,
-            "Smaster may appoint only while the explicit operator seat is empty",
-        )
-            .into_response(),
-        Err(hub::OperatorAssignmentError::PrincipalNotFound) => {
-            (StatusCode::NOT_FOUND, "no such active profile").into_response()
-        }
-        Err(hub::OperatorAssignmentError::PrincipalMustBeHuman) => (
-            StatusCode::BAD_REQUEST,
-            "Loca Operator must be a human profile",
-        )
-            .into_response(),
-        Err(_) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "could not appoint operator — try again",
-        )
-            .into_response(),
-    }
-}
-
-pub(crate) async fn revoke_loca_operator_route(
-    State(hub): State<Hub>,
-    access: RoomAccess,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    match hub.revoke_loca_operator(&access.room, &actor) {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
-        Err(hub::OperatorAssignmentError::AuthorityRequired) => {
-            (StatusCode::FORBIDDEN, "Building authority required").into_response()
-        }
-        Err(hub::OperatorAssignmentError::MasterProtected) => (
-            StatusCode::FORBIDDEN,
-            "Smaster cannot remove an appointment made by Master",
-        )
-            .into_response(),
-        Err(hub::OperatorAssignmentError::NotFound) => {
-            (StatusCode::NOT_FOUND, "no appointed operator").into_response()
-        }
-        Err(hub::OperatorAssignmentError::Conflict) => {
-            (StatusCode::CONFLICT, "operator appointment changed; retry").into_response()
-        }
-        Err(_) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "could not remove operator — try again",
-        )
-            .into_response(),
-    }
 }
 
 pub(crate) async fn list_rooms(State(hub): State<Hub>, headers: HeaderMap) -> impl IntoResponse {

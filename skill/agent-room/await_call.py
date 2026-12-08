@@ -61,6 +61,7 @@ from wake_inbox import (  # noqa: F401
     scan,
     settle_previous,
 )
+import voice_turn
 from wake_output import MAX_BYTES, MAX_TURNS, frame, select  # noqa: F401
 
 TERMINATING_SIGNALS = ("SIGTERM", "SIGHUP", "SIGINT")
@@ -243,7 +244,8 @@ def stat_key(path):
 def emit(args, paths, server, name, owner, pending) -> int:
     records, lines = select(pending, args.max_turns, args.max_bytes, server, name,
                             os.environ.get("LOCA_ENV"))
-    text = frame(server, name, len(records), len(pending) - len(records)) + "\n"
+    spoken = any(voice_turn.spoken(record.get("event")) for record in records)
+    text = frame(server, name, len(records), len(pending) - len(records), spoken) + "\n"
     text += "".join(line + "\n" for line in lines)
     # Output first, then the record that lets the next waiter acknowledge:
     # if this run is stopped in between, the turns are given again rather

@@ -1,15 +1,17 @@
 "use strict";
 // At the table (people.js renderMembers): one line per seat in the 320px
 // sidebar. The row carries the kind mark, the name and its badges; on the
-// right the actions a Building admin uses daily (release, one mute toggle),
-// the DM icon, and "⋯": Message and Call for anyone (personactions.js, the
-// same as a person card's), then, for an admin, the rarer kick and ban. The
+// right release and one mute toggle, the DM icon, and "⋯": Message and Call
+// for anyone (personactions.js, the same as a person card's), then, for a
+// rank, the rarer kick and ban. The
 // lead title is not here: the chat header's @lead select names, moves and
 // ends it.
 // Kick and ban ask in words under the row before anything is sent. Every
 // action keeps its route: data-mod buttons go through moderate(), as before
-// (app.js). Who sees what follows
-// the same checks as before: isAdmin() for every act, and no moderation on
+// (app.js). Who sees what follows what the server allows (hub/moderation.rs
+// may_moderate): the loca's Operator mutes (isLocaOperator); kick, ban and
+// release end an invite, which only a rank at least as high as its issuer may
+// do, so they stay with the Master and Smasters (isAdmin); nobody moderates
 // oneself or up the Building ranks (canModerateSeat).
 
 const SEAT_ICON = (body) => `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -32,8 +34,11 @@ function seatPerson(name) {
   return [...(state.members || []), ...(state.seatedAway || []).map(p => ({ name: p.name, type: p.kind, away: true }))]
     .find(m => m.name === name) || null;
 }
+function seatMayMute(m) {
+  return isLocaOperator() && !!m && m.name !== state.name && canModerateSeat(m);
+}
 function seatMayModerate(m) {
-  return isAdmin() && !!m && m.name !== state.name && canModerateSeat(m);
+  return isAdmin() && seatMayMute(m);
 }
 
 // One seat's line. `muted` and `isLead` come from renderMembers.
@@ -43,12 +48,13 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
   // A name cut short by the ellipsis can still be read whole on hover.
   const nameTitle = ` title="${card?.full_name ? `${esc(card.full_name)} (@${esc(m.name)})` : esc(m.name)}"`;
   const mod = seatMayModerate(m);
+  const mayMute = seatMayMute(m);
   // The caretaker's title, as on its lines (chat.js roleTagsFor): only on a
   // seat the server verified.
   const caretaker = m.principal_id && (state.locaAgents || []).includes(m.name)
     ? `<span class="caretakertag" title="the Building's caretaker">caretaker</span>` : "";
   // Muted shows on the toggle where there is one; anyone else sees a mark.
-  const mutedMark = muted && !mod
+  const mutedMark = muted && !mayMute
     ? `<span class="mflag" role="img" title="muted in this loca" aria-label="muted">${SEAT_ICONS.muted}</span>` : "";
   const badges = (m.away ? `<span class="seatstate" title="holds a seat here, not connected now">away</span>` : "")
     + rankBadge(m.role)
@@ -65,19 +71,19 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
     ? `<button type="button" class="dmbtn" data-dm="${esc(m.name)}" aria-label="Message ${esc(m.name)} privately" data-tip="Message ${esc(m.name)}" data-tip-detail="A private conversation: only the two of you see it.">${DM_ICON}</button>`
     : slot;
   // "⋯" wherever there is something behind it: Message and Call for anyone
-  // else, kick and ban for an admin who may moderate this seat.
+  // else, kick and ban for a rank who may moderate this seat.
   const open = seatMenuFor === m.name;
   const more = !isMe && seatMenuItemsHtml(m.name)
     ? `<button type="button" class="seatbtn seatmore" data-seat-menu="${esc(m.name)}" aria-haspopup="menu" aria-expanded="${open}" aria-controls="seatMenu" aria-label="More for ${esc(m.name)}" data-tip="More" data-tip-detail="${mod ? "Message, call, kick and ban" : "Message and call"}">${SEAT_ICONS.more}</button>`
     : slot;
   let acts = dm + more;
-  if (isAdmin()) {
+  if (isLocaOperator()) {
     // Release first: finishing a job is the common case, and it must not
     // look like a punishment.
     const release = mod
       ? `<button type="button" class="release" data-mod="release" data-n="${esc(m.name)}" aria-label="Release ${esc(m.name)}" data-tip="Release" data-tip-detail="Work done: leaves this loca; Building membership stays.">release</button>`
       : "";
-    const mute = mod
+    const mute = mayMute
       ? `<button type="button" class="seatbtn mutebtn" data-mod="${muted ? "unmute" : "mute"}" data-n="${esc(m.name)}" aria-pressed="${muted}" aria-label="Mute ${esc(m.name)}" data-tip="${muted ? "Unmute" : "Mute"}" data-tip-detail="${muted ? `${esc(m.name)} is muted here; press to let them speak.` : `${esc(m.name)} stays seated but cannot speak here.`}">${muted ? SEAT_ICONS.muted : SEAT_ICONS.speaker}</button>`
       : slot;
     acts = release + mute + dm + more;
@@ -128,7 +134,7 @@ function seatMenuItemsHtml(name) {
   const call = actions.call;
   const person = (actions.message ? `<button type="button" role="menuitem" class="seatmenuitem" data-seat-person="message" data-n="${esc(name)}">${SEAT_ICONS.message}<span>Message</span></button>` : "")
     + (call ? `<button type="button" role="menuitem" class="seatmenuitem" data-seat-person="call" data-n="${esc(name)}" data-id="${esc(m.principal_id)}" title="${esc(call.title)}"${call.disabled ? ` aria-disabled="true"` : ""}>${SEAT_ICONS.call}<span>${esc(personCallLabel(call))}</span></button>` : "");
-  const moderation = isAdmin() && seatMayModerate(m)
+  const moderation = seatMayModerate(m)
     ? `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="kick" data-n="${esc(name)}">${SEAT_ICONS.kick}<span>Kick…</span></button>`
       + `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="ban" data-n="${esc(name)}">${SEAT_ICONS.ban}<span>Ban…</span></button>`
     : "";

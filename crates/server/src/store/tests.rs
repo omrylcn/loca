@@ -15,6 +15,8 @@ mod loca_files;
 mod master_agent_roles;
 mod member_keys;
 mod notification_limit;
+mod operator_founder;
+mod operator_seats;
 mod preferences;
 mod profile_card;
 mod random_principals;
@@ -1521,7 +1523,7 @@ fn sending_a_notification_counts_its_recipients_in_the_same_transaction() {
         .unwrap();
     assert_eq!(
         (sent[0].id, sent[0].recipients, sent[0].agents, sent[0].read),
-        (created.id, 3, 2, 0)
+        (created.notification.id, 3, 2, 0)
     );
 
     // A receipt that cannot be written: the send fails and stores nothing.

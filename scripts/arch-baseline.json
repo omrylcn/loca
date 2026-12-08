@@ -2,11 +2,11 @@
   "asset_registry_mismatch": {},
   "files_over_900_lines": {
     "crates/admin/src/main.rs": 1026,
-    "crates/protocol/src/lib.rs": 2061,
+    "crates/protocol/src/lib.rs": 1941,
     "crates/server/src/hub.rs": 1370,
     "crates/server/src/hub/groups.rs": 1369,
     "crates/server/src/hub/mentat.rs": 1314,
-    "crates/server/src/store/identity.rs": 1239,
+    "crates/server/src/store/identity.rs": 1100,
     "crates/server/src/ws.rs": 939,
     "skill/agent-room/attention_store.py": 1899,
     "skill/agent-room/codex_adapter_v2.py": 1920,
@@ -35,7 +35,7 @@
     "crates/server/src/hub/invites.rs::reissue_invite": 121,
     "crates/server/src/hub/locas.rs::open_loca": 143,
     "crates/server/src/hub/moderation.rs::moderate": 132,
-    "crates/server/src/hub/notifications.rs::send_notification": 160,
+    "crates/server/src/hub/notifications.rs::send_notification": 143,
     "crates/server/src/hub/post.rs::post_ranked": 525,
     "crates/server/src/hub/ranks.rs::rename_profile": 169,
     "crates/server/src/hub/sessions.rs::create_session_scoped": 196,
@@ -72,9 +72,8 @@
     "skill/agent-room/runtime_agent.py::main": 425,
     "skill/agent-room/runtime_consumer.py::main": 190,
     "skill/agent-room/runtime_consumer.py::run_delivery": 124,
-    "web/assets/api.js::sendFrom": 204,
-    "web/assets/session.js::takeSessionFor": 144,
-    "web/assets/socket.js::onFrame": 156
+    "web/assets/session.js::takeSessionFor": 136,
+    "web/assets/socket.js::onFrame": 144
   },
   "hub_mutex_fields": {
     "admin_pairing": 1,
@@ -258,6 +257,7 @@
     "web/assets/notifications.js": 3,
     "web/assets/people.js": 2,
     "web/assets/profile.js": 3,
+    "web/assets/recognizer.js": 1,
     "web/assets/session.js": 6,
     "web/assets/socket.js": 6,
     "web/assets/sounds.js": 6,
@@ -265,7 +265,7 @@
     "web/assets/state.js": 4,
     "web/assets/theme.js": 2,
     "web/assets/vault.js": 2,
-    "web/assets/voice.js": 3,
+    "web/assets/voice.js": 2,
     "web/assets/voicemeter.js": 2,
     "web/assets/wiki.js": 1
   },

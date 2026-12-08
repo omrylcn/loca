@@ -10,7 +10,7 @@
 
 use rusqlite::{params, OptionalExtension};
 
-use super::notifications::{insert_notification, NewNotification};
+use super::notifications::{insert_notification, NewNotification, NotificationRow};
 use super::{hashed_id, secret_hash, CredentialError, CredentialSummary, Store};
 
 /// A key to write for `principal_id`. `secret` is the key itself, in hand
@@ -73,7 +73,7 @@ pub struct IssuedCredential {
     /// The fresh invites written for the person's seats (their hashes).
     pub reseated: Vec<String>,
     /// The notice the person was given, when someone else gave the key.
-    pub notification: Option<i64>,
+    pub notification: Option<NotificationRow>,
 }
 
 impl Store {

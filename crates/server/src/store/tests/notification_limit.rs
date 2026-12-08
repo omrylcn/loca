@@ -353,7 +353,10 @@ fn concurrent_sends_from_one_sender_never_exceed_six() {
         })
         .collect();
     let outcomes: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
-    let passed = outcomes.iter().filter(|o| created(**o)).count();
+    let passed = outcomes
+        .iter()
+        .filter(|o| matches!(o, NotificationSend::Created(_)))
+        .count();
     assert_eq!(passed, 6, "{outcomes:?}");
     assert_eq!(rows(&first), (6, 12));
 }

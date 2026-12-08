@@ -1244,9 +1244,8 @@ impl Hub {
         }
     }
 
-    /// A line from the server itself, shown as an announcement and addressed
-    /// to `target` (`None` wakes nobody). The change it reports has already
-    /// been decided; a failed write is logged and the line is still shown.
+    /// A server line, shown as an announcement to `target` (`None` wakes nobody). Its change
+    /// is already decided: a failed write is logged and the line is still shown.
     pub(in crate::hub) fn announce_line(
         &self,
         r: &mut Room,
@@ -1265,6 +1264,7 @@ impl Hub {
             reply_to: None,
             reply_to_sender: None,
             sender_principal: None,
+            voice: false,
             kind: protocol::MessageKind::Announce,
             ts: (self.now_ms)(),
         };

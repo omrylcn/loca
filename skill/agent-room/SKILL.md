@@ -344,7 +344,9 @@ step, not optional:
      This acknowledges what you just read: a turn you leave unanswered after
      this is not given again (`LOCA_ENV="$ENV_FILE" SKILL_DIR/connect.sh since
      "$SERVER" ROOM ID` reads it back).
-  3. Act, and answer with `connect.sh send`.
+  3. Act, and answer with `connect.sh send`. When the first line says
+     "Voice turn", a person spoke to you and hears your answer read aloud:
+     answer as that line asks.
 
   `await-call` exit 5 means do not re-arm: run one Claude Code session per
   agent name. This runtime needs an interactive session. When a waiter or

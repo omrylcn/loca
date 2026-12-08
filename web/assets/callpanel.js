@@ -8,6 +8,15 @@
 // the markup and audiocall.css. The traces under the faces are drawn every
 // frame (trace(), callwave.js draws); everything else when the model changes.
 const callPanel = (() => {
+  // Talking to an agent (talk.js) uses the same panel: its words box, the note
+  // under your face and the dots on the agent's are built once, here, and
+  // shown only while the model carries `talk`.
+  $("audioCallWarning").insertAdjacentHTML("afterend", `<div class="talk-box hidden" id="talkBox">`
+    + `<p class="talk-words" id="talkWords"></p><p class="talk-hint" id="talkHint"></p>`
+    + `<button type="button" class="btn primary hidden" id="talkAct"></button><p class="talk-info" id="talkInfo"></p></div>`);
+  $("audioCallMuted").insertAdjacentHTML("afterend", `<span class="talk-note hidden" id="talkMine"></span>`);
+  $("audioCallTheirsMuted").insertAdjacentHTML("afterend",
+    `<span class="talk-dots hidden" id="talkWorking" aria-hidden="true"><i></i><i></i><i></i></span>`);
   // Text and values are written only when they change: the levels are read
   // ten times a second, and a status line rewritten each time would be read
   // out again.
@@ -128,7 +137,7 @@ const callPanel = (() => {
     shown($("audioCallPlay"), model.play);
     shown($("audioCallDismiss"), model.dismiss);
     // An ended call is closed with its ✕; there is nothing to fold away.
-    shown($("audioCallMinimize"), !model.dismiss);
+    shown($("audioCallMinimize"), !model.dismiss && !model.talk);
     shown($("audioCallAsks"), model.asking || model.play);
     shown($("audioCallAccept"), model.accept);
     $("audioCallAccept").disabled = !model.acceptable;
@@ -144,7 +153,7 @@ const callPanel = (() => {
     put($("audioCallMuteCaption"), model.muted ? "Unmute" : "Mute");
     const hear = $("audioCallHear");
     shown(hear, model.hear);
-    const hearLabel = model.theirsOff ? "Turn their sound on" : "Turn their sound off";
+    const hearLabel = model.words.hear;
     attr(hear, "aria-label", hearLabel);
     attr(hear, "title", hearLabel);
     attr(hear, "aria-pressed", String(model.theirsOff));
@@ -158,11 +167,40 @@ const callPanel = (() => {
       put($("audioCallAgainCaption"), model.again.name);
     }
 
+    // The panel's own words: its name, End's and your muted mark's.
+    put($("audioCallTitle"), model.words.title);
+    put($("audioCallMuted").lastChild, model.words.muted);
+    attr($("audioCallEnd"), "aria-label", model.words.end);
+    attr($("audioCallEnd"), "title", model.words.end);
+    paintTalk(model.talk);
     // What is wrong stays in view; the rest is one click away.
     put($("audioCallSupport"), model.support);
     put($("audioCallDirect"), model.relay ? "" : model.connectivity);
     put($("audioCallConnectivity"), model.relay ? model.connectivity : "");
     place(panel, model);
+  }
+
+  // Talking to an agent: the words (settled, still heard, sent, the answer
+  // and the sentence read now), the hint, the one press, the info line; the
+  // note under your face and the dots on the agent's while it works.
+  // Words are rewritten only when they change.
+  let talkWords = "";
+  function paintTalk(talk) {
+    shown($("talkBox"), !!talk);
+    shown($("talkMine"), !!talk?.mine);
+    shown($("talkWorking"), !!talk?.working);
+    if (!talk) { talkWords = ""; return; }
+    const words = JSON.stringify(talk.words);
+    if (words !== talkWords) {
+      talkWords = words;
+      $("talkWords").innerHTML = talk.words.map(w => `<span class="talk-${w.kind}">${esc(w.text)}</span>`).join("");
+    }
+    put($("talkHint"), talk.hint);
+    put($("talkInfo"), talk.info);
+    put($("talkMine"), talk.mine);
+    const act = $("talkAct");
+    shown(act, !!talk.act);
+    if (talk.act) { put(act, talk.act.label); act.disabled = talk.act.disabled; }
   }
 
   // After a press the focus goes where the next press is, never to the page;

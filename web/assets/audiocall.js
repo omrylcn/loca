@@ -108,8 +108,8 @@
   // starts the call through startCall, as the header's phone does.
   window.locaAudioCall = {
     busy: () => !!current && current.phase !== "incoming", reset,
-    // Whether the call is using the microphone now: muted, it is not, and
-    // voice typing may take it (voice.js).
+    engaged: () => !!current || !!view, // a call, or an ended one, holds the panel (talk.js gives way)
+    // Whether the call is using the microphone now: muted, it is not, and voice typing may take it (voice.js).
     microphone: () => !!current && current.phase !== "incoming" && !current.muted,
     // Shown only once this page has a call channel at all; read-only as the
     // header's would be in their Birebir (a closed one is known only once
@@ -185,8 +185,7 @@
   // second.
   const SILENT_FOR = 10 * 60 * 1000, CHECK_EVERY = 2 * 60 * 60 * 1000, ANSWER_WITHIN = 60 * 1000;
   const HEARD_ABOVE = 0.01;
-  // It reads the levels the meters read (levelTick below), at least every
-  // five seconds while the call is connected.
+  // It reads the levels the meters read (levelTick below), at least every five seconds while the call is connected.
   function startWatch(call) {
     if (call.watched) return;
     call.watched = true;
@@ -198,8 +197,7 @@
     const { mine = null, theirs = null } = reading || {};
     const measured = mine !== null || theirs !== null;
     const heard = (mine ?? 0) > HEARD_ABOVE || (theirs ?? 0) > HEARD_ABOVE;
-    // A browser that reports no levels cannot tell silence from speech:
-    // only the two-hour question is asked there.
+    // A browser that reports no levels cannot tell silence from speech: only the two-hour question is asked there.
     if (reading && (heard || !measured)) call.lastSound = now;
     if (call.asking) {
       if (heard && call.asking.kind === "silence") { call.asking = null; render(); return; }
@@ -389,8 +387,7 @@
     return {
       // The header's phone in a Birebir.
       launch,
-      // The Call back of this Birebir's call lines (chat.js): where the
-      // header's phone would start a call now.
+      // The Call back of this Birebir's call lines (chat.js): where the header's phone would start a call now.
       callBack: launch.shown && !launch.disabled && !launch.on,
       // The trace under the faces, or with reduced motion the five bars.
       meter: still() ? "bars" : "wave",
@@ -418,6 +415,7 @@
       again,
       play: !!call && (call.playRefused || call.blocked),
       dismiss: !call,
+      words: { title: "Audio call", end: "End call", muted: "muted", hear: call?.theirsOff ? "Turn their sound on" : "Turn their sound off" },
       shown: !!call || !!view,
       minimized,
       // An attempt that will close by itself (the panel's hover and focus hold it).
@@ -441,7 +439,7 @@
     document.dispatchEvent(new CustomEvent("loca-call-offer"));
   }
   function render() {
-    const model = describe();
+    const model = locaTalk.over(describe());
     tellOffer();
     callPanel.paint(model);
     wave.run(model.meter === "wave" && model.live && model.shown && !document.hidden);
@@ -764,17 +762,20 @@
     lastScreen = now;
     render();
   }
-  // The header's phone and Call back mean the person of the Birebir on screen.
+  // The header's phone and Call back mean the Birebir on screen: a call to its
+  // person, or a talk to its agent (talk.js). The panel's keys act for
+  // whoever holds the panel: this call, or a talk where no call does.
   const thisPeer = () => (isDm(state.room) ? dmOf(state.room)?.peer_principal : null);
-  launch.addEventListener("click", () => startCall(thisPeer()));
+  launch.addEventListener("click", () => (locaTalk.here() ? locaTalk.start() : startCall(thisPeer())));
+  const key = (id, name, own) => $(id).addEventListener("click", () => (!current && !view && locaTalk.holds() ? locaTalk.press(name) : own()));
   $("audioCallAccept").addEventListener("click", acceptCall);
   $("audioCallReject").addEventListener("click", () => {
     if (current?.id) send({ t: "decline", call_id: current.id });
     finish("Call declined.", { notify: false, brief: true });
     callPanel.focus("left");
   });
-  $("audioCallEnd").addEventListener("click", () => { cancelOrEnd(); callPanel.focus("left"); });
-  $("audioCallMute").addEventListener("click", () => {
+  key("audioCallEnd", "end", () => { cancelOrEnd(); callPanel.focus("left"); });
+  key("audioCallMute", "mute", () => {
     if (!current?.stream) return;
     current.muted = !current.muted;
     for (const track of current.stream.getAudioTracks()) track.enabled = !current.muted;
@@ -784,9 +785,8 @@
     if (current.id) send({ t: "mute", call_id: current.id, muted: current.muted });
     render();
   });
-  // Their sound off or on, here only: they are not told, and their
-  // microphone and the call go on.
-  $("audioCallHear").addEventListener("click", () => {
+  // Their sound off or on, here only: they are not told; the call goes on.
+  key("audioCallHear", "hear", () => {
     if (!current?.connectedAt) return;
     current.theirsOff = !current.theirsOff;
     remote.muted = current.theirsOff;
@@ -799,10 +799,9 @@
   // The pill itself is the way back too, for a pointer; its buttons keep
   // their own presses, and Show call panel is the same for the keyboard.
   $("audioCallLine").addEventListener("click", () => { if (minimized) returnToCall(); });
-  $("audioCallDismiss").addEventListener("click", () => { if (!current) { view = null; lingerTick(); render(); callPanel.focus("left"); } });
+  key("audioCallDismiss", "dismiss", () => { if (!current) { view = null; lingerTick(); render(); callPanel.focus("left"); } });
   callPanel.onHold(on => { held = on; lingerTick(); });
-  // Call back, on a call line of this Birebir (chat.js): the same start as
-  // the header's phone.
+  // Call back, on a call line of this Birebir (chat.js): as the header's phone.
   $("feed").addEventListener("click", event => { if (event.target.closest("[data-call-back]")) startCall(thisPeer()); });
   $("audioCallPlay").addEventListener("click", () => {
     if (!current) return;
@@ -837,6 +836,7 @@
   window.addEventListener("focus", seenOrLeft);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tryAgain(); else render(); });
   motionQuery?.addEventListener?.("change", render);
+  document.addEventListener("loca-talk", render);
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
   window.addEventListener("pagehide", reset);
   window.addEventListener("pageshow", () => { blockedScope = ""; tryAgain(); });

@@ -297,4 +297,8 @@ impl Hub {
     pub fn loca_operator_history(&self, room: &str) -> Vec<LocaOperatorAssignment> {
         self.store.loca_operator_history(room)
     }
+
+    pub fn loca_founder(&self, room: &str) -> Option<LocaOperatorAssignment> {
+        self.store.loca_founder(room)
+    }
 }

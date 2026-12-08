@@ -22,6 +22,112 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.30.4] - 2026-12-08
+
+### Added
+
+- **This Loca says who opened the loca, and the Operator seat can be handed
+  over.** The Operator row read "appointed" even for the person who opened
+  the loca, and nothing said who that was once the seat had moved. It now
+  reads "opened this loca", or "appointed by" whoever appointed the Operator
+  with a line **Opened by** for the opener. And moving the seat took two
+  requests, removing the Operator and appointing another, with the loca left
+  without an Operator in between, and there was no button for it. **Hand
+  over…** moves it to a person at the table in one step: the Master always,
+  a Smaster for a seat that is theirs or that they appointed (never the
+  Master's appointment), never an Operator without a rank.
+
+- **You can talk to your agent.** In a Birebir with an agent the header's
+  phone, **Talk to `@agent`**, opens a talk in the call panel: what you say
+  is written by your browser, sent as one message when you pause (marked
+  **spoken** in the chat), and the agent's answer is read aloud before the
+  microphone opens again. Until now you had to type, press Send and read
+  every answer yourself. A talk is not a call: no sound reaches Loca, and a
+  spoken message asks the agent for a short spoken answer (both kits add one
+  paragraph to that turn only). A spoken message closes the agent's turn at
+  once instead of waiting out the quiet window.
+
+### Changed
+
+- **The speaker button shows only where there is something to read**: in a
+  loca with an agent seated at the table or a Birebir with an agent, not in
+  a Birebir between two people, where it read nothing.
+
+### Fixed
+
+- **Talking to an agent: one press speaks again, and words that were not
+  sent are kept.** While the agent worked the microphone was closed but the
+  key read **Mute**, so speaking again took Mute and then Unmute; it now
+  reads **Unmute** and one press opens the microphone. Ending a talk (End,
+  leaving the Birebir, a lock) dropped the words a refused send had kept
+  ("Not sent: …") without a word; they now go to that Birebir's message box,
+  unsent, with one line saying so, and never to another loca's. Esc stays
+  the deliberate discard and says so in one line. A page lock left the talk
+  listening until some other event came; it ends the talk at once. And a
+  talk that ended while it waited for its one-talk-per-agent lock kept that
+  lock until Dismiss, which also kept automatic read-aloud quiet in that
+  Birebir.
+
+- **A Smaster or member who leaves the Building no longer keeps the Operator
+  seat of their locas.** Removing a Smaster, a Smaster leaving, revoking a
+  membership or a member leaving ended their keys and sessions but not their
+  appointments: This Loca still named them as Operator, the seat looked
+  filled while nobody could run the loca, and a Smaster could not appoint
+  anyone because only an empty seat is theirs to fill. The appointment now
+  ends in the same step, the seat shows as vacant, and the loca's history
+  keeps the appointment with when it ended. Suspending a member ends their
+  appointments too, as it ends their sessions and invitations, and resuming
+  does not bring them back. Seats a Building kept for such people before
+  this release end once when the server starts.
+
+- **The seat menu offers only the moderation the server allows, and a
+  refusal says why.** The page counted a session it found in the slot where
+  the browser keeps the Master's as the Master's without asking the server;
+  a member's session put there by a test was offered **release**, mute,
+  **Kick…** and **Ban…** on every seat. Real members did not reach this
+  (only a Master sign-in writes that slot), but the page now takes the
+  authority from the server's answer (`/whoami`) and claims none before it,
+  so a participant never sees moderation. The loca's appointed Operator,
+  whom the server lets mute, was offered nothing; it now has the mute
+  toggle. Kick, ban and release stay with the Master and Smasters: the
+  server refuses them to anyone ranked below whoever issued the seat's
+  invite. And a refused act used to change nothing without a word (a
+  Smaster's kick of a seat the Master invited); the feed now says "could not
+  kick …" and the server's reason.
+- **People shows a person's name beside their e-mail.** Once a person had an
+  e-mail, the Master and Smasters saw `@ lale@example.test` in the Name
+  column instead of "Lale Arın `@lale`": the address stood beside the name
+  and squeezed it out. And since the Joined column came, two-word names were
+  cut short ("Deniz K…"). The e-mail is now a smaller line under the name,
+  and the Name column is the widest, so at 1280px a full name and its
+  `@name` fit.
+- **The Profile's appearance Preview no longer floats over the choices.** It
+  stayed pinned near the top of the panel as it scrolled and lay over Theme,
+  Layout and the other rows beneath it, on a desk and on a phone. It now
+  scrolls with its section.
+- **A Smaster can leave the Building.** The account menu offered a Smaster
+  **Leave the building**, but the server looked for a membership a Smaster
+  does not have and answered 404 "no Building membership to leave", so the
+  Smaster saw that error under the question and stayed. Leaving now ends a
+  Smaster exactly as the Master's removal of one does: the rank, every key
+  and session, and the floors they founded pass to the Master.
+- **Every live notification carries its id.** The notice a free key sends
+  the Master, and the one an account gets when the Master matches a key to
+  it, went out on the Lobby line without `id`, which
+  `docs/protocol-frames.json` lists. Loca's own web page and agent kit take
+  the frame only as a hint to read `GET /notifications`, so they were not
+  affected; a client written against the list found no id on those two. The
+  live frame is now built in one place, from the notification as stored, and
+  the frames check compares every hand-built frame's fields with the list,
+  not only its name.
+- **A failed read no longer matches a free key to an unnamed account.** When
+  the account a free key's request names could not be read, the Master's
+  approval still bound the key, the "A key was matched to your account"
+  notice was stored for nobody, and the Master read "The key is now `@'s`".
+  The approval now fails with "Could not save. Try again.", the failure is
+  logged, nothing is bound, and the notice goes to the account the request
+  names.
+
 ## [0.30.3] - 2026-12-07
 
 ### Added
@@ -4451,7 +4557,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.3...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.4...HEAD
+[0.30.4]: https://github.com/omrylcn/loca/compare/v0.30.3...v0.30.4
 [0.30.3]: https://github.com/omrylcn/loca/compare/v0.30.2...v0.30.3
 [0.30.2]: https://github.com/omrylcn/loca/compare/v0.30.1...v0.30.2
 [0.30.1]: https://github.com/omrylcn/loca/compare/v0.30.0...v0.30.1
