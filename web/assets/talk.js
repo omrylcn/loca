@@ -19,6 +19,18 @@ const locaTalk = (() => {
   // A pause after one of these words is a thought going on: it waits twice as long.
   const CONNECTIVES = new Set(["ve", "ama", "yani", "şey", "and", "but", "so"]);
   const NOTICE_KEY = "loca-voice-notice";
+  // A talk going when the page is left (a reload) comes back in this tab if
+  // the page is reloaded and back in the same Birebir within RESUME_MS, as
+  // it was: muted stays muted, unread stays unread. Once per page load.
+  const RESUME_KEY = "loca-talk-resume", RESUME_MS = 20000;
+  let resumeDone = false;
+  // This tab's resume record. Unavailable storage keeps nothing: the talk
+  // then ends with the page, as before.
+  const resumeRecord = {
+    read() { try { return JSON.parse(sessionStorage.getItem(RESUME_KEY) || "null"); } catch { return null; } },
+    keep(record) { try { sessionStorage.setItem(RESUME_KEY, JSON.stringify(record)); return true; } catch { return false; } },
+    drop() { try { sessionStorage.removeItem(RESUME_KEY); return true; } catch { return false; } },
+  };
   const NOT_READ = "Not read: you spoke again.";
   const HIDDEN = "Paused: this tab is hidden. Press Unmute to talk.";
   const TYPING = "Paused while you type by voice. Press Unmute to talk.";
@@ -31,8 +43,19 @@ const locaTalk = (() => {
   const live = t => !!t && talk === t && t.state !== "ended";
   const lockName = room => `loca-talk:${JSON.stringify([state.server, state.principalId, room])}`;
   const voiceTyping = () => !!$("voiceBtn")?.classList.contains("listening");
-  function offered() {
-    return locaRecognizer.secure && locaRecognizer.present && locaSpeech.canSpeak(locaRecognizer.language());
+  // Why this browser cannot talk here, in words the person can act on; ""
+  // when it can. The phone is shown either way: pressed, it says this.
+  function unavailable() {
+    if (!locaRecognizer.secure) return "Talking needs a secure (https) page.";
+    if (!locaRecognizer.present) return "This browser cannot turn speech into text. Talk from Chrome or Edge.";
+    return "";
+  }
+  // Without a voice for the language the talk still goes: what is said is
+  // sent, and the answers are shown instead of read (as with Their sound off).
+  function voiceless() {
+    const lang = locaRecognizer.language();
+    if (locaSpeech.canSpeak(lang)) return "";
+    return `This browser has no ${locaSpeech.languageName(lang)} voice, so the answers are shown here, not read aloud.`;
   }
   function present(t) {
     return (state.members || []).some(p => p.principal_id === t.peer.principal || (!p.principal_id && p.name === t.peer.name));
@@ -42,9 +65,11 @@ const locaTalk = (() => {
   }
 
   // ---- starting and ending ----
-  async function start() {
+  // `resumed`: brought back after a reload, without a press; a browser that
+  // wants one for the microphone pauses and asks for it.
+  async function start({ resumed = false, held = false, readOut = true } = {}) {
     const dm = here();
-    if (!agentDm(dm) || dm.read_only || !offered()) return;
+    if (!agentDm(dm) || dm.read_only) return;
     if (talk?.room === dm.room && talk.state !== "ended") { changed(); return; }
     stop();
     window.cancelVoiceInput?.();
@@ -58,6 +83,10 @@ const locaTalk = (() => {
     };
     talk = t;
     if (window.locaAudioCall.busy()) { end(t, "End the audio call before talking to an agent."); return; }
+    if (unavailable()) { end(t, unavailable()); return; }
+    t.voiceless = voiceless();
+    if (t.voiceless || !readOut) t.readOut = false;
+    if (resumed && held) t.hold = "Paused. Press Unmute to talk.";
     if (!present(t)) { end(t, `@${t.peer.name} is not connected. Talk again when it is.`); return; }
     const lock = await takeLock(t.room);
     if (!live(t)) { lock.release?.(); return; }
@@ -68,7 +97,39 @@ const locaTalk = (() => {
     // that came while the lock was asked for goes first.
     if (t.state !== "starting") return;
     if (t.hold) { t.state = "paused"; t.why = t.hold; changed(); return; }
-    listen(t, true);
+    listen(t, !resumed);
+  }
+  // A page kept in the back/forward cache comes back with its talk object
+  // gone: nothing to record then (`persisted`).
+  function leave(event) {
+    const t = talk;
+    if (live(t) && !event?.persisted) {
+      resumeRecord.keep({
+        server: state.server, principal: state.principalId, room: t.room, at: Date.now(),
+        held: !!t.hold, readOut: t.readOut,
+      });
+    }
+    stop();
+  }
+  const reloaded = () => performance.getEntriesByType?.("navigation")?.[0]?.type === "reload";
+  // Back in the same Birebir after a reload: the talk goes on, once.
+  function resumeAfterReload() {
+    if (talk || resumeDone) return;
+    const record = resumeRecord.read();
+    if (!record) { resumeDone = true; return; }
+    if (!reloaded() || Date.now() - Number(record.at || 0) > RESUME_MS) {
+      resumeRecord.drop(); resumeDone = true; return;
+    }
+    if (state.authStatus !== "authenticated") return;
+    if (record.server !== state.server || record.principal !== state.principalId) {
+      resumeRecord.drop(); resumeDone = true; return;
+    }
+    const dm = here();
+    if (record.room !== state.room || !agentDm(dm) || !state.session) return;
+    if (state.tab !== "chat" || isBuildingView() || document.body.classList.contains("locked")) return;
+    if (!(state.members || []).some(p => p.principal_id === dm.peer_principal)) return;
+    resumeRecord.drop(); resumeDone = true;
+    start({ resumed: true, held: !!record.held, readOut: record.readOut !== false });
   }
   // The lock is held until released, or until the tab closes or crashes.
   // Answers { release }, { busy } (another tab holds it) or { error }.
@@ -385,6 +446,9 @@ const locaTalk = (() => {
   }
   function afterReading(t) {
     if (!working(t)) { resume(t); return; }
+    // Waiting says the microphone is closed: it is (an unread answer left
+    // it open).
+    closeMic(t);
     t.state = "waiting";
     // A "more" that is never followed does not keep the microphone closed.
     if (t.more) {
@@ -452,6 +516,7 @@ const locaTalk = (() => {
   }
   function hear(t) {
     t.readOut = !t.readOut;
+    t.soundChosen = true;
     if (!t.readOut && t.reading) { t.reading = null; locaSpeech.stop(); afterReading(t); return; }
     changed();
   }
@@ -482,16 +547,17 @@ const locaTalk = (() => {
   function phone(dm) {
     const on = !!talk && talk.room === dm.room && talk.state !== "ended";
     return {
-      shown: offered() && !!state.session, disabled: !on && (!!dm.read_only || window.locaAudioCall.busy()), on,
+      shown: !!state.session, disabled: !on && (!!dm.read_only || window.locaAudioCall.busy()), on,
       name: on ? "Return to the talk" : `Talk to @${dm.peer}`,
       title: on ? "Return to the talk" : dm.read_only ? "This conversation is read-only."
-        : `Talk to @${dm.peer}: what you say is sent as messages, the answers are read aloud`,
+        : unavailable() || (voiceless() ? `Talk to @${dm.peer}: what you say is sent as messages. ${voiceless()}`
+          : `Talk to @${dm.peer}: what you say is sent as messages, the answers are read aloud`),
     };
   }
   function status(t) {
     const name = `@${t.peer.name}`;
     if (t.state === "starting") return "Starting the microphone…";
-    if (t.state === "listening") return t.notice ? `Listening. ${t.notice}` : "Listening";
+    if (t.state === "listening") return ["Listening.", t.voiceless, t.notice].filter(Boolean).join(" ").replace(/^Listening\.$/, "Listening");
     if (t.state === "finishing") return "Sending…";
     if (t.state === "waiting") return working(t) ? `${name} is working…` : `Waiting for ${name}…`;
     if (t.state === "reading") return t.reading?.blocked ? "Press to hear the answer" : `Reading ${name}'s answer`;
@@ -572,12 +638,22 @@ const locaTalk = (() => {
   document.addEventListener("loca-message", event => arrived(event.detail));
   document.addEventListener("loca-typers", event => typers(event.detail));
   for (const type of ["loca-view", "loca-members", "loca-dms", "loca-call-offer", "loca-building-cleared", "loca-locked"]) document.addEventListener(type, sync);
-  document.addEventListener("loca-voices", changed);
+  for (const type of ["loca-view", "loca-members", "loca-dms"]) document.addEventListener(type, resumeAfterReload);
+  // Voices a browser lists late: a talk started without one reads aloud now,
+  // unless the person chose with Their sound.
+  document.addEventListener("loca-voices", () => {
+    const t = talk;
+    if (live(t) && t.voiceless && !voiceless()) {
+      t.voiceless = "";
+      if (!t.soundChosen) t.readOut = true;
+    }
+    changed();
+  });
   document.addEventListener("loca-view", event => giveBack(event.detail));
   document.addEventListener("loca-locked", () => giveBack({ room: state.room, tab: state.tab }));
   document.addEventListener("loca-history", event => historyLanded(event.detail));
   document.addEventListener("visibilitychange", () => { if (document.hidden && talk?.mic) pause(talk, HIDDEN); });
-  window.addEventListener("pagehide", stop);
+  window.addEventListener("pagehide", leave);
 
   return { over, holds, press, start, here: () => agentDm(here()), reads, listening: () => !!talk?.mic };
 })();

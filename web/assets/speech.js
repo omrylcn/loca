@@ -426,7 +426,7 @@
     play(run, words, voice, lang, notice, say, { ended: onEnd, refused: () => onFail({ blocked: true }) });
   }
   // A message's own note under it (read-aloud's: "not read", why).
-  window.locaSpeech = { speak, note, stop: () => cancel(), canSpeak: lang => supported && !!voiceIn(lang) };
+  window.locaSpeech = { speak, note, stop: () => cancel(), canSpeak: lang => supported && !!voiceIn(lang), languageName };
   function enqueue(message, automatic) {
     if (!supported || !available() || message.room !== state.room || message.sender_type !== "agent") return;
     if (pending.length + Number(!!active) >= MAX_MESSAGES) {
