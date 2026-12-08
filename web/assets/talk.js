@@ -3,8 +3,9 @@
 //
 // A talk is not a call (PRINCIPLES "Audio calls"): no sound leaves the
 // browser and the server is no peer. The browser's recogniser
-// (recognizer.js) writes what the person says; a pause of QUIET_MS after a
-// settled phrase posts it as one message marked spoken (docs/protocol.md
+// (recognizer.js) writes what the person says; QUIET_MS of quiet on the
+// microphone itself (locaTalkVad, above), or after a settled phrase where nothing
+// can be measured, posts it as one message marked spoken (docs/protocol.md
 // "Spoken"), and the agent's answers are read with the browser's voice in
 // the language the person speaks (speech.js locaSpeech.speak). The
 // microphone is closed while an answer is read. This file owns the talk's
@@ -12,8 +13,77 @@
 // callpanel.js, which paints it, and routes the panel's keys here while a
 // talk holds the panel (press). One talk per Birebir per browser: a Web
 // Lock, which automatic read-aloud asks about too (reads).
+// Voice activity for a talk: how long the person has been quiet, measured
+// on the microphone's own sound, not on the recogniser's phrases (which
+// settle late, and a different time on every browser). The talk sends what
+// was said once this says QUIET_MS of quiet.
+//
+// It opens its own stream for an analyser that is connected to nothing and
+// never heard (callwave.js probe), only while the talk listens, and only
+// when the microphone is already granted: it never asks by itself. Where it
+// cannot measure, quietFor() answers null and the talk keeps its timer on
+// the recogniser's phrases.
+//
+// Speech is a level clearly above the room: the quietest level heard lately
+// is the floor, and anything three times louder (at least MIN_LEVEL) counts.
+// It only ever sends sooner: the talk's own timer after a settled phrase
+// still sends in a room too loud to ever be quiet. Desktop only: a phone
+// gives the microphone to one capture at a time, and the recogniser holds it.
+const locaTalkVad = (() => {
+  const MIN_LEVEL = 0.015, FLOOR_RISE = 0.002, STEP_MS = 50;
+  const NONE = { quietFor: () => null, heard() {}, close() {} };
+  // iPadOS Safari says Macintosh; a phone in desktop mode says what it is.
+  const desktop = () => !(navigator.userAgentData?.mobile
+    || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
+  function open() {
+    if (!desktop()) return NONE;
+    let stream = null, probe = null, timer = 0, closed = false;
+    let floor = null, lastVoice = Date.now(), measured = false;
+    function step() {
+      const value = probe?.read();
+      if (value === null || value === undefined) return;
+      measured = true;
+      floor = floor === null ? value : Math.min(value, floor + FLOOR_RISE);
+      if (value > Math.max(MIN_LEVEL, floor * 3)) lastVoice = Date.now();
+    }
+    async function start() {
+      if (!navigator.mediaDevices?.getUserMedia || typeof callWave !== "object") return;
+      let permission = null;
+      try { permission = await navigator.permissions?.query({ name: "microphone" }); } catch { permission = null; }
+      if (closed || permission?.state !== "granted") return;
+      try {
+        // No automatic gain: it would move the input level the recogniser
+        // shares, and lift the floor in every pause.
+        const opened = await navigator.mediaDevices.getUserMedia({ audio: { autoGainControl: false }, video: false });
+        if (closed) { for (const track of opened.getTracks()) track.stop(); return; }
+        stream = opened;
+        probe = callWave.probe(stream);
+        timer = setInterval(step, STEP_MS);
+      } catch { stream = null; }
+    }
+    start();
+    return {
+      // Milliseconds since the person last made a sound; null while nothing
+      // could be measured.
+      quietFor: () => (measured ? Date.now() - lastVoice : null),
+      // Words still being written count as sound.
+      heard() { lastVoice = Date.now(); },
+      close() {
+        closed = true;
+        clearInterval(timer);
+        probe?.release();
+        for (const track of stream?.getTracks?.() || []) track.stop();
+        stream = null; probe = null;
+      },
+    };
+  }
+  return { open };
+})();
+
 const locaTalk = (() => {
-  const QUIET_MS = 1500, SILENCE_MS = 20000, FINISH_MS = 4000, MORE_MS = 60000, REOPEN_MS = 300;
+  const QUIET_MS = 2000, SILENCE_MS = 20000, FINISH_MS = 4000, MORE_MS = 60000, REOPEN_MS = 300;
   const NOT_STARTED_MS = 15000, ECHO_MS = 5000, ERRORS_WITHIN_MS = 10000, AWAY_MS = 10000;
   const READ_LIMIT = 600;
   // A pause after one of these words is a thought going on: it waits twice as long.
@@ -55,7 +125,11 @@ const locaTalk = (() => {
   function voiceless() {
     const lang = locaRecognizer.language();
     if (locaSpeech.canSpeak(lang)) return "";
-    return `This browser has no ${locaSpeech.languageName(lang)} voice, so the answers are shown here, not read aloud.`;
+    // Chrome on Linux lists only its own voices (no Turkish among them)
+    // unless started to use the system's speech service.
+    const linuxChrome = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent);
+    const hint = linuxChrome ? " To have them read, start Chrome with --enable-speech-dispatcher." : "";
+    return `This browser has no ${locaSpeech.languageName(lang)} voice, so the answers are shown here, not read aloud.${hint}`;
   }
   function present(t) {
     return (state.members || []).some(p => p.principal_id === t.peer.principal || (!p.principal_id && p.name === t.peer.name));
@@ -67,7 +141,9 @@ const locaTalk = (() => {
   // ---- starting and ending ----
   // `resumed`: brought back after a reload, without a press; a browser that
   // wants one for the microphone pauses and asks for it.
-  async function start({ resumed = false, held = false, readOut = true } = {}) {
+  // `pressed`: false when the start comes later than a press (after a page
+  // opened), so a browser that wants one pauses and asks instead of failing.
+  async function start({ resumed = false, held = false, readOut = true, pressed = true } = {}) {
     const dm = here();
     if (!agentDm(dm) || dm.read_only) return;
     if (talk?.room === dm.room && talk.state !== "ended") { changed(); return; }
@@ -97,7 +173,7 @@ const locaTalk = (() => {
     // that came while the lock was asked for goes first.
     if (t.state !== "starting") return;
     if (t.hold) { t.state = "paused"; t.why = t.hold; changed(); return; }
-    listen(t, !resumed);
+    listen(t, pressed && !resumed);
   }
   // A page kept in the back/forward cache comes back with its talk object
   // gone: nothing to record then (`persisted`).
@@ -223,7 +299,8 @@ const locaTalk = (() => {
   function closeMic(t) {
     const run = t.mic;
     t.mic = null;
-    clear(t, "quiet", "silence", "finish");
+    clear(t, "quiet", "silence", "finish", "vad");
+    t.vad?.close(); t.vad = null;
     run?.abort();
   }
   // Closed without the person's press and without a send: a person who is
@@ -238,12 +315,39 @@ const locaTalk = (() => {
   function listen(t, byPress) {
     if (!live(t)) return;
     clear(t, "reopen");
-    t.state = "listening"; t.why = ""; t.echo = false;
+    // The echo verdict belongs to the words, not to this opening: it goes
+    // with them (send, or a new phrase after them), never on Unmute.
+    t.state = "listening"; t.why = "";
     if (document.hidden) { pause(t, HIDDEN); return; }
     if (voiceTyping()) { pause(t, TYPING); return; }
     openMic(t, byPress);
     armSilence(t);
+    // Only on a microphone that is really open: openMic may have ended or
+    // paused the talk.
+    if (live(t) && t.state === "listening" && t.mic && !t.vad && !t.noVad) t.vad = locaTalkVad.open();
+    vadCheck(t);
     changed();
+  }
+  // How long a pause sends: twice as long after a word that carries on.
+  function waitFor(t) {
+    const last = (t.heard || t.settled.at(-1) || "").trim().split(/\s+/).at(-1).toLocaleLowerCase().replace(/[.,;:!?…]+$/, "");
+    return CONNECTIVES.has(last) ? QUIET_MS * 2 : QUIET_MS;
+  }
+  // The microphone's own quiet sends: words still being written are
+  // finished first (sendNow), settled ones go as they are.
+  function vadCheck(t) {
+    clear(t, "vad");
+    if (!live(t) || t.state !== "listening" || !t.vad) return;
+    t.timers.vad = setTimeout(() => {
+      vadCheck(t);
+      const quietFor = t.vad?.quietFor();
+      if (t.echo || quietFor === null || quietFor === undefined || quietFor < waitFor(t)) return;
+      if (!t.heard && !t.settled.length) return;
+      // The answer just read, heard back from a speaker, is never sent.
+      if (echoes(t)) { markEcho(t); return; }
+      if (t.heard) sendNow(t);
+      else quietRule(t);
+    }, 200);
   }
   function openMic(t, byPress) {
     let run = null;
@@ -281,34 +385,87 @@ const locaTalk = (() => {
   }
   function heard(t, { finals, interim }) {
     t.settled.push(...finals);
+    if (finals.length) afterEcho(t);
     t.heard = interim;
+    if (interim) t.vad?.heard();
     armSilence(t);
     clear(t, "quiet");
     if (t.state === "finishing") { if (!interim) send(t); else changed(); return; }
     if (finals.length && !interim && t.settled.length) {
-      const last = t.settled.at(-1).split(/\s+/).at(-1).toLocaleLowerCase().replace(/[.,;:!?…]+$/, "");
-      t.timers.quiet = setTimeout(() => quietRule(t), CONNECTIVES.has(last) ? QUIET_MS * 2 : QUIET_MS);
+      t.timers.quiet = setTimeout(() => quietRule(t), waitFor(t));
     }
     changed();
   }
   // The person stopped talking: the turn goes, unless it sounds like the
   // answer just read on this device (another speaker in the room). Words a
   // refused send kept are never sent by this rule, only by Send again.
+  // The words so far sound like the answer just read: none of them is sent
+  // by itself; a new phrase after them replaces them (afterEcho).
+  function markEcho(t) {
+    t.echoWords = echoOf(t) || t.echoWords || new Set();
+    t.echoTail = words(t.heard);
+    t.echo = true;
+    t.echoAt = t.settled.length;
+    changed();
+  }
+  // A new answer is about to be read: an older echo's words were never the
+  // person's and go, so this answer's own echo is caught afresh.
+  function dropEcho(t) {
+    if (!t.echo) return;
+    t.settled = t.settled.slice(t.echoAt);
+    t.heard = "";
+    t.echo = false; t.echoAt = 0; t.echoWords = null; t.echoTail = null;
+  }
+  // Words that only echo the answer read: the tail that was being written
+  // when the echo was marked, or four or more words mostly from the answer.
+  // A short reply sharing a few words with it ("both are small") is the
+  // person's.
+  function echoLike(t, list) {
+    if (!list.length) return true;
+    if (t.echoTail?.length && list.every(w => t.echoTail.includes(w))) return true;
+    return list.length >= 4 && list.filter(w => t.echoWords?.has(w)).length / list.length >= 0.8;
+  }
+  // A phrase settled after an echo was marked. Made of the echoed answer's
+  // words (the echo's own interim words settling late, or more of it), it is
+  // the echo still, at any length and any age. Anything else: the person
+  // speaks; the echoed words were never theirs and are dropped, and theirs
+  // are judged on their own. Only while listening: words the person chose to
+  // send (Send now) are never cut.
+  function afterEcho(t) {
+    if (!t.echo || t.state !== "listening" || t.settled.length <= t.echoAt) return;
+    const fresh = words(t.settled.slice(t.echoAt).join(" "));
+    if (echoLike(t, fresh)) {
+      // The tail written when the echo was marked may settle in parts: what
+      // settled leaves it, the rest is still the echo's.
+      for (const w of fresh) { const at = t.echoTail?.indexOf(w) ?? -1; if (at >= 0) t.echoTail.splice(at, 1); }
+      t.echoAt = t.settled.length;
+      return;
+    }
+    t.settled = t.settled.slice(t.echoAt);
+    t.echo = false; t.echoAt = 0; t.echoWords = null; t.echoTail = null;
+  }
   function quietRule(t) {
     if (!live(t) || t.state !== "listening" || !t.settled.length) return;
-    if (echoes(t)) { t.echo = true; changed(); return; }
+    if (t.echo) return;
+    if (echoes(t)) { markEcho(t); return; }
     send(t);
   }
   function words(text) {
     return String(text).toLocaleLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
   }
-  function echoes(t) {
-    const said = words(t.settled.join(" "));
-    if (said.length < 4) return false;
-    return t.recent.some(read => Date.now() - read.at <= ECHO_MS && said.filter(w => read.words.has(w)).length / said.length >= 0.8);
+  // The words of the answer read lately that what is being said matches, or
+  // null: what the person says sounds like the speaker, not like them.
+  function echoOf(t) {
+    const said = words([...t.settled, t.heard].join(" "));
+    if (said.length < 4) return null;
+    const read = t.recent.find(r => Date.now() - r.at <= ECHO_MS && said.filter(w => r.words.has(w)).length / said.length >= 0.8);
+    return read ? read.words : null;
   }
+  const echoes = t => !!echoOf(t);
   function failed(t, code, byPress) {
     if (code === "no-speech" || code === "aborted") return;
+    // The microphone taken away may be the meter's doing: not again this talk.
+    if (code === "audio-capture" && t.vad) { t.vad.close(); t.vad = null; t.noVad = true; }
     if (code === "network" || code === "audio-capture") {
       const now = Date.now();
       t.errors = [...t.errors.filter(at => now - at < ERRORS_WITHIN_MS), now];
@@ -348,7 +505,7 @@ const locaTalk = (() => {
   function send(t) {
     const text = t.settled.join(" ").trim();
     closeMic(t);
-    t.settled = []; t.heard = ""; t.echo = false;
+    t.settled = []; t.heard = ""; t.echo = false; t.echoAt = 0; t.echoWords = null; t.echoTail = null;
     if (!text) { listen(t, false); return; }
     const opId = globalThis.crypto?.randomUUID?.() || `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     post(t, { sender: state.name, sender_type: "user", target: null, text, reply_to: null, op_id: opId, voice: true });
@@ -396,8 +553,12 @@ const locaTalk = (() => {
     const id = Number(message.id);
     // The last turn's tail, or an answer that came while the person spoke:
     // their turn goes first, and the answer says it was not read.
-    const speaking = t.state === "finishing" || (t.state === "listening" && (t.settled.length || t.heard));
+    // Words marked as an echo are not the person speaking.
+    const heardOwn = t.heard && !(t.echo && echoLike(t, words(t.heard)));
+    const speaking = t.state === "finishing" || (t.state === "listening" && (t.settled.length > (t.echo ? t.echoAt : 0) || heardOwn));
     if (id < t.lastSent || speaking) { locaSpeech.note(id, NOT_READ); return; }
+    // Only an answer read aloud can echo afresh; unread, the old echo stays.
+    if (t.readOut) dropEcho(t);
     t.answered = true; t.notStarted = false;
     // The newest answer says whether the agent is still working
     // (docs/protocol.md "More"). Both kits keep "replying" on after a "more";

@@ -133,7 +133,7 @@ function seatMenuItemsHtml(name) {
     ? personActions({ name, id: m.principal_id || null, kind: m.type, role: m.role }) : { message: false, call: null };
   const call = actions.call;
   const person = (actions.message ? `<button type="button" role="menuitem" class="seatmenuitem" data-seat-person="message" data-n="${esc(name)}">${SEAT_ICONS.message}<span>Message</span></button>` : "")
-    + (call ? `<button type="button" role="menuitem" class="seatmenuitem" data-seat-person="call" data-n="${esc(name)}" data-id="${esc(m.principal_id)}" title="${esc(call.title)}"${call.disabled ? ` aria-disabled="true"` : ""}>${SEAT_ICONS.call}<span>${esc(personCallLabel(call))}</span></button>` : "");
+    + (call ? `<button type="button" role="menuitem" class="seatmenuitem" data-seat-person="call" data-n="${esc(name)}" data-id="${esc(m.principal_id)}" data-kind="${esc(m.type || "")}" title="${esc(call.title)}"${call.disabled ? ` aria-disabled="true"` : ""}>${SEAT_ICONS.call}<span>${esc(personCallLabel(call))}</span></button>` : "");
   const moderation = seatMayModerate(m)
     ? `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="kick" data-n="${esc(name)}">${SEAT_ICONS.kick}<span>Kick…</span></button>`
       + `<button type="button" role="menuitem" class="seatmenuitem danger" data-seat-ask="ban" data-n="${esc(name)}">${SEAT_ICONS.ban}<span>Ban…</span></button>`
@@ -228,7 +228,7 @@ seatMenuEl().addEventListener("click", (event) => {
   closeSeatMenu();
   if (item.dataset.seatAsk) askSeat(item.dataset.seatAsk, item.dataset.n);
   else if (item.dataset.seatPerson === "message") messagePerson(item.dataset.n);
-  else if (item.dataset.seatPerson === "call") callPerson(item.dataset.n, item.dataset.id);
+  else if (item.dataset.seatPerson === "call") callPerson(item.dataset.n, item.dataset.id, item.dataset.kind);
 });
 
 seatMenuEl().addEventListener("keydown", (event) => {

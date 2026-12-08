@@ -22,6 +22,30 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.2] - 2026-12-08
+
+### Changed
+
+- Send what was said in a talk after two seconds of quiet on the microphone
+  itself (desktop browsers). The talk waited for the browser's recogniser to
+  settle a phrase and then 1.5 s more, so a turn went out at a different,
+  often longer, time on every browser. Now two seconds of quiet measured on
+  the microphone send it, also words still being written (twice that after
+  "ve", "ama", "and"...). It only ever sends sooner: 2 s after a settled
+  phrase still sends in a room too loud to be quiet, and an answer just read,
+  heard back from a speaker, is never sent.
+- Offer Talk in an agent's seat menu and person card, where a person has
+  Call. An agent could be talked to only from inside its Birebir.
+
+### Fixed
+
+- Say how to get answers read on Chrome for Linux. Chrome there lists only
+  Google's own voices, which have no Turkish, so Turkish answers were shown
+  but never read; the talk now says to start Chrome with
+  `--enable-speech-dispatcher`, which brings the system's voices.
+- Start a talk from the seat menu only once the Birebir knows who sits
+  there; it said the agent was not connected right after opening.
+
 ## [0.31.1] - 2026-12-08
 
 ### Fixed
@@ -4610,7 +4634,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.2...HEAD
+[0.31.2]: https://github.com/omrylcn/loca/compare/v0.31.1...v0.31.2
 [0.31.1]: https://github.com/omrylcn/loca/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/omrylcn/loca/compare/v0.30.4...v0.31.0
 [0.30.4]: https://github.com/omrylcn/loca/compare/v0.30.3...v0.30.4

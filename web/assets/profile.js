@@ -740,7 +740,7 @@ function personCardActionsFor(person, id) {
 function personCardActionsHtml(name, actions) {
   const call = actions.call;
   return (actions.message ? `<button type="button" class="btn" data-card-action="message" aria-label="Message ${esc(name)}">Message</button>` : "")
-    + (call ? `<button type="button" class="btn" data-card-action="call" aria-label="${esc(personCallLabel(call) === "Call" ? `Call ${name}` : personCallLabel(call))}" title="${esc(call.title)}"${call.disabled ? " disabled" : ""}>${esc(personCallLabel(call))}</button>` : "");
+    + (call ? `<button type="button" class="btn" data-card-action="call" aria-label="${esc(personCallLabel(call) === "Call" ? `Call ${name}` : personCallLabel(call) === "Talk" ? `Talk to ${name}` : personCallLabel(call))}" title="${esc(call.title)}"${call.disabled ? " disabled" : ""}>${esc(personCallLabel(call))}</button>` : "");
 }
 
 function personCardScopeCurrent(scope = personCardScope) {
@@ -889,7 +889,7 @@ $("personCardActions").addEventListener("click", (event) => {
   const name = person?.display_name || person?.name || personCardName;
   const id = personCardId || person?.principal_id || person?.id;
   if (action === "message") messagePerson(name);
-  else callPerson(name, id);
+  else callPerson(name, id, person?.kind || person?.type || "");
 });
 $("personCardClose").onclick = () => closePersonCard();
 $("personCardBackdrop").onclick = () => closePersonCard();
