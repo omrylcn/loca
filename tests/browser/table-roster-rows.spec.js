@@ -270,7 +270,7 @@ test("a participant is offered Message and Call only; the loca's Operator also m
   await expect(page.locator("#seatMenu")).toBeVisible();
   await expect(page.locator("#seatMenu [role='menuitem']").first()).toHaveText("Message");
   for (const item of await page.locator("#seatMenu [role='menuitem']").allTextContents()) {
-    expect(["Message", "Call"]).toContain(item.trim());
+    expect(["Message", "Call", "Talk"]).toContain(item.trim());
   }
   await expect(page.locator("#seatMenu [data-seat-ask], #seatMenu [role='separator']")).toHaveCount(0);
 

@@ -370,7 +370,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/calltones.js` — The sounds of an audio call (docs/using-loca.md "Audio calls in a Birebir"): a table of tones and one player. — under 100 lines
 - `web/assets/callwave.js` — The live trace of a voice, under each face of a call, in its minimized pill and wherever a microphone should be seen. — ~100 lines
 - `web/assets/talk.css` — Talking to an agent: the call panel's words box, tile notes and working dots, and the spoken mark in the chat. — under 100 lines
-- `web/assets/talk.js` [CALL-7] — Talking to an agent: in a Birebir with an agent, the call panel listens, posts what the person says, and reads the answers aloud. — ~700 lines
+- `web/assets/talk.js` [CALL-7] — Talking to an agent: in a Birebir with an agent, the call panel listens, posts what the person says, and reads the answers aloud. — ~800 lines
 
 ### A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat
 
