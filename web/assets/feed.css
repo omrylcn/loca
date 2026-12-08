@@ -123,7 +123,7 @@
   .replybar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .replybar button { background: none; border: 0; color: var(--muted); cursor: pointer; }
   .composer { margin: 6px 20px 6px; padding: 10px 12px; display: grid;
-    grid-template-columns: auto 1fr auto auto auto; gap: 8px 10px; align-items: center;
+    grid-template-columns: auto 1fr auto auto; gap: 8px 10px; align-items: center;
     background: var(--panel2); border: 1px solid var(--line); border-radius: 14px;
     transition: border-color .15s ease; }
   .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(46,230,200,.25); }
@@ -147,7 +147,6 @@
     border-radius: 9px; padding: 6px 10px; font: 11px var(--mono); cursor: pointer; }
   .composer button.stop { color: var(--bad); }
   .composer button.stop { grid-column: 4; grid-row: 2; }
-  .composer #clearBtn { grid-column: 5; grid-row: 2; }
   .hint { padding: 0 26px 10px; color: var(--dim); font-size: 10px; }
   .hint b { color: var(--muted); }
 

@@ -98,9 +98,9 @@ async function birebir(page, request, { connected = true } = {}) {
   else who.room = room;
   return who;
 }
-async function answer(request, who, text) {
+async function answer(request, who, text, { more = false } = {}) {
   const response = await request.post(`/rooms/${encodeURIComponent(who.room)}/messages`, {
-    headers: { "x-session-token": who.session }, data: { sender: who.name, sender_type: "agent", text },
+    headers: { "x-session-token": who.session }, data: { sender: who.name, sender_type: "agent", text, ...(more ? { more } : {}) },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()).id;
@@ -187,9 +187,9 @@ test("talking to an agent: a pause sends what was said as one spoken message, th
   expect(await page.evaluate(() => window.spoken.at(-1).text)).toContain("Both are small.");
   expect(await runs(page)).toBe(1);
 
-  // After the answer, and the short wait for more of it, it listens again.
+  // The answer was the agent's last word: it listens again at once.
   await finishVoice(page);
-  await expect(status(page)).toContainText("Listening", { timeout: 10000 });
+  await expect(status(page)).toContainText("Listening", { timeout: 2000 });
   await expect.poll(() => runs(page)).toBe(2);
   expect(await run(page, () => talkRuns[1].started)).toBe(true);
 
@@ -197,6 +197,63 @@ test("talking to an agent: a pause sends what was said as one spoken message, th
   await page.locator("#audioCallEnd").click();
   await expect(page.locator("#audioCallPanel")).toBeHidden();
   expect(await run(page, () => talkRuns[1].aborted)).toBe(true);
+});
+
+test("a sentence marked more keeps the microphone closed until the answer; the answer opens it at once", async ({ page, request }) => {
+  await installFakes(page);
+  const who = await birebir(page, request);
+  await startTalk(page);
+  await speak(page, 0, "run the tests please");
+
+  // "I'll run the tests first", marked more, while the agent says it is
+  // replying (both kits keep it on after a "more"): read, then it works on.
+  await expect.poll(() => { replying(who, true); return page.evaluate(() => $("audioCallStatus").textContent); })
+    .toBe(`@${who.name} is working…`);
+  const first = await answer(request, who, "I'll run the tests first.", { more: true });
+  await expect.poll(() => page.evaluate(id => state.msgs.find(m => m.id === id)?.more, first)).toBe(true);
+  await expect(status(page)).toHaveText(`Reading @${who.name}'s answer`);
+  await finishVoice(page);
+  await expect(status(page)).toHaveText(`@${who.name} is working…`);
+  // The agent works on, repeating "replying" as the kits do.
+  for (let i = 0; i < 3; i++) { replying(who, true); await page.waitForTimeout(500); }
+  expect(await runs(page)).toBe(1);
+
+  // The answer without it: read, and the microphone opens right after.
+  await answer(request, who, "All tests pass.");
+  await expect(status(page)).toHaveText(`Reading @${who.name}'s answer`);
+  await finishVoice(page);
+  await expect(status(page)).toContainText("Listening", { timeout: 2000 });
+  await expect.poll(() => runs(page)).toBe(2);
+});
+
+test("replying going off after a more ends the wait: the turn is over, the microphone opens", async ({ page, request }) => {
+  await installFakes(page);
+  const who = await birebir(page, request);
+  await startTalk(page);
+  await speak(page, 0, "check the logs");
+  await expect.poll(() => { replying(who, true); return page.evaluate(() => $("audioCallStatus").textContent); })
+    .toBe(`@${who.name} is working…`);
+  await answer(request, who, "I'll check the logs.", { more: true });
+  await finishVoice(page);
+  await expect(status(page)).toHaveText(`@${who.name} is working…`);
+  // The turn failed: no answer, only "replying" off.
+  replying(who, false);
+  await expect(status(page)).toContainText("Listening", { timeout: 2000 });
+  await expect.poll(() => runs(page)).toBe(2);
+});
+
+test("more is the agent's word only: a person's more is dropped", async ({ page, request }) => {
+  await installFakes(page);
+  await birebir(page, request);
+  const sent = await page.evaluate(async () => {
+    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(state.room)}/messages`, {
+      method: "POST", headers: adminHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify({ sender: state.name, sender_type: "user", text: "not mine to say", more: true }),
+    });
+    return r.json();
+  });
+  expect(sent.text).toBe("not mine to say");
+  expect(sent.more).toBeUndefined();
 });
 
 test("Send now sends at once; an answer while the person speaks is not read; Esc drops the words and ends", async ({ page, request }) => {

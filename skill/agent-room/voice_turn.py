@@ -19,6 +19,16 @@ PARAGRAPH = (
     "and say in one sentence that it is there."
 )
 
+# For a runtime that answers with ``connect.sh send`` (Claude Code): the
+# sentence before the tools goes with ``--more``, so the person's microphone
+# stays closed until the answer (docs/protocol.md "More"). The Codex v2
+# adapter marks its commentary items itself; its model is not told.
+MORE_WITH_SEND = (
+    "Send that one sentence with --more (connect.sh send ... --more): the "
+    "person keeps listening for your answer instead of speaking again; send "
+    "the answer itself without it."
+)
+
 
 def spoken(event: Any) -> bool:
     """Does this delivered event (one message, or a turn of several) hold a

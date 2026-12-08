@@ -6,6 +6,26 @@ use super::{
 };
 
 impl Hub {
+    /// A line Loca itself says in a loca: an announcement from "loca", nobody's
+    /// words, addressed to `target` (a lead set, a task, a mentat or a door line).
+    pub(super) fn loca_line(&self, room: &str, target: Option<String>, text: String) -> Message {
+        Message {
+            attachments: Vec::new(),
+            id: self.next_id.fetch_add(1, Ordering::Relaxed),
+            room: room.to_string(),
+            sender: "loca".into(),
+            sender_type: SenderType::User,
+            target,
+            text,
+            reply_to: None,
+            reply_to_sender: None,
+            sender_principal: None,
+            voice: false,
+            more: false,
+            kind: protocol::MessageKind::Announce,
+            ts: (self.now_ms)(),
+        }
+    }
     /// Check room existence without implicitly provisioning it.
     pub fn room_exists(&self, room: &str) -> bool {
         self.rooms.lock_or_recover().contains_key(room)
@@ -231,24 +251,10 @@ impl Hub {
             Some(name) => format!("{by} set @lead {name}{note}."),
             None => format!("{by} set @lead none{note}."),
         };
-        let msg = Message {
-            attachments: Vec::new(),
-            id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            room: room.to_string(),
-            sender: "loca".into(),
-            sender_type: SenderType::User,
-            // Announcements do not normally wake filtered agents. A lead
-            // assignment is also a direct summons to the person who must now
-            // watch the whole room, so address that one announcement to them.
-            target: lead.clone().or_else(|| Some("all".into())),
-            text,
-            reply_to: None,
-            reply_to_sender: None,
-            sender_principal: None,
-            voice: false,
-            kind: protocol::MessageKind::Announce,
-            ts: (self.now_ms)(),
-        };
+        // Announcements do not normally wake filtered agents. A lead assignment
+        // is also a direct summons to the person who must now watch the whole
+        // room, so address that one announcement to them.
+        let msg = self.loca_line(room, lead.clone().or_else(|| Some("all".into())), text);
         self.store
             .insert_message_with_room(&msg, &mode, &settings, None)
             .map_err(|_| LeadError::Storage)?;

@@ -10,12 +10,11 @@
 //! the house rule for a board that is off, which only a caller inside the
 //! hub can reach. The board needs a Lead, not Focus.
 
-use protocol::{Message, Task, TaskReview, TaskReviewKind, TaskStatus};
+use protocol::{Task, TaskReview, TaskReviewKind, TaskStatus};
 
 use super::super::{ExtensionError, Hub, Room, HISTORY_LIMIT};
 use super::TaskError;
 use crate::sync::RecoverMutex;
-use std::sync::atomic::Ordering;
 
 /// What kind of move a status change is, for the line it posts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,21 +148,7 @@ impl Hub {
         target: &str,
         text: String,
     ) {
-        let msg = Message {
-            attachments: Vec::new(),
-            id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            room: room.to_string(),
-            sender: "loca".into(),
-            sender_type: protocol::SenderType::User,
-            target: Some(target.to_string()),
-            text,
-            reply_to: None,
-            reply_to_sender: None,
-            sender_principal: None,
-            voice: false,
-            kind: protocol::MessageKind::Announce,
-            ts: (self.now_ms)(),
-        };
+        let msg = self.loca_line(room, Some(target.to_string()), text);
         if let Err(error) = self.store.insert_message(&msg, None) {
             tracing::error!(%error, room, task_id = id, "could not persist a task line");
         }

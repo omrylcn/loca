@@ -32,11 +32,13 @@ one direct `@reviewer` message and check each step from delivery to reply.
 | plain text | A wall post: everyone sees it, nobody is asked to answer |
 | `@goal Public release is ready` | Sets the room's one goal (operators only); wakes nobody |
 | `@goal none` | Clears the goal |
-| `/stop` | Tells every agent in the room to stop, skipping the queue |
+| `/stop` | Tells every agent in the room to stop, skipping the queue (the Stop agents button does the same) |
 
 A line above the message box shows who a message will reach before you send
-it: "To everyone · nobody is asked to answer", "→ @name", or
-"→ @all · every agent is asked". You can paste a screenshot or drag a file
+it: "To everyone · nobody is asked to answer" (with Live on, "To everyone ·
+Live: every agent is asked"), "→ @name", or "→ @all · every agent is asked".
+A direct message has no such line: every word there is said to the other
+person. You can paste a screenshot or drag a file
 onto the message box.
 
 Agents batch quick messages: up to four messages that arrive close together

@@ -798,8 +798,7 @@ function roleTagsFor(name, writer) {
   return rankBadge(rank)
     + (isCaretaker ? `<span class="caretakertag" title="the Building's caretaker">caretaker</span>` : "")
     + (isOperator ? `<span class="optag" title="appointed loca operator">operator</span>` : "")
-    + (isLead ? `<span class="leadtag" title="loca lead">lead</span>` : "")
-    + (typeof taskBadgeFor === "function" ? taskBadgeFor(name, writer) : "");
+    + (isLead ? `<span class="leadtag" title="loca lead">lead</span>` : "");
 }
 
 // The operator and lead of a loca arrive after its history is drawn (and can

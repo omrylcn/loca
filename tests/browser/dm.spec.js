@@ -33,8 +33,15 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
   await expect(sa.locator("#curRoom")).toHaveText("bb-sb");
-  await expect(sa.locator("#dmBar")).toContainText("Only you and bb-sb see this");
+  // Who reads it is said once, under the name; the bar says only what that
+  // line cannot: not encrypted, and the Master sees only that it exists.
+  await expect(sa.locator("#roomNote")).toHaveText("Private · only you and bb-sb read this");
   await expect(sa.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(sa.locator("#dmBar")).toContainText("The Master sees only that it exists.");
+  await expect(sa.locator("#dmBar")).not.toContainText("Only you and");
+  // Every word is said to the other side: no "who it reaches" line, no chip.
+  await expect(sa.locator("#addressLine")).toBeHidden();
+  await expect(sa.locator("#composerChip")).toBeHidden();
   await expect(sa.locator(".tabs")).toBeHidden();
   await expect(sa.locator("#seatToggle")).toBeHidden();
   await expect(sa.locator("#roomList")).not.toContainText(room);
@@ -72,6 +79,8 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await sb.locator("#dmBar [data-bb=call]").click();
   await expect(sb.locator("#dmBar")).toContainText("The Master is reading");
   await expect(sa.locator("#dmBar")).toContainText("The Master is reading");
+  // The line that says who reads it says the Master too.
+  await expect(sa.locator("#roomNote")).toHaveText("Private · you, bb-sb and the Master read this");
   await expect(sa.locator("#dmBar [data-bb=dismiss]")).toHaveCount(0);
   await sa.fill("#msg", "after the call");
   await sa.keyboard.press("Enter");
@@ -92,7 +101,20 @@ test("a direct message is seen by its two only; the Master sees that it exists a
 
   // The caller sends the Master out.
   await sb.locator("#dmBar [data-bb=dismiss]").click();
-  await expect(sb.locator("#dmBar")).toContainText("Only you and bb-sa see this");
+  await expect(sb.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(sb.locator("#dmBar [data-bb=call]")).toBeVisible();
+
+  // The Master's own birebir: the Master is a side, so nobody can be called
+  // in; neither side is offered the call.
+  await master.evaluate(() => openDm("bb-other"));
+  await expect.poll(() => master.evaluate(() => isDm(state.room))).toBe(true);
+  await expect(master.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(master.locator("#dmBar")).not.toContainText("The Master sees only");
+  await expect(master.locator("#dmBar [data-bb=call]")).toHaveCount(0);
+  const own = await master.evaluate(() => state.room);
+  await other.evaluate(async (r) => { await fetchDms(); joinRoom(r); }, own);
+  await expect(other.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(other.locator("#dmBar [data-bb=call]")).toHaveCount(0);
   for (const p of [sa, sb, other, master]) await p.close();
 });
 

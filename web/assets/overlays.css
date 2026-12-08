@@ -55,11 +55,10 @@
     .feed { padding-inline: 10px; }
     .bubble, .bub { max-width: 92%; }
     .lineacts { opacity: 1; pointer-events: auto; }
-    .composer { margin: 6px 8px; grid-template-columns: 1fr auto auto auto; }
+    .composer { margin: 6px 8px; grid-template-columns: 1fr auto auto; }
     .composer select { grid-column: 1; }
     .composer button.send { grid-column: 2; }
     .composer button.stop { grid-column: 3; }
-    .composer #clearBtn { grid-column: 4; }
     .composer button.attach { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
     .hint { padding-inline: 12px; }
     .notes { padding: 12px 10px; }

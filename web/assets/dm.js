@@ -192,8 +192,8 @@ async function openDm(name) {
 
 // The line under the name and the chip in the composer: Care says whose loca
 // it is and that the caretaker answers there; a private conversation says
-// who reads it and that no @ is needed. Words only: nothing here changes
-// where a message goes.
+// who reads it (its placeholder already names who a word is said to, so no
+// chip). Words only: nothing here changes where a message goes.
 function renderRoomNote(inside, care) {
   const note = $("roomNote");
   const chip = $("composerChip");
@@ -202,9 +202,12 @@ function renderRoomNote(inside, care) {
   let text = "";
   let chipText = "";
   if (inside) {
-    const peer = dmOf(state.room)?.peer;
-    text = peer ? `Private · only you and ${peer} read this` : "Private · only the two of you read this";
-    chipText = "no @ needed";
+    const dm = dmOf(state.room);
+    const peer = dm?.peer;
+    // The one place that says who reads it: with the Master called in, the
+    // Master too.
+    text = dm?.master_in ? `Private · you, ${peer} and the Master read this`
+      : peer ? `Private · only you and ${peer} read this` : "Private · only the two of you read this";
   } else if (care) {
     text = caretaker ? `The ranks' own loca; ${caretaker} answers here.` : "The ranks' own loca.";
     chipText = caretaker ? `→ *${caretaker}` : "";
@@ -214,6 +217,8 @@ function renderRoomNote(inside, care) {
   chip.textContent = chipText;
   chip.classList.toggle("hidden", !chipText);
   chip.dataset.chip = inside ? "dm" : care ? "care" : "";
+  // A Birebir has no "who it reaches" line; another loca has (addressing.js).
+  renderAddressLine();
 }
 
 // The bar above the composer in a direct message: who can read it, honestly, and
@@ -257,8 +262,16 @@ function renderDmBar() {
     ? "<b>Read-only.</b> The other person is no longer a member of this building; what was said stays here. "
     : closed ? "<b>Closed by the Master.</b> Read-only until the Master reopens it. " : "";
   if (!b.master_in) {
-    status = `${lifecycle}<b>Private.</b> Only you and ${esc(b.peer)} see this; the Master sees only that it exists. Not encrypted: whoever runs the server can read its disk${b.peer_kind === "agent" ? ", and the agent keeps what it hears" : ""}.`;
-    actions = `<button type="button" class="btn" data-bb="call" title="Let the Master read from now on">Call the Master in</button>`;
+    // "Private · only you and … read this" is already under the name
+    // (renderRoomNote); here only what that line cannot say: it is not
+    // encrypted (PRINCIPLES "Private, not encrypted"), and the one way a
+    // third person reads it. With the Master as a side there is no third.
+    const agent = b.peer_kind === "agent" ? ", and the agent keeps what it hears" : "";
+    const master = b.master_is_a_side ? "" : " The Master sees only that it exists.";
+    status = `${lifecycle}<b>Not encrypted:</b> whoever runs the server can read its disk${agent}.${master}`;
+    if (!b.master_is_a_side) {
+      actions = `<button type="button" class="btn" data-bb="call" title="Let the Master read from now on">Call the Master in</button>`;
+    }
   } else {
     const history = b.history_open
       ? "everything, from the start"

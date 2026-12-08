@@ -78,6 +78,13 @@ from listen_frames import (  # noqa: F401 — re-exported: `listen.X` names the 
     LOCA_FRAMES,
     LOBBY_FRAMES,
 )
+from listen_replying import (  # noqa: F401 — re-exported: `listen.X` names the same object
+    REPLYING_MAX_SECONDS,
+    REPLYING_PRIORITIES,
+    REPLYING_REFRESH_SECONDS,
+    ReplyingPulse,
+    holds_own_answer,
+)
 import role_context
 from wake_output import identity_command
 from listen_state import (  # noqa: F401 — re-exported: `listen.X` names the same object
@@ -306,67 +313,6 @@ def renew_session(url):
         persist_env_value("LOCA_SESSION", new)
     sys.stderr.write("session renewed (server had restarted)\n")
     return u._replace(query=urlencode({k: v[0] for k, v in q.items()})).geturl()
-
-
-# A Claude Monitor session has no adapter that knows when its model turn
-# ends, so its listener says "replying" from the moment it hands the session a
-# turn that asks for an answer until the agent's own message reaches the room,
-# or REPLYING_MAX_SECONDS pass. The room forgets a typing signal after about
-# four seconds, so "on" is repeated every REPLYING_REFRESH_SECONDS.
-REPLYING_REFRESH_SECONDS = 3.0
-REPLYING_MAX_SECONDS = 90.0
-REPLYING_PRIORITIES = ("direct_user", "addressed_agent")
-
-
-class ReplyingPulse:
-    """Which rooms should hear "replying" now. ``tick`` returns the signals
-    to send as (room, on) pairs; it holds no socket and never blocks."""
-
-    def __init__(self, refresh=REPLYING_REFRESH_SECONDS, limit=REPLYING_MAX_SECONDS):
-        self.refresh = refresh
-        self.limit = limit
-        self.until = {}
-        self.next_at = {}
-        self.after = {}
-        self.lock = threading.Lock()
-
-    def start(self, room, now, after_id=0):
-        with self.lock:
-            self.until[room] = now + self.limit
-            self.next_at.setdefault(room, now)
-            # The answer is a message of the agent's after this id.
-            self.after[room] = max(int(after_id or 0), self.after.get(room, 0))
-
-    def owed(self):
-        """{room: message id the agent's answer must come after}."""
-        with self.lock:
-            return {
-                room: self.after.get(room, 0)
-                for room, until in self.until.items()
-                if until != float("-inf")
-            }
-
-    def stop(self, room):
-        with self.lock:
-            if room in self.until:
-                self.until[room] = float("-inf")
-
-    def tick(self, now):
-        signals = []
-        with self.lock:
-            for room in sorted(self.until):
-                if now >= self.until[room]:
-                    del self.until[room]
-                    self.next_at.pop(room, None)
-                    self.after.pop(room, None)
-                    signals.append((room, False))
-                elif now >= self.next_at.get(room, now):
-                    self.next_at[room] = now + self.refresh
-                    signals.append((room, True))
-        return signals
-
-
-        # ignore pong/continuation for this simple listener
 
 
 def server_origin(url):
@@ -723,11 +669,9 @@ def own_message_since(url, after_id, name):
             messages = json.loads(response.read().decode())
     except Exception:
         return False
-    return isinstance(messages, list) and any(
-        isinstance(m, dict)
-        and str(m.get("sender") or "").casefold() == name.casefold()
-        for m in messages
-    )
+    # The store keeps `more`, so a sentence before the tools is no answer
+    # here either.
+    return isinstance(messages, list) and holds_own_answer(messages, name)
 
 
 def runtime_turn_max(url, settings=None):
@@ -1485,11 +1429,8 @@ def main():
                             if t == "msg"
                             else f.get("messages", [])
                         )
-                        if replying is not None and any(
-                            isinstance(message, dict)
-                            and str(message.get("sender") or "").casefold()
-                            == requested_name.casefold()
-                            for message in incoming
+                        if replying is not None and holds_own_answer(
+                            incoming, requested_name
                         ):
                             replying.stop(room)
                         # Lead assignment/removal is an announce. Refresh before

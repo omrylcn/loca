@@ -321,21 +321,11 @@ impl Store {
         // NULL on every other row; it is what lets the requester be told
         // "expired" rather than "already finalized".
         add_column(&conn, "join_requests", "bootstrap_expired_at INTEGER")?;
-        // Older databases predate message kinds; adding the column is a no-op
-        // once it exists, and existing rows are plain speech by definition.
-        add_column(&conn, "messages", "kind TEXT NOT NULL DEFAULT 'say'")?;
-        add_column(&conn, "messages", "principal TEXT")?;
+        migrations::add_message_columns(&conn)?;
         // Unknown legacy decisions are Master-protected, never downgraded
         // during migration. A column that cannot be added stops the open.
         add_column(&conn, "bans", "authority_rank INTEGER NOT NULL DEFAULT 3")?;
         add_column(&conn, "bans", "decided_by TEXT")?;
-        add_column(&conn, "messages", "op_id TEXT")?;
-        // Attachments ride on the message row as a JSON array of their refs,
-        // so a reloaded message shows its chips like the live broadcast; NULL
-        // means none. Adding the column is a no-op once present.
-        add_column(&conn, "messages", "attachments TEXT")?;
-        // 1 on a message said by voice to an agent (`Message::voice`), else NULL.
-        add_column(&conn, "messages", "voice INTEGER")?;
         // Memory frames carry a durable monotonic revision. Existing rows begin
         // at zero and advance on every owner or body mutation.
         add_column(&conn, "loca_memory", "version INTEGER NOT NULL DEFAULT 0")?;

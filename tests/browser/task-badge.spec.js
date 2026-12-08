@@ -3,7 +3,7 @@ const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
 // A person with an unfinished task wears its number beside their name in the
-// roster and on their lines. The task belongs to the principal the server
+// roster (not on their lines: a line is from its own time). The task belongs to the principal the server
 // recorded for it, never to whoever wears the name now (the rank and
 // operator badges follow the same rule, rank-not-operator.spec.js).
 
@@ -59,7 +59,7 @@ async function say(page, text) {
 const lineTag = (page, text) => page.locator("#feed .row", { hasText: text }).locator(".roletags .tasktag");
 const seatTag = (page, name) => page.locator("#onlineList .omem", { hasText: name }).locator(".tasktag");
 
-test("the assignee wears the task number in the roster and on their lines until it is done", async ({ browser, request }) => {
+test("the assignee wears the task number in the roster until it is done, never on lines", async ({ browser, request }) => {
   await provisionRooms(request, ["task-badge"]);
   // Tasks live on the Loca Board, which needs a Lead.
   expect((await request.post("/rooms/task-badge/lead", { headers: MASTER, data: { lead: "tb-lead" } })).ok()).toBeTruthy();
@@ -77,10 +77,10 @@ test("the assignee wears the task number in the roster and on their lines until 
   expect(task.assigned_principal).toMatch(/^pr_/);
 
   for (const viewer of [master, ada]) {
-    await expect(lineTag(viewer, "a line by ada")).toHaveText(`#${task.id}`);
-    await expect(lineTag(viewer, "a line by ada")).toHaveAttribute("title", `#${task.id} review the login fix (To do)`);
     await expect(seatTag(viewer, "tb-ada")).toHaveText(`#${task.id}`);
-    await expect(lineTag(viewer, "a line by the master")).toHaveCount(0);
+    await expect(seatTag(viewer, "tb-ada")).toHaveAttribute("title", `#${task.id} review the login fix (To do)`);
+    // A line is from its own time: it never wears the task held now.
+    await expect(lineTag(viewer, "a line by ada")).toHaveCount(0);
   }
 
   // A second task: the one in progress is shown first, with a count.
@@ -96,7 +96,6 @@ test("the assignee wears the task number in the roster and on their lines until 
     expect(r.ok(), await r.text()).toBeTruthy();
   }
   await expect(seatTag(master, "tb-ada")).toHaveCount(0);
-  await expect(lineTag(master, "a line by ada")).toHaveCount(0);
   for (const page of [master, ada]) await page.close();
 });
 
@@ -114,18 +113,20 @@ test("a task is not worn by someone else who now wears its assignee's name", asy
       assigned_principal: "pr_someone_else", status: "taken", created_at: Date.now(), progress_at: Date.now() };
     refreshTaskBadges();
   });
-  await expect(lineTag(master, "a verified line")).toHaveCount(0);
   await expect(seatTag(master, "tb-reuse")).toHaveCount(0);
 
-  // A task given by name alone is not worn by a verified person either; only
-  // a line nobody verified, which is itself only a name, wears it.
+  // A task given by name alone is not worn by a verified person either;
+  // only a seat nobody verified, which is itself only a name, wears it.
   await master.evaluate(() => {
     state.tasks[900] = { ...state.tasks[900], assigned_principal: undefined };
-    addMsg({ id: 990000101, room: state.room, sender: "tb-reuse", sender_type: "user", ts: Date.now(), text: "an unverified line" });
     refreshTaskBadges();
   });
-  await expect(lineTag(master, "a verified line")).toHaveCount(0);
   await expect(seatTag(master, "tb-reuse")).toHaveCount(0);
-  await expect(lineTag(master, "an unverified line")).toHaveText("#900");
+  await master.evaluate(() => {
+    state.members = state.members.map(m => m.name === "tb-reuse" ? { ...m, principal_id: undefined } : m);
+    refreshTaskBadges();
+  });
+  await expect(seatTag(master, "tb-reuse")).toHaveText("#900");
+  await expect(lineTag(master, "a verified line")).toHaveCount(0);
   for (const page of [master, ada]) await page.close();
 });

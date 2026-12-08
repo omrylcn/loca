@@ -17,7 +17,7 @@ fn dm_error(error: hub::DmError) -> axum::response::Response {
         PeerNotFound | NotParty => StatusCode::NOT_FOUND,
         SelfPair => StatusCode::BAD_REQUEST,
         NoSharedTable | NotCaller => StatusCode::FORBIDDEN,
-        Sealed | MasterNotIn => StatusCode::CONFLICT,
+        Sealed | MasterNotIn | MasterIsASide => StatusCode::CONFLICT,
         Storage => StatusCode::SERVICE_UNAVAILABLE,
     };
     (status, error.message()).into_response()

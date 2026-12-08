@@ -199,6 +199,20 @@ class SendAcceptanceTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.relay(self.record)
 
+    def test_a_commentary_relay_says_more_and_a_final_one_does_not(self):
+        # A Codex commentary item is not the turn's last word: in a talk the
+        # person keeps listening for the answer (docs/protocol.md "More").
+        self.status = 201
+        self.body = {"id": 7, "room": "sb-dev", "sender": "reviewer"}
+        for kind, more in (("commentary", True), ("final", None), (None, None)):
+            with self.subTest(kind=kind), patch.dict(os.environ, self.env, clear=True):
+                self.raw_bodies.clear()
+                record = dict(self.record, op_id=f"op-{kind}")
+                if kind:
+                    record["relay_kind"] = kind
+                self.relay(record)
+                self.assertEqual(json.loads(self.raw_bodies[-1]).get("more"), more)
+
     def test_real_adapter_does_not_mark_failed_http_as_final_response(self):
         with patch.dict(os.environ, self.env, clear=True):
             fixture = AdapterFixture(self.root / "adapter", relay=self.relay)

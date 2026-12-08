@@ -591,7 +591,7 @@ goal or other record. Every message is durable and immutable in history;
 addressing only says who is invited to answer.
 
 - **Post.** `POST /rooms/:id/messages {"text", "target"?, "reply_to"?,
-  "op_id"?, "attachments"?, "voice"?}` → 201 with the stored `Message`. With a session
+  "op_id"?, "attachments"?, "voice"?, "more"?}` → 201 with the stored `Message`. With a session
   header the server overwrites `sender`/`sender_type` from the session. Errors:
   400 (empty, `op_id` over 128 chars, bad attachment ids), 401 (no or invalid
   session), 403 (mode, mute, ban, closed loca), 409 (the `op_id` matches a
@@ -652,6 +652,19 @@ addressing only says who is invited to answer.
   asking for a short spoken answer. A WebSocket `send` frame never carries
   it. Older servers ignore the field, older kits pass it through and answer
   at their usual length, and older clients never set it.
+- **More.** `"more": true` is the other side of the same talk: the agent of a
+  Birebir with a person says it is still working and another message of its
+  follows ("I'll look at the tests", then the answer). The server keeps it
+  only when the principal the session proves is an agent and the other side
+  of that Birebir is a person; anywhere else it is dropped. A kept mark is
+  stored with the message and carried as `"more": true` wherever the message
+  is (`msg`, `history`, `turn`, `GET /rooms/:id/messages`, the answer to a
+  retried `op_id`), left out when false. The web client's
+  talk keeps the microphone closed after reading such a message and opens it
+  as soon as an answer without it has been read; the Claude kit keeps saying
+  "replying" after its own `more` message, and the Codex adapter sends its
+  commentary items with it. Older clients ignore it, and treat
+  every answer as the last.
 - **Kinds.** A message's `kind` is `say` (the default, left out on the wire),
   `announce`, or `call`. A client may post `say` or `announce`. `call` is
   written by the server only, and a post that carries it is refused with 400:

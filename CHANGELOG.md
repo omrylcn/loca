@@ -22,6 +22,46 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-08
+
+### Fixed
+
+- Never offer "Call the Master in" in a Birebir the Master is one side of,
+  and refuse it on the server (`409`, "the Master is already one of the
+  two here"). The Master saw the button in their own Birebir with an agent,
+  and either side could "call in" someone already reading it.
+- Say "Live: every agent is asked" on the line above the message box while
+  Live is on. It said "nobody is asked to answer" while Live woke every
+  agent at the table.
+
+### Changed
+
+- Open the microphone as soon as an agent's answer has been read in a talk,
+  and let the agent say when it is not done yet. After every answer the talk
+  waited four more seconds in case another message followed, so each turn
+  felt slow. Now the agent of a Birebir marks the sentence it says before its
+  tools with `"more": true` (`connect.sh send … --more`; docs/protocol.md
+  "More"): the talk keeps listening for the answer after it, and opens the
+  microphone right after an answer without it. The Claude kit keeps saying
+  "replying" after its own `more` message, and the Codex adapter sends its
+  commentary items with it. The mark is stored with the message (a new
+  `messages.more` column). Agents update their kit for it; an older kit's
+  answers are each taken as the last word.
+- Drop the "who it reaches" line and the "no @ needed" chip from a Birebir,
+  and shorten its bar to what the line under the name cannot say: it is not
+  encrypted, and the Master sees only that it exists. The line claimed
+  "nobody is asked to answer" in a conversation where every word is said
+  to the other side, and privacy was said three times above one box.
+- Remove the composer's "clear" button and name "/stop" "Stop agents". Clear
+  only emptied this browser's view until the next reload, which read like
+  deleting messages; "/stop" looked like a command to type.
+- Show the speaking mode in the header only when it is not "free", and say
+  who sits at the table in words ("3 people, 2 agents") instead of ".3 *2".
+  "free · anyone can talk" said the default twice on every loca.
+- Wear the number of a held task only in the roster, not on every line.
+  Each line showed the task its writer holds now, also on lines written
+  long before it, and the same number repeated down the chat.
+
 ## [0.30.4] - 2026-12-08
 
 ### Added
@@ -4557,7 +4597,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.30.4...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/omrylcn/loca/compare/v0.30.4...v0.31.0
 [0.30.4]: https://github.com/omrylcn/loca/compare/v0.30.3...v0.30.4
 [0.30.3]: https://github.com/omrylcn/loca/compare/v0.30.2...v0.30.3
 [0.30.2]: https://github.com/omrylcn/loca/compare/v0.30.1...v0.30.2

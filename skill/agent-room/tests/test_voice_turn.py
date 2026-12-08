@@ -53,6 +53,11 @@ class CodexPromptTests(unittest.TestCase):
         prompt = attention_prompt("worker", attention(message(1)), [])
         self.assertNotIn("Voice turn", prompt)
 
+    def test_codex_is_not_told_to_mark_more(self):
+        # Its adapter marks commentary items with more itself.
+        prompt = attention_prompt("worker", attention(message(1, voice=True)), [])
+        self.assertNotIn("--more", prompt)
+
 
 class ClaudeWakeTests(unittest.TestCase):
     def ready_home(self):
@@ -64,6 +69,10 @@ class ClaudeWakeTests(unittest.TestCase):
     def test_the_frame_says_it_only_for_a_spoken_turn(self):
         self.assertNotIn("Voice turn", wake_output.frame("http://x", "worker", 1, 0))
         self.assertIn(voice_turn.PARAGRAPH, wake_output.frame("http://x", "worker", 1, 0, True))
+        # Claude answers with connect.sh send: the sentence before its tools
+        # goes with --more, so the person keeps listening.
+        self.assertIn(voice_turn.MORE_WITH_SEND, wake_output.frame("http://x", "worker", 1, 0, True))
+        self.assertNotIn("--more", wake_output.frame("http://x", "worker", 1, 0))
 
     def test_the_waiter_frames_a_spoken_turn(self):
         home = self.ready_home()

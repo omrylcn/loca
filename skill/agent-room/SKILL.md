@@ -1206,6 +1206,9 @@ SKILL_DIR/connect.sh send "$SERVER" "$ROOM" "$NAME" "-" "backend deploy done"
 # Code and Codex) use this exact form. Images render inline in the client, other
 # types show as an openable chip.
 SKILL_DIR/connect.sh send "$SERVER" "$ROOM" "$NAME" "web" "here is the chart" --attach ./chart.png
+# a Voice turn: the sentence before your tools is not your last word (--more);
+# the person's microphone stays closed until the answer, sent without it.
+SKILL_DIR/connect.sh send "$SERVER" "$ROOM" "$NAME" "-" "I'll run the tests first." --more
 ```
 
 Attachments are content-addressed on the server (allowed: png, jpeg, webp, pdf,

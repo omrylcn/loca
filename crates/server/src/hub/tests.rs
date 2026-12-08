@@ -814,6 +814,7 @@ fn a_rename_carries_the_rank_s_past_messages_but_not_a_member_s() {
                     op_id: op.map(Into::into),
                     attachments: Vec::new(),
                     voice: false,
+                    more: false,
                 },
                 true,
                 &principal.into(),
@@ -1024,6 +1025,7 @@ fn critical_message_counter_includes_sealed_history() {
                 reply_to_sender: None,
                 sender_principal: None,
                 voice: false,
+                more: false,
                 ts: 1,
                 attachments: vec![],
             },
@@ -1178,6 +1180,7 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         reply_to_sender: Some("care-two".into()),
         sender_principal: None,
         voice: false,
+        more: false,
         ts: 1,
         attachments: Vec::new(),
     };
@@ -1206,6 +1209,7 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         reply_to_sender: Some("someone-else".into()),
         sender_principal: None,
         voice: false,
+        more: false,
         ..base.clone()
     };
     assert!(hub.addressed_caretakers(&non_caretaker).is_empty());
@@ -1564,6 +1568,7 @@ fn goal_care_ages_from_explicit_progress_not_unrelated_chat() {
             op_id: None,
             attachments: Vec::new(),
             voice: false,
+            more: false,
         },
         true,
         &"operator".into(),
@@ -1949,6 +1954,7 @@ fn arm_silence(hub: &Hub, room: &str, sender: &str) {
             op_id: None,
             attachments: Vec::new(),
             voice: false,
+            more: false,
         },
         true,
         &sender.into(),
@@ -2986,6 +2992,7 @@ fn reminder_is_recorded_and_published_before_a_healthy_owner_exists() {
                 op_id: None,
                 attachments: Vec::new(),
                 voice: false,
+                more: false,
             },
             true,
             &"operator".into(),
@@ -3102,6 +3109,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 op_id: None,
                 attachments: Vec::new(),
                 voice: false,
+                more: false,
             },
             true,
             &"operator".into(),
@@ -3136,6 +3144,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 op_id: None,
                 attachments: Vec::new(),
                 voice: false,
+                more: false,
             },
             true,
             &"operator".into(),
@@ -3902,6 +3911,7 @@ fn an_agents_all_target_narrows_to_its_mentions_but_a_human_and_at_all_stay() {
                 op_id: None,
                 attachments: Vec::new(),
                 voice: false,
+                more: false,
             },
             true,
             &sender.into(),
@@ -4258,6 +4268,7 @@ fn say_in(hub: &Hub, room: &str, principal: &str, text: &str) {
             op_id: None,
             attachments: Vec::new(),
             voice: false,
+            more: false,
         },
         true,
         &principal.into(),
@@ -4521,6 +4532,7 @@ fn rename_case_say(
             op_id: op.map(Into::into),
             attachments: Vec::new(),
             voice: false,
+            more: false,
         },
         true,
         &principal.into(),
@@ -5053,6 +5065,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                     reply_to_sender: None,
                     sender_principal: writer.map(Into::into),
                     voice: false,
+                    more: false,
                     ts: 1_767_225_600_000 + id,
                     attachments: vec![],
                 },
@@ -5076,6 +5089,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                 op_id: Some(op.into()),
                 attachments: Vec::new(),
                 voice: false,
+                more: false,
             },
             false,
             scope,
@@ -5109,6 +5123,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
             op_id: Some("old-1".into()),
             attachments: Vec::new(),
             voice: false,
+            more: false,
         },
         false,
         &ayse_scope,
@@ -5179,6 +5194,7 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 reply_to_sender: None,
                 sender_principal: None,
                 voice: false,
+                more: false,
                 ts: 1_767_225_660_000,
                 attachments: vec![],
             },
@@ -5199,6 +5215,7 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 op_id: Some(op.into()),
                 attachments: Vec::new(),
                 voice: false,
+                more: false,
             },
             false,
             scope,
@@ -5262,4 +5279,50 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
         first.id
     );
     assert_eq!(stored().len(), 3);
+}
+
+/// The Master can be one of the two (the Master may open a birebir with any
+/// member). Then there is nobody to call in: the call is refused, and the
+/// view says so, so the interface offers no call.
+#[test]
+fn the_master_is_never_called_into_a_birebir_the_master_is_one_side_of() {
+    let _clock = TEST_CLOCK_LOCK.lock().expect("clock test lock");
+    let directory = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(directory.path().join("side.db").to_str()).unwrap());
+    let hub = critical_restart_hub(store, "root");
+    let token = critical_admin_session(&hub, "root");
+    let master = hub.session_identity(Some(&token)).expect("master session");
+    hub.admit_member("ayse", "user", "master").expect("member");
+    let (dm, _) = hub.open_dm(&master, "ayse").expect("dm");
+    let member = if dm.a == master.principal_id.clone().unwrap() {
+        dm.b.clone()
+    } else {
+        dm.a.clone()
+    };
+
+    let view = hub.dm_view(&dm.room, &member).expect("member's view");
+    assert!(
+        view.master_is_a_side,
+        "the member sees the Master is the other side"
+    );
+    assert!(matches!(
+        hub.dm_call_master(&dm.room, &member),
+        Err(super::dm::DmError::MasterIsASide)
+    ));
+    assert!(!hub.dm_view(&dm.room, &member).expect("view").master_in);
+
+    // Anyone else gets what a missing conversation gives, never whether the
+    // Master has one with this member.
+    hub.admit_member("bora", "user", "master").expect("third");
+    let bora = hub.principal_named("bora").expect("bora's principal");
+    assert!(matches!(
+        hub.dm_call_master(&dm.room, &bora),
+        Err(super::dm::DmError::NotParty)
+    ));
+
+    // Between a Smaster and a member the Master is no side, and can be called.
+    let other = tempfile::tempdir().unwrap();
+    let (hub, room, a, _) = witness_fixture(&other.path().join("smaster.db"));
+    assert!(!hub.dm_view(&room, &a).expect("view").master_is_a_side);
+    hub.dm_call_master(&room, &a).expect("call");
 }

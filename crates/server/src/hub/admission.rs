@@ -4,8 +4,8 @@ mod account_checks;
 mod arrivals;
 
 use super::{
-    admission_name_refusal, AdminPairing, Approve, ChatMode, Hub, JoinRequestCreate, Message,
-    Ordering, RecoverMutex, RoomSettings, SenderType, ServerFrame, HISTORY_LIMIT,
+    admission_name_refusal, AdminPairing, Approve, ChatMode, Hub, JoinRequestCreate, RecoverMutex,
+    RoomSettings, ServerFrame, HISTORY_LIMIT,
 };
 
 impl Hub {
@@ -250,21 +250,7 @@ impl Hub {
             .get(&room)
             .map(|r| (r.mode.clone(), r.settings.clone()))
             .unwrap_or_else(|| (ChatMode::Free, self.default_settings.clone()));
-        let msg = Message {
-            attachments: Vec::new(),
-            id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            room: room.clone(),
-            sender: "loca".into(),
-            sender_type: SenderType::User,
-            target: target(&settings),
-            text,
-            reply_to: None,
-            reply_to_sender: None,
-            sender_principal: None,
-            voice: false,
-            kind: protocol::MessageKind::Announce,
-            ts: (self.now_ms)(),
-        };
+        let msg = self.loca_line(&room, target(&settings), text);
         let stored = operation
             .as_ref()
             .map(|(scope, key)| (scope.as_str(), key.as_str()));

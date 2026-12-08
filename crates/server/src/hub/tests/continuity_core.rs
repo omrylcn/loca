@@ -97,6 +97,7 @@ fn say(hub: &Hub, text: &str) {
             op_id: None,
             attachments: Vec::new(),
             voice: false,
+            more: false,
         },
         true,
         &"operator".into(),

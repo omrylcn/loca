@@ -52,6 +52,42 @@ impl Hub {
         self.post_ranked(room, body, rank, scope, sender_principal, None)
     }
 
+    /// The author a reply addresses: from the loca's tail, then the store; a
+    /// lookup error rejects the post, a reply to a call line is refused.
+    fn reply_author(
+        store: &crate::store::Store,
+        r: &super::Room,
+        room: &str,
+        reply_to: Option<u64>,
+        sender: &str,
+    ) -> Result<Option<String>, PostReject> {
+        Ok(match reply_to {
+            None => None,
+            Some(rid) => {
+                let found = match r.history.iter().rev().find(|m| m.id == rid) {
+                    Some(m) => Some((m.sender.clone(), m.kind)),
+                    // Only consult the store on a tail miss. A lookup ERROR must
+                    // reject the post (503) — never silently drop the wake and
+                    // report success. An unknown id is a real absence (Ok(None))
+                    // and safely stays recipient-less.
+                    None => store
+                        .message_owner_kind(room, rid)
+                        .map_err(|_| PostReject::Storage)?,
+                };
+                // The line of an unanswered call takes no replies.
+                if found
+                    .as_ref()
+                    .is_some_and(|(_, kind)| *kind == protocol::MessageKind::Call)
+                {
+                    return Err(PostReject::ReplyToCallLine);
+                }
+                found
+                    .map(|(owner, _)| owner)
+                    .filter(|owner| owner.as_str() != sender && !owner.is_empty())
+            }
+        })
+    }
+
     /// `post`, with the sender's standing told apart: only the Master passes a
     /// ban or mute, while any rank passes the mode gate and the rate limit.
     /// `proven` is the name the poster's own credential proves when the
@@ -250,32 +286,8 @@ impl Hub {
         // 200-message tail, and those must wake their author too; a cross-room
         // or unknown id resolves to nobody (message_owner_kind is room-scoped), and a
         // self-reply never addresses the sender. `target` is left untouched.
-        let reply_to_sender = match body.reply_to {
-            None => None,
-            Some(rid) => {
-                let found = match r.history.iter().rev().find(|m| m.id == rid) {
-                    Some(m) => Some((m.sender.clone(), m.kind)),
-                    // Only consult the store on a tail miss. A lookup ERROR must
-                    // reject the post (503) — never silently drop the wake and
-                    // report success. An unknown id is a real absence (Ok(None))
-                    // and safely stays recipient-less.
-                    None => self
-                        .store
-                        .message_owner_kind(room, rid)
-                        .map_err(|_| PostReject::Storage)?,
-                };
-                // The line of an unanswered call takes no replies.
-                if found
-                    .as_ref()
-                    .is_some_and(|(_, kind)| *kind == protocol::MessageKind::Call)
-                {
-                    return Err(PostReject::ReplyToCallLine);
-                }
-                found
-                    .map(|(owner, _)| owner)
-                    .filter(|owner| owner != &body.sender && !owner.is_empty())
-            }
-        };
+        let reply_to_sender =
+            Self::reply_author(&self.store, r, room, body.reply_to, &body.sender)?;
         let msg = Message {
             attachments: attachments.clone(),
             kind: body.kind,
@@ -290,6 +302,7 @@ impl Hub {
             ts: self.next_condition_generation(now, r.last_msg_ms),
             sender_principal: sender_principal.map(str::to_string),
             voice: body.voice && self.voice_honoured(room, sender_principal),
+            more: body.more && self.more_honoured(room, sender_principal),
         };
         // Nothing leaves a direct message or a group loca: a caretaker summons would
         // copy its words into Care, where every rank reads (PRINCIPLES

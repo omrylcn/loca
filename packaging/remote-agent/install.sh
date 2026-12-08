@@ -98,11 +98,11 @@ fi
 # Validate the runtime before backing up/replacing any installed skill. A
 # readable SKILL.md alone does not make onboarding or monitoring usable.
 for required in connect.sh connect.d/content.sh connect.d/doctor.sh connect.d/mentat.sh connect.d/onboarding.sh \
-  connect.d/wiki.sh connect.d/work.sh credentials.py portable_lock.py join_request.py kit_version.py \
-  listen.py listen_ws.py listen_state.py listen_addressing.py listen_frames.py \
+  connect.d/say.sh connect.d/wiki.sh connect.d/work.sh credentials.py portable_lock.py join_request.py kit_version.py \
+  listen.py listen_ws.py listen_state.py listen_addressing.py listen_frames.py listen_replying.py \
   monitor_listener.py runtime.sh runtime_agent.py runtime_consumer.py \
   claude_wake.py await_call.py session_lease.py claude_migrate.py wake_inbox.py wake_output.py \
-  codex_rpc.py attention_store.py attention_schema.py adapter_health.py adapter_idle.py codex_adapter_v2.py orchestrator_queue.py \
+  codex_rpc.py codex_connect.py attention_store.py attention_schema.py adapter_health.py adapter_idle.py codex_adapter_v2.py orchestrator_queue.py \
   stop_listener.py setup.ps1 references/runtimes.md; do
   if [ ! -f "$ROOT/loca/$required" ]; then
     echo "package is incomplete: missing loca/$required; obtain a complete agent kit" >&2
