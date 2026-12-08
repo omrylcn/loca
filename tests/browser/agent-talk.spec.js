@@ -400,11 +400,71 @@ test("an agent that is not connected is said before anything listens; a second t
   await other.close();
 });
 
-test("the phone is not offered without a voice for the recogniser's language", async ({ page, request }) => {
+// After a reload, once the agent sits at the table again in this page.
+async function backIn(page, room, who) {
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(r => { if (state.room !== r) joinRoom(r); }, room);
+  await expect.poll(() => page.evaluate(p => (state.members || []).some(m => m.principal_id === p), who.principal)).toBe(true);
+}
+
+test("a reload does not end a talk: back in the same Birebir it listens again, once", async ({ page, request }) => {
+  await installFakes(page);
+  const who = await birebir(page, request);
+  await startTalk(page);
+  await expect(status(page)).toContainText("Listening");
+  const room = await page.evaluate(() => state.room);
+  who.principal = await page.evaluate(() => dmOf(state.room).peer_principal);
+
+  await page.reload();
+  await backIn(page, room, who);
+  await expect(status(page)).toContainText("Listening");
+  await expect.poll(() => runs(page)).toBe(1);
+  // Once: later roster and view events start nothing more.
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent("loca-members")));
+  await page.waitForTimeout(500);
+  expect(await runs(page)).toBe(1);
+
+  // Ended by the person, it stays ended across the next reload.
+  await page.locator("#audioCallEnd").click();
+  await page.reload();
+  await backIn(page, room, who);
+  await page.waitForTimeout(500);
+  await expect(page.locator("#audioCallBtn")).toHaveAttribute("aria-label", `Talk to @${who.name}`);
+  expect(await runs(page)).toBe(0);
+});
+
+test("a talk muted before a reload comes back muted, with the microphone closed", async ({ page, request }) => {
+  await installFakes(page);
+  const who = await birebir(page, request);
+  await startTalk(page);
+  await expect(status(page)).toContainText("Listening");
+  const room = await page.evaluate(() => state.room);
+  who.principal = await page.evaluate(() => dmOf(state.room).peer_principal);
+  await page.locator("#audioCallMute").click();
+  await expect(status(page)).toContainText("Paused");
+
+  await page.reload();
+  await backIn(page, room, who);
+  await expect(status(page)).toContainText("Paused. Press Unmute to talk.");
+  expect(await runs(page)).toBe(0);
+});
+
+test("without a voice for the dictation language the talk still goes: answers are shown, not read", async ({ page, request }) => {
   await installFakes(page, { voices: [{ voiceURI: "stub-tr", name: "Turkish", lang: "tr-TR", localService: true }] });
-  await birebir(page, request);
+  const who = await birebir(page, request);
   await expect(page.locator("#speechBtn")).toBeVisible();
-  await expect(page.locator("#audioCallBtn")).toBeHidden();
+  // The phone is there; it never disappears for a missing voice.
+  const phone = page.locator("#audioCallBtn");
+  await expect(phone).toBeVisible();
+  await expect(phone).toHaveAttribute("title", /no English voice, so the answers are shown here/);
+  await startTalk(page);
+  await expect(status(page)).toContainText("Listening. This browser has no English voice, so the answers are shown here, not read aloud.");
+  await speak(page, 0, "what is left");
+  await answer(request, who, "Two tasks.");
+  await expect(row(page, "Two tasks.")).toHaveCount(1);
+  // Not read: nothing was spoken, and the microphone opens again.
+  await expect(status(page)).toContainText("Listening", { timeout: 2000 });
+  expect(await page.evaluate(() => window.spoken.length)).toBe(0);
 });
 
 test("the speaker shows only where there is something to read", async ({ page, request }) => {

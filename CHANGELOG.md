@@ -22,6 +22,19 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-08
+
+### Fixed
+
+- Talk to an agent in a browser that has no voice for the dictation
+  language: what you say is sent, and the answers are shown instead of read.
+  The phone used to disappear there, so the owner could not talk at all and
+  took it for a setting that was off. Where talking cannot work (no speech
+  recognition, or not https), the phone stays and says why when pressed.
+- Let a talk go on after a reload. Reloading the page ended it; now, back in
+  the same Birebir within 20 seconds in the same tab, it goes on as it was:
+  muted stays muted, unread answers stay unread.
+
 ## [0.31.0] - 2026-12-08
 
 ### Fixed
@@ -4597,7 +4610,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.1...HEAD
+[0.31.1]: https://github.com/omrylcn/loca/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/omrylcn/loca/compare/v0.30.4...v0.31.0
 [0.30.4]: https://github.com/omrylcn/loca/compare/v0.30.3...v0.30.4
 [0.30.3]: https://github.com/omrylcn/loca/compare/v0.30.2...v0.30.3
