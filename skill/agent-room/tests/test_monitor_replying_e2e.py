@@ -26,6 +26,18 @@ import listen  # noqa: E402
 
 
 class ReplyingPulseTests(unittest.TestCase):
+    def test_only_the_agents_own_last_word_ends_replying(self):
+        own = {"sender": "Reply-Agent", "text": "done"}
+        self.assertTrue(listen.holds_own_answer([own], "reply-agent"))
+        # "I'll run the tests first", marked more: still working.
+        self.assertFalse(listen.holds_own_answer([{**own, "more": True}], "reply-agent"))
+        self.assertFalse(listen.holds_own_answer([{"sender": "someone", "text": "x"}], "reply-agent"))
+        self.assertTrue(listen.holds_own_answer([{**own, "more": True}, own], "reply-agent"))
+        # The newest own message decides.
+        self.assertFalse(listen.holds_own_answer([own, {**own, "more": True}], "reply-agent"))
+        # Only the server's boolean counts.
+        self.assertTrue(listen.holds_own_answer([{**own, "more": "true"}], "reply-agent"))
+
     def test_on_is_repeated_until_stopped_or_too_old(self):
         pulse = listen.ReplyingPulse(refresh=3, limit=90)
         self.assertEqual(pulse.tick(0), [])

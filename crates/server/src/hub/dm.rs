@@ -33,6 +33,8 @@ pub enum DmError {
     NotCaller,
     /// The Master is not in this direct message.
     MasterNotIn,
+    /// The Master is one of the two: there is nobody to call in.
+    MasterIsASide,
     Storage,
 }
 
@@ -50,6 +52,7 @@ impl DmError {
             Self::NotParty => "not found",
             Self::NotCaller => "only the one who called the Master in can send the Master out",
             Self::MasterNotIn => "the Master is not in this conversation",
+            Self::MasterIsASide => "the Master is already one of the two here",
             Self::Storage => "could not save — try again",
         }
     }
@@ -103,6 +106,9 @@ pub struct DmView {
     /// said here (PRINCIPLES "Birebir", lifecycle).
     pub read_only: bool,
     pub master_in: bool,
+    /// The Master is one of the two: nobody can be called in, so the
+    /// interface offers no call.
+    pub master_is_a_side: bool,
     pub master_called_by_me: bool,
     pub master_since: Option<u64>,
     pub history_allowed_by_me: bool,
@@ -334,13 +340,21 @@ impl Hub {
     /// other side of this Birebir an agent. Anywhere else the mark is
     /// dropped and the message is ordinary (docs/protocol.md).
     pub(super) fn voice_honoured(&self, room: &str, writer: Option<&str>) -> bool {
-        let Some((dm, writer)) = self.dm(room).zip(writer) else {
-            return false;
-        };
+        self.dm_sides(room, writer) == Some((SenderType::User, SenderType::Agent))
+    }
+
+    /// `more` ("still working, another message follows") is the agent's
+    /// side of the same talk: the agent of a Birebir with a person.
+    pub(super) fn more_honoured(&self, room: &str, writer: Option<&str>) -> bool {
+        self.dm_sides(room, writer) == Some((SenderType::Agent, SenderType::User))
+    }
+
+    /// In a Birebir, the kinds of the writer and of the other side.
+    fn dm_sides(&self, room: &str, writer: Option<&str>) -> Option<(SenderType, SenderType)> {
+        let (dm, writer) = self.dm(room).zip(writer)?;
         let kind = |principal: &str| self.principal_name(principal).map(|(_, kind)| kind);
-        dm.other(writer).is_some_and(|peer| {
-            kind(writer) == Some(SenderType::User) && kind(peer) == Some(SenderType::Agent)
-        })
+        let peer = dm.other(writer)?;
+        Some((kind(writer)?, kind(peer)?))
     }
 
     /// The other side's current name, for a message posted by `sender`.
@@ -368,6 +382,7 @@ impl Hub {
         let (peer, peer_kind) =
             active.unwrap_or_else(|| ("former member".into(), SenderType::User));
         let mine_is_a = b.a == principal;
+        let master_is_a_side = self.dm_master_is_a_side(&b);
         Some(DmView {
             room: b.room.clone(),
             peer,
@@ -378,7 +393,10 @@ impl Hub {
             peer_avatar_color: card.avatar_color,
             peer_avatar_shape: card.avatar_shape,
             read_only: self.dm_read_only(&b),
-            master_in: b.master_since.is_some(),
+            // A call accepted before a Master side was refused is no call:
+            // that Master is one of the two, not called in.
+            master_in: b.master_since.is_some() && !master_is_a_side,
+            master_is_a_side,
             master_called_by_me: b.master_called_by.as_deref() == Some(principal),
             master_since: b.master_since,
             history_allowed_by_me: if mine_is_a { b.history_a } else { b.history_b },
@@ -428,6 +446,12 @@ impl Hub {
         Ok(next)
     }
 
+    /// Is the Master one of the two? Then the Master already reads it, and
+    /// calling the Master in means nothing.
+    fn dm_master_is_a_side(&self, b: &Dm) -> bool {
+        self.master_principal().is_some_and(|m| b.has(&m.id))
+    }
+
     /// One side calls the Master in. No consent from the other side is
     /// needed; both see it. The Master reads from this moment on.
     pub fn dm_call_master(&self, room: &str, principal: &str) -> Result<Dm, DmError> {
@@ -437,7 +461,14 @@ impl Hub {
         // this value is above every time already issued and below every later
         // one.
         let now = self.next_condition_generation(self.now(), 0);
+        // The Master as a side is checked inside `update_dm`, once it knows
+        // the caller is one of the two: anyone else gets the answer a missing
+        // conversation gives, never whether the Master has one with someone.
+        let master = self.master_principal().map(|m| m.id);
         self.update_dm(room, principal, |b| {
+            if master.as_deref().is_some_and(|m| b.has(m)) {
+                return Err(DmError::MasterIsASide);
+            }
             if b.master_since.is_none() {
                 b.master_called_by = Some(principal.to_string());
                 b.master_since = Some(now);
@@ -486,6 +517,8 @@ impl Hub {
     /// turn into a dump). Names, times, state — never words.
     pub fn dm_overview(&self) -> Vec<DmOverview> {
         let all: Vec<Dm> = self.dms.lock_or_recover().values().cloned().collect();
+        // Read once, not per conversation.
+        let master = self.master_principal().map(|m| m.id);
         let mut list: Vec<DmOverview> = all
             .into_iter()
             .filter(|b| !self.is_deleted(&b.room))
@@ -502,7 +535,10 @@ impl Hub {
                     opened_at: b.opened_at,
                     last_at,
                     archived,
-                    master_in: b.master_since.is_some(),
+                    // As each side sees it (`dm_view`): a call accepted
+                    // where the Master is a side is no call.
+                    master_in: b.master_since.is_some()
+                        && !master.as_deref().is_some_and(|m| b.has(m)),
                     history_open: b.history_open(),
                 }
             })

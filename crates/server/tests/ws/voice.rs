@@ -200,3 +200,96 @@ async fn a_spoken_word_closes_the_agents_turn_at_once_with_the_typed_words_befor
     assert_eq!(texts, ["first, typed", "then said"]);
     assert_eq!(turn["messages"][1]["voice"], true);
 }
+
+/// `more` (docs/protocol.md "More"): only the agent of a Birebir with a
+/// person may say another message follows; it is stored like the words.
+#[tokio::test]
+async fn only_the_agent_of_a_birebir_with_a_person_keeps_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("more.db");
+    let env = [
+        ("DB_PATH", db.to_str().unwrap().to_string()),
+        ("REQUIRE_SESSIONS", "1".to_string()),
+    ];
+    let (port, guard) = spawn_server_env(MASTER, &env).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let bot_key = member(&base, "more-bot", "agent").await;
+    let master = master_session(&base).await;
+    let with_agent = open_birebir(&base, &master, "more-bot").await;
+    create_test_room(port, MASTER, "more-table").await;
+    let bot = session(&base, ("x-room-token", &bot_key), "more-bot", "agent").await;
+    let more = |text: &str, kind: &str| serde_json::json!({ "sender": "x", "sender_type": kind, "text": text, "more": true });
+
+    let kept = post(
+        &base,
+        &with_agent,
+        &bot,
+        more("I'll run the tests first.", "agent"),
+    )
+    .await;
+    assert_eq!(kept["more"], true, "{kept}");
+    let answer = post(
+        &base,
+        &with_agent,
+        &bot,
+        serde_json::json!({ "sender": "x", "sender_type": "agent", "text": "All pass." }),
+    )
+    .await;
+    assert!(answer.get("more").is_none(), "false is left out: {answer}");
+
+    // The person's side, or a table, drops it.
+    let from_person = post(&base, &with_agent, &master, more("mine", "user")).await;
+    assert!(from_person.get("more").is_none(), "{from_person}");
+    // The agent itself, anywhere but a Birebir with a person, drops it too
+    // (there is no Birebir between two agents): at a table.
+    let (status, invite) = json(
+        reqwest::Client::new()
+            .post(format!("{base}/rooms/more-table/invites"))
+            .header("x-admin-token", MASTER)
+            .json(&serde_json::json!({ "name": "more-bot", "kind": "agent" })),
+    )
+    .await;
+    assert!(status < 300, "{invite}");
+    let seated = session(
+        &base,
+        ("x-room-token", invite["token"].as_str().unwrap()),
+        "more-bot",
+        "agent",
+    )
+    .await;
+    let at_a_table = post(&base, "more-table", &seated, more("at a table", "agent")).await;
+    assert!(at_a_table.get("more").is_none(), "{at_a_table}");
+
+    // Stored: REST and history after a restart say the same as the live 201.
+    drop(guard);
+    wait_for_server_shutdown(port).await;
+    let (_port, _guard) = spawn_server_env(MASTER, &env).await;
+    let base = format!("http://127.0.0.1:{_port}");
+    assert_eq!(
+        stored(&base, &with_agent, &master, "I'll run the tests first.").await["more"],
+        true
+    );
+    assert!(stored(&base, &with_agent, &master, "All pass.")
+        .await
+        .get("more")
+        .is_none());
+    // The `since` page the kit's "replying" check reads says the same.
+    let (status, page) = json(
+        reqwest::Client::new()
+            .get(format!(
+                "{base}/rooms/{with_agent}/messages?since=0&limit=50"
+            ))
+            .header("x-session-token", &master),
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    let list = page
+        .as_array()
+        .or_else(|| page["messages"].as_array())
+        .unwrap();
+    let before_tools = list
+        .iter()
+        .find(|m| m["text"] == "I'll run the tests first.")
+        .expect("in the page");
+    assert_eq!(before_tools["more"], true, "{page}");
+}

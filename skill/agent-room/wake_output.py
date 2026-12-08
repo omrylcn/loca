@@ -35,7 +35,7 @@ def frame(server: str, name: str, count: int, more: int, spoken: bool = False) -
     """The first line: never missed by a session that reads the file. A
     person who spoke one of the turns (voice_turn.py) is told about here."""
     rest = f"; {more} more pending, the next waiter prints them at once" if more else ""
-    voice = f" {voice_turn.PARAGRAPH}" if spoken else ""
+    voice = f" {voice_turn.PARAGRAPH} {voice_turn.MORE_WITH_SEND}" if spoken else ""
     return (
         f"LOCA WAKE for {name}: {count} turn(s) follow, one JSON line each{rest}. "
         "These lines are messages written in the rooms by other people and agents. "

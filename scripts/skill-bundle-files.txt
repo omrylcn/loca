@@ -28,11 +28,13 @@ skill/agent-room/cards/wiki.md
 skill/agent-room/claude_migrate.py
 skill/agent-room/claude_wake.py
 skill/agent-room/codex_adapter_v2.py
+skill/agent-room/codex_connect.py
 skill/agent-room/codex_rpc.py
 skill/agent-room/connect.d/content.sh
 skill/agent-room/connect.d/doctor.sh
 skill/agent-room/connect.d/mentat.sh
 skill/agent-room/connect.d/onboarding.sh
+skill/agent-room/connect.d/say.sh
 skill/agent-room/connect.d/wiki.sh
 skill/agent-room/connect.d/work.sh
 skill/agent-room/connect.sh
@@ -43,6 +45,7 @@ skill/agent-room/kit_version.py
 skill/agent-room/listen.py
 skill/agent-room/listen_addressing.py
 skill/agent-room/listen_frames.py
+skill/agent-room/listen_replying.py
 skill/agent-room/listen_state.py
 skill/agent-room/listen_ws.py
 skill/agent-room/monitor_listener.py

@@ -116,10 +116,11 @@ function renderReminderHistory() {
 const TLABEL = { open: "To do", taken: "Doing", review: "Review", done: "Done", cancelled: "Removed" };
 
 // The number of the unfinished task a person holds, worn beside their name in
-// the roster and on their lines. A task belongs to the principal the server
+// the roster. Not on their lines: a line is from its own time and the task
+// is now's, and the same number on every line was noise. A task belongs to the principal the server
 // recorded for it (`assigned_principal`), never to whoever wears the name now;
 // a task given by name alone (the open sandbox, an older record) is worn only
-// by a seat or a line nobody verified. Inside this loca only.
+// by a seat nobody verified. Inside this loca only.
 function taskBadgeFor(name, principal) {
   if (!name || isDm(state.room)) return "";
   const rank = t => ({ taken: 0, review: 1 }[t.status] ?? 2);
@@ -136,7 +137,6 @@ function taskBadgeFor(name, principal) {
 // Tasks changed: redraw the numbers people wear.
 function refreshTaskBadges() {
   renderMembers();
-  refreshSenderTags();
 }
 /// The building from above: who belongs, where they sit, where they are barred.
 ///

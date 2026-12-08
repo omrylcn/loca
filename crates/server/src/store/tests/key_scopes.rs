@@ -49,6 +49,7 @@ fn message(id: u64, sender: &str, text: &str) -> protocol::Message {
         attachments: Vec::new(),
         sender_principal: None,
         voice: false,
+        more: false,
     }
 }
 

@@ -36,6 +36,22 @@ pub(super) fn add_column(
     }
 }
 
+/// The columns the messages table gained after its first shape; each is a
+/// no-op once present.
+pub(super) fn add_message_columns(conn: &Connection) -> rusqlite::Result<()> {
+    // Older databases predate message kinds; existing rows are plain speech.
+    add_column(conn, "messages", "kind TEXT NOT NULL DEFAULT 'say'")?;
+    add_column(conn, "messages", "principal TEXT")?;
+    add_column(conn, "messages", "op_id TEXT")?;
+    // Attachments ride on the row as a JSON array of their refs, so a
+    // reloaded message shows its chips like the live broadcast; NULL is none.
+    add_column(conn, "messages", "attachments TEXT")?;
+    // 1 on a message said by voice to an agent (`Message::voice`), or one
+    // whose agent said another follows (`Message::more`); else NULL.
+    add_column(conn, "messages", "voice INTEGER")?;
+    add_column(conn, "messages", "more INTEGER")
+}
+
 pub(super) fn is_duplicate_column(error: &rusqlite::Error) -> bool {
     let message = match error {
         rusqlite::Error::SqliteFailure(_, Some(message)) => message,

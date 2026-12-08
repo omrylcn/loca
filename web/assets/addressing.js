@@ -3,7 +3,11 @@
 // is sent. It shows the server's addressing as it stands (protocol.md:
 // `target`, an @name in the words, `reply_to`); it decides nothing itself.
 // Nobody named: everyone at the table reads it and nobody is asked to
-// answer. @all asks every agent.
+// answer, unless Live is on, when every agent is. @all asks every agent.
+// A Birebir has no line: every word there is said to the other person
+// (PRINCIPLES "Birebir"), and the placeholder already names them.
+// Loaded before api.js and app.js: joinRoom and renderSettings call it, and
+// may run while the page's later scripts are still loading.
 
 function addressees() {
   const known = new Map((state.members || []).map(m => [String(m.name).toLowerCase(), m.name]));
@@ -24,10 +28,13 @@ function addressees() {
 function renderAddressLine() {
   const line = $("addressLine");
   if (!line) return;
+  line.hidden = isDm(state.room);
   const named = addressees();
   line.classList.toggle("addressed", named.length > 0);
   if (!named.length) {
-    line.textContent = "To everyone · nobody is asked to answer";
+    line.textContent = state.settings?.live
+      ? "To everyone · Live: every agent is asked"
+      : "To everyone · nobody is asked to answer";
   } else if (named.includes("all")) {
     line.textContent = "→ @all · every agent is asked";
   } else {

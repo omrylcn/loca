@@ -821,18 +821,8 @@ pub(crate) fn handle_client_frame(
                 // admins post via REST with the token to bypass). Only a ban
                 // or mute yields, and only to the Master, who stands above
                 // every restriction (`hub::PostRank::MasterBySocket`).
-                let mut body = PostMessage {
-                    sender: name.to_string(),
-                    sender_type: kind,
-                    target,
-                    text,
-                    reply_to,
-                    op_id,
-                    kind: protocol::MessageKind::Say,
-                    // A WS send cites no uploads and is never spoken (docs/protocol.md).
-                    attachments: Vec::new(),
-                    voice: false,
-                };
+                let mut body =
+                    PostMessage::socket_send(name.to_string(), kind, target, text, reply_to, op_id);
                 // In the Lobby room only a rank calls everyone.
                 hub.settle_lobby_call(room, &mut body, is_admin);
                 let rank = if is_master {

@@ -13,7 +13,7 @@
 // talk holds the panel (press). One talk per Birebir per browser: a Web
 // Lock, which automatic read-aloud asks about too (reads).
 const locaTalk = (() => {
-  const QUIET_MS = 1500, SILENCE_MS = 20000, FINISH_MS = 4000, GRACE_MS = 4000, REOPEN_MS = 300;
+  const QUIET_MS = 1500, SILENCE_MS = 20000, FINISH_MS = 4000, MORE_MS = 60000, REOPEN_MS = 300;
   const NOT_STARTED_MS = 15000, ECHO_MS = 5000, ERRORS_WITHIN_MS = 10000, AWAY_MS = 10000;
   const READ_LIMIT = 600;
   // A pause after one of these words is a thought going on: it waits twice as long.
@@ -53,7 +53,7 @@ const locaTalk = (() => {
       state: "starting", why: "", hold: "", settled: [], heard: "", echo: false,
       sent: "", sending: false, unsent: [], lastSent: 0, since: Number(state.lastId || 0),
       held: [], queue: [], handled: new Set(), reading: null, readOut: true, recent: [],
-      replying: false, replyOffAt: 0, readEndAt: 0, answered: false, started: false, notStarted: false,
+      replying: false, more: false, answered: false, started: false, notStarted: false,
       mic: null, errors: [], quickEnds: 0, release: () => {}, timers: {},
     };
     talk = t;
@@ -295,8 +295,8 @@ const locaTalk = (() => {
   async function post(t, payload, { again = false } = {}) {
     closeMic(t);
     t.state = "waiting"; t.why = ""; t.sent = payload.text; t.sending = true;
-    t.answered = false; t.started = t.replying; t.notStarted = false;
-    clear(t, "notStarted", "grace");
+    t.answered = false; t.more = false; t.started = t.replying; t.notStarted = false;
+    clear(t, "notStarted", "more");
     changed();
     let refusal = null;
     const sent = await deliverPost(t.room, payload, state.buildingGen, (error, { newOperation = false } = {}) => { refusal = { error, newOperation }; });
@@ -338,7 +338,12 @@ const locaTalk = (() => {
     const speaking = t.state === "finishing" || (t.state === "listening" && (t.settled.length || t.heard));
     if (id < t.lastSent || speaking) { locaSpeech.note(id, NOT_READ); return; }
     t.answered = true; t.notStarted = false;
-    clear(t, "notStarted");
+    // The newest answer says whether the agent is still working
+    // (docs/protocol.md "More"). Both kits keep "replying" on after a "more";
+    // one that comes with "replying" off is late (a retried relay after the
+    // answer), and the turn is over.
+    t.more = message.more === true && t.replying;
+    clear(t, "notStarted", "more");
     t.queue.push(message);
     if (!t.reading) readNext(t);
   }
@@ -372,22 +377,23 @@ const locaTalk = (() => {
     t.reading = null;
     readNext(t);
   }
-  // The agent is still working while its "replying…" is on, or for a short
-  // grace after it went off or the reading ended (a Claude Code agent's
-  // stops at its first message): a tool turn's result is then still read.
+  // The agent is still working while its "replying…" is on, or when the
+  // last answer said "more" (another message follows). Otherwise the answer
+  // was its last word and the microphone opens at once: no grace to wait.
   function working(t) {
-    return t.replying || Date.now() - Math.max(t.replyOffAt, t.readEndAt) < GRACE_MS;
+    return t.replying || t.more;
   }
   function afterReading(t) {
-    t.readEndAt = Date.now();
-    if (working(t)) { t.state = "waiting"; graceCheck(t); changed(); return; }
-    resume(t);
-  }
-  function graceCheck(t) {
-    clear(t, "grace");
-    t.timers.grace = setTimeout(() => {
-      if (live(t) && t.state === "waiting" && t.answered && !working(t)) resume(t);
-    }, GRACE_MS);
+    if (!working(t)) { resume(t); return; }
+    t.state = "waiting";
+    // A "more" that is never followed does not keep the microphone closed.
+    if (t.more) {
+      clear(t, "more");
+      t.timers.more = setTimeout(() => {
+        if (live(t) && t.state === "waiting" && t.answered) { t.more = false; if (!t.replying) resume(t); }
+      }, MORE_MS);
+    }
+    changed();
   }
   // Back to the microphone after an answer, 300 ms after the voice; never
   // by itself in a hidden tab, or where the person paused.
@@ -405,7 +411,13 @@ const locaTalk = (() => {
     if (on === t.replying) return;
     t.replying = on;
     if (on) t.started = true;
-    else { t.replyOffAt = Date.now(); if (t.state === "waiting" && t.answered) graceCheck(t); }
+    else {
+      // "replying" off ends the turn, also one whose last word never came
+      // (a failed or interrupted turn after "more"): nothing to wait for.
+      t.more = false;
+      clear(t, "more");
+      if (t.state === "waiting" && t.answered) { resume(t); return; }
+    }
     changed();
   }
 
@@ -420,7 +432,6 @@ const locaTalk = (() => {
       t.reading = null;
       for (const message of t.queue.splice(0)) locaSpeech.note(Number(message.id), NOT_READ);
       locaSpeech.stop();
-      t.readEndAt = Date.now();
       if (t.hold) resume(t); else listen(t, true);
       return;
     }
@@ -482,7 +493,7 @@ const locaTalk = (() => {
     if (t.state === "starting") return "Starting the microphone…";
     if (t.state === "listening") return t.notice ? `Listening. ${t.notice}` : "Listening";
     if (t.state === "finishing") return "Sending…";
-    if (t.state === "waiting") return t.replying ? `${name} is working…` : `Waiting for ${name}…`;
+    if (t.state === "waiting") return working(t) ? `${name} is working…` : `Waiting for ${name}…`;
     if (t.state === "reading") return t.reading?.blocked ? "Press to hear the answer" : `Reading ${name}'s answer`;
     return t.why;
   }
@@ -531,7 +542,7 @@ const locaTalk = (() => {
         state: t.state, ...box(t),
         info: `Not a call: your browser writes what you say as messages here and reads ${name}'s answers aloud. Nothing is recorded as sound.`,
         mine: t.state === "waiting" ? `waiting for ${name}` : t.state === "reading" && !t.hold ? "listening again after this" : "",
-        working: t.state === "waiting" && t.replying,
+        working: t.state === "waiting" && working(t),
       },
       me: model.me,
     };

@@ -33,6 +33,7 @@ fn say(store: &Store, id: u64, room: &str, sender: &str, files: &[Attachment]) {
         reply_to_sender: None,
         sender_principal: None,
         voice: false,
+        more: false,
         ts: 1_000 + id,
         kind: MessageKind::Say,
         attachments: files.to_vec(),

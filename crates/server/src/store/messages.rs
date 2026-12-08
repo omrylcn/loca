@@ -11,7 +11,7 @@ use super::{
 /// `message_from_row` reads them.
 pub(super) const MESSAGE_COLUMNS: &str =
     "id, room, sender, sender_type, target, text, reply_to, ts, kind, \
-     attachments, sender_principal, voice";
+     attachments, sender_principal, voice, more";
 
 /// One stored message, from a row that selected `MESSAGE_COLUMNS`. The
 /// author it replies to is the hub's to resolve, never stored.
@@ -30,6 +30,7 @@ pub(super) fn message_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
         attachments: attachments_from_json(r.get::<_, Option<String>>(9)?),
         sender_principal: r.get(10)?,
         voice: r.get::<_, Option<i64>>(11)?.is_some_and(|v| v != 0),
+        more: r.get::<_, Option<i64>>(12)?.is_some_and(|v| v != 0),
     })
 }
 
@@ -202,8 +203,8 @@ impl Store {
         tx.execute(
             "INSERT INTO messages
              (id, room, sender, sender_type, target, text, reply_to, ts, kind, principal, op_id,
-              attachments, sender_principal, voice)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+              attachments, sender_principal, voice, more)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 m.id,
                 m.room,
@@ -218,7 +219,8 @@ impl Store {
                 op_id,
                 attachments_to_json(&m.attachments),
                 m.sender_principal,
-                m.voice.then_some(1)
+                m.voice.then_some(1),
+                m.more.then_some(1)
             ],
         )?;
         Ok(())

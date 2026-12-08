@@ -289,10 +289,10 @@ test("permission and network failures stop recording and allow a deliberate retr
   await expect(page.locator("#msg")).toHaveValue("my draft");
 });
 
-test("editing, sending, clearing and Escape discard late recognition", async ({ page, request }) => {
+test("editing, sending and Escape discard late recognition", async ({ page, request }) => {
   await installSpeech(page);
   await seated(page, request);
-  for (const action of ["edit", "send", "clear", "escape"]) {
+  for (const action of ["edit", "send", "escape"]) {
     await page.locator("#msg").fill(`draft ${action}`);
     // A panel left open after a manual edit is closed before reopening.
     await page.evaluate(() => window.cancelVoiceInput());
@@ -303,7 +303,6 @@ test("editing, sending, clearing and Escape discard late recognition", async ({ 
       await page.locator("#sendBtn").click();
       await expect(page.locator("#msg")).toHaveValue("");
     }
-    if (action === "clear") await page.locator("#clearBtn").click();
     if (action === "escape") await page.keyboard.press("Escape");
     const draft = await page.locator("#msg").inputValue();
     expect(await page.evaluate(i => speechRuns[i].aborted, i)).toBe(true);

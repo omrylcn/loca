@@ -402,7 +402,8 @@ named by the other person.
 - The Master sees only that direct messages exist (`GET /building/birebirs`: who,
   when last active) and may Close or Seal one; Seal also blocks the pair.
 - Either side may call the Master in (`POST /birebirs/:room/master
-  {"action": "call"}`). The Master then reads from that moment on
+  {"action": "call"}`), unless the Master is one of the two (`409`: there is
+  nobody to call in). The Master then reads from that moment on
   (`GET /building/birebirs/:room/messages`; `?since=<id>&limit=<n>` pages all
   of it, the bare form is the recent tail); earlier history opens only when
   both sides send `"history"`. Only the caller sends the Master out

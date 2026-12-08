@@ -22,8 +22,6 @@
 //! which is what wakes a mentions-filtered agent; topics are never part of a
 //! line, so an `@name` in a topic wakes nobody.
 
-use std::sync::atomic::Ordering;
-
 use protocol::{
     ChatMode, MentatAnswered, MentatEndReason, MentatLimits, MentatListing, MentatRequest,
     MentatRequestStatus, MentatRoom, MentatState, Message, NewMentatRoom, SenderType, ServerFrame,
@@ -1253,21 +1251,7 @@ impl Hub {
         target: Option<&str>,
         text: String,
     ) {
-        let msg = Message {
-            attachments: Vec::new(),
-            id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            room: room.to_string(),
-            sender: "loca".into(),
-            sender_type: protocol::SenderType::User,
-            target: target.map(str::to_string),
-            text,
-            reply_to: None,
-            reply_to_sender: None,
-            sender_principal: None,
-            voice: false,
-            kind: protocol::MessageKind::Announce,
-            ts: (self.now_ms)(),
-        };
+        let msg = self.loca_line(room, target.map(str::to_string), text);
         if let Err(error) = self.store.insert_message(&msg, None) {
             tracing::error!(%error, room, "could not persist a server line");
         }

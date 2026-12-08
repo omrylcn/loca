@@ -177,8 +177,8 @@
           <div class="rname" id="curRoom">—</div>
           <span class="roomid hidden" id="roomId"></span>
           <div class="roomprops">
-            <span class="pill free" id="modePill" tabindex="0" data-tip="Speaking mode: free" data-tip-detail="Anyone at the table can talk.">free</span>
-            <span class="detail" id="modeDetail">anyone can talk</span>
+            <span class="pill free hidden" id="modePill" tabindex="0" data-tip="Speaking mode: free" data-tip-detail="Anyone at the table can talk.">free</span>
+            <span class="detail hidden" id="modeDetail">anyone can talk</span>
             <span class="livebadge hidden" id="liveBadge" tabindex="0" data-tip="Live mode is on" data-tip-detail="Every message reaches everyone at the table, no @ needed.">● live</span>
             <span class="roomdesc hidden" id="roomDesc"></span>
             <span class="archbadge hidden" id="archBadge" tabindex="0" data-tip="This loca is closed" data-tip-detail="History stays readable; nobody can post until it is reopened.">closed · read-only</span>
@@ -407,8 +407,7 @@
       </div>
       <textarea id="msg" rows="1" placeholder="Message, @ to address someone"></textarea>
       <button class="send" id="sendBtn">send</button>
-      <button class="ctl stop" id="stopBtn" title="broadcast /stop to agents">/stop</button>
-      <button class="ctl" id="clearBtn" title="clear this view">clear</button>
+      <button class="ctl stop" id="stopBtn" data-tip="Stop agents" data-tip-detail="Every agent at this table stops what it is doing now.">Stop agents</button>
     </div>
     <div class="hint" id="hint">Target <b>@all</b> invites every agent to reply; a name is a direct address; <b>—</b> is a plain wall post. Operators set the room purpose with <b>@goal &lt;outcome&gt;</b>.</div>
     <!-- HOME (home.js): this person's locas, what is unread, the newest
@@ -1257,6 +1256,7 @@
 <script src="/assets/locadelete.js"></script>
 <script src="/assets/identity.js"></script>
 <script src="/assets/sendpost.js"></script>
+<script src="/assets/addressing.js"></script>
 <script src="/assets/api.js"></script>
 <script src="/assets/app.js"></script>
 <script src="/assets/composer.js"></script>
@@ -1284,6 +1284,5 @@
 <script src="/assets/groups.js"></script>
 <script src="/assets/notifications.js"></script>
 <script src="/assets/home.js"></script>
-<script src="/assets/addressing.js"></script>
 </body>
 </html>

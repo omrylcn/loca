@@ -284,8 +284,8 @@
   input.addEventListener("input", () => {
     if (active && !inserting) stop("Voice typing stopped while you edit the message.");
   });
-  // Capture before Send/clear handlers; Enter also sends from the textarea.
-  for (const id of ["sendBtn", "clearBtn", "stopBtn"]) $(id)?.addEventListener("click", close, true);
+  // Capture before the Send and Stop agents handlers; Enter also sends from the textarea.
+  for (const id of ["sendBtn", "stopBtn"]) $(id)?.addEventListener("click", close, true);
   input.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) close();
   }, true);

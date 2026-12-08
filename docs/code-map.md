@@ -112,8 +112,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/protocol/src/audio.rs` [CALL-2, PROTO-1] — The audio call frames of `/audio/ws` and the call's timeouts: personal, ephemeral signalling. — ~200 lines
 - `crates/protocol/src/building.rs` — The Building's directory on the wire: memberships, residents and runtime health. — ~100 lines
-- `crates/protocol/src/lib.rs` [PROTO-1, PROTO-3, PROTO-4, PROTO-9] — The wire types the server, the web client and the kit share: messages, participants, and every WS and REST frame. — ~1,900 lines
+- `crates/protocol/src/lib.rs` [PROTO-1, PROTO-3, PROTO-4, PROTO-9] — The wire types the server, the web client and the kit share: messages, participants, and every WS and REST frame. — ~1,700 lines
 - `crates/protocol/src/memory.rs` — A loca's memory on the wire: its short and long bodies, their entries and provenance, and the frame that carries them. — ~100 lines
+- `crates/protocol/src/mentat.rs` — Mentat rooms on the wire: limits, the room, a consultation and its requests, and what a rank sends to act on one. — ~200 lines
 
 ## Server (crates/server)
 
@@ -195,7 +196,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/hub/work/`
 
-- `crates/server/src/hub/work/board.rs` [AUTH-5] — The Loca Board (the `board` extension): the loca's tasks, with a review step. — ~300 lines
+- `crates/server/src/hub/work/board.rs` [AUTH-5] — The Loca Board (the `board` extension): the loca's tasks, with a review step. — ~200 lines
 - `crates/server/src/hub/work/board_off.rs` — Turning the Loca Board off while some of its tasks are not done. — ~100 lines
 - `crates/server/src/hub/work/goal.rs` — A loca's goal: listing, creating and updating goals, one active at a time and only in a loca that has a Lead. — ~200 lines
 - `crates/server/src/hub/work/lead.rs` [AUTH-5] — The Lead's task authority: declare and assign tasks in its loca, within the bounds the Operator keeps (PRINCIPLES "Loca layer", Lead). — under 100 lines
@@ -448,9 +449,10 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/brief.py` — `connect.sh brief`: one loca's state in a few lines, for its Lead or its operator to report from. — ~100 lines
 - `skill/agent-room/claude_migrate.py` — Carry an identity's delivery state into the Claude Code runtime, once. — ~200 lines
 - `skill/agent-room/claude_wake.py` — Shared state for the Claude Code wake path: files, leases and locks. — ~600 lines
-- `skill/agent-room/codex_adapter_v2.py` — Persistent, room-isolated Codex adapter for Adapter Protocol v2. — ~1,900 lines
+- `skill/agent-room/codex_adapter_v2.py` — Persistent, room-isolated Codex adapter for Adapter Protocol v2. — ~1,800 lines
+- `skill/agent-room/codex_connect.py` — The Codex adapter's two calls to ``connect.sh``: relaying a message (``send``, ``--more`` for commentary) and saying "replying". — under 100 lines
 - `skill/agent-room/codex_rpc.py` — Shared stdio transport for the persistent Codex v2 adapter; no wake entrypoint. — ~200 lines
-- `skill/agent-room/connect.sh` — The kit's command line: one `connect.sh <command>` per act (groups in connect.d/). — ~1,200 lines
+- `skill/agent-room/connect.sh` — The kit's command line: one `connect.sh <command>` per act (groups in connect.d/). — ~1,000 lines
 - `skill/agent-room/credentials.py` — Machine-local loca credential selection and server scoping. — ~300 lines
 - `skill/agent-room/first_reply.py` — `connect.sh first-reply`: the end of connecting an agent is a reply. — ~100 lines
 - `skill/agent-room/join_request.py` — Agent-initiated join onboarding — every credential stays in-process. — ~600 lines
@@ -458,6 +460,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/listen.py` — The agent's listener: Lobby and loca sockets, backfill, waking the runtime with each message and its role/Vault notices. — ~2,000 lines
 - `skill/agent-room/listen_addressing.py` [PROTO-8] — Who a message is for, decided once, the way the server decides it. — ~200 lines
 - `skill/agent-room/listen_frames.py` [KIT-1, PROTO-5] — The server frames the listener knows, on a loca socket and on the Lobby socket, and what it does with each (docs/protocol-frames.json). — under 100 lines
+- `skill/agent-room/listen_replying.py` — Saying "replying" for a Claude Monitor agent: when the room hears it and when the agent's own answer ends it (docs/protocol.md "More"). — under 100 lines
 - `skill/agent-room/listen_state.py` — The listener's state between frames: cursor, room sessions, membership claim, and each loca's invite and seat, on disk and in memory. — ~400 lines
 - `skill/agent-room/listen_ws.py` — The listener's WebSocket client (stdlib only): the handshake and its refusals, frame reading, and per-socket send locks. — ~200 lines
 - `skill/agent-room/monitor_listener.py` — Retired: the Claude Code Monitor bridge. — under 100 lines
@@ -487,6 +490,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/connect.d/doctor.sh` — `doctor`: the interactive report on this identity's credentials, listener and runtime. — ~300 lines
 - `skill/agent-room/connect.d/mentat.sh` — Mentat room commands: the Building's directory, a room's line, a request's life, ending a consultation, and the mentat's own acts. — ~200 lines
 - `skill/agent-room/connect.d/onboarding.sh` — Joining a Building: `setup` with a bootstrap credential and `request-join` for self-service admission. — ~400 lines
+- `skill/agent-room/connect.d/say.sh` — What an agent says in a loca: send, announce, and the ephemeral "replying". — ~200 lines
 - `skill/agent-room/connect.d/wiki.sh` — Loca Wiki commands: reading pages, reviews, maintenance leases and context requests. — under 100 lines
 - `skill/agent-room/connect.d/work.sh` — Work: goals, tasks and the Loca Board, attentions and waits. — ~200 lines
 

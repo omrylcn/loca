@@ -41,7 +41,11 @@ function renderTopStatus() {
     el.innerHTML = here ? `<span class="live">${esc(peer)} is here</span>` : `${esc(peer)} is not here now`;
     return;
   }
-  el.innerHTML = `<span class="live">${state.members.length} at the table</span> · <span style="color:var(--human)">.${users}</span> <span style="color:var(--agent)">*${agents}</span>${modeTxt}`;
+  // Who sits there in words: the split only where there are both.
+  const split = users && agents
+    ? ` · <span style="color:var(--human)">${users} ${users === 1 ? "person" : "people"}</span>, <span style="color:var(--agent)">${agents} ${agents === 1 ? "agent" : "agents"}</span>`
+    : "";
+  el.innerHTML = `<span class="live">${state.members.length} at the table</span>${split}${modeTxt}`;
 }
 
 function reminderTiming(attention) {
@@ -514,9 +518,9 @@ function onFrame(f, from) {
   if (f.t === "history") onHistory(f);
   else if (f.t === "msg") {
     const mine = f.message.sender === state.name;
-    // A message is the end of its sender's typing: "replying…" gives way to
-    // the reply at once, not seconds later.
-    if (typers.has(f.message.sender)) onTyping(f.message.sender, false);
+    // A message ends its sender's typing ("replying…" gives way to the reply
+    // at once), unless marked "more": still working (protocol.md "More").
+    if (typers.has(f.message.sender) && f.message.more !== true) onTyping(f.message.sender, false);
     const mid = Number(f.message.id || 0);
     // Native notification only for a message addressed to me (not reactions or
     // ordinary chatter); the desktop shell suppresses it while focused.

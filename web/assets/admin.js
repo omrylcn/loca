@@ -23,6 +23,10 @@ function renderMode() {
     detail = `turn: <b>${esc(who || "?")}</b> &nbsp; (${(m.order || []).map(esc).join(" → ")})`;
   }
   $("modeDetail").innerHTML = detail;
+  // Free is how every loca starts: the header names the mode only when it
+  // is another one (the status line under the name does the same).
+  pill.classList.toggle("hidden", m.mode === "free");
+  $("modeDetail").classList.toggle("hidden", m.mode === "free");
   pill.dataset.tip = `Speaking mode: ${pill.textContent}`;
   pill.dataset.tipDetail = {
     free: "Anyone at the table can talk.",
@@ -154,6 +158,8 @@ function renderSettings() {
   renderLocaSidebar();
   // Live badge shows for EVERYONE (not just admin).
   $("liveBadge").classList.toggle("hidden", !s.live);
+  // With Live on, a message nobody is named in asks every agent.
+  renderAddressLine();
   // Archived rooms are read-only: say so and grey the composer.
   const arch = !!s.archived;
   $("archBadge").classList.toggle("hidden", !arch);
