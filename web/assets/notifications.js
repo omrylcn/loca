@@ -17,6 +17,9 @@ state.notif = {
   principal: null, loaded: false, items: [], unread: 0, more: false,
   newest: 0, catchup: null, inflight: false, open: false, view: "inbox",
   audiences: null, sent: null, toastTimer: 0, full: false,
+  // A notification arrived since the bell was last opened: the bell shakes
+  // now and then until it is (renderNotifBell). Not kept across a reload.
+  ring: false,
 };
 
 const NOTIF_TITLE_MAX = 120;
@@ -41,15 +44,17 @@ function notifReset() {
   const n = state.notif;
   Object.assign(n, {
     principal: notifIdentity(), loaded: false, denied: false, items: [], unread: 0, more: false,
-    newest: 0, catchup: null, audiences: null, sent: null, view: "inbox",
+    newest: 0, catchup: null, audiences: null, sent: null, view: "inbox", ring: false,
   });
+  // Nothing of the last identity's panel stays, a half-written form included.
+  if ($("notifPanel")) $("notifPanel").innerHTML = "";
   closeNotifPanel();
 }
 
 /// Called on every health tick (api.js) and when the bell opens.
 async function pollNotifications() {
   const n = state.notif;
-  if (!notifSignedIn()) { renderNotifBell(); return; }
+  if (!notifSignedIn()) { n.ring = false; renderNotifBell(); return; }
   if (n.principal !== notifIdentity()) notifReset();
   if (n.inflight) return;
   n.inflight = true;
@@ -87,8 +92,8 @@ async function pollNotifications() {
     } else if (fresh.length) {
       n.items = [...fresh, ...n.items].sort((a, b) => b.id - a.id);
       const unreadFresh = fresh.filter(x => !x.read);
-      if (unreadFresh.length) showNotifToast(unreadFresh);
-      soundForNotices(unreadFresh);
+      if (unreadFresh.length) { showNotifToast(unreadFresh); if (!n.open) n.ring = true; }
+      arrivedNotices(unreadFresh);
     }
     const high = Math.max(n.newest, n.catchup?.newest || 0, ...list.map(x => x.id));
     if (!initial && page.more && list.length) {
@@ -113,6 +118,10 @@ function renderNotifBell() {
   const badge = $("notifBadge");
   badge.textContent = unread > 99 ? "99+" : String(unread);
   badge.classList.toggle("hidden", unread === 0);
+  // Shaking until opened; the phone's menu dot pulses for the hidden bell.
+  const ringing = state.notif.ring && unread > 0;
+  bell.classList.toggle("ringing", ringing);
+  document.body.classList.toggle("notif-ring", ringing);
   bell.setAttribute("aria-label", unread ? `Notifications, ${unread} unread` : "Notifications");
   bell.dataset.tipDetail = unread
     ? `${unread} unread. Announcements from the Master and your floors' Smasters.`
@@ -143,6 +152,24 @@ function notifAudienceLabel(a) {
   return groups.length ? groups.join(", ") : "your floor";
 }
 
+// The panel is painted in parts (renderNotifPanel): a poll that changes the
+// list never rebuilds the form being typed in, which would take its focus,
+// nor the list's own box, which would lose its scroll. Each part remembers
+// what it shows; a part that is gone (the panel emptied) is made again and
+// so painted again.
+const NOTIF_PARTS = [["head", "notifpart"], ["status", "notifstatus"], ["compose", "notifpart"],
+  ["tabs", "notifpart"], ["list", "notifscroll"]];
+const notifPainted = new WeakMap();
+function notifPart(panel, name) {
+  let part = panel.querySelector(`[data-notif-part="${name}"]`);
+  if (!part) {
+    panel.innerHTML = NOTIF_PARTS.map(([each, cls]) =>
+      `<div class="${cls}" data-notif-part="${each}"${each === "status" ? ' role="status" hidden' : ""}></div>`).join("");
+    part = panel.querySelector(`[data-notif-part="${name}"]`);
+  }
+  return part;
+}
+
 function ensureNotifPanel() {
   let panel = $("notifPanel");
   if (panel) return panel;
@@ -167,6 +194,8 @@ async function openNotifPanel(full = false) {
   // On a phone the panel is a sheet of its own: put the drawer away first.
   if (window.matchMedia("(max-width: 760px)").matches) setMobileSidebar(false);
   n.open = true;
+  n.ring = false;
+  renderNotifBell();
   panel.classList.remove("hidden");
   $("notifBell").setAttribute("aria-expanded", "true");
   placeNotifPanel();
@@ -183,6 +212,7 @@ function closeNotifPanel() {
   const n = state.notif;
   n.open = false;
   n.full = false;
+  showNotifStatus("");
   $("notifPanel")?.classList.add("hidden");
   $("notifPanel")?.classList.remove("notiffull");
   $("notifBell")?.setAttribute("aria-expanded", "false");
@@ -355,8 +385,7 @@ function renderNotifPanel() {
   const n = state.notif;
   const panel = $("notifPanel");
   if (!panel || !n.open) return;
-  // Keep a half-written notification across re-renders (the poll ticks).
-  const draft = panel.querySelector("#notifForm") ? {
+  const draft = () => $("notifTitle") ? {
     title: $("notifTitle").value, body: $("notifText").value,
     whole: panel.querySelector("input[name=whole]:checked")?.value || "",
     groups: [...panel.querySelectorAll("input[name=group]:checked")].map(i => i.value),
@@ -393,25 +422,46 @@ function renderNotifPanel() {
           (n.more ? `<button type="button" class="btn notifolder" data-notif-older>Show older</button>` : "")
       : `<div class="notifempty">No notifications yet.</div>`;
   }
-  panel.innerHTML =
-    `<div class="notifhead"><h2 tabindex="-1">${NOTIF_BELL_SMALL}<span>Notifications</span>` +
-      (n.unread ? `<span class="notifcount">${n.unread} unread</span>` : "") + `</h2>` +
+  // Each part is replaced only when what it shows changed: the poll ticks
+  // every few seconds, and a redraw would take the focus from the form and
+  // the scroll from the list. The form is drawn again only when who it can
+  // reach changed; what was typed is kept then.
+  // The head is drawn again only for the full view; its count and Mark all
+  // read change in place, so a key resting on them keeps its focus.
+  paintNotifPart(panel, "head", `<div class="notifhead"><h2 tabindex="-1">${NOTIF_BELL_SMALL}<span>Notifications</span>` +
+      `<span class="notifcount"></span></h2>` +
       (n.full ? "" : `<button type="button" class="btn notifopenall" data-notif-full>Open all</button>`) +
-      `<button type="button" class="btn" data-notif-readall${n.unread ? "" : " disabled"}>Mark all read</button>` +
-      `<button type="button" class="iconbtn notifclose" data-notif-close aria-label="Close notifications">${NOTIF_X_ICON}</button></div>` +
-    (canSend ? notifComposerHtml(a) : "") + tabs +
-    `<div class="notifscroll">${list}</div>`;
-  if (draft) {
-    $("notifTitle").value = draft.title;
-    $("notifText").value = draft.body;
-    for (const box of panel.querySelectorAll("input[name=whole]")) box.checked = box.value === draft.whole;
+      `<button type="button" class="btn" data-notif-readall>Mark all read</button>` +
+      `<button type="button" class="iconbtn notifclose" data-notif-close aria-label="Close notifications">${NOTIF_X_ICON}</button></div>`);
+  const count = panel.querySelector(".notifcount");
+  count.textContent = n.unread ? `${n.unread} unread` : "";
+  count.hidden = !n.unread;
+  panel.querySelector("[data-notif-readall]").disabled = !n.unread;
+  const kept = draft();
+  const composed = paintNotifPart(panel, "compose", canSend ? JSON.stringify(a) : "", () => (canSend ? notifComposerHtml(a) : ""));
+  paintNotifPart(panel, "tabs", tabs);
+  paintNotifPart(panel, "list", list);
+  if (composed && kept && $("notifTitle")) {
+    $("notifTitle").value = kept.title;
+    $("notifText").value = kept.body;
+    for (const box of panel.querySelectorAll("input[name=whole]")) box.checked = box.value === kept.whole;
     for (const box of panel.querySelectorAll("input[name=group]")) {
-      box.checked = draft.groups.includes(box.value);
-      box.disabled = !!draft.whole;
+      box.checked = kept.groups.includes(box.value);
+      box.disabled = !!kept.whole;
     }
-    $("notifErr").textContent = draft.err;
+    $("notifErr").textContent = kept.err;
     updateNotifCount();
   }
+}
+
+/// Put `html` in one part of the panel unless the part already shows it
+/// (`key`, when given, stands for the html). Whether it was drawn again.
+function paintNotifPart(panel, name, key, html = () => key) {
+  const part = notifPart(panel, name);
+  if (notifPainted.get(part) === key) return false;
+  notifPainted.set(part, key);
+  part.innerHTML = html();
+  return true;
 }
 
 function updateNotifCount() {
@@ -495,6 +545,8 @@ async function sendNotif() {
     updateNotifCount();
     state.notif.sent = null;
     state.notif.composeOpen = false;
+    const form = $("notifPanel").querySelector(".notifcompose");
+    if (form) form.open = false;
     state.notif.view = "sent";
     await fetchNotifSent();
     if (buildingStale(gen)) return;
@@ -509,17 +561,14 @@ async function sendNotif() {
   }
 }
 
+/// The line under the head ("Sent to 3 people."): until the view changes or
+/// the panel closes. Empty hides it.
 function showNotifStatus(text) {
   const panel = $("notifPanel");
   if (!panel) return;
-  let line = panel.querySelector(".notifstatus");
-  if (!line) {
-    line = document.createElement("div");
-    line.className = "notifstatus";
-    line.setAttribute("role", "status");
-    panel.querySelector(".notifhead")?.after(line);
-  }
+  const line = notifPart(panel, "status");
   line.textContent = text;
+  line.hidden = !text;
 }
 
 function onNotifPanelClick(e) {
@@ -534,6 +583,10 @@ function onNotifPanelClick(e) {
   if (t.dataset.notifWho) { toggleNotifRecipients(Number(t.dataset.notifWho)); return; }
   if (t.dataset.notifView) {
     state.notif.view = t.dataset.notifView;
+    // Another list: from its top, without the last send's line.
+    showNotifStatus("");
+    const list = $("notifPanel").querySelector("[data-notif-part=list]");
+    if (list) list.scrollTop = 0;
     if (state.notif.view === "sent") {
       state.notif.sent = null;
       renderNotifPanel();

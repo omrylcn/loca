@@ -10,6 +10,11 @@ pub const MAX_FRAME_BYTES: usize = 40 * 1024;
 /// phone in another room or a tab in the background.
 pub const RING_TIMEOUT_MS: u64 = 45_000;
 pub const NEGOTIATION_TIMEOUT_MS: u64 = 30_000;
+/// How long a connected call waits for a side whose page went away (a
+/// reload, a tab closed, a dropped network) to come back with `rejoin`: the
+/// other side sees "reconnecting…" meanwhile. A browser cannot tell a reload
+/// from a closed tab, so a closed tab also ends the call only after this.
+pub const REJOIN_MS: u64 = 20_000;
 
 /// The words of the one line (`MessageKind::Call`) a call that was never
 /// answered leaves in its Birebir. A client that does not know the kind
@@ -90,6 +95,10 @@ pub enum AudioClientFrame {
     },
     End {
         call_id: String,
+        /// From a page that has not taken its side back after a reload
+        /// (Leave): the key that would rejoin, which lets it end the call.
+        #[serde(default)]
+        resume: Option<String>,
     },
     Offer {
         call_id: String,
@@ -117,6 +126,25 @@ pub enum AudioClientFrame {
         call_id: String,
         muted: bool,
     },
+    /// The page that held this side of a connected call went away (a
+    /// reload); this new page takes the call back with the key the old page
+    /// was given in `accepted` and kept in its tab. Only that tab has it:
+    /// another device or tab of the same person cannot take the call.
+    Rejoin {
+        call_id: String,
+        resume: String,
+    },
+}
+
+/// A connected call that a side rejoined, as each side is told in `accepted`.
+#[derive(Clone, Debug, Serialize)]
+pub struct Rejoined {
+    /// Since the call connected, the gap included: both clocks agree.
+    pub elapsed_ms: u64,
+    /// This side's microphone, as it last said (a muted person stays muted).
+    pub muted: bool,
+    /// The other side's microphone, as it last said.
+    pub peer_muted: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -128,6 +156,7 @@ pub enum AudioServerFrame {
         connectivity: &'static str,
         ring_timeout_ms: u64,
         negotiation_timeout_ms: u64,
+        rejoin_ms: u64,
     },
     Ringing {
         call_id: String,
@@ -139,11 +168,25 @@ pub enum AudioServerFrame {
     /// Both sides get this when the call is answered, each with the
     /// connection services signed for itself: the credential is made here,
     /// at the moment it is needed, not when the socket opened hours earlier.
+    /// Both get it again when a side rejoins: each makes a new connection.
     Accepted {
         call_id: String,
         room: String,
         initiator: bool,
         ice_servers: Vec<AudioIceServer>,
+        /// This side's key for `rejoin`: its tab keeps it, to take the call
+        /// back after the page reloads. A new one with every `accepted`.
+        resume: String,
+        /// Present when a side rejoined a call that was connected: where
+        /// the call stands, so the page that came back carries on with it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rejoined: Option<Rejoined>,
+    },
+    /// The other side's page went away from a connected call: it has
+    /// `rejoin_ms` to come back, else the call ends (`disconnected`).
+    Away {
+        call_id: String,
+        rejoin_ms: u64,
     },
     Offer {
         call_id: String,
@@ -201,6 +244,7 @@ impl AudioServerFrame {
             | Self::Answer { call_id, .. }
             | Self::Ice { call_id, .. }
             | Self::PeerMuted { call_id, .. }
+            | Self::Away { call_id, .. }
             | Self::Ended { call_id, .. } => Some(call_id),
             Self::Ready { .. } | Self::Error { .. } => None,
         }

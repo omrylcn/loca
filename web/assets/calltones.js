@@ -3,7 +3,11 @@
 // Birebir"): a table of tones and one player. audiocall.js names a tone; this
 // plays it through sounds.js's audio context, at the volume of the person's
 // Sounds settings, and not at all when they turned Loca's sounds off. Tests
-// read window.__soundLog when they put one there.
+// read window.__soundLog when they put one there. And how a ringing call is
+// noticed beyond the panel (follow, ask, seenOrLeft): audiocall.js hands it
+// the call on every render. A call nobody hears is a missed call: while it
+// rings both sides hear it, the callee a ring and the caller a quieter
+// ringback, and the tab's title says who is calling until the ringing ends.
 const callTones = (() => {
   // A note: [start s, frequency Hz, length s, gain]. A bell note strikes in
   // 5 ms and dies away exponentially; each carries a partial an octave up,
@@ -64,5 +68,55 @@ const callTones = (() => {
     } catch {}
   }
 
-  return { play };
+  let ringTimer = null, ringKind = "";
+  // A tab in the background, or not focused, rings unseen and often unheard
+  // (no sound before the tab was used, none with Loca's sounds off): with
+  // the browser's permission, the system announces the call too. One
+  // notification per call, tagged with it so the person's other tabs replace
+  // rather than stack it; it names the caller and nothing else, and goes when
+  // the ringing ends, however it ends.
+  let notice = null;
+  function announce(call) {
+    const id = call?.phase === "incoming" ? call.id : null;
+    if (notice && notice.id !== id) { try { notice.shown.close(); } catch {} notice = null; }
+    if (!id || notice || typeof Notification !== "function" || Notification.permission !== "granted") return;
+    if (!document.hidden && document.hasFocus()) return;
+    try {
+      const shown = new Notification(`@${call.peer?.name || "someone"} is calling`,
+        { body: "Loca audio call", tag: `loca-call-${id}`, requireInteraction: true });
+      shown.onclick = () => { try { window.focus(); } catch {} shown.close(); };
+      notice = { id, shown };
+    } catch {}
+  }
+  // The permission is asked for only at a call gesture (start or accept),
+  // never on load, and after the microphone: a browser shows one prompt at a
+  // time, and the microphone's must not wait behind it while the call rings.
+  // The call never waits for the answer.
+  function ask() {
+    try {
+      if (typeof Notification === "function" && Notification.permission === "default") {
+        Promise.resolve(Notification.requestPermission()).catch(() => {});
+      }
+    } catch {}
+  }
+  function follow(call) {
+    announce(call);
+    const kind = call?.phase === "incoming" ? "ring" : call?.phase === "ringing" ? "ringback" : "";
+    if (kind === ringKind) return;
+    clearInterval(ringTimer); ringTimer = null;
+    if (ringKind === "ring") document.title = "loca";
+    ringKind = kind;
+    if (!kind) return;
+    play(kind);
+    ringTimer = setInterval(() => play(kind), 3000);
+    if (kind === "ring") document.title = `📞 @${call.peer?.name || "someone"} is calling`;
+  }
+  // A ring that began in view is announced when the tab is left; coming back
+  // to the tab, where the incoming panel is, takes the notification away
+  // (it comes again only if the tab is left again while it rings).
+  function seenOrLeft(call) {
+    if (document.hidden || !document.hasFocus()) { announce(call); return; }
+    if (notice) { try { notice.shown.close(); } catch {} notice = null; }
+  }
+  return { play, follow, ask, seenOrLeft };
 })();

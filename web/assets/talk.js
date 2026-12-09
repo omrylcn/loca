@@ -369,7 +369,9 @@ const locaTalk = (() => {
   // browser's speech-service notice (as voice typing's strip does).
   function started(t) {
     if (window.locaSpeechMemory?.noticeSeen(NOTICE_KEY, state.principalId)) return;
-    t.notice = $("voiceDisclosure")?.textContent || "";
+    // The browser's speech service is voice typing's too; what happens to the
+    // words is Talk's own: they are sent when you pause, not kept as a draft.
+    t.notice = `${$("speechServiceNotice")?.textContent || ""} What you say is sent when you pause.`.trim();
     window.locaSpeechMemory?.markNotice(NOTICE_KEY, state.principalId);
     changed();
   }

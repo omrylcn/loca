@@ -575,7 +575,7 @@ async function updateUnreadCounts(rooms) {
       // conversation would come back without anything new being said. The
       // next refresh counts again from where reading now stands.
       if (Number(state.readCursors[room] || 0) !== read) return;
-      soundForTail(room, messages, state.unreadChecked[room]);
+      arrivedTail(room, messages, state.unreadChecked[room]);
       // A connected call's line (callSignals.talkedLine) is no unread message.
       state.unread[room] = messages.filter(m => m.sender !== state.name && !callSignals.talkedLine(m)).length;
       state.unreadMentions[room] = messages.filter(m => isMentionOfMe(m, state.name)).length;

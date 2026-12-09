@@ -81,9 +81,15 @@ A reader might expect these; they are not in this version:
 - **Not built** Editing, retracting or deleting a notification.
 - **Not built** Muting a floor's notifications.
 - **Not built** Expiry or a retention policy.
-- **Not built** A native desktop notification for these (the desktop
-  shell's `window.__LOCA_NOTIFY__` is raised for mentions and directed
-  attention only).
+- **Built** The bell shakes every few seconds, with a ring spreading from
+  it, after a new notification arrives and until the bell is opened; the
+  next new one starts it again (`state.notif.ring`, in memory only).
+- **Built** In a browser, Profile → Desktop notifications (this browser
+  only) shows the system's notification for a new one while Loca is not
+  the window in front: "New notification from @sender", never its title or
+  text (`web/assets/sounds.js` `notifyDesktop`). The desktop shell's
+  `window.__LOCA_NOTIFY__` is still raised for mentions and directed
+  attention only.
 
 ## Permissions
 
@@ -511,9 +517,11 @@ Shipped behavior a reader should know; stated as it is, not as a plan.
   a rank to send.
 - **Floors.** Floors decide the audience, nothing more. A floor notification
   does not appear in the floor's locas and needs no loca on that floor.
-- **Desktop notifications.** The native OS notifications raised by the
-  desktop shell for mentions and directed attention (`window.__LOCA_NOTIFY__`)
-  are a separate feature and are not raised for these.
+- **Desktop notifications.** The system notifications for what arrives
+  (`web/assets/sounds.js` `notifyDesktop`): the desktop shell raises them for
+  mentions and directed attention (`window.__LOCA_NOTIFY__`); a browser, once
+  Profile → Desktop notifications is on, for private messages, mentions and
+  replies, reminders to you and these notifications. Who and where only.
 
 ## Code and tests
 

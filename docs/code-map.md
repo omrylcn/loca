@@ -110,7 +110,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/protocol/src/`
 
-- `crates/protocol/src/audio.rs` [CALL-2, PROTO-1] — The audio call frames of `/audio/ws` and the call's timeouts: personal, ephemeral signalling. — ~200 lines
+- `crates/protocol/src/audio.rs` [CALL-2, PROTO-1] — The audio call frames of `/audio/ws` and the call's timeouts: personal, ephemeral signalling. — ~300 lines
 - `crates/protocol/src/building.rs` — The Building's directory on the wire: memberships, residents and runtime health. — ~100 lines
 - `crates/protocol/src/lib.rs` [PROTO-1, PROTO-3, PROTO-4, PROTO-9] — The wire types the server, the web client and the kit share: messages, participants, and every WS and REST frame. — ~1,700 lines
 - `crates/protocol/src/memory.rs` — A loca's memory on the wire: its short and long bodies, their entries and provenance, and the frame that carries them. — ~100 lines
@@ -188,6 +188,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/server/src/hub/audio.rs` [CALL-1, CALL-2, CALL-4, CALL-5, CALL-6] — Birebir audio calls between two people: the call book, the invite that starts a call, ringing, answer, signalling and the end. — ~800 lines
 - `crates/server/src/hub/audio/missed.rs` [CALL-3, CALL-5] — The one line a Birebir call leaves. — ~200 lines
+- `crates/server/src/hub/audio/resume.rs` — A connected call outlives one side's page for a moment. — ~600 lines
 
 ### `crates/server/src/hub/free_keys/`
 
@@ -366,8 +367,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/audiocall.css` — The audio call panel's two forms: the right column during a Birebir call, and the pill at the top right of every screen when minimized. — ~200 lines
 - `web/assets/audiocall.js` [WEB-3, WEB-4] — The audio call in the browser: placing, ringing, answering and ending a Birebir call over WebRTC. — ~900 lines
 - `web/assets/callpanel.js` [WEB-4] — The audio call panel's look (#audioCallPanel): paint() shows what audiocall.js describe() says and knows nothing of how a call works. — ~300 lines
-- `web/assets/callsignals.js` — What a call can tell a person about its sound: pure functions over the browser's getStats reports and the time. — ~100 lines
-- `web/assets/calltones.js` — The sounds of an audio call (docs/using-loca.md "Audio calls in a Birebir"): a table of tones and one player. — under 100 lines
+- `web/assets/callsignals.js` — What a call can tell a person about its sound: pure functions over the browser's getStats reports and the time. — ~200 lines
+- `web/assets/calltones.js` — The sounds of an audio call (docs/using-loca.md "Audio calls in a Birebir"): a table of tones and one player. — ~100 lines
 - `web/assets/callwave.js` — The live trace of a voice, under each face of a call, in its minimized pill and wherever a microphone should be seen. — ~100 lines
 - `web/assets/talk.css` — Talking to an agent: the call panel's words box, tile notes and working dots, and the spoken mark in the chat. — under 100 lines
 - `web/assets/talk.js` [CALL-7] — Talking to an agent: in a Birebir with an agent, the call panel listens, posts what the person says, and reads the answers aloud. — ~800 lines
@@ -420,7 +421,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/keys.js` — The Master's key desk in the Building view: issuing a code, and the ledger of every code ever issued. — ~800 lines
 - `web/assets/masteragent.css` — Master Agent card (masteragent.js) — under 100 lines
 - `web/assets/masteragent.js` — The Master Agent card in Building settings, for the Master only. — ~300 lines
-- `web/assets/notifications.js` — Building notifications in the page (docs/concepts.md "Notifications"): the bell, the list, read marks and the senders' form. — ~600 lines
+- `web/assets/notifications.js` — Building notifications in the page (docs/concepts.md "Notifications"): the bell, the list, read marks and the senders' form. — ~700 lines
 - `web/assets/page-people.css` — The Building view, as the design boards draw it — ~400 lines
 - `web/assets/personemail.js` — A person's e-mail in the page: their own in Profile, everyone's for the ranks in People, and the Master's answer to a free key. — ~300 lines
 - `web/assets/personkeys.js` — A person's key, given by the Master: the same person, a new key. — ~200 lines
@@ -432,7 +433,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/profile.css` — The Profile panel (profile.js renderProfile) and the avatar — ~300 lines
 - `web/assets/profile.js` — The Profile panel and person card: roles, appearance, the profile card, access, the account menu. — ~1,300 lines
 - `web/assets/sounds.css` — Profile → Sounds (sounds.js) — under 100 lines
-- `web/assets/sounds.js` — Sounds: four short chimes for what arrives, as each person chooses in Profile → Sounds. — ~400 lines
+- `web/assets/sounds.js` — What arrives, heard and shown: chimes (Profile → Sounds) and desktop notifications. — ~500 lines
 - `web/assets/theme.js` — Personal appearance, applied before first paint. — ~200 lines
 - `web/assets/themes.css` — the three themes: Loca, Calm, Console — under 100 lines
 

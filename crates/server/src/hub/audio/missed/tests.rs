@@ -242,12 +242,20 @@ fn every_unanswered_end_leaves_one_line_in_words() {
                     "declined" => hub.audio_frame(p.id, AudioClientFrame::Decline { call_id: id }),
                     // Not a refusal: the page closed, signed out, or its
                     // microphone could not open after Accept.
-                    "end_from_ringing_callee" => {
-                        hub.audio_frame(p.id, AudioClientFrame::End { call_id: id })
-                    }
-                    "cancelled" => {
-                        hub.audio_frame(master.id, AudioClientFrame::End { call_id: id })
-                    }
+                    "end_from_ringing_callee" => hub.audio_frame(
+                        p.id,
+                        AudioClientFrame::End {
+                            call_id: id,
+                            resume: None,
+                        },
+                    ),
+                    "cancelled" => hub.audio_frame(
+                        master.id,
+                        AudioClientFrame::End {
+                            call_id: id,
+                            resume: None,
+                        },
+                    ),
                     "caller_disconnected" => hub.audio_disconnect(master.id),
                     "callee_disconnected" => hub.audio_disconnect(p.id),
                     _ => unreachable!(),
@@ -276,7 +284,13 @@ fn answered_calls_and_refused_invites_leave_nothing() {
             },
         );
         if end == "ended" {
-            hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+            hub.audio_frame(
+                master.id,
+                AudioClientFrame::End {
+                    call_id: id,
+                    resume: None,
+                },
+            );
         } else {
             expire(hub, &id);
         }
@@ -299,7 +313,13 @@ fn answered_calls_and_refused_invites_leave_nothing() {
     hub.audio.lock_or_recover().invites.clear();
     hub.audio_frame(master.id, AudioClientFrame::Invite { room: b.mq.clone() });
     assert_eq!(error_code(&mut master), Some("busy"));
-    hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+    hub.audio_frame(
+        master.id,
+        AudioClientFrame::End {
+            call_id: id,
+            resume: None,
+        },
+    );
     hub.audio_frame(master.id, AudioClientFrame::Invite { room: b.mq.clone() });
     assert_eq!(error_code(&mut master), Some("rate_limited"));
     // The caller's right to the conversation ended while it rang.
@@ -478,7 +498,13 @@ fn an_end_from_one_ringing_device_is_not_a_decline() {
     let id = invite(hub, &mut master, &b.mp).expect("it rings");
     drain(&mut phone);
     drain(&mut laptop);
-    hub.audio_frame(phone.id, AudioClientFrame::End { call_id: id });
+    hub.audio_frame(
+        phone.id,
+        AudioClientFrame::End {
+            call_id: id,
+            resume: None,
+        },
+    );
     assert!(hub.audio.lock_or_recover().calls.is_empty());
     assert!(drain(&mut laptop)
         .iter()
@@ -709,11 +735,36 @@ fn a_connected_call_leaves_one_line_with_its_length() {
         let id = connected_call(hub, &mut master, &mut p, &b.mp);
         talked_for(hub, &id, secs);
         match case {
-            "caller_ended" => hub.audio_frame(master.id, AudioClientFrame::End { call_id: id }),
-            "callee_ended" => hub.audio_frame(p.id, AudioClientFrame::End { call_id: id }),
+            "caller_ended" => hub.audio_frame(
+                master.id,
+                AudioClientFrame::End {
+                    call_id: id.clone(),
+                    resume: None,
+                },
+            ),
+            "callee_ended" => hub.audio_frame(
+                p.id,
+                AudioClientFrame::End {
+                    call_id: id.clone(),
+                    resume: None,
+                },
+            ),
             "callee_disconnected" => hub.audio_disconnect(p.id),
             "caller_disconnected" => hub.audio_disconnect(master.id),
             _ => unreachable!(),
+        }
+        // A side whose page went away is waited for (resume.rs); nobody
+        // came back, so the call ends with the wait, its line as long as
+        // the talk before the side went.
+        if case.ends_with("disconnected") {
+            hub.audio
+                .lock_or_recover()
+                .calls
+                .get_mut(&id)
+                .unwrap()
+                .run_out_hold();
+            hub.audio.lock_or_recover().last_sweep = None;
+            hub.audio_sweep();
         }
         assert!(hub.audio.lock_or_recover().calls.is_empty(), "{case}");
         assert_one_line(hub, &b.mp, &b.master, text, case);
@@ -734,10 +785,22 @@ fn the_minute_between_lines_is_for_unanswered_calls_only() {
     expire(hub, &id);
     let id = connected_call(hub, &mut master, &mut p, &b.mp);
     talked_for(hub, &id, 70);
-    hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+    hub.audio_frame(
+        master.id,
+        AudioClientFrame::End {
+            call_id: id,
+            resume: None,
+        },
+    );
     // Two short calls in a row are two lines.
     let id = connected_call(hub, &mut master, &mut p, &b.mp);
-    hub.audio_frame(p.id, AudioClientFrame::End { call_id: id });
+    hub.audio_frame(
+        p.id,
+        AudioClientFrame::End {
+            call_id: id,
+            resume: None,
+        },
+    );
     let texts: Vec<Value> = call_lines(hub, &b.mp)
         .into_iter()
         .map(|m| m["text"].clone())
@@ -754,7 +817,13 @@ fn the_minute_between_lines_is_for_unanswered_calls_only() {
     let mut master = connect(hub, &b.master);
     let mut p = connect(hub, &b.p);
     let id = connected_call(hub, &mut p, &mut master, &b.mp);
-    hub.audio_frame(p.id, AudioClientFrame::End { call_id: id });
+    hub.audio_frame(
+        p.id,
+        AudioClientFrame::End {
+            call_id: id,
+            resume: None,
+        },
+    );
     let id = invite(hub, &mut p, &b.mp).expect("it rings");
     expire(hub, &id);
     let lines = call_lines(hub, &b.mp);
@@ -795,7 +864,13 @@ fn a_talked_line_is_a_record_not_speech() {
     let mut p = connect(hub, &b.p);
     let spoken_at = hub.rooms.lock_or_recover()[&b.mp].last_msg_ms;
     let id = connected_call(hub, &mut master, &mut p, &b.mp);
-    hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+    hub.audio_frame(
+        master.id,
+        AudioClientFrame::End {
+            call_id: id,
+            resume: None,
+        },
+    );
     let line = call_lines(hub, &b.mp)[0]["id"].as_u64().unwrap();
     assert_eq!(
         hub.set_reaction(&b.mp, line, &b.p.id, &b.p.name, "♥", true)
@@ -824,8 +899,20 @@ fn an_answered_call_that_never_connected_leaves_nothing() {
             "{end}"
         );
         match end {
-            "caller_ended" => hub.audio_frame(master.id, AudioClientFrame::End { call_id: id }),
-            "callee_ended" => hub.audio_frame(p.id, AudioClientFrame::End { call_id: id }),
+            "caller_ended" => hub.audio_frame(
+                master.id,
+                AudioClientFrame::End {
+                    call_id: id.clone(),
+                    resume: None,
+                },
+            ),
+            "callee_ended" => hub.audio_frame(
+                p.id,
+                AudioClientFrame::End {
+                    call_id: id.clone(),
+                    resume: None,
+                },
+            ),
             _ => hub.audio_disconnect(p.id),
         }
         assert!(hub.audio.lock_or_recover().calls.is_empty(), "{end}");
@@ -926,6 +1013,12 @@ fn connected_is_taken_once_from_the_call_and_only_after_the_answer() {
     );
     assert!(drain(&mut master).is_empty() && drain(&mut p).is_empty());
     assert_eq!(started(hub), first);
-    hub.audio_frame(master.id, AudioClientFrame::End { call_id: id });
+    hub.audio_frame(
+        master.id,
+        AudioClientFrame::End {
+            call_id: id,
+            resume: None,
+        },
+    );
     assert_one_line(hub, &b.mp, &b.master, "Audio call · 1:40", "one start");
 }

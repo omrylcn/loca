@@ -432,7 +432,11 @@ does not join its audio.
   leaves nothing. The line is a record, not speech: it wakes no agent, is not
   searched, and takes no reaction or reply.
 - **It ends with the right to it.** A revoked session, a closed direct
-  message or a member who lost access ends the call within about a second.
+  message or a member who lost access ends the call within about a second,
+  also while one side's page is reloading.
+- **A reload is not hanging up.** A connected call waits up to 20 seconds
+  for a side whose page went away; that page, in the same tab only, takes
+  it back. The server keeps only which tab may, and until when, in memory.
 
 The wire is in [protocol, "The call channel"](protocol.md#the-call-channel);
 what a person sees is in [Using Loca](using-loca.md#audio-calls-in-a-birebir).

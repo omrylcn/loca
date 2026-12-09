@@ -279,9 +279,18 @@
   .grpmember .pname { flex: 1 1 auto; }
   .grpmember .pname b { color: var(--txt); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grpremove { gap: 4px; }
-  .grpadd { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .grpadd select { flex: 1 1 200px; min-width: 0; background: var(--panel); color: var(--txt); border: 1px solid var(--line);
-    border-radius: 7px; padding: 5px 8px; font: 12px var(--mono); color-scheme: var(--scheme, dark); }
+  /* Adding a person (groups.js groupAddHtml): a search, and under it the
+     people that match, in the card's flow so nothing clips it. */
+  .grpadd { margin-top: 10px; }
+  .grpaddsearch { width: 100%; box-sizing: border-box; background: var(--panel); color: var(--txt); border: 1px solid var(--line);
+    border-radius: 7px; padding: 5px 9px; font: 12px var(--mono); color-scheme: var(--scheme, dark); -webkit-appearance: none; appearance: none; }
+  .grpaddlist { margin-top: 4px; max-height: 264px; overflow-y: auto; padding: 4px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--panel); }
+  .grpaddopt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px;
+    background: none; color: var(--txt); font: inherit; text-align: left; cursor: pointer; }
+  .grpaddopt:hover, .grpaddopt:focus-visible { background: var(--panel2); outline: none; }
+  .grpaddname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grpaddnone { padding: 6px 8px; color: var(--muted); font-size: 12px; }
   .rgrouphead { display: flex; align-items: center; gap: 6px; padding: 10px 16px 4px; color: var(--muted);
     font-size: 10px; letter-spacing: .1em; text-transform: uppercase; border-top: 1px solid var(--line); }
   .rgroupname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -373,6 +382,21 @@
     width: 26px; height: 26px; padding: 0; border-radius: 7px; }
   .side h1 .notifbell.hidden { display: none; }
   .side h1 .notifbell[aria-expanded="true"] { color: var(--accent); background: var(--panel2); }
+  /* A new notification: the bell shakes every few seconds and a ring spreads
+     from it, until the bell is opened (notifications.js state.notif.ring). */
+  body:not(.locked) .side h1 .notifbell.ringing { color: var(--accent); }
+  .side h1 .notifbell.ringing svg { transform-origin: 50% 3px; animation: notifshake 4s ease-in-out infinite; }
+  .side h1 .notifbell.ringing::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    animation: notifspread 2s ease-out infinite; }
+  @keyframes notifshake {
+    0%, 22%, 100% { transform: rotate(0); }
+    3% { transform: rotate(16deg); } 6% { transform: rotate(-14deg); } 9% { transform: rotate(11deg); }
+    12% { transform: rotate(-8deg); } 15% { transform: rotate(5deg); } 18% { transform: rotate(-2deg); }
+  }
+  @keyframes notifspread {
+    from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+    to { box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 0%, transparent); }
+  }
   .notifbadge { position: absolute; top: -2px; right: -5px; min-width: 15px; height: 15px; padding: 0 4px;
     box-sizing: border-box; border-radius: 999px; background: var(--accent); color: var(--on-accent, var(--bg));
     font: 700 9px/15px var(--mono); text-align: center; letter-spacing: 0; pointer-events: none;
@@ -382,6 +406,8 @@
     box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden;
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     box-shadow: 0 18px 50px rgba(0,0,0,.5); font-family: var(--mono); color: var(--txt); }
+  /* The panel's parts (notifications.js) are boxes for the code only. */
+  .notifpart { display: contents; }
   .notifhead { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px;
     border-bottom: 1px solid var(--line); }
   .notifhead h2 { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; margin: 0;
@@ -451,8 +477,13 @@
     body.notif-unread:not(.sidebar-open) .mobiletoggle { position: relative; }
     body.notif-unread:not(.sidebar-open) .mobiletoggle::after { content: ""; position: absolute; top: 4px; right: 4px;
       width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel2); }
+    body.notif-ring:not(.sidebar-open) .mobiletoggle::after { animation: notifspread 2s ease-out infinite; }
   }
-  @media (prefers-reduced-motion: reduce) { .notiftoast { animation: none; } }
+  /* Without motion the bell keeps its accent colour and a still ring. */
+  @media (prefers-reduced-motion: reduce) {
+    .notiftoast, .side h1 .notifbell.ringing svg, body.notif-ring:not(.sidebar-open) .mobiletoggle::after { animation: none; }
+    .side h1 .notifbell.ringing::after { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+  }
   .notifitem.sent .notiftitle { font-weight: 600; color: var(--txt); }
   .notifitem.sent .notifbody { color: var(--txt); }
 
@@ -541,7 +572,7 @@ bdi.fullname { unicode-bidi: isolate; font-weight: inherit; }
 .atname { color: var(--dim); font-weight: 400; font-size: .9em; }
 .line .sendercard { display: inline-flex; align-items: baseline; gap: 0; color: inherit; font-weight: 700; }
 .line .sendercard:empty { display: none; }
-.line .sendercard bdi.fullname { color: var(--txt); white-space: nowrap; }
+.line .sendercard bdi.fullname { color: var(--txt); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* With a full name the @name reads as the address it is. */
 .line .sendercard:has(bdi.fullname) + .sender { font-weight: 400; color: var(--dim); }
 .line .sendercard:has(bdi.fullname) + .sender::before { content: "@"; }

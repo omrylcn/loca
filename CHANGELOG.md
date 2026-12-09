@@ -22,6 +22,57 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.3] - 2026-12-09
+
+### Added
+
+- Profile → Desktop notifications: in a browser, a private message, a
+  mention or reply, a reminder to you or a Building notification now shows
+  the system's own notification while Loca is in another tab or window.
+  Before, only a sound said so, and a sound is easy to miss (or off); only
+  Loca Desktop showed a notification, and only for mentions. It says who and
+  where, never the words, so a locked screen shows no room text; a click
+  opens that loca or the notifications. Off until turned on; the switch asks
+  the browser's permission and is kept in this browser.
+
+### Fixed
+
+- On a phone, a sender's badges (Master, lead, operator, caretaker) were
+  drawn on top of a long name. A row too narrow for the name, its badges and
+  the time now puts the badges and the time under the name; a long full name
+  gives way before the @handle.
+- An empty Birebir or loca kept its "nothing said yet" line above the first
+  message once someone spoke. It now goes when the first message arrives.
+- Talk's first-use notice ended with voice typing's sentence, "Text stays a
+  draft: review it, then send", which is wrong for Talk: it sends when you
+  pause. It now says so.
+- A paused Talk with nothing said showed an empty words box under the faces.
+  The box now shows only while listening or when there are words.
+- Writing a Building notification: the cursor no longer jumps out of the
+  Title or Message field every few seconds. The panel was drawn again from
+  scratch on each notification poll (every 5 s), so the field being typed
+  in was replaced: the text was kept, but the focus went, and the list
+  jumped back to the top. Now only the part that changed is drawn again,
+  and the list keeps its place when a notification arrives or is read.
+- An audio call in a Birebir survives a reload. Before, reloading the page
+  (or a page that lost its connection for a moment) ended the call for both
+  at once, and you had to call again. Now a call that has connected waits up
+  to 20 seconds: the other person sees "@you is reconnecting…", and your
+  page takes the call back in the same tab, with its time running on and a
+  muted microphone still muted. Where the browser asks for the microphone
+  each time, the panel offers Rejoin or Leave first. Only that tab can take
+  it back, never another device. Closing the tab now also ends the call
+  after those 20 seconds, since a browser cannot tell the two apart.
+- Adding a person to a floor: the floor card offered every person of the
+  Building in one native drop-down, a grey list as wide as the screen and as
+  long as the Building. It is now a search field: the people that match show
+  under it, a click (or Enter on the first) adds one, and the field stays
+  ready for the next.
+- A new Building notification could go unseen: the bell only gained a small
+  number. Now the bell shakes every few seconds, with a ring around it, until
+  it is opened; a later notification starts it again. Without motion
+  (reduced-motion setting) the ring stays still.
+
 ## [0.31.2] - 2026-12-08
 
 ### Changed
@@ -4634,7 +4685,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.2...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.3...HEAD
+[0.31.3]: https://github.com/omrylcn/loca/compare/v0.31.2...v0.31.3
 [0.31.2]: https://github.com/omrylcn/loca/compare/v0.31.1...v0.31.2
 [0.31.1]: https://github.com/omrylcn/loca/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/omrylcn/loca/compare/v0.30.4...v0.31.0

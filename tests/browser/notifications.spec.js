@@ -130,6 +130,37 @@ test("a member's bell shows the Master's notification; the panel lists it and re
   await page.context().close();
 });
 
+test("a new notification shakes the bell until the bell is opened; the next one shakes it again", async ({ browser, request }) => {
+  const { page } = await openMember(browser, request, "ntf-ring");
+  const bell = page.locator("#notifBell");
+  await expect(bell).not.toHaveClass(/ringing/);
+
+  await notify(request, MASTER, "Ring one", { all: true });
+  await expect(page.locator("#notifBadge")).toHaveText("1", TICK);
+  await expect(bell).toHaveClass(/ringing/);
+  await expect(page.locator("body")).toHaveClass(/notif-ring/);
+
+  // Opened once: still unread, but seen, so the bell is still.
+  await bell.click();
+  await expect(bell).not.toHaveClass(/ringing/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#notifPanel")).toBeHidden();
+  await expect(page.locator("#notifBadge")).toHaveText("1");
+  await expect(bell).not.toHaveClass(/ringing/);
+  await expect(page.locator("body")).not.toHaveClass(/notif-ring/);
+
+  // The next one shakes it again.
+  await notify(request, MASTER, "Ring two", { all: true });
+  await expect(page.locator("#notifBadge")).toHaveText("2", TICK);
+  await expect(bell).toHaveClass(/ringing/);
+  // Read from the panel's Mark all read: nothing unread, nothing to shake.
+  await bell.click();
+  await page.locator("#notifPanel [data-notif-readall]").click();
+  await expect(page.locator("#notifBadge")).toBeHidden();
+  await expect(bell).not.toHaveClass(/ringing/);
+  await page.context().close();
+});
+
 test("a Smaster's composer offers only its own groups; the Master's offers everyone", async ({ browser, request }) => {
   const kaanInfo = await rankSession(request, "ntf-kaan");
   const otherInfo = await rankSession(request, "ntf-other");
@@ -288,11 +319,71 @@ test("a refused send shows the server's sentence and keeps what was typed", asyn
   await expect(panel.locator("#notifTitle")).toHaveValue("Lift out of order");
   await expect(panel.locator("#notifText")).toHaveValue("Use the stairs\nuntil Monday.");
   await expect(panel.locator("#notifSend")).toBeEnabled();
-  await expect(panel.locator(".notifstatus")).toHaveCount(0);
+  await expect(panel.locator(".notifstatus")).toBeHidden();
   // A poll redraw keeps the typed text and the sentence.
   await master.evaluate(() => renderNotifPanel());
   await expect(panel.locator("#notifTitle")).toHaveValue("Lift out of order");
   await expect(panel.locator("#notifText")).toHaveValue("Use the stairs\nuntil Monday.");
   await expect(panel.locator("#notifErr")).toHaveText(sentence);
+  await master.context().close();
+});
+
+test("typing a notification keeps the focus and the caret while the poll brings new ones; the list keeps its scroll", async ({ browser, request }) => {
+  const master = await openAs(browser, await rankSession(request, "MASTER"), "Master");
+  // The inbox the poll reads: enough rows for the list to scroll, and one
+  // more once `arrived` is set.
+  const row = (id, title) => ({ id, title, body: "fixture", from: "Master", audience: { all: true }, created_at: Date.now(), read: true });
+  const rows = Array.from({ length: 14 }, (_, i) => row(900 + i, `fixture-scroll-${i}`)).reverse();
+  let arrived = false;
+  await master.route("**/notifications?*", route => {
+    const list = arrived ? [{ ...row(990, "fixture-arrives-while-typing"), read: false }, ...rows] : rows;
+    const since = Number(new URL(route.request().url()).searchParams.get("since")) || 0;
+    return route.fulfill({ json: { notifications: list.filter(x => x.id > since), more: false, unread: arrived ? 1 : 0 } });
+  });
+  await master.locator("#notifBell").click();
+  const panel = master.locator("#notifPanel");
+  await expect(panel.locator(".notifitem")).toHaveCount(14);
+  await panel.locator(".notifcompose summary").click();
+  const title = panel.locator("#notifTitle");
+  await title.click();
+  await master.keyboard.type("Lift out");
+  const scroll = panel.locator(".notifscroll");
+  await scroll.evaluate(el => { el.scrollTop = 40; });
+  const before = await scroll.evaluate(el => el.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  // A poll that changes nothing: the list stays where it was scrolled.
+  await master.evaluate(async () => { state.notif.inflight = false; await pollNotifications(); });
+  expect(await scroll.evaluate(el => el.scrollTop)).toBe(before);
+  await expect(title).toBeFocused();
+  // A poll that brings a new notification.
+  arrived = true;
+  await master.evaluate(async () => { state.notif.inflight = false; await pollNotifications(); });
+  await expect(panel.locator(".notiflist")).toContainText("fixture-arrives-while-typing");
+  // Still in the title, the caret where it was: typing goes on; the list,
+  // one row longer, has not jumped back to its top.
+  await expect(title).toBeFocused();
+  await master.keyboard.type(" of order");
+  await expect(title).toHaveValue("Lift out of order");
+  expect(await scroll.evaluate(el => el.scrollTop)).toBe(before);
+  // Inbox and Sent are other lists: each starts at its top.
+  await panel.locator("[data-notif-view=sent]").click();
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(0);
+  await master.context().close();
+});
+
+test("after the page lets a person go, the bell opens a whole panel for whoever comes next, with nothing of the last form", async ({ browser, request }) => {
+  const master = await openAs(browser, await rankSession(request, "MASTER"), "Master");
+  await master.locator("#notifBell").click();
+  const panel = master.locator("#notifPanel");
+  await panel.locator(".notifcompose summary").click();
+  await panel.locator("#notifTitle").fill("half written");
+  // What every way of leaving runs (sign-out, a refused session, a key revoked).
+  await master.evaluate(() => clearBuildingData());
+  await expect(panel).toBeHidden();
+  await master.locator("#notifBell").click();
+  await expect(panel.locator(".notifhead h2")).toContainText("Notifications");
+  await expect(panel.locator("[data-notif-close]")).toBeVisible();
+  await panel.locator(".notifcompose summary").click();
+  await expect(panel.locator("#notifTitle")).toHaveValue("");
   await master.context().close();
 });

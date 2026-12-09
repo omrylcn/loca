@@ -1,6 +1,8 @@
 "use strict";
-// Sounds: four short chimes for what arrives, as each person chooses in
-// Profile → Sounds. The choice is saved in GET/PUT /profile/preferences beside
+// What arrives, heard and shown: chimes (Profile → Sounds) and desktop notifications.
+// Four short chimes, as each person chooses in Profile → Sounds, and the
+// system's own notification while Loca is not the window in front (Profile →
+// Desktop notifications, end of this file). The choice is saved in GET/PUT /profile/preferences beside
 // the look and cached on this device the way theme.js caches the look.
 //
 // Every sound is made here with the Web Audio API: a few sine oscillators
@@ -8,7 +10,7 @@
 // The AudioContext is made only after this page has had a click or a key
 // press (browsers refuse sound before one) and every failure is silent.
 //
-// Where the arrivals come from (one-line hooks):
+// Where the arrivals come from (one-line hooks, the arrived* functions):
 //   socket.js  a live message in the loca on screen; a reminder frame
 //   state.js   the unread count's tail of every other loca and conversation
 //   notifications.js  a new Building notification (the bell)
@@ -252,10 +254,12 @@ function soundForKinds(kinds) {
 }
 
 // socket.js: a live message in the loca on screen (never history).
-function soundForLiveMessage(message) {
+function arrivedLive(message) {
   if (!message || !soundFirstHearing(state.room, message.id)) return;
   const kind = soundKindOfMessage(message, state.room);
-  if (kind) soundForKinds(new Set([kind]));
+  if (!kind) return;
+  soundForKinds(new Set([kind]));
+  notifyMessage(kind, message, state.room);
 }
 
 // Messages older than this page are history, not arrivals.
@@ -263,7 +267,7 @@ const SOUND_PAGE_START = Date.now();
 // state.js updateUnreadCounts: the unread tail of `room`, with the last id
 // counted before it. Undefined means the first count since this page (or
 // this person) started: then only what was said since the page opened is new.
-function soundForTail(room, messages, countedBefore) {
+function arrivedTail(room, messages, countedBefore) {
   if (!Array.isArray(messages) || !soundLocaIsMine(room)) return;
   const kinds = new Set();
   for (const message of messages) {
@@ -273,30 +277,43 @@ function soundForTail(room, messages, countedBefore) {
     if (!fresh || !soundFirstHearing(room, message.id)) continue;
     const kind = soundKindOfMessage(message, room);
     if (kind) kinds.add(kind);
+    if (kind) notifyMessage(kind, message, room);
   }
   soundForKinds(kinds);
 }
 
 // socket.js: an attention frame. A reminder addressed to you sounds like a
 // mention, once per delivery attempt; anyone else's stays quiet.
-function soundForAttention(attention) {
-  if (!attention || !SOUND_REMINDER_REASONS.includes(attention.reason)) return;
-  if (attention.status && attention.status !== "open") return;
+// Loca Desktop is told of every directed attention and reminder frame (kind
+// only); a browser shows only a reminder to you. An "Everyone" reminder fans
+// out to one attention per member sharing a `group`: one notification for it.
+function arrivedAttention(attention) {
+  if (!attention) return;
+  const reminder = SOUND_REMINDER_REASONS.includes(attention.reason);
+  const room = attention.room || state.room;
+  const toMe = attentionToMe(attention);
+  const open = !attention.status || attention.status === "open";
+  notifyDesktop(reminder ? "reminder" : "attention", null, room, attention.group || attention.id, reminder && toMe && open);
+  if (!reminder || !toMe || !open) return;
   if (attention.room && attention.room !== state.room) return;
-  const me = state.name;
-  const audience = attention.audience || {};
-  const toMe = attention.owner ? attention.owner === me
-    : audience.kind === "person" ? audience.name === me
-    : audience.kind === "group" ? (audience.names || []).includes(me)
-    : !!me && state.settings?.lead === me;
-  if (!toMe || !soundFirstHearing(`attention:${attention.room || state.room}`, `${attention.id}:${attention.attempt || 1}`)) return;
+  if (!soundFirstHearing(`attention:${room}`, `${attention.id}:${attention.attempt || 1}`)) return;
   if (soundWanted("mention")) playSound("mention");
 }
 
+function attentionToMe(attention) {
+  const me = state.name;
+  const audience = attention.audience || {};
+  return attention.owner ? attention.owner === me
+    : audience.kind === "person" ? audience.name === me
+    : audience.kind === "group" ? (audience.names || []).includes(me)
+    : !!me && state.settings?.lead === me;
+}
+
 // notifications.js: new, unread notifications (never the bell's first read).
-function soundForNotices(notices) {
+function arrivedNotices(notices) {
   const fresh = (notices || []).filter(n => !n.read && n.from !== state.name && soundFirstHearing("notice", n.id));
   if (fresh.length && soundWanted("notice")) playSound("notice");
+  if (fresh.length) notifyDesktop("notice", fresh[0].from, null, fresh[0].id);
 }
 
 // ---- Profile → Sounds ------------------------------------------------------
@@ -364,4 +381,153 @@ $("whoami").addEventListener("click", event => {
   if (!play) return;
   soundGesture = true;
   playSound(play.dataset.soundPlay, true);
+});
+
+// ---- On the desktop --------------------------------------------------------
+// Loca Desktop sets window.__LOCA_NOTIFY__ and shows its own notification
+// (desktop/src-tauri/src/main.rs `notify`) for the three kinds it knows. A
+// browser shows one itself when this browser's Profile → Desktop
+// notifications is on and the browser allows it, for those kinds and for a
+// private message and a Building notification, while Loca is not the window
+// in front. Either way only who and where, never the words: a locked screen
+// shows no room text. One per room (its tag), so a burst replaces itself.
+const DESKTOP_KEY = "loca-desktop-notify";
+const DESKTOP_HOST_KINDS = ["mention", "attention", "reminder"];
+const desktopShown = new Set();
+// Several tabs: the one in front says so every few seconds, and the others
+// show nothing while it does. The person is looking at Loca.
+const DESKTOP_FRONT_KEY = "loca-front-tab";
+const desktopTab = Math.random().toString(36).slice(2);
+function desktopInFront() { return !document.hidden && document.hasFocus(); }
+function desktopMarkFront() {
+  if (!desktopInFront()) return;
+  try { localStorage.setItem(DESKTOP_FRONT_KEY, `${desktopTab} ${Date.now()}`); } catch (error) { return; }
+}
+function desktopLeaveFront() {
+  try {
+    if ((localStorage.getItem(DESKTOP_FRONT_KEY) || "").startsWith(`${desktopTab} `)) localStorage.removeItem(DESKTOP_FRONT_KEY);
+  } catch (error) { return; }
+}
+function desktopOtherTabInFront() {
+  try {
+    const [tab, at] = (localStorage.getItem(DESKTOP_FRONT_KEY) || "").split(" ");
+    return !!tab && tab !== desktopTab && Date.now() - Number(at) < 5000;
+  } catch (error) { return false; }
+}
+setInterval(desktopMarkFront, 3000);
+window.addEventListener("focus", desktopMarkFront);
+window.addEventListener("blur", desktopLeaveFront);
+document.addEventListener("visibilitychange", () => { if (document.hidden) desktopLeaveFront(); else desktopMarkFront(); });
+
+function desktopWanted() {
+  try { return localStorage.getItem(DESKTOP_KEY) === "on"; } catch (error) { return false; }
+}
+function desktopAllowed() {
+  return "Notification" in window && Notification.permission === "granted";
+}
+
+function desktopTitle(kind, sender, room) {
+  const who = sender ? `@${sender}` : "Someone";
+  const where = room && !isDm(room) ? ` in ${locaName(room)}` : "";
+  if (kind === "dm") return `${who} sent you a private message`;
+  if (kind === "mention") return `${who} mentioned you${where}`;
+  if (kind === "reminder") return `Reminder${where}`;
+  if (kind === "attention") return `Your attention is asked${where}`;
+  return `New notification from ${who}`;
+}
+
+// A click brings Loca to the front, at what the notification is about.
+function desktopOpen(kind, room) {
+  window.focus();
+  if (kind === "notice") openNotifPanel();
+  else if (room && room !== state.room) joinRoom(room);
+  else if (homeOpen()) leaveHome();
+}
+
+// A message the sounds classified (soundKindOfMessage): a private message or
+// one addressed to you. Plain chatter stays in the page.
+function notifyMessage(kind, message, room) {
+  if (kind === "dm" || kind === "mention") notifyDesktop(kind, message.sender, room, message.id);
+}
+
+// Each event (message id, attention id or group, notification id) at most once,
+// however often its frame comes back.
+// `browser`: false keeps it to Loca Desktop (an attention not to you); it
+// must not use up the key a later frame for you needs (an Everyone reminder).
+function notifyDesktop(kind, sender, room, id, browser = true) {
+  if (!browser && !window.__LOCA_NOTIFY__) return;
+  if (id !== undefined && id !== null) {
+    const key = `${kind}\u0000${room || ""}\u0000${id}`;
+    if (desktopShown.has(key)) return;
+    if (desktopShown.size > 4000) desktopShown.clear();
+    desktopShown.add(key);
+  }
+  const event = { kind, sender: sender || null, loca: room || null, id: id !== undefined && id !== null ? String(id) : null };
+  if (Array.isArray(window.__desktopLog)) window.__desktopLog.push(event);
+  if (window.__LOCA_NOTIFY__) {
+    // The shell knows three kinds (main.rs); a private message is addressed
+    // to you, which it shows as a mention, as before.
+    const hostKind = kind === "dm" ? "mention" : kind;
+    if (DESKTOP_HOST_KINDS.includes(hostKind)) window.__LOCA_NOTIFY__({ ...event, kind: hostKind });
+    return;
+  }
+  if (!browser || !desktopWanted() || !desktopAllowed() || desktopInFront() || desktopOtherTabInFront()) return;
+  try {
+    const shown = new Notification(desktopTitle(kind, sender, room), { body: "Loca", tag: `loca-${kind === "notice" ? "notice" : room}` });
+    shown.onclick = () => { shown.close(); desktopOpen(kind, room); };
+  } catch (error) {
+    // A phone's browser shows notifications only through an installed app.
+    console.warn("Loca: this browser refused a desktop notification", error);
+  }
+}
+
+// ---- Profile → Desktop notifications ---------------------------------------
+// Kept on this device: the browser's permission is this browser's too. Loca
+// Desktop shows its own, and a browser with no notifications has no section.
+function desktopSectionShown() {
+  return !window.__LOCA_NOTIFY__ && "Notification" in window;
+}
+function desktopSectionHtml() {
+  if (!desktopSectionShown()) return "";
+  const on = desktopWanted() && desktopAllowed();
+  return `<section class="psec soundsec" id="profileSecDesktop" aria-labelledby="profileSecDesktop-h">` +
+    `<h3 class="psechead" id="profileSecDesktop-h">Desktop notifications</h3>` +
+    `<div class="soundrow"><input type="checkbox" role="switch" class="soundswitch" id="desktopSwitch" data-desktop-notify` +
+      `${on ? " checked" : ""} aria-describedby="desktopHint" />` +
+    `<span class="soundtext"><label for="desktopSwitch">Show on the desktop</label>` +
+      `<small id="desktopHint">Private messages, mentions and replies to you, reminders and the Building's notifications, ` +
+      `while Loca is not the window in front. Who and where, never the words. In this browser.</small></span></div>` +
+    `<div class="appearancestatus soundstatus" id="desktopStatus" role="status"></div></section>`;
+}
+
+function setDesktop(on, status) {
+  try { localStorage.setItem(DESKTOP_KEY, on ? "on" : "off"); } catch (error) { status = "Not kept: this browser keeps no settings for Loca."; }
+  const input = $("desktopSwitch");
+  if (input) input.checked = on;
+  if ($("desktopStatus")) $("desktopStatus").textContent = status;
+}
+
+const DESKTOP_BLOCKED = "This browser blocks notifications from Loca. Allow them in the site settings (the icon left of the address), then turn this on.";
+
+// The switch is the gesture the browser's question needs. On, a first
+// notification says so, which also shows that this browser can show one.
+async function turnDesktopOn() {
+  // Promise.resolve: an older Safari answers by callback and returns nothing.
+  const answer = Notification.permission === "default" ? await Promise.resolve(Notification.requestPermission()) : Notification.permission;
+  if (answer === "denied") { setDesktop(false, DESKTOP_BLOCKED); return; }
+  if (answer !== "granted") { setDesktop(false, "Not allowed yet: turn it on again and choose Allow."); return; }
+  try {
+    new Notification("Loca notifications are on", { body: "They show while Loca is not the window in front.", tag: "loca-desktop-on" });
+  } catch (error) {
+    setDesktop(false, "This browser shows notifications only from installed apps.");
+    return;
+  }
+  setDesktop(true, "");
+}
+
+$("whoami").addEventListener("change", event => {
+  const input = event.target.closest?.("input[data-desktop-notify]");
+  if (!input) return;
+  if (input.checked) turnDesktopOn().catch(error => setDesktop(false, DESKTOP_BLOCKED + ` (${error.message || error})`));
+  else setDesktop(false, "");
 });

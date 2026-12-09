@@ -1123,6 +1123,26 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   (`invalid_state` before), and only the first one: a later one, from either
   side, changes nothing and is not answered. Frames count against the
   socket's rate limit like any other.
+- **A page that goes away.** When the socket of a side closes after the
+  call's audio connected (a reload, a closed tab, the network), the call is
+  held for `rejoin_ms` (20 seconds, in `ready`): the other side gets `away`,
+  and both stay busy. The browser cannot tell a reload from a closed tab,
+  so a closed tab also ends the call only then. Every `accepted` gives each
+  side a `resume` key, which its page keeps in that tab only; the page that
+  loads next sends `rejoin` with it. The server takes it only from the same
+  person, with the same right to the conversation an `invite` needs, and
+  only for a connected call whose other side is still there and whose wait
+  has not run out (also while the old page's socket is still open: it is
+  dropped). An `end` carrying the same key (the page chose Leave) ends the
+  call at once instead. Both sides then get
+  `accepted` again, with `rejoined` (the time since the call connected and
+  both mute states), and negotiate anew: the caller sends a new `offer`.
+  Only the side that came back gets a new key. A negotiation still running
+  when a side goes away no longer times the call out; the hold does. No
+  other device or tab can take the call. A hold that runs out, the other
+  side leaving too, `end` from the side still there, or a lost right ends
+  the call as before; a lost right is checked on the away side's last
+  session. A socket closed for its rate limit or a lost right is not held.
 - **Relay credentials.** `accepted` carries the Building's STUN and TURN
   addresses (`LOCA_TURN_URLS`). A TURN entry has a credential signed for that
   person, at that moment, with `LOCA_TURN_SECRET`: `username` is
@@ -1147,7 +1167,8 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   (the server took its first `connected`), however it ends and whoever ends
   it, the server writes one `call` message under the caller whose text is
   the call's length, measured on the server's clock from that first
-  `connected` to the end: `Audio call · 3:12`, `Audio call · 1:02:05` from
+  `connected` to the end (to the moment a side went away, when it never
+  came back; through the gap, when it did): `Audio call · 3:12`, `Audio call · 1:02:05` from
   an hour. The minute between unanswered lines does not apply to it, nor
   does it hold back the next unanswered line.
 - **Nothing is written** for a call that was accepted but whose audio never

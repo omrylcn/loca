@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use super::{Hub, PrincipalIdentity, RecoverMutex, SenderType, SessionIdentity};
 
 mod missed;
+mod resume;
 use missed::{CallLine, Unanswered};
 
 const MAX_SOCKETS: usize = 512;
@@ -51,6 +52,10 @@ struct AudioCall {
     /// The last mute state each side's socket passed on: a repeat is not
     /// passed again, so the frame cannot be used to flood the other side.
     muted: HashMap<u64, bool>,
+    /// Each side's key for `rejoin` (caller, callee), made with `accepted`.
+    resume: [String; 2],
+    /// The side whose page went away from the connected call (resume.rs).
+    away: Option<resume::Away>,
 }
 
 impl AudioCall {
@@ -96,6 +101,10 @@ impl AudioBook {
     /// Pass a frame of the call to the other side's socket; a side that can
     /// no longer be reached ends the call.
     fn pass(&mut self, hub: &Hub, id: &str, target: u64, frame: AudioServerFrame) {
+        // A side that is away hears nothing until it rejoins and negotiates anew.
+        if self.calls.get(id).and_then(AudioCall::away_socket) == Some(target) {
+            return;
+        }
         if !self.deliver(target, frame) {
             self.finish(hub, id, "disconnected");
         }
@@ -117,11 +126,13 @@ impl AudioBook {
             // right to the conversation (or its session ended): the server
             // writes nothing for them. Accepted but never connected: nothing.
             if reason != "eligibility_changed" {
+                // A side that rejoined talked through the gap; one that never
+                // came back talked until it went away.
                 hub.write_call_line(
                     self,
                     &call.room,
                     &call.caller,
-                    CallLine::Talked(at.elapsed()),
+                    CallLine::Talked(call.talk_end().saturating_duration_since(at)),
                 );
             }
         }
@@ -141,15 +152,23 @@ impl AudioBook {
         }
     }
     fn disconnect(&mut self, hub: &Hub, socket: u64, reason: &'static str) {
-        self.sockets.remove(&socket);
+        let session = self.sockets.remove(&socket).map(|s| s.session);
         let mut ended = Vec::new();
+        let mut held = Vec::new();
         for (id, call) in &mut self.calls {
             call.ringing.remove(&socket);
-            if call.caller_socket == socket
-                || call.callee_socket == Some(socket)
-                || (call.callee_socket.is_none() && call.ringing.is_empty())
-            {
+            let side = call.caller_socket == socket || call.callee_socket == Some(socket);
+            // Only a socket that closed holds a connected call (resume.rs):
+            // a lost right or a flood ends it at once, as before.
+            if side && reason == "disconnected" && call.holdable() && session.is_some() {
+                held.push((id.clone(), call.caller_socket == socket));
+            } else if side || (call.callee_socket.is_none() && call.ringing.is_empty()) {
                 ended.push(id.clone());
+            }
+        }
+        for (id, caller_side) in held {
+            if !self.hold(&id, caller_side, session.clone().unwrap_or_default()) {
+                ended.push(id);
             }
         }
         for id in ended {
@@ -237,6 +256,12 @@ impl Hub {
             .lock_or_recover()
             .disconnect(self, socket, "disconnected");
     }
+    /// The socket was cut for sending too much: not held (resume.rs).
+    pub(crate) fn audio_flooded(&self, socket: u64) {
+        self.audio
+            .lock_or_recover()
+            .disconnect(self, socket, "rate_limited");
+    }
     pub(crate) fn audio_sweep(&self) {
         let mut book = self.audio.lock_or_recover();
         let now = Instant::now();
@@ -277,19 +302,22 @@ impl Hub {
                 if call.deadline.is_some_and(|deadline| deadline <= now) {
                     return Some((id.clone(), "timeout"));
                 }
+                // Nobody came back to a held call in time.
+                if call.hold_expired(now) {
+                    return Some((id.clone(), "disconnected"));
+                }
+                // A side that is away is checked with its last session.
                 let caller_ok = book
-                    .sockets
-                    .get(&call.caller_socket)
-                    .and_then(|s| self.audio_pair(&s.session, &call.room))
+                    .side_session(call, true)
+                    .and_then(|session| self.audio_pair(session, &call.room))
                     .is_some_and(|(a, b)| {
                         a.principal_id == call.caller.principal_id
                             && b.principal_id == call.callee.principal_id
                     });
                 let peer_ok = match call.callee_socket {
-                    Some(id) => book
-                        .sockets
-                        .get(&id)
-                        .and_then(|s| self.audio_pair(&s.session, &call.room))
+                    Some(_) => book
+                        .side_session(call, false)
+                        .and_then(|session| self.audio_pair(session, &call.room))
                         .is_some(),
                     None => call.ringing.iter().any(|id| {
                         book.sockets
@@ -457,6 +485,8 @@ impl Hub {
                 connected_at: None,
                 ice: HashMap::new(),
                 muted: HashMap::new(),
+                resume: Default::default(),
+                away: None,
             },
         );
     }
@@ -483,17 +513,22 @@ impl Hub {
         let id = match &frame {
             AudioClientFrame::Accept { call_id }
             | AudioClientFrame::Decline { call_id }
-            | AudioClientFrame::End { call_id }
+            | AudioClientFrame::End { call_id, .. }
             | AudioClientFrame::Offer { call_id, .. }
             | AudioClientFrame::Answer { call_id, .. }
             | AudioClientFrame::Ice { call_id, .. }
             | AudioClientFrame::Connected { call_id }
-            | AudioClientFrame::Mute { call_id, .. } => call_id,
+            | AudioClientFrame::Mute { call_id, .. }
+            | AudioClientFrame::Rejoin { call_id, .. } => call_id,
             AudioClientFrame::Invite { .. } => unreachable!(),
         }
         .clone();
         if id.len() > 80 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
             book.deliver(socket, AudioServerFrame::error("forbidden_call", None));
+            return;
+        }
+        // A page taking back its side of a call, or leaving it (resume.rs).
+        if self.audio_by_key(&mut book, socket, (&token, &principal), &id, &frame) {
             return;
         }
         let Some(call) = book.calls.get_mut(&id) else {
@@ -520,15 +555,6 @@ impl Hub {
                     .drain()
                     .filter(|other| *other != socket)
                     .collect();
-                let room = call.room.clone();
-                let caller_socket = call.caller_socket;
-                let (caller_id, callee_id) = (
-                    call.caller.principal_id.clone(),
-                    call.callee.principal_id.clone(),
-                );
-                let now_secs = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs());
                 for other in others {
                     book.deliver(
                         other,
@@ -538,25 +564,7 @@ impl Hub {
                         },
                     );
                 }
-                let a = book.deliver(
-                    caller_socket,
-                    AudioServerFrame::Accepted {
-                        call_id: id.clone(),
-                        room: room.clone(),
-                        initiator: true,
-                        ice_servers: book.relay.ice_servers(&caller_id, now_secs),
-                    },
-                );
-                let b = book.deliver(
-                    socket,
-                    AudioServerFrame::Accepted {
-                        call_id: id.clone(),
-                        room,
-                        initiator: false,
-                        ice_servers: book.relay.ice_servers(&callee_id, now_secs),
-                    },
-                );
-                if !a || !b {
+                if !book.send_accepted(&id, None) {
                     book.finish(self, &id, "disconnected");
                 }
             }
@@ -710,41 +718,48 @@ mod tests {
         .session_token
     }
 
+    /// A Hub with two people and their Birebir: (hub, its directory, the
+    /// first person's session, the second's, the room).
+    pub(super) fn two_people() -> (Hub, tempfile::TempDir, String, String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audio-unit.db");
+        let hub = Hub::build(
+            HubConfig {
+                admin_token: "audio-unit-root".into(),
+                room_token: String::new(),
+                require_sessions: true,
+                require_invite: true,
+                home_room: "iye".into(),
+                reserved_room: "iye".into(),
+                caretakers: HashSet::new(),
+            },
+            Arc::new(Store::open(Some(path.to_str().unwrap())).unwrap()),
+            protocol::RoomSettings::default(),
+            1,
+        );
+        let (_, key) = hub
+            .admit_member_once("audio-unit-person", "user", "master")
+            .unwrap();
+        let a = session(&hub, "audio-unit-root");
+        let b = session(&hub, &key.unwrap());
+        let (room, _) = hub
+            .open_dm(
+                &hub.session_identity(Some(&a)).unwrap(),
+                "audio-unit-person",
+            )
+            .unwrap();
+        (hub, dir, a, b, room.room)
+    }
+
     #[test]
     fn ringing_and_negotiation_deadlines_release_busy_and_notify_both_sides() {
         for accepted in [false, true] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("audio-unit.db");
-            let hub = Hub::build(
-                HubConfig {
-                    admin_token: "audio-unit-root".into(),
-                    room_token: String::new(),
-                    require_sessions: true,
-                    require_invite: true,
-                    home_room: "iye".into(),
-                    reserved_room: "iye".into(),
-                    caretakers: HashSet::new(),
-                },
-                Arc::new(Store::open(Some(path.to_str().unwrap())).unwrap()),
-                protocol::RoomSettings::default(),
-                1,
-            );
-            let (_, key) = hub
-                .admit_member_once("audio-unit-person", "user", "master")
-                .unwrap();
-            let a = session(&hub, "audio-unit-root");
-            let b = session(&hub, &key.unwrap());
-            let (room, _) = hub
-                .open_dm(
-                    &hub.session_identity(Some(&a)).unwrap(),
-                    "audio-unit-person",
-                )
-                .unwrap();
+            let (hub, _dir, a, b, room) = two_people();
             let (tx_a, mut rx_a) = mpsc::channel(64);
             let (tx_b, mut rx_b) = mpsc::channel(64);
             let (a, _) = hub.audio_register(a, tx_a).unwrap();
             let (b, _) = hub.audio_register(b, tx_b).unwrap();
-            hub.audio_frame(a, AudioClientFrame::Invite { room: room.room });
+            hub.audio_frame(a, AudioClientFrame::Invite { room });
             let ring = rx_a.try_recv().unwrap();
             let id = ring.call_id().unwrap().to_string();
             let _ = rx_b.try_recv().unwrap();

@@ -14,6 +14,8 @@
   // at all once the server has said this session may not have one.
   // waitingRing: a call that arrived while this tab was starting its own.
   let retryDelay = 3000, refused = "", waitingRing = null;
+  // How long the server holds a connected call for a page that went away (ready).
+  let rejoinMs = 0;
 
   function context() { return JSON.stringify([state.buildingGen, state.server, state.session]); }
   function signedIn() { return !!state.session && !document.body.classList.contains("locked"); }
@@ -30,17 +32,26 @@
       call.probes.mine.release(); call.probes.theirs.release();
       call.probes = { mine: callWave.probe(null), theirs: callWave.probe(null) };
       stopStream(call.stream); call.stream = null;
-      if (call.pc) {
-        call.pc.onicecandidate = null; call.pc.ontrack = null; call.pc.onconnectionstatechange = null;
-        try { call.pc.close(); } catch {}
-        call.pc = null;
-      }
-      call.localIce = []; call.remoteIce = [];
+      dropPeer(call);
     }
     stopStream(remote.srcObject); remote.srcObject = null;
     try { remote.pause(); } catch {}
     // Their sound turned off is this call's choice; the next call is heard.
     remote.muted = false;
+  }
+  // The call's connection closed without ending the call: the other side's
+  // page went away, or a side came back and a new connection is made. Steps
+  // still queued for the old one do nothing (`epoch`, schedule).
+  function dropPeer(call) {
+    clearTimeout(call.timer); clearTimeout(call.disconnectTimer);
+    call.epoch += 1; call.signals = Promise.resolve();
+    if (call.pc) {
+      call.pc.onicecandidate = null; call.pc.ontrack = null; call.pc.onconnectionstatechange = null;
+      try { call.pc.close(); } catch {}
+      call.pc = null;
+    }
+    call.localIce = []; call.remoteIce = []; call.localSent = false;
+    stopStream(remote.srcObject); remote.srcObject = null;
   }
   const terminal = {
     declined: "The other person declined the call.", cancelled: "The call was cancelled.", ended: "Call ended.",
@@ -63,7 +74,7 @@
     current = null; // late microphone/SDP promises cannot revive an ended call
     // Only the Decline button says no (it sends "decline" itself); every
     // other end of a ringing call is not a refusal, and the line says so.
-    if (notify && previous?.id) send({ t: "end", call_id: previous.id });
+    if (notify && previous?.id) send(endFrame(previous));
     release(previous);
     if (previous?.connectedAt) callTones.play("ended");
     // The call's time is kept with how it ended: "Call ended. · 3:12".
@@ -95,7 +106,7 @@
     clearTimeout(retry); retry = null;
     const old = socket;
     // Leaving the page, signing out or a new identity is not a refusal.
-    if (current?.id) send({ t: "end", call_id: current.id });
+    if (current?.id) send(endFrame(current));
     const previous = current; current = null; release(previous);
     socket = null; ready = false; owner = null; view = null; waitingRing = null;
     retryDelay = 3000; refused = "";
@@ -103,6 +114,77 @@
     render();
   }
   function reset() { blockedScope = context(); teardown(); }
+  // A connected call outlives a reload of its tab (hub/audio/resume.rs): it
+  // is kept in this tab's sessionStorage only, with this side's key, and the
+  // next page takes it back once, in time. Where storage is off or full,
+  // keepCall is false and the call ends as before.
+  const RESUME_KEY = "loca-call-resume";
+  function keepCall(record) {
+    try { sessionStorage.setItem(RESUME_KEY, JSON.stringify(record)); return true; } catch { return false; }
+  }
+  // Taken once: a second load of this tab finds nothing.
+  function takeCall(owner, now = Date.now()) {
+    let record = null;
+    try { record = JSON.parse(sessionStorage.getItem(RESUME_KEY) || "null"); sessionStorage.removeItem(RESUME_KEY); } catch { record = null; }
+    const usable = !!record && typeof record === "object" && record.owner === owner && !!owner
+      && typeof record.until === "number" && record.until > now
+      && typeof record.id === "string" && typeof record.room === "string" && typeof record.resume === "string"
+      && typeof record.peer?.principal_id === "string";
+    return usable ? record : null;
+  }
+  // Only a permission the browser keeps opens the microphone without a press
+  // after a reload; "Allow this time" and "Ask" need the Rejoin button.
+  async function microphoneKept() {
+    try { return (await navigator.permissions.query({ name: "microphone" })).state === "granted"; } catch { return false; }
+  }
+  // Leaving the page (a reload, a closed tab) does not hang up a held call.
+  function leave() {
+    const call = current;
+    if (call && live(call) && keepForRejoin(call)) { current = null; release(call); }
+    reset();
+  }
+  // Whether the server holds this call for this tab, and it is kept: a
+  // connected call (not while the other side is away: both gone ends it),
+  // or one this tab has not taken back yet, until its wait runs out.
+  function keepForRejoin(call) {
+    const back = ["rejoin", "rejoining"].includes(call.phase);
+    const until = back ? call.until : Date.now() + rejoinMs;
+    const held = back ? until > Date.now() : !!call.connectedAt && call.phase !== "away";
+    return !!call.resume && !!rejoinMs && held && keepCall({ owner, id: call.id, room: call.room, peer: call.peer,
+      incoming: call.incoming, resume: call.resume, muted: call.muted, until });
+  }
+  // A page that has not taken its side back ends the call with its key.
+  function endFrame(call) {
+    const back = ["rejoin", "rejoining"].includes(call.phase) && call.resume;
+    return back ? { t: "end", call_id: call.id, resume: call.resume } : { t: "end", call_id: call.id };
+  }
+  // The call this tab held before it loaded again: taken back at once where
+  // the browser kept the microphone permission, else after a press (Rejoin).
+  async function resumeCall() {
+    const record = current ? null : takeCall(owner);
+    if (!record) {
+      // The channel came back too late for the call it dropped.
+      if (view?.rejoining) { view = { ...view, text: terminal.disconnected, rejoining: false, again: true }; render(); }
+      return;
+    }
+    const call = current = createCall({ call_id: record.id, room: record.room, incoming: record.incoming,
+      caller: record.peer, callee: record.peer }, "rejoin");
+    call.resume = record.resume; call.muted = record.muted === true; call.until = record.until;
+    // Rejoin is offered only while the server still waits.
+    call.timer = setTimeout(() => {
+      if (live(call) && call.phase === "rejoin") finish("The call ended while this page was away.", { notify: false });
+    }, Math.max(0, record.until - Date.now()));
+    view = null; showPanel();
+    if (await microphoneKept() && current === call) rejoin(call);
+  }
+  async function rejoin(call) {
+    clearTimeout(call.timer);
+    call.phase = "rejoining"; render();
+    if (!await acquire(call) || !live(call)) return;
+    for (const track of call.stream.getAudioTracks()) track.enabled = !call.muted;
+    if (!send({ t: "rejoin", call_id: call.id, resume: call.resume })) { finish("The call service is disconnected.", { notify: false }); return; }
+    call.timer = setTimeout(() => { if (live(call) && call.phase === "rejoining") finish("Could not rejoin the call.", { notify: false }); }, 15000);
+  }
   // For the rest of the page: whether the microphone is the call's, and the
   // phone for a person (personactions.js), which opens their Birebir and
   // starts the call through startCall, as the header's phone does.
@@ -110,7 +192,7 @@
     busy: () => !!current && current.phase !== "incoming", reset,
     engaged: () => !!current || !!view, // a call, or an ended one, holds the panel (talk.js gives way)
     // Whether the call is using the microphone now: muted, it is not, and voice typing may take it (voice.js).
-    microphone: () => !!current && current.phase !== "incoming" && !current.muted,
+    microphone: () => !!current && !["incoming", "rejoin"].includes(current.phase) && !current.muted,
     // Shown only once this page has a call channel at all; read-only as the
     // header's would be in their Birebir (a closed one is known only once
     // open: the server then refuses the call and the panel says so).
@@ -131,52 +213,6 @@
     },
   };
 
-  // A call nobody hears is a missed call. While it rings both sides hear it
-  // (calltones.js): the callee a ring, the caller a quieter ringback. A
-  // tab's title says who is calling until the ringing ends.
-  let ringTimer = null, ringKind = "";
-  // A tab in the background, or not focused, rings unseen and often unheard
-  // (no sound before the tab was used, none with Loca's sounds off): with
-  // the browser's permission, the system announces the call too. One
-  // notification per call, tagged with it so the person's other tabs replace
-  // rather than stack it; it names the caller and nothing else, and goes when
-  // the ringing ends, however it ends.
-  let notice = null;
-  function announce() {
-    const id = current?.phase === "incoming" ? current.id : null;
-    if (notice && notice.id !== id) { try { notice.shown.close(); } catch {} notice = null; }
-    if (!id || notice || typeof Notification !== "function" || Notification.permission !== "granted") return;
-    if (!document.hidden && document.hasFocus()) return;
-    try {
-      const shown = new Notification(`@${current.peer?.name || "someone"} is calling`,
-        { body: "Loca audio call", tag: `loca-call-${id}`, requireInteraction: true });
-      shown.onclick = () => { try { window.focus(); } catch {} shown.close(); };
-      notice = { id, shown };
-    } catch {}
-  }
-  // The permission is asked for only at a call gesture (start or accept),
-  // never on load, and after the microphone: a browser shows one prompt at a
-  // time, and the microphone's must not wait behind it while the call rings.
-  // The call never waits for the answer.
-  function askToAnnounce() {
-    try {
-      if (typeof Notification === "function" && Notification.permission === "default") {
-        Promise.resolve(Notification.requestPermission()).catch(() => {});
-      }
-    } catch {}
-  }
-  function ring() {
-    announce();
-    const kind = current?.phase === "incoming" ? "ring" : current?.phase === "ringing" ? "ringback" : "";
-    if (kind === ringKind) return;
-    clearInterval(ringTimer); ringTimer = null;
-    if (ringKind === "ring") document.title = "loca";
-    ringKind = kind;
-    if (!kind) return;
-    callTones.play(kind);
-    ringTimer = setInterval(() => callTones.play(kind), 3000);
-    if (kind === "ring") document.title = `📞 @${current.peer?.name || "someone"} is calling`;
-  }
   // A call nobody is on must not hold two microphones open for hours. Each
   // browser watches its own side of its call. Ten minutes in which neither
   // side made a sound, and every two hours whatever was heard (a television
@@ -309,7 +345,7 @@
   function createCall(frame, phase) {
     return { id: frame.call_id || null, room: frame.room, peer: peerOf(frame), incoming: !!frame.incoming,
       phase, socket, stream: null, pc: null, muted: false, theirsOff: false, theirsMuted: false, timer: null, disconnectTimer: null,
-      localIce: [], remoteIce: [], localSent: false, signals: Promise.resolve(), cancelled: false, acceptSent: false,
+      localIce: [], remoteIce: [], localSent: false, signals: Promise.resolve(), epoch: 0, resume: "", cancelled: false, acceptSent: false,
       watched: false, lastSound: 0, lastCheck: 0, asking: null,
       connectedAt: 0, levelTimer: null, levelReading: false, clockTimer: null, levels: null, history: {}, levelsChangedAt: 0, signalMemory: {}, warnings: [], blocked: false,
       probes: { mine: callWave.probe(null), theirs: callWave.probe(null) }, trace: { mine: [], theirs: [] }, traceAt: 0,
@@ -368,7 +404,9 @@
       microphone: call?.incoming ? "Waiting for microphone permission…" : "Calling…",
       requesting: "Calling…", ringing: "Ringing…", connecting: "Connecting audio…",
       connected: ["Connected", call?.muted && "your microphone is muted", call?.theirsOff && "their sound is off"].filter(Boolean).join(" · "),
-      cancelling: "Cancelling…" };
+      cancelling: "Cancelling…", away: `@${peer?.name || "They"} is reconnecting…`,
+      rejoin: "This page was reloaded during the call.", rejoining: "Rejoining the call…" };
+    const back = phase === "rejoin";
     const asking = !!call?.asking;
     const levels = connected && call.levels && (call.levels.mine !== null || call.levels.theirs !== null) ? call.levels : null;
     // A side the browser reports no level for is null: unknown, not silent.
@@ -399,14 +437,14 @@
       status: asking ? "Still there? This call ends in a minute unless you answer." : phases[phase] || view?.text || "",
       live: connected,
       // From timestamps, so a tab the browser slowed shows the right time.
-      elapsed: connected && call.connectedAt ? callSignals.elapsed(Date.now() - call.connectedAt)
+      elapsed: call?.connectedAt && !back ? callSignals.elapsed(Date.now() - call.connectedAt)
         : !call && typeof view?.lasted === "number" ? callSignals.elapsed(view.lasted) : "",
       // The last five readings of each side.
       levels: levels && { mine: call.muted ? "muted" : side("mine"), theirs: call.theirsMuted ? "muted" : side("theirs") },
       warnings,
       asking,
-      accept: phase === "incoming", acceptable: supported, reject: phase === "incoming",
-      end: !!call && phase !== "incoming", endable: phase !== "cancelling",
+      accept: phase === "incoming" || back, acceptable: supported, reject: phase === "incoming" || back,
+      end: !!call && phase !== "incoming" && !back, endable: phase !== "cancelling",
       mute: !!call?.stream && phase !== "incoming", muted: !!call?.muted,
       // Their microphone, as they said over the call channel.
       theirsMuted: !!call?.theirsMuted,
@@ -415,7 +453,8 @@
       again,
       play: !!call && (call.playRefused || call.blocked),
       dismiss: !call,
-      words: { title: "Audio call", end: "End call", muted: "muted", hear: call?.theirsOff ? "Turn their sound on" : "Turn their sound off" },
+      words: { title: "Audio call", end: "End call", muted: "muted", hear: call?.theirsOff ? "Turn their sound on" : "Turn their sound off",
+        accept: back ? "Rejoin" : "Accept", acceptName: back ? "Rejoin the call" : "Accept audio call", reject: back ? "Leave" : "Decline" },
       shown: !!call || !!view,
       minimized,
       // An attempt that will close by itself (the panel's hover and focus hold it).
@@ -444,7 +483,7 @@
     callPanel.paint(model);
     wave.run(model.meter === "wave" && model.live && model.shown && !document.hidden);
     if (model.asking !== askingTitle) { askingTitle = model.asking; document.title = model.asking ? "📞 Still there?" : "loca"; }
-    ring();
+    callTones.follow(current);
   }
   function showPanel() {
     minimized = false;
@@ -472,15 +511,6 @@
     const room = current?.room || view?.room;
     return !!room && room === state.room && !isBuildingView();
   }
-  function mediaFailure(error) {
-    const messages = {
-      NotAllowedError: "Microphone permission was denied. Allow access in browser settings to try again.",
-      NotFoundError: "No microphone is available. Connect one and try again.",
-      NotReadableError: "The microphone is being used or could not be opened. Close the other recording app and retry.",
-      SecurityError: "This browser does not allow microphone access here.",
-    };
-    return messages[error?.name] || "Could not open the microphone. Check the device and browser permissions.";
-  }
   async function acquire(call) {
     window.cancelVoiceInput?.(); window.cancelSpeechOutput?.();
     try {
@@ -495,8 +525,8 @@
     } catch (error) {
       if (live(call)) {
         // Accept was pressed: a microphone that would not open is no refusal.
-        if (call.incoming && call.id) send({ t: "end", call_id: call.id });
-        finish(mediaFailure(error), { notify: false });
+        if (call.id && (call.incoming || call.phase === "rejoining")) send(endFrame(call));
+        finish(callSignals.mediaFailure(error), { notify: false });
       }
       return false;
     }
@@ -526,7 +556,7 @@
     const call = current;
     view = null; showPanel();
     const microphone = acquire(call); // asks for the microphone at once
-    askToAnnounce();
+    callTones.ask();
     if (!await microphone || !live(call)) return;
     call.phase = "requesting"; render();
     if (!send({ t: "invite", room: call.room })) { finish("The call service is disconnected. Try again.", { notify: false }); return; }
@@ -538,10 +568,11 @@
   }
   async function acceptCall() {
     const call = current;
+    if (call?.phase === "rejoin") { rejoin(call); return; }
     if (!call || call.phase !== "incoming" || !supported) return;
     call.phase = "microphone"; render(); callPanel.focus("accepted");
     const microphone = acquire(call); // asks for the microphone at once
-    askToAnnounce();
+    callTones.ask();
     if (!await microphone || !live(call)) return;
     call.phase = "connecting"; render(); callPanel.focus("accepted");
     call.acceptSent = send({ t: "accept", call_id: call.id });
@@ -585,10 +616,13 @@
         if (!call.connectedAt) {
           call.connectedAt = Date.now(); send({ t: "connected", call_id: call.id });
           callTones.play("connected"); startClock(call);
-        }
+        } else if (!call.clockTimer) startClock(call); // a page that rejoined
         startWatch(call); render(); startLevels(call);
       } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
-        finish("Could not connect the audio. This network may need a relay configured by the Building operator.");
+        const lost = () => finish("Could not connect the audio. This network may need a relay configured by the Building operator.");
+        // A connected call whose other page just went away hears `away` in a moment: it is not ended for that.
+        if (!call.connectedAt) lost();
+        else call.disconnectTimer = setTimeout(() => { if (live(call)) lost(); }, 3000);
       } else if (pc.connectionState === "disconnected") {
         call.phase = "connecting"; render();
         call.disconnectTimer = setTimeout(() => { if (live(call)) finish("The audio connection was lost. Start a new call."); }, 15000);
@@ -596,23 +630,23 @@
     };
     return pc;
   }
-  async function applySignal(call, frame) {
-    if (!live(call)) return;
+  async function applySignal(call, frame, ok) {
+    if (!ok()) return;
     const pc = makePeer(call);
     if (frame.t === "offer") {
       await pc.setRemoteDescription({ type: "offer", sdp: frame.sdp });
-      if (!live(call)) return;
-      for (const candidate of call.remoteIce.splice(0)) { try { await pc.addIceCandidate(candidate); } catch {} if (!live(call)) return; }
+      if (!ok()) return;
+      for (const candidate of call.remoteIce.splice(0)) { try { await pc.addIceCandidate(candidate); } catch {} if (!ok()) return; }
       const answer = await pc.createAnswer();
-      if (!live(call)) return;
+      if (!ok()) return;
       await pc.setLocalDescription(answer);
-      if (!live(call)) return;
+      if (!ok()) return;
       if (!send({ t: "answer", call_id: call.id, sdp: pc.localDescription.sdp })) throw new Error("disconnected");
       call.localSent = true; flushIce(call);
     } else if (frame.t === "answer") {
       await pc.setRemoteDescription({ type: "answer", sdp: frame.sdp });
-      if (!live(call)) return;
-      for (const candidate of call.remoteIce.splice(0)) { try { await pc.addIceCandidate(candidate); } catch {} if (!live(call)) return; }
+      if (!ok()) return;
+      for (const candidate of call.remoteIce.splice(0)) { try { await pc.addIceCandidate(candidate); } catch {} if (!ok()) return; }
     } else if (frame.t === "ice") {
       // One candidate the browser cannot use is not the end of the call:
       // the others, or the relay, may still connect it.
@@ -620,30 +654,22 @@
       else if (call.remoteIce.length < 128) call.remoteIce.push(frame.candidate);
     }
   }
+  // `ok`: still this call and still its connection (dropPeer starts another).
   function schedule(call, action) {
-    call.signals = call.signals.then(() => { if (live(call)) return action(); }).catch(() => {
-      if (live(call)) finish("Could not negotiate this audio call. Check your connection and try again.");
+    const epoch = call.epoch, ok = () => live(call) && call.epoch === epoch;
+    call.signals = call.signals.then(() => { if (ok()) return action(ok); }).catch(() => {
+      if (ok()) finish("Could not negotiate this audio call. Check your connection and try again.");
     });
-  }
-  function iceConfig(list) {
-    if (!Array.isArray(list) || list.length > 8) throw new Error("invalid ICE configuration");
-    return { iceServers: list.map(entry => {
-      const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
-      if (!urls.length || urls.length > 8 || urls.some(url => typeof url !== "string" || url.length > 1024 || !/^(stun|stuns|turn|turns):/i.test(url))) throw new Error("invalid ICE server");
-      const result = { urls };
-      if (typeof entry.username === "string") result.username = entry.username;
-      if (typeof entry.credential === "string") result.credential = entry.credential;
-      return result;
-    }) };
   }
   function frameReceived(frame) {
     if (frame.t === "ready") {
-      try { config = iceConfig(frame.ice_servers); } catch { ready = false; return; }
+      try { config = callSignals.iceConfig(frame.ice_servers); } catch { ready = false; return; }
       owner = frame.principal_id;
       if (!owner || (state.principalId && state.principalId !== owner)) { socket?.close(); return; }
       connectivity = frame.connectivity || "direct-only";
       negotiationTimeout = Math.max(5000, Math.min(Number(frame.negotiation_timeout_ms) || 45000, 120000));
-      ready = true; retryDelay = 3000; refused = ""; render(); return;
+      rejoinMs = Math.max(0, Math.min(Number(frame.rejoin_ms) || 0, 60000));
+      ready = true; retryDelay = 3000; refused = ""; render(); resumeCall(); return;
     }
     if (frame.t === "ringing") {
       if (!ready || !frame.call_id || !frame.room || !frame.caller?.principal_id || !frame.callee?.principal_id) return;
@@ -671,6 +697,9 @@
       // call yet), or this call's own when the server no longer knows it.
       // One refused signal (a candidate the server would not pass on) does
       // not end a call that is otherwise connecting.
+      if (current?.phase === "rejoining" && frame.call_id === current.id) {
+        finish("The call ended while this page was away.", { notify: false }); return;
+      }
       const answersInvite = current && !current.id && !frame.call_id;
       const endsCall = current?.id && frame.call_id === current.id && frame.code === "forbidden_call";
       if (answersInvite || endsCall) {
@@ -700,25 +729,39 @@
     }
     // The other side muted or unmuted: shown on their face.
     if (frame.t === "peer_muted") { call.theirsMuted = frame.muted === true; render(); return; }
+    // The other side's page went away: its connection is closed, and the call
+    // waits for that page to come back (or ends by the server's word).
+    if (frame.t === "away") { dropPeer(call); call.phase = "away"; render(); return; }
     if (frame.t === "accepted") {
+      call.resume = typeof frame.resume === "string" ? frame.resume.slice(0, 64) : "";
+      // A side came back to a connected call: a new connection, the time
+      // and both microphones as they were.
+      const back = frame.rejoined;
+      if (back) {
+        dropPeer(call);
+        call.connectedAt = Date.now() - Math.max(0, Number(back.elapsed_ms) || 0);
+        call.muted = back.muted === true; call.theirsMuted = back.peer_muted === true;
+        for (const track of call.stream?.getAudioTracks() || []) track.enabled = !call.muted;
+        startClock(call);
+      }
       // Muted while it rang: the other side is told now that it is in the call.
       if (call.muted) send({ t: "mute", call_id: call.id, muted: true });
       // The connection services of this call, with a relay credential made
       // for this person now. Without the field a call is direct only.
-      try { config = iceConfig(frame.ice_servers || []); }
+      try { config = callSignals.iceConfig(frame.ice_servers || []); }
       catch { finish("This Building's call settings are invalid. Tell its operator."); return; }
       call.phase = "connecting"; render();
       call.timer = setTimeout(() => { if (live(call)) finish("The audio connection timed out. A relay may be needed for this network."); }, negotiationTimeout);
-      if (frame.initiator) schedule(call, async () => {
+      if (frame.initiator) schedule(call, async ok => {
         const pc = makePeer(call);
         const offer = await pc.createOffer();
-        if (!live(call)) return;
+        if (!ok()) return;
         await pc.setLocalDescription(offer);
-        if (!live(call)) return;
+        if (!ok()) return;
         if (!send({ t: "offer", call_id: call.id, sdp: pc.localDescription.sdp })) throw new Error("disconnected");
         call.localSent = true; flushIce(call);
       });
-    } else if (["offer", "answer", "ice"].includes(frame.t)) schedule(call, () => applySignal(call, frame));
+    } else if (["offer", "answer", "ice"].includes(frame.t)) schedule(call, ok => applySignal(call, frame, ok));
   }
   function connect() {
     const scope = context();
@@ -735,7 +778,15 @@
       if (socket !== ws) return;
       const opened = ready;
       waitingRing = null;
-      if (current) finish("The call service disconnected. Start a new call when it reconnects.", { notify: false });
+      // A connected call is held by the server for this tab (as for a reload):
+      // the channel's return takes it back; past the wait (this drop's view still up) it is lost.
+      const call = current;
+      if (call && keepForRejoin(call)) {
+        current = null; release(call);
+        view = { peer: call.peer, room: call.room, text: "The connection dropped. Rejoining the call…", ended: true,
+          incoming: call.incoming, again: false, rejoining: true, lasted: null, linger: null };
+        const dropped = view; setTimeout(() => { if (view === dropped) { view = { ...view, text: terminal.disconnected, rejoining: false, again: true }; render(); } }, rejoinMs);
+      } else if (call) finish("The call service disconnected. Start a new call when it reconnects.", { notify: false });
       socket = null; ready = false; render();
       // A socket that never became ready was refused: this session has no
       // call channel (it is not a person's own Building identity, or too
@@ -770,6 +821,8 @@
   const key = (id, name, own) => $(id).addEventListener("click", () => (!current && !view && locaTalk.holds() ? locaTalk.press(name) : own()));
   $("audioCallAccept").addEventListener("click", acceptCall);
   $("audioCallReject").addEventListener("click", () => {
+    // Leave a call this page did not take back: it ends for the other side too.
+    if (current?.phase === "rejoin") { finish("Call ended.", { brief: true }); callPanel.focus("left"); return; }
     if (current?.id) send({ t: "decline", call_id: current.id });
     finish("Call declined.", { notify: false, brief: true });
     callPanel.focus("left");
@@ -799,7 +852,8 @@
   // The pill itself is the way back too, for a pointer; its buttons keep
   // their own presses, and Show call panel is the same for the keyboard.
   $("audioCallLine").addEventListener("click", () => { if (minimized) returnToCall(); });
-  key("audioCallDismiss", "dismiss", () => { if (!current) { view = null; lingerTick(); render(); callPanel.focus("left"); } });
+  // Dismissing a dropped call puts it down: it is not taken back (takeCall).
+  key("audioCallDismiss", "dismiss", () => { if (current) return; if (view?.rejoining) takeCall(owner); view = null; lingerTick(); render(); callPanel.focus("left"); });
   callPanel.onHold(on => { held = on; lingerTick(); });
   // Call back, on a call line of this Birebir (chat.js): as the header's phone.
   $("feed").addEventListener("click", event => { if (event.target.closest("[data-call-back]")) startCall(thisPeer()); });
@@ -824,13 +878,8 @@
     sync();
   }
   window.addEventListener("online", tryAgain);
-  // A ring that began in view is announced when the tab is left; coming back
-  // to the tab, where the incoming panel is, takes the notification away
-  // (it comes again only if the tab is left again while it rings).
-  function seenOrLeft() {
-    if (document.hidden || !document.hasFocus()) { announce(); return; }
-    if (notice) { try { notice.shown.close(); } catch {} notice = null; }
-  }
+  // A ring that began in view is announced when the tab is left (calltones.js).
+  const seenOrLeft = () => callTones.seenOrLeft(current);
   document.addEventListener("visibilitychange", seenOrLeft);
   window.addEventListener("blur", seenOrLeft);
   window.addEventListener("focus", seenOrLeft);
@@ -838,7 +887,7 @@
   motionQuery?.addEventListener?.("change", render);
   document.addEventListener("loca-talk", render);
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
-  window.addEventListener("pagehide", reset);
+  window.addEventListener("pagehide", leave);
   window.addEventListener("pageshow", () => { blockedScope = ""; tryAgain(); });
   // Observe the two stable context surfaces, not our own rendered text: this
   // avoids a render -> observer -> render loop.

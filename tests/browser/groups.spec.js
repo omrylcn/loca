@@ -56,15 +56,33 @@ test("a group and its loca are made from the UI; members see it under the group,
   // The founder is its first member and cannot be removed.
   await expect(card.locator(".grpmember", { hasText: "grp-founder" })).toContainText("founder");
   await expect(card.locator(".grpmember", { hasText: "grp-founder" }).locator("[data-group-remove]")).toHaveCount(0);
-  // Nobody adds themselves: the founder is never offered in the picker.
-  const options = await card.locator("select[data-group-add-select] option").allTextContents();
-  expect(options.some(o => o.startsWith("grp-founder"))).toBe(false);
+  // Nobody adds themselves: the founder is never offered in the picker. The
+  // list opens on focus and narrows as one types.
+  const search = card.locator("[data-group-add-search]");
+  await search.focus();
+  const list = card.getByRole("listbox", { name: "People to add to grp-team" });
+  await expect(list).toBeVisible();
+  expect(await list.locator(".grpaddname").allTextContents()).not.toContain("grp-founder");
+  await search.fill("grp-mem");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await search.fill("nobody-like-this");
+  await expect(list).toContainText("Nobody by that name.");
+  await search.press("Escape");
+  await expect(list).toBeHidden();
+  // Enter on an empty search adds nobody; Escape from a person closes the list.
+  await search.fill("");
+  await search.press("Enter");
+  await search.press("ArrowDown");
+  await search.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(search).toBeFocused();
+  await expect(card.locator(".grpmember")).toHaveCount(1);
 
-  // Add the member.
-  const memberId = await founder.evaluate(() => state.profilesList.find(p => p.display_name === "grp-member").id);
-  await card.locator("select[data-group-add-select]").selectOption(memberId);
-  await card.locator("[data-group-add]").click();
+  // Add the member: a click on the name adds them.
+  await search.fill("grp-member");
+  await list.getByRole("option", { name: /grp-member/ }).click();
   await expect(card.locator(".grpmember", { hasText: "grp-member" })).toBeVisible();
+  await expect(founder.locator("#groupNotice")).toHaveText("grp-member added.");
 
   // Open a loca in the group from +.
   await founder.locator("#newRoomName").fill("grp-loca");
@@ -117,9 +135,10 @@ test("the Groups tab manages members, and the People tab shows and filters by gr
   await openGroupsTab(founder);
   const card = founder.locator(".grpcard", { hasText: "grp-ops" });
   await expect(card.locator(".grplocas")).toContainText("grp-ops-room");
-  const tempId = await founder.evaluate(() => state.profilesList.find(p => p.display_name === "grp-temp").id);
-  await card.locator("select[data-group-add-select]").selectOption(tempId);
-  await card.locator("[data-group-add]").click();
+  // From the keyboard: type, Enter adds the first match.
+  await card.locator("[data-group-add-search]").fill("grp-temp");
+  await expect(card.getByRole("option", { name: /grp-temp/ })).toBeVisible();
+  await card.locator("[data-group-add-search]").press("Enter");
   await expect(card.locator(".grpmember", { hasText: "grp-temp" })).toBeVisible();
   await temp.evaluate(() => refreshRooms());
   await expect.poll(() => sidebarGroup(temp, "grp-ops")).toEqual(["grp-ops-room"]);

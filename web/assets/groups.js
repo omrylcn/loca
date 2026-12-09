@@ -102,6 +102,40 @@ function groupCandidates(g) {
     p.role !== "master" && p.id !== state.principalId && !inGroup.has(p.id));
 }
 
+// Adding a person: a search field over the people the viewer may add, and a
+// click on one adds them. A Building of dozens is too long for a <select>.
+function groupAddHtml(g) {
+  if (!groupCandidates(g).length) return `<div class="grpadd"><span class="pnowhere">Everyone is already on this floor.</span></div>`;
+  return `<div class="grpadd">` +
+    `<input type="search" class="grpaddsearch" data-group-add-search="${esc(g.id)}" placeholder="Add a person…" autocomplete="off"` +
+      ` aria-label="Add a person to ${esc(g.name)}" aria-expanded="false" />` +
+    `<div class="grpaddlist" role="listbox" aria-label="People to add to ${esc(g.name)}" hidden></div></div>`;
+}
+
+function showGroupAddList(input) {
+  const g = groupById(input.dataset.groupAddSearch);
+  const list = input.nextElementSibling;
+  if (!g || !list) return;
+  const fold = text => String(text).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const q = fold(input.value.trim());
+  const rows = groupCandidates(g).filter(p => !q || fold(p.display_name).includes(q));
+  list.innerHTML = rows.length
+    ? rows.map(p => {
+      const kind = p.kind === "agent" ? "agent" : "human";
+      return `<button type="button" class="grpaddopt" role="option" data-group-add="${esc(g.id)}" data-principal="${esc(p.id)}"` +
+        ` data-member-name="${esc(p.display_name)}">${kindMark(kind)}<span class="grpaddname">${esc(p.display_name)}</span>` +
+        `${p.role === "smaster" ? rankBadge("smaster") : `<span class="pkind">${kind}</span>`}</button>`;
+    }).join("")
+    : `<div class="grpaddnone">Nobody by that name.</div>`;
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+}
+
+function hideGroupAddList(input) {
+  if (input?.nextElementSibling) input.nextElementSibling.hidden = true;
+  input?.setAttribute("aria-expanded", "false");
+}
+
 function groupOwnerLine(g) {
   return g.owned_by_master ? "owned by the Master" : `founded by ${esc(g.owner || "a former Smaster")}`;
 }
@@ -128,13 +162,7 @@ function groupCardHtml(g) {
       `${rankBadge(m.role)}${founder ? `<span class="pkind">founder</span>` : `<span class="pkind">${kind}</span>`}</span>` +
       `<span class="pacts">${remove}</span></div>`;
   }).join("") || `<div class="bbempty">No members yet.</div>`;
-  const candidates = manage ? groupCandidates(g) : [];
-  const add = manage
-    ? `<div class="grpadd"><select data-group-add-select="${esc(g.id)}" aria-label="Person to add to ${esc(g.name)}">` +
-        `<option value="">${candidates.length ? "Add a person…" : "Everyone is already in it"}</option>` +
-        candidates.map(p => `<option value="${esc(p.id)}">${esc(p.display_name)} · ${p.kind === "agent" ? "agent" : p.role === "smaster" ? "Smaster" : "human"}</option>`).join("") +
-      `</select><button type="button" class="btn primary" data-group-add="${esc(g.id)}"${candidates.length ? "" : " disabled"}>Add</button></div>`
-    : "";
+  const add = manage ? groupAddHtml(g) : "";
   const colour = floorColourAttrs(g.id);
   return `<article class="grpcard${colour.cls}${g.archived ? " archived" : ""}" data-group="${esc(g.id)}"${colour.style}>` +
     `<div class="grphead"><span class="grpname">${GROUP_ICON}<b title="${esc(g.name)}">${esc(g.name)}</b>${archivedTag}</span>` +
@@ -256,12 +284,46 @@ async function groupsPaneClick(event) {
   }
   const add = event.target.closest("[data-group-add]");
   if (add) {
-    const select = add.parentElement.querySelector("select");
-    const label = select?.selectedOptions[0]?.textContent?.split(" · ")[0] || "";
-    const error = await addToGroup(add.dataset.groupAdd, select?.value);
-    groupNotice(error || `${label} added.`, gen);
+    const groupId = add.dataset.groupAdd;
+    const error = await addToGroup(groupId, add.dataset.principal);
+    groupNotice(error || `${add.dataset.memberName} added.`, gen);
+    // Ready for the next one, unless the person has moved on meanwhile.
+    const away = document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected;
+    if (!away) [...$("groupsPane").querySelectorAll("[data-group-add-search]")].find(i => i.dataset.groupAddSearch === groupId)?.focus();
   }
 }
+
+const groupAddInput = event => event.target.closest?.("[data-group-add-search]");
+$("groupsPane").addEventListener("focusin", (event) => { const input = groupAddInput(event); if (input) showGroupAddList(input); });
+$("groupsPane").addEventListener("input", (event) => { const input = groupAddInput(event); if (input) showGroupAddList(input); });
+// A press on a person keeps focus in the search (Safari does not focus a
+// pressed button, so the list would close before the click lands).
+$("groupsPane").addEventListener("mousedown", (event) => { if (event.target.closest?.(".grpaddopt")) event.preventDefault(); });
+// The list closes when focus leaves the search and its people.
+$("groupsPane").addEventListener("focusout", (event) => {
+  const box = event.target.closest?.(".grpadd");
+  if (box && !box.contains(event.relatedTarget)) hideGroupAddList(box.querySelector("[data-group-add-search]"));
+});
+// Keyboard: Down into the list, Up and Down through it, Enter on the search
+// adds the first one, Escape closes it.
+$("groupsPane").addEventListener("keydown", (event) => {
+  const box = event.target.closest?.(".grpadd");
+  if (!box || event.isComposing || event.keyCode === 229) return;
+  const input = box.querySelector("[data-group-add-search]");
+  const stops = [input, ...box.querySelectorAll("[data-group-add]")];
+  const at = stops.indexOf(document.activeElement);
+  // Focus first: focusing the search opens the list, which must stay closed.
+  if (event.key === "Escape") { event.preventDefault(); input.focus(); hideGroupAddList(input); return; }
+  // Enter adds only a match the person typed for and can see.
+  if (event.key === "Enter" && event.target === input) {
+    event.preventDefault();
+    if (input.value.trim() && !input.nextElementSibling.hidden) stops[1]?.click();
+    return;
+  }
+  if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || at < 0) return;
+  event.preventDefault();
+  stops[Math.min(stops.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+});
 
 $("groupsPane").addEventListener("click", (event) => groupsPaneClick(event));
 $("groupsPane").addEventListener("submit", (event) => createGroup(event));

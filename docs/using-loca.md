@@ -276,8 +276,16 @@ Whether this Building has a relay is said in view when it has none (see
 below); **Call information** expands the other connection and privacy
 details. The main accept, mute and end controls stay immediately available
 on small screens.
-Signing out, changing identity/server or leaving the page ends the call and
-releases the microphone. A dropped connection does not restart a call.
+Signing out or changing identity/server ends the call and releases the
+microphone. A reload does not: once a call has connected, the other person
+sees "@you is reconnecting…" for up to 20 seconds while your page loads
+again and takes the call back in the same tab, with the time running on and
+your microphone muted if it was. Where the browser asks for the microphone
+each time, the panel offers **Rejoin** (or **Leave**) first. The browser
+cannot tell a reload from a closed tab, so closing the tab also ends the
+call only after those 20 seconds. Another device or tab of yours cannot take
+the call over, and if both of you reload at once, or Loca's server restarts,
+the call ends.
 
 Loca records no call and makes no transcript of one. A call that was not
 answered leaves one line in the Birebir, saying who called and when: "Selin

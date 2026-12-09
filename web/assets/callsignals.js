@@ -12,6 +12,8 @@
 //   ring     a level as the width of the speaking ring around a face
 //   linger   how long an attempt that ended without connecting stays in view
 //   talkedLine whether a message is a connected call's line (no unread, no chime)
+//   mediaFailure what to tell a person whose microphone would not open
+//   iceConfig  the connection services a server sent, checked, for RTCPeerConnection
 const callSignals = (() => {
   // Digital silence, not a quiet room: a microphone that works gives a small
   // level even in silence; a dead or muted device gives none at all.
@@ -132,5 +134,27 @@ const callSignals = (() => {
     return message?.kind === "call" && message.text === "Audio call · not answered";
   }
 
-  return { read, judge, elapsed, meter, remember, bars, ring, linger, LINGER, talkedLine, missedLine };
+  function mediaFailure(error) {
+    const messages = {
+      NotAllowedError: "Microphone permission was denied. Allow access in browser settings to try again.",
+      NotFoundError: "No microphone is available. Connect one and try again.",
+      NotReadableError: "The microphone is being used or could not be opened. Close the other recording app and retry.",
+      SecurityError: "This browser does not allow microphone access here.",
+    };
+    return messages[error?.name] || "Could not open the microphone. Check the device and browser permissions.";
+  }
+  // Throws on anything but a short list of stun/turn addresses.
+  function iceConfig(list) {
+    if (!Array.isArray(list) || list.length > 8) throw new Error("invalid ICE configuration");
+    return { iceServers: list.map(entry => {
+      const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
+      if (!urls.length || urls.length > 8 || urls.some(url => typeof url !== "string" || url.length > 1024 || !/^(stun|stuns|turn|turns):/i.test(url))) throw new Error("invalid ICE server");
+      const result = { urls };
+      if (typeof entry.username === "string") result.username = entry.username;
+      if (typeof entry.credential === "string") result.credential = entry.credential;
+      return result;
+    }) };
+  }
+
+  return { read, judge, elapsed, meter, remember, bars, ring, linger, LINGER, talkedLine, missedLine, mediaFailure, iceConfig };
 })();
