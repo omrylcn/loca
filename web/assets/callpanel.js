@@ -141,6 +141,14 @@ const callPanel = (() => {
     shown($("audioCallAsks"), model.asking || model.play);
     shown($("audioCallAccept"), model.accept);
     $("audioCallAccept").disabled = !model.acceptable;
+    // Accept and Decline, or for a page that reloaded mid-call Rejoin and Leave.
+    const { accept = "Accept", acceptName = "Accept audio call", reject = "Decline" } = model.words;
+    attr($("audioCallAccept"), "aria-label", acceptName);
+    attr($("audioCallAccept"), "title", acceptName);
+    put($("audioCallAccept").querySelector(".audio-call-caption"), accept);
+    attr($("audioCallReject"), "aria-label", reject);
+    attr($("audioCallReject"), "title", reject);
+    put($("audioCallReject").querySelector(".audio-call-caption"), reject);
     shown($("audioCallReject"), model.reject);
     shown($("audioCallEnd"), model.end);
     $("audioCallEnd").disabled = !model.endable;
@@ -190,6 +198,9 @@ const callPanel = (() => {
     shown($("talkMine"), !!talk?.mine);
     shown($("talkWorking"), !!talk?.working);
     if (!talk) { talkWords = ""; return; }
+    // An empty box is where the words will come while listening; paused,
+    // waiting or reading with nothing to show, it is a bare bar: hidden.
+    shown($("talkWords"), talk.words.length > 0 || ["starting", "listening"].includes(talk.state));
     const words = JSON.stringify(talk.words);
     if (words !== talkWords) {
       talkWords = words;

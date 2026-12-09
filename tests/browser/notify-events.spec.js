@@ -83,6 +83,11 @@ test("native-notify events: only mentions, directed attention and reminders noti
   expect(log[2]).toMatchObject({ kind: "reminder", id: "att-rem" });
   expect(log[3]).toMatchObject({ kind: "attention", id: "att-dir" });
 
+  // A private message is addressed to me: the shell knows it as a mention.
+  await page.evaluate(() => notifyMessage("dm", { id: 9100, sender: "dave", text: "psst" }, "dm-example"));
+  const dmLog = await page.evaluate(() => window.__notifyLog.slice(4));
+  expect(dmLog).toEqual([{ kind: "mention", sender: "dave", loca: "dm-example", id: "9100" }]);
+
   // Privacy: only who + kind (+ routing ids) are ever forwarded — no body/text.
   for (const e of log) {
     expect(Object.prototype.hasOwnProperty.call(e, "text")).toBeFalsy();

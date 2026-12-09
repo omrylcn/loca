@@ -402,6 +402,8 @@ function addMsg(m, { live = false } = {}) {
     state.msgs.push(m);          // keep the transcript so we can re-render
     if (state.msgs.length > 400) state.msgs.shift();
   }
+  // "Nothing said yet" is over once something is (socket.js onHistory).
+  $("feed").querySelector(".feedempty")?.remove();
   // The server's line for a call is not something said.
   if (m.kind === "call") { $("feed").appendChild(callLineEl(m)); return; }
   const mine = m.sender === state.name;
@@ -742,7 +744,7 @@ function flashTitle(from) {
   const onVis = () => { if (!document.hidden) stop(); };
   document.addEventListener("visibilitychange", onVis);
 }
-function addSys(t) { const d = document.createElement("div"); d.className = "sysline"; d.textContent = t; $("feed").appendChild(d); }
+function addSys(t) { const d = document.createElement("div"); d.className = "sysline"; d.textContent = t; $("feed").appendChild(d); return d; }
 // WhatsApp-style: keep pinned to the bottom. If the user has scrolled up to
 // read history, don't yank them down — but always land at the bottom on load.
 // Re-render the whole feed from the kept transcript (used when the feed was

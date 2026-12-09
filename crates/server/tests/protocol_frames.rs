@@ -504,6 +504,7 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
                 connectivity: "relay",
                 ring_timeout_ms: 45_000,
                 negotiation_timeout_ms: 30_000,
+                rejoin_ms: 20_000,
             },
         ),
         (
@@ -523,6 +524,12 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
                 room: "bb-proto".into(),
                 initiator: true,
                 ice_servers: relay(),
+                resume: "0123abcd".into(),
+                rejoined: Some(protocol::audio::Rejoined {
+                    elapsed_ms: 61_000,
+                    muted: false,
+                    peer_muted: true,
+                }),
             },
         ),
         (
@@ -556,6 +563,13 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
             F::PeerMuted {
                 call_id: id(),
                 muted: true,
+            },
+        ),
+        (
+            "Away",
+            F::Away {
+                call_id: id(),
+                rejoin_ms: 20_000,
             },
         ),
         (
@@ -598,11 +612,18 @@ fn every_audio_server_frame_is_listed_with_its_fields() {
                 listed_fields(&types["Peer"]),
                 "fields of Peer"
             ),
-            "accepted" => assert_eq!(
-                names(&wire["ice_servers"][0]),
-                listed_fields(&types["IceServer"]),
-                "fields of IceServer"
-            ),
+            "accepted" => {
+                assert_eq!(
+                    names(&wire["ice_servers"][0]),
+                    listed_fields(&types["IceServer"]),
+                    "fields of IceServer"
+                );
+                assert_eq!(
+                    names(&wire["rejoined"]),
+                    listed_fields(&types["Rejoined"]),
+                    "fields of Rejoined"
+                );
+            }
             "ice" => assert_eq!(
                 names(&wire["candidate"]),
                 listed_fields(&types["IceCandidate"]),
@@ -631,12 +652,13 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
         json!({"t": "invite", "room": "bb-proto"}),
         json!({"t": "accept", "call_id": "ac_0123"}),
         json!({"t": "decline", "call_id": "ac_0123"}),
-        json!({"t": "end", "call_id": "ac_0123"}),
+        json!({"t": "end", "call_id": "ac_0123", "resume": "0123abcd"}),
         json!({"t": "offer", "call_id": "ac_0123", "sdp": "v=0"}),
         json!({"t": "answer", "call_id": "ac_0123", "sdp": "v=0"}),
         json!({"t": "ice", "call_id": "ac_0123", "candidate": candidate}),
         json!({"t": "connected", "call_id": "ac_0123"}),
         json!({"t": "mute", "call_id": "ac_0123", "muted": true}),
+        json!({"t": "rejoin", "call_id": "ac_0123", "resume": "0123abcd"}),
     ];
     let mut sampled = BTreeSet::new();
     for sample in samples {
@@ -646,11 +668,12 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
             F::Invite { room } => ("Invite", !room.is_empty()),
             F::Accept { call_id } => ("Accept", !call_id.is_empty()),
             F::Decline { call_id } => ("Decline", !call_id.is_empty()),
-            F::End { call_id } => ("End", !call_id.is_empty()),
+            F::End { call_id, resume } => ("End", !call_id.is_empty() && resume.is_some()),
             F::Offer { call_id, sdp } => ("Offer", !call_id.is_empty() && !sdp.is_empty()),
             F::Answer { call_id, sdp } => ("Answer", !call_id.is_empty() && !sdp.is_empty()),
             F::Connected { call_id } => ("Connected", !call_id.is_empty()),
             F::Mute { call_id, muted } => ("Mute", !call_id.is_empty() && muted),
+            F::Rejoin { call_id, resume } => ("Rejoin", !call_id.is_empty() && !resume.is_empty()),
             F::Ice { call_id, candidate } => (
                 "Ice",
                 !call_id.is_empty()

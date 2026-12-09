@@ -25,9 +25,10 @@ async function smasterSession(request, name) {
   return signedIn.json();
 }
 
-async function openAs(browser, info, name) {
+async function openAs(browser, info, name, before = null) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  if (before) await before(page);
   await page.addInitScript(({ token, expiresAt, name }) => {
     localStorage.setItem("loca-gs-seen", "1");
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
@@ -269,4 +270,122 @@ test("a private message and a Building notification each play their own sound; a
   await expect.poll(() => played(sa), TICK).toEqual(["dm", "mention", "notice"]);
   await sa.context().close();
   await sb.context().close();
+});
+
+// The browser's own notification. A headless browser shows none, so a stand-in
+// for window.Notification records what would be shown, with the permission
+// the test gives it; asking for it grants it.
+const stubNotifications = permission => page => page.addInitScript(permission => {
+  window.__shown = [];
+  class StandIn {
+    constructor(title, options = {}) { window.__shown.push({ title, ...options }); }
+    close() {}
+    static requestPermission() {
+      StandIn.permission = StandIn.answer;
+      return Promise.resolve(StandIn.answer);
+    }
+  }
+  StandIn.permission = permission;
+  StandIn.answer = permission === "default" ? "granted" : permission;
+  window.Notification = StandIn;
+}, permission);
+const shown = page => page.evaluate(() => window.__shown.map(n => n.title));
+// Loca in front, or behind another window: hidden and without focus.
+const placeLoca = (page, front) => page.evaluate(front => {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => !front });
+  document.hasFocus = () => front;
+}, front);
+
+test("Desktop notifications: once on, a private message, a mention and a Building notification show who and where, never the words", async ({ browser, request }) => {
+  const saName = fresh("dsk-sa");
+  const sbName = fresh("dsk-sb");
+  const saInfo = await smasterSession(request, saName);
+  const sa = await openAs(browser, saInfo, saName, stubNotifications("default"));
+  const sbInfo = await smasterSession(request, sbName);
+  const refreshed = () => sa.evaluate(async () => {
+    while (roomsRefreshing) await new Promise(r => setTimeout(r, 20));
+    await refreshRooms();
+  });
+  await sa.evaluate(name => openDm(name), sbName);
+  await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
+  const dm = await sa.evaluate(() => state.room);
+  await enter(sa, ROOM);
+
+  // Off until turned on; turning it on asks the browser and shows a first one.
+  await sa.locator("#whoami .profilemenu > summary").click();
+  const section = sa.locator("#profileSecDesktop");
+  await expect(section.getByRole("heading", { name: "Desktop notifications" })).toBeVisible();
+  await expect(sa.locator('[data-profile-jump="profileSecDesktop"]')).toHaveText("Desktop notifications");
+  const toggleIt = section.getByRole("switch", { name: "Show on the desktop" });
+  await expect(toggleIt).not.toBeChecked();
+  await toggleIt.click();
+  await expect(toggleIt).toBeChecked();
+  await expect.poll(() => shown(sa)).toEqual(["Loca notifications are on"]);
+  await sa.locator("#whoami .profilemenu > summary").click();
+
+  // With Loca in front nothing is shown: the page shows it.
+  await placeLoca(sa, true);
+  const inFront = await say(request, sbInfo.session_token, ROOM, sbName, `@${saName} in front`);
+  expect(inFront.status(), await inFront.text()).toBeLessThan(300);
+  await expect.poll(() => sa.evaluate(() => state.msgs.some(m => m.text.endsWith("in front")))).toBe(true);
+  expect(await shown(sa)).toEqual(["Loca notifications are on"]);
+
+  await placeLoca(sa, false);
+  // A private message elsewhere: its unread tail tells.
+  const secret = await say(request, sbInfo.session_token, dm, sbName, "psst the secret words");
+  expect(secret.status(), await secret.text()).toBeLessThan(300);
+  await refreshed();
+  await expect.poll(() => shown(sa)).toContain(`@${sbName} sent you a private message`);
+  // A mention in the loca on screen; plain chatter shows nothing.
+  await say(request, sbInfo.session_token, ROOM, sbName, "plain chatter");
+  const mention = await say(request, sbInfo.session_token, ROOM, sbName, `@${saName} look here`);
+  expect(mention.status(), await mention.text()).toBeLessThan(300);
+  await expect.poll(async () => (await shown(sa)).some(t => t.startsWith(`@${sbName} mentioned you in `))).toBe(true);
+  // The Building's notification.
+  await expect.poll(() => sa.evaluate(() => state.notif.loaded), TICK).toBe(true);
+  const sent = await request.post("/notifications", { headers: MASTER, data: { title: "Desk check", body: "", audience: { all: true } } });
+  expect(sent.status()).toBe(201);
+  await expect.poll(async () => (await shown(sa)).some(t => t.startsWith("New notification from ")), TICK).toBe(true);
+  // An Everyone reminder: one frame per member, sharing a group; mine is last.
+  // One notification, for mine. A claimed one shows nothing.
+  await sa.evaluate(({ room, me }) => {
+    const group = `attention:${room}:silence:${Date.now()}`;
+    for (const owner of ["dsk-x", "dsk-y", me]) {
+      onFrame({ t: "attention", attention: { id: `${group}:${owner}`, group, reason: "room_silence", room, owner, status: "open", attempt: 1 } });
+    }
+    onFrame({ t: "attention", attention: { id: "claimed-one", reason: "goal_reminder", room, owner: me, status: "claimed", attempt: 1 } });
+  }, { room: ROOM, me: saName });
+  await expect.poll(async () => (await shown(sa)).filter(t => t.startsWith("Reminder in ")).length).toBe(1);
+  // Another Loca tab in front: this one stays quiet.
+  await sa.evaluate(() => localStorage.setItem("loca-front-tab", `another-tab ${Date.now()}`));
+  await say(request, sbInfo.session_token, ROOM, sbName, `@${saName} seen elsewhere`);
+  await expect.poll(() => sa.evaluate(() => state.msgs.some(m => m.text.endsWith("seen elsewhere")))).toBe(true);
+  await sa.evaluate(() => localStorage.removeItem("loca-front-tab"));
+  const all = await sa.evaluate(() => window.__shown);
+  expect(all).toHaveLength(5);
+  for (const n of all) expect(JSON.stringify(n)).not.toMatch(/psst|secret|look here|chatter|Desk check/);
+
+  // Turned off, nothing more.
+  await sa.locator("#whoami .profilemenu > summary").click();
+  await toggleIt.click();
+  await expect(toggleIt).not.toBeChecked();
+  await say(request, sbInfo.session_token, ROOM, sbName, `@${saName} once more`);
+  await expect.poll(() => sa.evaluate(() => state.msgs.some(m => m.text.endsWith("once more")))).toBe(true);
+  expect(await sa.evaluate(() => window.__shown.length)).toBe(5);
+  await sa.context().close();
+});
+
+test("Desktop notifications blocked by the browser: the switch stays off and says where to allow them", async ({ browser, request }) => {
+  const name = fresh("dsk-no");
+  const info = await smasterSession(request, name);
+  const page = await openAs(browser, info, name, stubNotifications("denied"));
+  await enter(page, ROOM);
+  await page.locator("#whoami .profilemenu > summary").click();
+  const section = page.locator("#profileSecDesktop");
+  const toggleIt = section.getByRole("switch", { name: "Show on the desktop" });
+  await toggleIt.click();
+  await expect(toggleIt).not.toBeChecked();
+  await expect(section.locator("#desktopStatus")).toContainText("blocks notifications from Loca");
+  expect(await shown(page)).toEqual([]);
+  await page.context().close();
 });

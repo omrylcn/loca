@@ -793,7 +793,7 @@ async fn turn_quiet_window_slides_but_hard_deadline_does_not() {
     let client = reqwest::Client::new();
     let url = format!(
         "ws://127.0.0.1:{port}/ws?room=general&name=bob&type=agent\
-         &filter=mentions&turn_max=4&turn_idle_ms=220&turn_max_wait_ms=500"
+         &filter=mentions&turn_max=4&turn_idle_ms=1000&turn_max_wait_ms=2000"
     );
     let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
     wait_for_member(&client, &base, "general", "bob", None).await;
@@ -814,24 +814,32 @@ async fn turn_quiet_window_slides_but_hard_deadline_does_not() {
         }
     };
 
+    // The times leave 300 ms either side, so a loaded machine's slow post
+    // cannot decide the result (it did with 220 ms and 150 ms).
     post("fragment one").await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
     post("fragment two").await;
-    // 250ms from the first, but only 100ms from the latest: a fixed-first
-    // timer would flush here and create the extra model call this feature
-    // exists to prevent.
+    // For 700 ms from the latest: a fixed-first timer would have flushed at
+    // 1000 ms from the first and made the extra model call this feature
+    // exists to prevent; the sliding one flushes 1000 ms after the latest
+    // (before the 2000 ms hard deadline). A one-message flush is a `msg`.
     assert!(
-        tokio::time::timeout(Duration::from_millis(100), ws.next())
-            .await
-            .is_err(),
+        tokio::time::timeout(
+            Duration::from_millis(700),
+            wait_for(&mut ws, |value| value["t"] == "turn" || value["t"] == "msg")
+        )
+        .await
+        .is_err(),
         "latest fragment did not restart the quiet window"
     );
     let quiet_batch = wait_for(&mut ws, |value| value["t"] == "turn").await;
     assert_eq!(quiet_batch["messages"].as_array().unwrap().len(), 2);
 
+    // Every 600 ms, never quiet for the 1000 ms window: the 2000 ms hard
+    // deadline from the first flushes all three (the third came at 1200 ms).
     post("one").await;
     for text in ["two", "three"] {
-        tokio::time::sleep(Duration::from_millis(180)).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
         post(text).await;
     }
     let hard_batch = wait_for(&mut ws, |value| value["t"] == "turn").await;

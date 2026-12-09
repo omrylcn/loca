@@ -178,8 +178,9 @@
 #groupsPane .grpmember { padding: 8px 0; border-top: 1px solid var(--panel2); font-size: 14px; }
 #groupsPane .grpmember .pnamebtn { font-weight: 600; }
 #groupsPane .locachip { padding: 2px 8px; border-radius: 6px; font-size: 13px; }
-#groupsPane .grpadd select { height: 34px; padding: 0 10px; border-radius: 8px; background: var(--panel); font-family: inherit;
-  font-size: 14px; color-scheme: var(--scheme); }
+#groupsPane .grpaddsearch { height: 34px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 14px;
+  color-scheme: var(--scheme); }
+#groupsPane .grpaddopt { font-size: 14px; }
 
 /* Keys: the generator, then the ledger as a table. */
 #keyLedger .keygenhead { margin: 4px 0 6px; }

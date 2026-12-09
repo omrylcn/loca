@@ -167,6 +167,10 @@ test("talking to an agent: a pause sends what was said as one spoken message, th
   // Listening: the words box, its hint and Send now, the panel's info line.
   await expect(page.locator("#audioCallPanel")).toHaveAttribute("data-stage", "talk");
   await expect(status(page)).toContainText("Listening");
+  // The first time: the browser's speech service, and what Talk does with
+  // the words (sent on a pause), not voice typing's "stays a draft".
+  await expect(status(page)).toContainText("Your browser may send audio to its speech service. What you say is sent when you pause.");
+  await expect(status(page)).not.toContainText("draft");
   await expect(page.locator("#talkHint")).toHaveText("Sends when you pause · Esc discards");
   await expect(act(page)).toHaveText("Send now");
   await expect(act(page)).toBeDisabled();
@@ -315,6 +319,8 @@ test("twenty seconds of silence pause it with a sound; a paused talk still reads
   await expect(page.locator("#audioCallMuteCaption")).toHaveText("Unmute");
   await expect(page.locator("#audioCallMuted")).toHaveText("paused");
   await expect(page.locator("#talkHint")).toHaveText("Press Unmute to talk. An answer that comes is still read.");
+  // Nothing was said: no empty words box under the faces.
+  await expect(page.locator("#talkWords")).toBeHidden();
   expect(await run(page, () => talkRuns[0].aborted)).toBe(true);
   expect(await page.evaluate(() => __soundLog.map(s => s.kind))).toContain("ended");
 
@@ -327,6 +333,7 @@ test("twenty seconds of silence pause it with a sound; a paused talk still reads
 
   await page.locator("#audioCallMute").click();
   await expect(status(page)).toContainText("Listening");
+  await expect(page.locator("#talkWords")).toBeVisible();
   await expect(page.locator("#audioCallMute")).toHaveAttribute("aria-pressed", "false");
   expect(await runs(page)).toBe(2);
 

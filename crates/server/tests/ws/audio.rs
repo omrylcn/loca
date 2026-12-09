@@ -566,3 +566,215 @@ async fn audio_relay_credential_is_one_per_person_per_window() {
         "the callee's credential, calling later"
     );
 }
+
+/// A page that reloads during a connected call takes it back: the other
+/// side waits (`away`), only that tab's key rejoins, and both negotiate a
+/// new connection with the time and the microphones as they were. The line
+/// counts through the gap.
+#[tokio::test]
+async fn audio_a_reloaded_page_takes_its_call_back_with_its_tab_key_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, _guard) = spawn_server_env(
+        ROOT,
+        &[
+            (
+                "DB_PATH",
+                dir.path().join("audio.db").to_string_lossy().into_owned(),
+            ),
+            ("REQUIRE_SESSIONS", "1".into()),
+        ],
+    )
+    .await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (a, _) = person(&base, "audio-back-a", "user").await;
+    let (b, _) = person(&base, "audio-back-b", "user").await;
+    let (outsider, _) = person(&base, "audio-back-c", "user").await;
+    let room = dm(&base, port, "audio-back-a", "audio-back-b", &a).await;
+    let mut alice = socket(port, &a).await;
+    let mut bob = socket(port, &b).await;
+    send(&mut alice, serde_json::json!({"t":"invite","room":room})).await;
+    let id = next(&mut bob, "ringing").await["call_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    send(&mut bob, serde_json::json!({"t":"accept","call_id":id})).await;
+    let accepted = next(&mut alice, "accepted").await;
+    let key = accepted["resume"].as_str().unwrap().to_string();
+    assert_eq!(key.len(), 32);
+    assert!(accepted.get("rejoined").is_none());
+    let _ = next(&mut bob, "accepted").await;
+    let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+    send(
+        &mut alice,
+        serde_json::json!({"t":"offer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    let _ = next(&mut bob, "offer").await;
+    send(
+        &mut bob,
+        serde_json::json!({"t":"answer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    let _ = next(&mut alice, "answer").await;
+    send(
+        &mut alice,
+        serde_json::json!({"t":"connected","call_id":id}),
+    )
+    .await;
+    send(
+        &mut bob,
+        serde_json::json!({"t":"mute","call_id":id,"muted":true}),
+    )
+    .await;
+    let _ = next(&mut alice, "peer_muted").await;
+
+    // A rejoin while alice's page is still open replaces that page's socket.
+    let mut early = socket(port, &a).await;
+    send(
+        &mut early,
+        serde_json::json!({"t":"rejoin","call_id":id,"resume":key}),
+    )
+    .await;
+    let back = next(&mut early, "accepted").await;
+    let _ = next(&mut bob, "accepted").await;
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match alice.next().await {
+                None | Some(Err(_)) | Some(Ok(WsMessage::Close(_))) => return,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the replaced page's socket ends");
+    let key = back["resume"].as_str().unwrap().to_string();
+    // A new connection for the page that came back: offer, answer.
+    send(
+        &mut early,
+        serde_json::json!({"t":"offer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    let _ = next(&mut bob, "offer").await;
+    send(
+        &mut bob,
+        serde_json::json!({"t":"answer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    let _ = next(&mut early, "answer").await;
+
+    // The page goes away: bob is told and waits.
+    early.close(None).await.unwrap();
+    let away = next(&mut bob, "away").await;
+    assert_eq!(
+        (away["call_id"].as_str(), away["rejoin_ms"].as_u64()),
+        (Some(id.as_str()), Some(20_000))
+    );
+    // Bob's candidates for the old connection go nowhere and end nothing.
+    send(
+        &mut bob,
+        serde_json::json!({"t":"ice","call_id":id,"candidate":null}),
+    )
+    .await;
+
+    // Another tab of alice (without the key), the outsider with it, and an
+    // old key are all refused alike.
+    let mut other_tab = socket(port, &a).await;
+    send(
+        &mut other_tab,
+        serde_json::json!({"t":"rejoin","call_id":id,"resume":"0".repeat(32)}),
+    )
+    .await;
+    assert_eq!(
+        next(&mut other_tab, "error").await["code"],
+        "forbidden_call"
+    );
+    let mut stranger = socket(port, &outsider).await;
+    send(
+        &mut stranger,
+        serde_json::json!({"t":"rejoin","call_id":id,"resume":key}),
+    )
+    .await;
+    assert_eq!(next(&mut stranger, "error").await["code"], "forbidden_call");
+    send(
+        &mut bob,
+        serde_json::json!({"t":"rejoin","call_id":id,"resume":key}),
+    )
+    .await;
+    assert_eq!(next(&mut bob, "error").await["code"], "forbidden_call");
+
+    // Alice's reloaded page comes back with its key.
+    let mut reloaded = socket(port, &a).await;
+    send(
+        &mut reloaded,
+        serde_json::json!({"t":"rejoin","call_id":id,"resume":key}),
+    )
+    .await;
+    let mine = next(&mut reloaded, "accepted").await;
+    let theirs = next(&mut bob, "accepted").await;
+    assert_eq!(
+        (mine["initiator"].as_bool(), theirs["initiator"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert_eq!(mine["rejoined"]["muted"], false);
+    assert_eq!(mine["rejoined"]["peer_muted"], true);
+    assert_eq!(theirs["rejoined"]["muted"], true);
+    assert!(mine["rejoined"]["elapsed_ms"].as_u64().is_some());
+    assert_ne!(
+        mine["resume"].as_str(),
+        Some(key.as_str()),
+        "a new key each time"
+    );
+    send(
+        &mut reloaded,
+        serde_json::json!({"t":"rejoin","call_id":id,"resume":key}),
+    )
+    .await;
+    assert_eq!(next(&mut reloaded, "error").await["code"], "forbidden_call");
+    // A new connection: the caller offers again, the other side answers.
+    send(
+        &mut reloaded,
+        serde_json::json!({"t":"offer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    assert_eq!(next(&mut bob, "offer").await["sdp"], sdp);
+    send(
+        &mut bob,
+        serde_json::json!({"t":"answer","call_id":id,"sdp":sdp}),
+    )
+    .await;
+    assert_eq!(next(&mut reloaded, "answer").await["sdp"], sdp);
+    // Reloaded once more, and this time alice leaves: an `end` with her key
+    // ends the call for bob at once, from a page that is not in the call.
+    let key = mine["resume"].as_str().unwrap().to_string();
+    reloaded.close(None).await.unwrap();
+    let _ = next(&mut bob, "away").await;
+    let mut leaving = socket(port, &a).await;
+    send(
+        &mut leaving,
+        serde_json::json!({"t":"end","call_id":id,"resume":"f".repeat(32)}),
+    )
+    .await;
+    assert_eq!(next(&mut leaving, "error").await["code"], "forbidden_call");
+    send(
+        &mut leaving,
+        serde_json::json!({"t":"end","call_id":id,"resume":key}),
+    )
+    .await;
+    assert_eq!(next(&mut bob, "ended").await["reason"], "ended");
+    let messages: Value = reqwest::Client::new()
+        .get(format!("{base}/rooms/{room}/messages"))
+        .header("x-session-token", &a)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let lines = texts_for_audio(&messages);
+    assert_eq!(lines.len(), 1, "one line for the whole call: {lines:?}");
+    assert!(protocol::audio::is_talked_call_text(
+        lines[0]["text"].as_str().unwrap()
+    ));
+}

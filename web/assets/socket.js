@@ -397,31 +397,6 @@ function useItHere() {
   openWs();
 }
 
-// A host that wraps this UI (the desktop shell) can set window.__LOCA_NOTIFY__
-// to raise a native OS notification for the events below. In a plain browser
-// the global is undefined and these calls are no-ops. Only WHO + event kind are
-// passed here; the message body is deliberately NOT sent (privacy).
-const _notifiedKeys = new Set();
-function notifyDesktop(kind, sender, loca, id) {
-  try {
-    // Dedup: a given event (message id / attention id) notifies at most once,
-    // even if its frame repeats or a reconnect re-delivers it.
-    if (id != null) {
-      const key = kind + ":" + id;
-      if (_notifiedKeys.has(key)) return;
-      _notifiedKeys.add(key);
-      if (_notifiedKeys.size > 4000) _notifiedKeys.clear(); // bound memory over long sessions
-    }
-    if (window.__LOCA_NOTIFY__) {
-      window.__LOCA_NOTIFY__({
-        kind,
-        sender: sender || null,
-        loca: loca || null,
-        id: id != null ? String(id) : null,
-      });
-    }
-  } catch (e) {}
-}
 // The names a text calls with @name, lowercased, in the order written: the
 // server's one mention grammar (crates/server/src/hub.rs `mentioned_names`),
 // which docs/mention-cases.json pins for the server, the agent kit and this
@@ -504,9 +479,10 @@ function onHistory(f) {
   rebuildReminderChatProjection();
   renderReminderHistory();
   markRoomRead(state.room, state.lastId);
-  if (!f.messages.length) addSys(isDm(state.room)
+  // Not under a reminder the projection above already put in the feed.
+  if (!f.messages.length && !$("feed").querySelector(".row")) addSys(isDm(state.room)
     ? "nothing said yet — only the two of you will see what is said here."
-    : "an empty table — nobody has spoken here yet. words wait.");
+    : "an empty table — nobody has spoken here yet. words wait.").classList.add("feedempty");
   if (keepScroll !== null) { $("feed").scrollTop = keepScroll; keepScroll = null; }
   else scrollFeed(true);
   joinedRoomNeedsBottom = false;
@@ -522,10 +498,8 @@ function onFrame(f, from) {
     // at once), unless marked "more": still working (protocol.md "More").
     if (typers.has(f.message.sender) && f.message.more !== true) onTyping(f.message.sender, false);
     const mid = Number(f.message.id || 0);
-    // Native notification only for a message addressed to me (not reactions or
-    // ordinary chatter); the desktop shell suppresses it while focused.
-    if (isMentionOfMe(f.message, state.name)) notifyDesktop("mention", f.message.sender, state.room, mid);
-    soundForLiveMessage(f.message);
+    // Heard and, addressed to me, shown on the desktop (sounds.js).
+    arrivedLive(f.message);
     state.roomLatest[state.room] = Math.max(Number(state.roomLatest[state.room] || 0), mid);
     // A connected call's line (callSignals.talkedLine) records a conversation
     // both were in: it is no unread message.
@@ -612,20 +586,9 @@ function onFrame(f, from) {
     // loca currently on screen.
     if (f.attention.room && f.attention.room !== state.room) return;
     state.attentions[f.attention.id] = f.attention;
-    const isReminder = ["goal_reminder", "task_reminder", "wait_overdue", "wait_cycle", "room_silence"]
-      .includes(f.attention.reason);
-    // Directed attention / actionable reminder -> native notification (kind
-    // only, no body). Reactions and ordinary messages never reach here. An
-    // "Everyone" reminder fans out to a per-member attention each; key the
-    // notification by the shared `group` (generation) so the whole fan-out
-    // raises ONE native notification, not one per member.
-    notifyDesktop(
-      isReminder ? "reminder" : "attention",
-      null,
-      f.attention.room || state.room,
-      f.attention.group || f.attention.id,
-    );
-    soundForAttention(f.attention);
+    const isReminder = SOUND_REMINDER_REASONS.includes(f.attention.reason);
+    // Heard and shown on the desktop (sounds.js arrivedAttention).
+    arrivedAttention(f.attention);
     if (isReminder) rebuildReminderChatProjection();
     renderReminderSettings();
     renderReminderHistory();

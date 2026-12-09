@@ -123,7 +123,7 @@ async function mockMedia(page, { unsupported = false, voice = false } = {}) {
 // ready(), as a slow server would.
 async function mockSignaling(page, who, connectivity = "direct-only", { holdReady = false } = {}) {
   const connections = [], frames = [];
-  const readyFrame = () => JSON.stringify({ t: "ready", principal_id: who.id, ice_servers: [], connectivity, negotiation_timeout_ms: 45000 });
+  const readyFrame = () => JSON.stringify({ t: "ready", principal_id: who.id, ice_servers: [], connectivity, negotiation_timeout_ms: 45000, rejoin_ms: 20000 });
   await page.routeWebSocket("**/audio/ws", ws => {
     connections.push(ws);
     ws.onMessage(message => frames.push(JSON.parse(message)));
@@ -1195,6 +1195,9 @@ test("an attempt that ended without connecting closes by itself after eight seco
   await mockMedia(page);
   const signal = await mockSignaling(page, p.caller);
   await openAs(page, p.caller, p.room);
+  // The page's time moves only when the test moves it: a running clock let
+  // a loaded machine's slow steps count toward the eight seconds.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
   const panel = page.locator("#audioCallPanel");
   const attempt = async code => {
     const invites = signal.frames.filter(f => f.t === "invite").length;
@@ -1554,4 +1557,171 @@ test("your mute is told to the other side, once accepted if you muted while it r
   await page.waitForTimeout(200);
   await expect(page.locator("#audioCallTheirsMuted")).toBeVisible();
   await page.locator("#audioCallEnd").click();
+});
+
+// The browser's word on the microphone permission, as a reload finds it.
+async function micPermission(page, state) {
+  await page.addInitScript(state => {
+    Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state }) } });
+  }, state);
+}
+// A call this page placed, answered with a rejoin key and connected.
+async function keyedCall(page, signal, p) {
+  const from = signal.frames.length;
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.slice(from).some(f => f.t === "invite")).toBe(true);
+  signal.send(ringing(p));
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: true, resume: "key-one" });
+  await expect.poll(() => signal.frames.slice(from).some(f => f.t === "offer")).toBe(true);
+  signal.send({ t: "answer", call_id: "call-test", sdp: "stub-answer" });
+  await page.evaluate(() => audioMock.pcs.at(-1).connected());
+  await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
+}
+
+test("a reload during a connected call takes it back: no End, the tab's key rejoins, the time and the mute go on", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await micPermission(page, "granted");
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await keyedCall(page, signal, p);
+  await page.locator("#audioCallMute").click();
+  const before = signal.frames.length;
+  await page.reload();
+  // The page went without hanging up; the new one asks for its call back.
+  await expect.poll(() => signal.frames.slice(before).find(f => f.t === "rejoin")).toEqual({ t: "rejoin", call_id: "call-test", resume: "key-one" });
+  expect(signal.frames.slice(before).some(f => f.t === "end")).toBe(false);
+  await expect(page.locator("#audioCallStatus")).toHaveText("Rejoining the call…");
+  // The server gives both sides the call again, as it stands.
+  const after = signal.frames.length;
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: true, resume: "key-two",
+    rejoined: { elapsed_ms: 65000, muted: true, peer_muted: true } });
+  await expect.poll(() => signal.frames.slice(after).some(f => f.t === "offer")).toBe(true);
+  signal.send({ t: "answer", call_id: "call-test", sdp: "stub-answer" });
+  await page.evaluate(() => audioMock.pcs.at(-1).connected());
+  await expect(page.locator("#audioCallStatus")).toHaveText("Connected · your microphone is muted");
+  await expect(page.locator("#audioCallElapsed")).toHaveText(/^1:0\d$/);
+  await expect(page.locator("#audioCallTheirsMuted")).toBeVisible();
+  expect(await page.evaluate(() => audioMock.tracks.at(-1).enabled)).toBe(false);
+  // Not a new call: no second `connected`, and no connected tone.
+  expect(signal.frames.slice(after).some(f => f.t === "connected")).toBe(false);
+  expect(await tones(page, "connected")).toBe(0);
+  // A second reload in this tab finds nothing kept from the first.
+  expect(await page.evaluate(() => sessionStorage.getItem("loca-call-resume"))).toBeNull();
+});
+
+test("without a kept microphone permission the reloaded page asks first: Rejoin, or Leave; a call that ended meanwhile says so", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await micPermission(page, "prompt");
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await keyedCall(page, signal, p);
+  let before = signal.frames.length;
+  await page.reload();
+  const accept = page.locator("#audioCallAccept"), reject = page.locator("#audioCallReject");
+  await expect(accept).toBeVisible();
+  // Reloaded again before choosing: the call is still this tab's to take back.
+  await page.reload();
+  await expect(accept).toBeVisible();
+  await expect(accept).toHaveAttribute("aria-label", "Rejoin the call");
+  await expect(accept.locator(".audio-call-caption")).toHaveText("Rejoin");
+  await expect(reject.locator(".audio-call-caption")).toHaveText("Leave");
+  await expect(page.locator("#audioCallStatus")).toHaveText("This page was reloaded during the call.");
+  await page.waitForTimeout(300);
+  expect(signal.frames.slice(before).some(f => f.t === "rejoin")).toBe(false);
+  expect((await stateOfMedia(page)).requests).toBe(0);
+  await accept.click();
+  await expect.poll(() => signal.frames.slice(before).some(f => f.t === "rejoin")).toBe(true);
+  // The other side ended it while this page was away.
+  signal.send({ t: "error", code: "forbidden_call", message: "This call is unavailable to this connection.", call_id: "call-test" });
+  await expect(page.locator("#audioCallStatus")).toHaveText("The call ended while this page was away.");
+  expect((await stateOfMedia(page)).live).toBe(0);
+  // Leave: the call is put down here; nothing is sent for it.
+  await page.locator("#audioCallDismiss").click();
+  await page.evaluate(async room => { await fetchDms(); joinRoom(room); }, p.room);
+  await keyedCall(page, signal, p);
+  before = signal.frames.length;
+  await page.reload();
+  await expect(reject).toBeVisible();
+  await reject.click();
+  await expect(page.locator("#audioCallAccept")).toBeHidden();
+  // Leave ends the call for the other side at once, with this tab's key.
+  await expect.poll(() => signal.frames.slice(before).filter(f => f.call_id === "call-test"))
+    .toEqual([{ t: "end", call_id: "call-test", resume: "key-one" }]);
+});
+
+test("a call channel that drops without a reload keeps the call: it rejoins when the channel is back", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await micPermission(page, "granted");
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await keyedCall(page, signal, p);
+  const before = signal.frames.length, channels = signal.connections.length;
+  await signal.connections.at(-1).close();
+  await expect(page.locator("#audioCallStatus")).toHaveText("The connection dropped. Rejoining the call…");
+  // The channel comes back by itself and the call is asked for again.
+  await expect.poll(() => signal.connections.length, { timeout: 10000 }).toBe(channels + 1);
+  await expect.poll(() => signal.frames.slice(before).find(f => f.t === "rejoin")).toEqual({ t: "rejoin", call_id: "call-test", resume: "key-one" });
+  expect(signal.frames.slice(before).some(f => f.t === "end")).toBe(false);
+});
+
+test("the person called reloads: their page rejoins and answers the caller's new offer", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await micPermission(page, "granted");
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee, p.room);
+  signal.send(ringing(p, true));
+  await page.locator("#audioCallAccept").click();
+  await expect.poll(() => signal.frames.some(f => f.t === "accept")).toBe(true);
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: false, resume: "callee-key" });
+  signal.send({ t: "offer", call_id: "call-test", sdp: "stub-offer" });
+  await expect.poll(() => signal.frames.some(f => f.t === "answer")).toBe(true);
+  await page.evaluate(() => audioMock.pcs.at(-1).connected());
+  await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
+  const before = signal.frames.length;
+  await page.reload();
+  await expect.poll(() => signal.frames.slice(before).find(f => f.t === "rejoin")).toEqual({ t: "rejoin", call_id: "call-test", resume: "callee-key" });
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: false, resume: "callee-key-2",
+    rejoined: { elapsed_ms: 5000, muted: false, peer_muted: false } });
+  // Not the initiator: no offer of its own; it answers the caller's.
+  await page.waitForTimeout(300);
+  expect(signal.frames.slice(before).some(f => f.t === "offer")).toBe(false);
+  signal.send({ t: "offer", call_id: "call-test", sdp: "stub-offer" });
+  await expect.poll(() => signal.frames.slice(before).some(f => f.t === "answer")).toBe(true);
+  await page.evaluate(() => audioMock.pcs.at(-1).connected());
+  await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
+});
+
+test("when the other side's page goes away the call waits: reconnecting, no End, then a new connection on the same call", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await keyedCall(page, signal, p);
+  expect(await tones(page, "connected")).toBe(1);
+  // The connection fails as their page goes; the server's word comes just after.
+  await page.evaluate(() => { const pc = audioMock.pcs[0]; pc.connectionState = "failed"; pc.onconnectionstatechange(); });
+  signal.send({ t: "away", call_id: "call-test", rejoin_ms: 20000 });
+  await expect(page.locator("#audioCallStatus")).toHaveText(`@${p.callee.name} is reconnecting…`);
+  expect(await page.evaluate(() => audioMock.pcs[0].connectionState)).toBe("closed");
+  await page.waitForTimeout(3500);
+  expect(signal.frames.some(f => f.t === "end")).toBe(false);
+  await expect(page.locator("#audioCallElapsed")).not.toHaveText("");
+  // They are back: this side offers again on a new connection.
+  const after = signal.frames.length;
+  signal.send({ t: "accepted", call_id: "call-test", room: p.room, initiator: true, resume: "key-two",
+    rejoined: { elapsed_ms: 30000, muted: false, peer_muted: false } });
+  await expect.poll(() => signal.frames.slice(after).some(f => f.t === "offer")).toBe(true);
+  expect(await page.evaluate(() => audioMock.pcs.length)).toBe(2);
+  signal.send({ t: "answer", call_id: "call-test", sdp: "stub-answer" });
+  await page.evaluate(() => audioMock.pcs.at(-1).connected());
+  await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
+  expect(await tones(page, "connected")).toBe(1);
+  // Their wait ran out instead, another time: the call ends as lost.
+  signal.send({ t: "away", call_id: "call-test", rejoin_ms: 20000 });
+  signal.send({ t: "ended", call_id: "call-test", reason: "disconnected" });
+  await expect(page.locator("#audioCallStatus")).toHaveText("The call connection was lost. Start a new call when ready.");
 });

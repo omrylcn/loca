@@ -379,7 +379,7 @@
         <div class="voicehead"><strong id="voiceTitle">Voice typing</strong><button type="button" id="voiceClose" aria-label="Close voice typing">✕</button></div>
         <!-- The microphone's level while dictation listens (voicemeter.js); flat and grey otherwise. -->
         <div class="voicelevel" id="voiceLevel" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg><span class="voicelevelbar"><span id="voiceLevelFill"></span></span></div>
-        <p id="voiceDisclosure">Your browser may send audio to its speech service. Text stays a draft: review it, then send.</p>
+        <p id="voiceDisclosure"><span id="speechServiceNotice">Your browser may send audio to its speech service.</span> Text stays a draft: review it, then send.</p>
         <fieldset id="voiceRecipients"><legend>Add @mentions</legend>
           <div id="voiceRecipientList"></div>
           <label><input type="checkbox" id="voiceAll" /> Ask every agent (@all)</label>

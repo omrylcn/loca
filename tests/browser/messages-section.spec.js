@@ -97,6 +97,11 @@ test("inside a conversation nothing presents it as a loca", async ({ browser, re
   await expect(a.locator("#subStatus")).toHaveText("ms-nl-b is not here now");
   await expect(a.locator("#feed")).toContainText("nothing said yet");
   await expect(a.locator("#feed")).not.toContainText("table");
+  // Once something is said, "nothing said yet" is gone.
+  await a.fill("#msg", "ms the first word here");
+  await a.keyboard.press("Enter");
+  await expect(a.locator("#feed .row", { hasText: "ms the first word here" })).toBeVisible();
+  await expect(a.locator("#feed")).not.toContainText("nothing said yet");
   // A loca is a loca again after it.
   await a.evaluate(room => joinRoom(room), room);
   await expect(a.locator("#sideLocaTab")).toBeEnabled();

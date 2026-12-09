@@ -316,9 +316,10 @@
         "ice_servers": "IceServer[]",
         "connectivity": "string",
         "ring_timeout_ms": "u64",
-        "negotiation_timeout_ms": "u64"
+        "negotiation_timeout_ms": "u64",
+        "rejoin_ms": "u64"
       },
-      "when": "First frame after the socket opens. ice_servers is empty here; connectivity is \"relay\" when the Building names a TURN relay, else \"direct-only\"."
+      "when": "First frame after the socket opens. rejoin_ms: how long a connected call waits for a side whose page went away. ice_servers is empty here; connectivity is \"relay\" when the Building names a TURN relay, else \"direct-only\"."
     },
     "ringing": {
       "socket": "audio",
@@ -339,9 +340,12 @@
         "call_id": "string",
         "room": "string",
         "initiator": "bool",
-        "ice_servers": "IceServer[]"
+        "ice_servers": "IceServer[]",
+        "resume": "string",
+        "rejoined": "Rejoined"
       },
-      "when": "To the caller's socket (initiator true) and to the accepting device. ice_servers carries a relay credential signed for this person and this call."
+      "optional": ["rejoined"],
+      "when": "To the caller's socket (initiator true) and to the accepting device. ice_servers carries a relay credential signed for this person and this call. resume is this side's key for rejoin, new with every accepted; the page keeps it in its own tab only. Sent to both sides again when a side rejoins a connected call, with rejoined: each side builds a new connection, the caller offering."
     },
     "offer": {
       "socket": "audio",
@@ -378,6 +382,15 @@
         "muted": "bool"
       },
       "when": "The other side muted or unmuted its microphone; the panel shows it on their face instead of guessing from silence."
+    },
+    "away": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Away",
+      "fields": {
+        "call_id": "string",
+        "rejoin_ms": "u64"
+      },
+      "when": "To the side still in a connected call when the other side's socket closed (a reload, a closed tab, the network). The call is held for rejoin_ms; a side that does not rejoin in time ends it with disconnected."
     },
     "ended": {
       "socket": "audio",
@@ -428,9 +441,11 @@
       "socket": "audio",
       "source": "AudioClientFrame::End",
       "fields": {
-        "call_id": "string"
+        "call_id": "string",
+        "resume": "string"
       },
-      "when": "Cancel a call that still rings, or end one in progress."
+      "optional": ["resume"],
+      "when": "With resume: from a page that reloaded during a connected call and leaves instead of rejoining; it ends the call at once, with the same checks as rejoin. Cancel a call that still rings, or end one in progress."
     },
     "offer": {
       "socket": "audio",
@@ -474,7 +489,16 @@
         "call_id": "string",
         "muted": "bool"
       },
-      "when": "This side's microphone was muted or unmuted in the call: once after accepted if already muted, then at each change. Not stored; the server passes it to the other side only when it changes."
+      "when": "This side's microphone was muted or unmuted in the call: once after accepted if already muted, then at each change. Kept in memory with the call only; the server passes it to the other side only when it changes, and tells both sides again when one rejoins."
+    },
+    "rejoin": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Rejoin",
+      "fields": {
+        "call_id": "string",
+        "resume": "string"
+      },
+      "when": "From a page that came back to a connected call within rejoin_ms of its last page going away, with the resume key its tab kept from accepted. Only the same person, with the same right to the Birebir an invite needs; every refusal is forbidden_call. Accepted also while the old page's socket is still open, which is then dropped."
     }
   },
   "call_line_texts": {
@@ -557,6 +581,13 @@
         "vault_rev": "u64"
       },
       "optional": ["lead", "lead_principal", "extensions", "title", "description", "seats", "icon", "color", "labels", "vault_rev"]
+    },
+    "Rejoined": {
+      "fields": {
+        "elapsed_ms": "u64",
+        "muted": "bool",
+        "peer_muted": "bool"
+      }
     },
     "Peer": {
       "fields": {

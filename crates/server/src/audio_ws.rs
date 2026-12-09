@@ -12,7 +12,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use futures_util::{SinkExt, StreamExt};
 use protocol::audio::{
-    AudioClientFrame, AudioServerFrame, MAX_FRAME_BYTES, NEGOTIATION_TIMEOUT_MS, RING_TIMEOUT_MS,
+    AudioClientFrame, AudioServerFrame, MAX_FRAME_BYTES, NEGOTIATION_TIMEOUT_MS, REJOIN_MS,
+    RING_TIMEOUT_MS,
 };
 use tokio::sync::mpsc;
 
@@ -75,6 +76,7 @@ async fn run(socket: WebSocket, hub: Hub, session: String) {
         connectivity: hub.audio_connectivity(),
         ring_timeout_ms: RING_TIMEOUT_MS,
         negotiation_timeout_ms: NEGOTIATION_TIMEOUT_MS,
+        rejoin_ms: REJOIN_MS,
     };
     if sink
         .send(Message::Text(
@@ -91,6 +93,8 @@ async fn run(socket: WebSocket, hub: Hub, session: String) {
     let mut ping_ticks = 0;
     let mut recent = VecDeque::new();
     let mut last_seen = Instant::now();
+    // A socket cut for flooding is not a page going away: its call ends.
+    let mut flooded = false;
     loop {
         tokio::select! {
             incoming = stream.next() => match incoming {
@@ -98,7 +102,8 @@ async fn run(socket: WebSocket, hub: Hub, session: String) {
                     let now = Instant::now();
                     last_seen = now;
                     recent.retain(|t| now.duration_since(*t) < Duration::from_secs(10));
-                    if recent.len() >= 160 || !hub.audio_connected(id) { break; }
+                    if recent.len() >= 160 { flooded = true; break; }
+                    if !hub.audio_connected(id) { break; }
                     recent.push_back(now);
                     match serde_json::from_str::<AudioClientFrame>(&text) {
                         Ok(frame) => hub.audio_frame(id, frame),
@@ -126,7 +131,12 @@ async fn run(socket: WebSocket, hub: Hub, session: String) {
             },
         }
     }
-    // A different device cannot silently take this call over on reconnect.
-    hub.audio_disconnect(id);
+    // A connected call waits for this tab to come back (hub/audio/resume.rs);
+    // no other device or tab can take it over.
+    if flooded {
+        hub.audio_flooded(id);
+    } else {
+        hub.audio_disconnect(id);
+    }
     let _ = sink.send(Message::Close(None)).await;
 }

@@ -10,7 +10,15 @@
 .av-md { width: 36px; height: 36px; }
 .av-md .picon { width: 20px; height: 20px; }
 .av-md .avinitials { font-size: 12px; font-weight: 600; }
-.senderidentity { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* A row too narrow for the name, its badges and the time (a phone) wraps:
+   the badges and the time go under the name, never over it. A name longer
+   than the whole row ends in an ellipsis. */
+.line { flex-wrap: wrap; row-gap: 0; }
+.senderidentity { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.senderidentity > .sender, .senderidentity > .sendercard { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The full name (chosen, for show) gives way before the @handle (who wrote it). */
+.senderidentity > .sendercard { flex-shrink: 1000; }
+.line > .roletags, .line > .time { flex: 0 0 auto; }
 #feed [data-profile-writer][role="button"] { cursor: pointer; border-radius: 4px; }
 #feed .senderidentity[role="button"]:hover .sender { text-decoration: underline; text-underline-offset: 3px; }
 #feed [data-profile-writer][role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
