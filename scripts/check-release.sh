@@ -170,9 +170,9 @@ if [ -n "$TAG" ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     exit 1
   fi
   if git rev-parse -q --verify "$TAG^{tag}" >/dev/null 2>&1; then
-    git -c gpg.format=ssh \
-      -c gpg.ssh.allowedSignersFile="$ROOT/.github/release-signers" \
-      verify-tag "$TAG"
+    # One SSH block at the end, gpg and gpgsm off: git would otherwise let
+    # a PGP block after the SSH one be checked by whatever gpg is set up.
+    "$ROOT/scripts/verify-ssh-tag.sh" "$ROOT/.github/release-signers" "$TAG"
   elif git rev-parse -q --verify "$TAG" >/dev/null 2>&1; then
     echo "release tag $TAG must be an annotated signed tag" >&2
     exit 1

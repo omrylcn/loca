@@ -591,6 +591,7 @@ $("noteList").addEventListener("click", (e) => {
   else if (t.dataset.save) { saveNote(t.dataset.save); }
   else if (t.dataset.del) { deleteNote(t.dataset.del); }
   else if (t.dataset.hist) { toggleHistory(t.dataset.hist); }
+  else if (t.dataset.read) { openNoteReader(t.dataset.read); }
 });
 
 // The room remembers: past versions of a note, newest first.
@@ -612,11 +613,19 @@ async function toggleHistory(key) {
 
 async function deleteNote(key) {
   if (!confirm(`Delete note "${key}"?`)) return;
-  await fetch(`${serverBase()}/rooms/${encodeURIComponent(state.room)}/notes/${encodeURIComponent(key)}`, {
-    method: "DELETE", headers: adminHeaders({}),
-  });
-  delete state.notes[key];
-  renderNotes();
+  const room = state.room;
+  const context = state.locaContext;
+  const gen = state.buildingGen;
+  try {
+    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/notes/${encodeURIComponent(key)}`, {
+      method: "DELETE", headers: adminHeaders({}),
+    });
+    if (state.room !== room || state.locaContext !== context) return;
+    if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
+    $("notesError").classList.add("hidden");
+    delete state.notes[key];
+    renderNotes();
+  } catch (error) { if (state.room === room && state.locaContext === context && !buildingStale(gen)) noteWriteError(error); }
 }
 
 document.addEventListener("visibilitychange", () => {

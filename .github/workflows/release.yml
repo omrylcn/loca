@@ -23,12 +23,20 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Up to about 15 minutes before the wait for the sibling workflows (the
+    # re-run gates without a record took 11, the build 2), then that wait's
+    # own 30-minute deadline, then attestation and the draft.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ inputs.tag || github.ref }}
+          # Fully qualified: given a bare name, checkout prefers a BRANCH of
+          # that name over the tag, and untested code would be built.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: The checked-out commit is the tag's commit
+        run: test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
 
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # pinned action; toolchain below
         with:
@@ -50,20 +58,27 @@ jobs:
           git merge-base --is-ancestor \
             "$(git rev-list -n 1 "$RELEASE_TAG")" origin/master
 
+      # The full suite ran once, in the private gate, on this exact tree,
+      # when the tagged commit's tree has a signed gate record
+      # (scripts/gate-record-ci.sh: a gated/* tag signed with a key of
+      # .github/release-signers on master, whose tree and message name this
+      # tree; the verifier and the signers file are read from origin/master,
+      # not from the tagged tree). Without a valid record the gates below run
+      # as before: a release is never built on a missing record without its
+      # tests. A failure of this step counts as "no record".
+      - name: Verify the signed gate record of the tagged tree
+        id: record
+        continue-on-error: true
+        run: ./scripts/gate-record-ci.sh release
+
       - name: Re-run release gates
+        if: steps.record.outputs.gated != 'true'
         run: |
           cargo fmt --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace --locked
           python3 -m unittest discover -s skill/agent-room/tests -v
           ./scripts/smoke.sh
-
-      - name: Require successful sibling workflows
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ./scripts/require-release-workflows.sh \
-            "$(git rev-list -n 1 "$RELEASE_TAG")"
 
       - name: Build release artifacts
         run: |
@@ -94,12 +109,18 @@ jobs:
             --binary target/release/room-server \
             --archive "dist/release/loca-remote-agent-$(./scripts/version.sh).zip"
 
+      # Nothing leaves the runner before "Require successful sibling
+      # workflows": this action uploads a workflow artifact and release
+      # assets by default (inputs upload-artifact, upload-release-assets of
+      # the pinned v0.24.3); the SBOM file goes out with the draft below.
       - name: Generate SPDX SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
           path: .
           format: spdx-json
           output-file: dist/release/loca-${{ env.RELEASE_TAG }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Generate checksums
         run: |
@@ -107,6 +128,17 @@ jobs:
           find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 |
             sort -z |
             xargs -0 sha256sum > SHA256SUMS
+
+      # The tag is pushed when the public merge commit merges, while that
+      # commit's CI, Security gates and Dependency security audit still run:
+      # the artifacts above are built meanwhile, and nothing is attested or
+      # put in a draft until all three passed on the first attempt.
+      - name: Require successful sibling workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/require-release-workflows.sh \
+            "$(git rev-list -n 1 "$RELEASE_TAG")"
 
       - name: Attest release artifacts
         # GitHub rejects attestations for user-owned private repositories.

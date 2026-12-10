@@ -576,8 +576,10 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `scripts/build-skill-bundles.sh` — A shell entry point to the skill bundle builder (build_skill_bundles.py). — under 100 lines
 - `scripts/build_skill_bundles.py` — Build deterministic, credential-safe skill bundles on every supported OS. — ~200 lines
 - `scripts/capture-readme-ui.cjs` — Capture actual Wiki and Chat renderers with synthetic data, never a private server. — under 100 lines
+- `scripts/change-insight.py` — Facts about a change against its base: what it touches, which tests name each file, and what no test names. — ~600 lines
 - `scripts/check-arch-ratchet.py` — Code-health ratchet: measured numbers that may fall but never rise. — ~700 lines
 - `scripts/check-doc-links.py` — Fail when a local Markdown link points at a missing repository file. — under 100 lines
+- `scripts/check-feature-map.py` — Check the project brief and the feature pages: their sections, line limits and every repository path they name. — ~200 lines
 - `scripts/check-panic-surface.py` — Enforce Loca's production Rust panic-surface budget. — under 100 lines
 - `scripts/check-release.sh` — Release consistency checks: one version across crates, kits, desktop and CHANGELOG, the release workflows, and a signed tag on master. — ~200 lines
 - `scripts/conformance-late-commentary.py` — Real Codex/WS/relay regression for a direct call steered after commentary. — ~200 lines
@@ -587,18 +589,22 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `scripts/delivery-harness.py` — End-to-end reminder DELIVERY harness — real server, real agents, real listeners. — ~400 lines
 - `scripts/docs-to-page.py` — Turn one Markdown doc into a standalone, self-contained HTML page. — ~600 lines
 - `scripts/export-public-tree.py` [SEC-8] — Build the public source tree from one private commit, by allow-list. — ~200 lines
+- `scripts/gate-record-ci.sh` — Gate record step of CI and Release: picks the trusted base, takes the verifier from it and checks the checked-out tree's record. — under 100 lines
 - `scripts/gen-code-map.py` — Build docs/code-map.md from each source file's first header sentence, and refuse drift. — ~500 lines
 - `scripts/init-self-host.sh` — Write a production compose .env with a random master secret, mode 0600, never over an existing file. — under 100 lines
 - `scripts/invite.sh` — Issue an invite: the right to enter ONE loca, and no other. — ~100 lines
 - `scripts/lead-native-e2e.py` — Opt-in disposable loopback Lead -> real Codex -> accepted reply/ACK gate. — ~100 lines
 - `scripts/onboarding-e2e.py` — Onboarding gate with no mocks: a fresh shipped ZIP through approval, Lobby, recall and room delivery, and the invite door. — ~500 lines
 - `scripts/require-release-workflows.sh` — Wait until the CI, security and dependency-audit workflows have passed on one commit, or fail after 30 minutes. — under 100 lines
+- `scripts/sign-gate-record.sh` — Gate record signing: an SSH-signed gated/* tag on a public sync commit whose source tree passed the full private gate. — ~200 lines
 - `scripts/skill_bundle_files.py` [KIT-2] — Single source of truth for WHICH files each skill bundle ships. — ~100 lines
 - `scripts/skill_manifest.py` — Emit a skill bundle manifest with a SAFE JSON serializer. — under 100 lines
 - `scripts/smoke.sh` — End-to-end smoke test of every REST surface with curl, on a fresh room-server and a temporary database. — ~400 lines
 - `scripts/soak-runtime-v2-shadow.py` — Historical comparison of a test-only v1 fixture and the v2 adapter. — ~500 lines
 - `scripts/storage_snapshot.py` — Offline, verified SQLite + attachment snapshots. — ~200 lines
 - `scripts/upgrade-server.py` — Upgrade a running Loca server from a release archive, with one command. — ~600 lines
+- `scripts/verify-gate-record.sh` — Gate record check: says whether a commit's tree has a signed record of the full private gate (gated=true) or not (gated=false). — ~200 lines
+- `scripts/verify-ssh-tag.sh` — SSH-only tag signature check: exactly one signature block, SSH, at the end, valid for a key in the given allowed-signers file. — under 100 lines
 - `scripts/version.sh` — Print the workspace version from Cargo.toml's [workspace.package]. — under 100 lines
 - `scripts/wiki-autonomy-e2e.py` — Unattended native Wiki runner + production Codex reader on loopback only. — ~300 lines
 - `scripts/wiki-native-e2e.py` — Opt-in real model component E2E, never a production/autonomy certification. — ~300 lines

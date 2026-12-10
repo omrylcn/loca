@@ -22,6 +22,64 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.4] - 2026-12-10
+
+### Changed
+
+- Merging and releasing (maintainers): a T1 change (a fix inside one
+  feature) no longer waits for the whole gate before it merges. Before,
+  every private pull request waited 13 to 16 minutes for the full gate, so a
+  one-line fix took as long to go live as a protocol change. Now, when no
+  fact rules it out (a central path, CI, scripts, packaging, the protocol, a
+  migration, configuration, an untested file, a large diff, a `master` that
+  is not itself gated), its own tests and `make quick` run, it merges, the
+  full gate starts on the merge commit at once while it deploys; a red
+  result reverts it (`docs/dev/lanes.md`, "The fast lane"). A release also
+  overlaps its waits: the public pull request opens while production deploys
+  and merges once the deployment is done, and the signed tag is made at the
+  public merge, so the Release workflow builds while the push checks run; it
+  still publishes only after they pass, and a red one leaves the release a
+  draft.
+
+- Releases (maintainers): the public repository no longer runs the full test
+  suite again on a tree the private gate already passed. Before, one release
+  ran the same tests on the same tree four times: in the private gate, in the
+  public sync pull request, on the public merge commit and in the Release
+  workflow, about 44 of the 48 minutes of the public part. Now the release
+  script signs a record of the green gate as a `gated/*` tag on the public
+  sync commit (`scripts/sign-gate-record.sh`), and a step in CI's quality job
+  and browser parts and in the Release workflow checks it
+  (`scripts/gate-record-ci.sh`, `scripts/verify-gate-record.sh`, against
+  `.github/release-signers` of the base). With a valid record the quality job
+  still builds, compiles the tests and runs `make quick`, each browser part
+  passes without running a test, and the container build, secret scan,
+  CodeQL and dependency audit run as before; the job names and the required
+  checks are unchanged. A pull request or push without a valid
+  record (a fork, an unsigned change, a tree that differs by one byte) runs
+  the full suite as before, the Release workflow then re-runs its gates as
+  before, and CI runs the full suite on `master` every week. `make quick`
+  skips the export classification in the public tree, which has no private
+  list (it failed there before). The release tag's signature is now checked
+  as one SSH block at the end of the tag with gpg switched off
+  (`scripts/verify-ssh-tag.sh`): before, a PGP block after the SSH one was
+  handed to whatever gpg the machine had. A manual Release run checks out
+  `refs/tags/<tag>`: before, a branch of the same name was built instead.
+  The release waits only for the push run of each workflow on the tagged
+  commit, not a newer scheduled one.
+
+### Fixed
+
+- Notes: a long note filled its whole card, so the Notes tab was a wall of
+  text. A card now shows about ten lines, with Read more below; it opens the
+  whole note in a reader over the page, closed by a click outside it, Esc
+  or ✕.
+- Notes: Delete removed a note from the page without reading the server's
+  answer, so a delete the server refused (a closed loca, a storage error, a
+  failed request) made the note vanish until the next reload, although it
+  still existed. A refused delete now leaves the note on its card and says
+  why above the list ("this loca is closed — read-only"), as a refused save
+  does; a delete that succeeds removes the note as before.
+
 ## [0.31.3] - 2026-12-09
 
 ### Added
@@ -4685,7 +4743,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.3...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.4...HEAD
+[0.31.4]: https://github.com/omrylcn/loca/compare/v0.31.3...v0.31.4
 [0.31.3]: https://github.com/omrylcn/loca/compare/v0.31.2...v0.31.3
 [0.31.2]: https://github.com/omrylcn/loca/compare/v0.31.1...v0.31.2
 [0.31.1]: https://github.com/omrylcn/loca/compare/v0.31.0...v0.31.1
