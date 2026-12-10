@@ -432,6 +432,8 @@ locanın yolundan gider; yalnız masanın kuralları farklıdır.
   kesinti, uygulanacak bir düzeltme) Building bildirimi gönderebilir, başka
   kimseye gönderemez; bir kopyası Master'a gider. **Yalnızca İye'de** bulunur ve yalnız adıyla (`@loca-care`) veya
   yapılandırılmış care signal ile çağrılınca konuşur; `@all`'a katılmaz.
+  Başka bir locada adı geçerse orada bir kez, kendisini çağıran mesaja yanıt
+  olarak cevap verir ve orada başka hiçbir şey okumaz.
   Kaynak locaya koltuk kazanmaz, Lead'in sahiplendiği sinyali çoğaltmaz,
   cooldown dolmadan tekrarlamaz; sonuç yoksa operatöre yükseltir.
   Davet isteğini yetkili yönetim yüzeyine taşıması ona Master/Smaster/Operator

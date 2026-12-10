@@ -12,6 +12,8 @@ use super::{BuildingRole, EnterDecision, Hub, NameError, RequestAuthority};
 use crate::store::{MasterAgentLimits, MasterAgentRecord, MasterAgentSetting, SettingChange};
 use crate::sync::RecoverMutex;
 
+mod promotion;
+
 /// Why a Master Agent request or a Master's change of the rank was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MasterAgentError {
@@ -35,6 +37,9 @@ pub enum MasterAgentError {
     /// It opened as many locas in the last hour as the Master allows.
     LocasPerHour,
     NotFound,
+    /// Only an agent member is made a Master Agent: not a person, not the
+    /// caretaker.
+    NotAnAgent,
     Storage,
 }
 
@@ -70,7 +75,10 @@ impl MasterAgentError {
             Self::LocasPerHour => {
                 "this Master Agent opened as many locas in the last hour as the Master allows"
             }
-            Self::NotFound => "no such Master Agent",
+            Self::NotFound => "no such Master Agent, or no live agent member by that name",
+            Self::NotAnAgent => {
+                "only an agent member is made a Master Agent: not a person, not the caretaker"
+            }
             Self::Storage => "could not save — try again",
         }
     }
@@ -225,7 +233,7 @@ impl Hub {
 
     /// Drop the in-memory sessions of a principal whose sessions the store
     /// has just ended, so none of them is honoured from the cache.
-    fn forget_sessions_of(&self, principal: &str) {
+    pub(super) fn forget_sessions_of(&self, principal: &str) {
         self.sessions
             .lock_or_recover()
             .retain(|_, s| s.principal_id.as_deref() != Some(principal));

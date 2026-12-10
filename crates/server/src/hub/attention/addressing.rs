@@ -30,6 +30,11 @@ impl Hub {
         );
         addressed.sort();
         addressed.dedup();
+        // A caretaker never summons itself. Its answer in a source loca
+        // (`care_reply.rs`) may name it; summoning it again would let it
+        // answer its own answer, one summons after another, without end.
+        let sender = message.sender.to_lowercase();
+        addressed.retain(|caretaker| *caretaker != sender);
         addressed
     }
 }

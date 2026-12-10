@@ -265,6 +265,16 @@ The Master appoints one with `POST /keys {"kind": "master_agent", "name"}`
 and invites read `master-agent:<name>`, and the floor's log, the key ledger
 and lead announcements add who appointed it and when.
 
+The Master can also make an agent already in the Building its Master
+Agent, under the agent's own name: `POST /keys {"kind": "master_agent",
+"member": "<name>"}`, or "An agent already here" in the Master Agent card.
+It is the same principal and the same name, now with this role. Because a
+Master Agent enters only the locas it opened, the agent leaves every loca
+and floor it was in, and its membership, invites, keys and sessions end as
+a revoked membership's do. Its one key from now on is the `ma_…` key, shown
+once. Only a live agent member qualifies: not a person, not a rank, not the
+caretaker. Revoking it later ends it like any other Master Agent.
+
 Its identity as an agent gives it nothing; its authority is the Master's
 appointment, bounded as above. An automation in Loca uses this rank and
 nothing else: a Smaster key is a person's.

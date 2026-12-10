@@ -5,6 +5,7 @@ PYTHON ?= python3
 
 SHELL_SCRIPTS := \
 	skill/agent-room/connect.sh \
+	skill/agent-room/connect.d/care.sh \
 	skill/agent-room/connect.d/content.sh \
 	skill/agent-room/connect.d/doctor.sh \
 	skill/agent-room/connect.d/mentat.sh \

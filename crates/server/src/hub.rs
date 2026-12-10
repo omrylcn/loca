@@ -7,7 +7,7 @@
 //! runtimes remain single-writer and replace a stale predecessor on reconnect.
 
 mod admission;
-mod attention;
+pub mod attention;
 pub(crate) mod audio;
 mod authority;
 mod build;

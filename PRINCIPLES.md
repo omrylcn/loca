@@ -477,7 +477,9 @@ the loca's path; only the table's rules differ.
   update, an outage, a fix to apply), and to nobody else; the Master gets a
   copy. It
   sits **only in İye** and speaks only when named (`@loca-care`) or when a
-  configured care signal addresses it; `@all` is not a summons. It gains no
+  configured care signal addresses it; `@all` is not a summons. Named in
+  another Loca, it answers there once, as a reply to the message that named
+  it, and reads nothing else there. It gains no
   seat in the source Loca, does not duplicate a signal already owned by a Lead,
   does not repeat before cooldown, and escalates to the operator when needed.
 

@@ -9,7 +9,7 @@
 //! lines it touches are quoted in the pull request.
 use super::*;
 
-const MASTER: &str = "ma-master-key";
+pub(super) const MASTER: &str = "ma-master-key";
 pub(super) const OFF: &str = "Master Agent is turned off in this Building";
 
 pub(super) async fn send(

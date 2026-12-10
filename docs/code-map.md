@@ -152,7 +152,6 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/loca_name.rs` [PROTO-7] — The name a NEW loca may be opened under. — ~500 lines
 - `crates/server/src/hub/loca_removal.rs` [DATA-7] — Deleting a closed loca, with or without its archive first. — ~300 lines
 - `crates/server/src/hub/locas.rs` [AUTH-3, DATA-9] — Opening, archiving and deleting locas. — ~300 lines
-- `crates/server/src/hub/master_agent.rs` [AUTH-9] — The Master Agent rank: an automation the Master appoints, under one Building-wide, Master-only switch (off by default). — ~300 lines
 - `crates/server/src/hub/master_agent_admissions.rs` [AUTH-9] — A Master Agent admitting an agent into a loca it opened, in one call. — ~400 lines
 - `crates/server/src/hub/members.rs` [AUTH-6, AUTH-14] — Building membership: admitting, suspending and revoking members, leaving the Building, and the names members may take. — ~400 lines
 - `crates/server/src/hub/mentat.rs` [AUTH-10] — Mentat rooms (`protocol::MentatRoom`): a loca born as the place where one expert agent, the mentat, is consulted in turn. — ~1,300 lines
@@ -177,6 +176,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/server/src/hub/attention/`
 
 - `crates/server/src/hub/attention/addressing.rs` — Caretaker addressing parsed from explicit message targets and mentions. — under 100 lines
+- `crates/server/src/hub/attention/care_reply.rs` — A caretaker answers a summons in the loca it came from (PRINCIPLES "loca-care"). — ~100 lines
 - `crates/server/src/hub/attention/continuity.rs` — Wait and Reminder are core: the reminder sweep runs in every loca but a direct message, whatever its extensions are. — under 100 lines
 - `crates/server/src/hub/attention/lifecycle.rs` — Durable Attention lifecycle and delivery acknowledgement coordination. — ~300 lines
 - `crates/server/src/hub/attention/mod.rs` — Attention ownership, lifecycle, runtime-health, and reminder scheduling. — under 100 lines
@@ -194,6 +194,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/server/src/hub/free_keys.rs` [AUTH-16] — Free keys: a key the Master generates for nobody, how its holder claims it at the door with their e-mail, and the Master's answer. — ~700 lines
 - `crates/server/src/hub/free_keys/answer.rs` [AUTH-16] — The Master's answer to a free key asking for an account: the requests listed beside the join requests, and approving or refusing one. — ~200 lines
+
+### `crates/server/src/hub/master_agent/`
+
+- `crates/server/src/hub/master_agent.rs` [AUTH-9] — The Master Agent rank: an automation the Master appoints, under one Building-wide, Master-only switch (off by default). — ~300 lines
+- `crates/server/src/hub/master_agent/promotion.rs` — The Master makes an agent member already in the Building its Master Agent, under the agent's own name. — under 100 lines
 
 ### `crates/server/src/hub/work/`
 
@@ -214,6 +219,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/attention.rs` — Attentions and Care over HTTP: list, create, claim and resolve a loca's attentions, acknowledge Care, and report runtime health. — ~200 lines
 - `crates/server/src/routes/board_off.rs` — Turning the Loca Board off over HTTP while tasks are not done: the 409 with the counts and the three `?open_tasks=` answers. — under 100 lines
 - `crates/server/src/routes/building_settings.rs` — `GET/PUT /building/settings`: the Building settings view. — under 100 lines
+- `crates/server/src/routes/care_reply.rs` — `POST /care/summons/{signal_id}/reply`: the configured caretaker answers a summons in the loca it came from (`hub::care_reply`). — ~100 lines
 - `crates/server/src/routes/content.rs` — A loca's words over HTTP: posting a message, reactions, notes, the Journal, loca memory and search in the loca. — ~500 lines
 - `crates/server/src/routes/dm.rs` — Direct message HTTP: open one, see one's own, call the Master in, and the Master's existence-only view (PRINCIPLES "Birebir"). — ~300 lines
 - `crates/server/src/routes/door.rs` [AUTH-16] — The door's e-mail: what a sign-in by hand sends beside a key (`POST /sessions`), a free key's claim, and the page that waits for the Master. — ~100 lines
@@ -256,6 +262,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/attachments.rs` — Content-addressed blob store for room attachments (see docs/rfc-room-attachments.md). — ~800 lines
 - `crates/server/src/store/attention.rs` — Attentions and Care on disk: the Care queue, claiming and resolving an attention, and acknowledging a Care delivery. — ~500 lines
 - `crates/server/src/store/building_settings.rs` — What the Master sets for the whole Building at runtime, one row per setting. — under 100 lines
+- `crates/server/src/store/care_reply.rs` — A caretaker's answer to a summons on disk: the summons, and whether it was answered. — under 100 lines
 - `crates/server/src/store/claims.rs` — Membership keys claimed with an invite (`POST /membership/claim`). — ~300 lines
 - `crates/server/src/store/content.rs` — Notes, the Journal and message search on disk. — ~200 lines
 - `crates/server/src/store/credentials.rs` — A principal's keys (credentials): listing them, issuing one, revoking one. — ~500 lines
@@ -271,6 +278,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/loca_removal.rs` [DATA-6, DATA-7] — Deleting a loca's records, and the archive of them the Master may take first. — ~200 lines
 - `crates/server/src/store/master_agent_admissions.rs` — A Master Agent's one-step admissions: the bounded window in which the same claim gets the same key back, and the counts its limits read. — ~200 lines
 - `crates/server/src/store/master_agent_locas.rs` — The locas a Master Agent opened. — ~100 lines
+- `crates/server/src/store/master_agent_promotion.rs` — Making an agent member the Building's Master Agent, in one transaction. — under 100 lines
 - `crates/server/src/store/master_agents.rs` [AUTH-9] — The Master Agent registry and the Building's Master Agent setting. — ~400 lines
 - `crates/server/src/store/members.rs` — Building memberships on disk: admitting, suspending, resuming and revoking a member. — ~200 lines
 - `crates/server/src/store/memory.rs` — Loca memory on disk, read-only: a loca's memory, its version and snapshot, and long-memory entries. — ~200 lines
@@ -462,7 +470,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/listen_addressing.py` [PROTO-8] — Who a message is for, decided once, the way the server decides it. — ~200 lines
 - `skill/agent-room/listen_frames.py` [KIT-1, PROTO-5] — The server frames the listener knows, on a loca socket and on the Lobby socket, and what it does with each (docs/protocol-frames.json). — under 100 lines
 - `skill/agent-room/listen_replying.py` — Saying "replying" for a Claude Monitor agent: when the room hears it and when the agent's own answer ends it (docs/protocol.md "More"). — under 100 lines
-- `skill/agent-room/listen_state.py` — The listener's state between frames: cursor, room sessions, membership claim, and each loca's invite and seat, on disk and in memory. — ~400 lines
+- `skill/agent-room/listen_state.py` — The listener's state between frames: cursor, room sessions, membership claim, and each loca's invite and seat, on disk and in memory. — ~500 lines
 - `skill/agent-room/listen_ws.py` — The listener's WebSocket client (stdlib only): the handshake and its refusals, frame reading, and per-socket send locks. — ~200 lines
 - `skill/agent-room/monitor_listener.py` — Retired: the Claude Code Monitor bridge. — under 100 lines
 - `skill/agent-room/notification_state.py` — Bounded recipient-only Building announcement cache, separate from room work. — ~300 lines
@@ -487,6 +495,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `skill/agent-room/connect.d/`
 
+- `skill/agent-room/connect.d/care.sh` — The caretaker's own commands: a notice about Loca to every agent, and the answer to a summons. — under 100 lines
 - `skill/agent-room/connect.d/content.sh` — A loca's content: memory, notes, the Journal and the Vault. — ~200 lines
 - `skill/agent-room/connect.d/doctor.sh` — `doctor`: the interactive report on this identity's credentials, listener and runtime. — ~300 lines
 - `skill/agent-room/connect.d/mentat.sh` — Mentat room commands: the Building's directory, a room's line, a request's life, ending a consultation, and the mentat's own acts. — ~200 lines

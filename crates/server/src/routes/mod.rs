@@ -11,6 +11,7 @@ mod attachments;
 mod attention;
 mod board_off;
 mod building_settings;
+mod care_reply;
 mod content;
 mod dm;
 mod door;
@@ -66,6 +67,7 @@ pub(crate) use attention::{
     resolve_attention,
 };
 pub(crate) use building_settings::{get_building_settings, put_building_settings};
+pub(crate) use care_reply::answer_summons;
 pub(crate) use content::{
     append_long_memory, caretaker_memory, create_note, delete_note, get_journal, get_loca_memory,
     get_loca_memory_snapshot, get_note, get_notes, get_reactions, list_long_memory_entries,

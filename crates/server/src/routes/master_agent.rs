@@ -17,7 +17,7 @@ fn refusal(error: hub::MasterAgentError) -> axum::response::Response {
         MasterOnly | TurnedOff | FloorNotDesignated => StatusCode::FORBIDDEN,
         LocasPerFloor | LocasPerHour => StatusCode::TOO_MANY_REQUESTS,
         NotPersistent | NameWorn => StatusCode::CONFLICT,
-        Name(_) | NoSuchFloor | LimitOutOfRange => StatusCode::BAD_REQUEST,
+        Name(_) | NoSuchFloor | LimitOutOfRange | NotAnAgent => StatusCode::BAD_REQUEST,
         NotFound => StatusCode::NOT_FOUND,
         Storage => StatusCode::SERVICE_UNAVAILABLE,
     };
@@ -146,15 +146,21 @@ pub(crate) async fn revoke_master_agent_route(
 }
 
 /// `POST /keys {"kind": "master_agent", "name": …}` — the Master appoints a
-/// Master Agent; refused while the Building switch is off. The key is in
-/// this answer once and never again.
+/// Master Agent; refused while the Building switch is off. With `"member":
+/// <name>` instead, an agent member already in the Building becomes it under
+/// its own name (`hub/master_agent_promotion.rs`). The key is in this answer
+/// once and never again.
 pub(crate) fn issue_master_agent_key(
     hub: &Hub,
     headers: &HeaderMap,
     body: &serde_json::Value,
 ) -> axum::response::Response {
     let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    match hub.appoint_master_agent(name, &viewer(hub, headers)) {
+    let appointed = match body.get("member").and_then(|v| v.as_str()) {
+        Some(member) => hub.promote_to_master_agent(member, &viewer(hub, headers)),
+        None => hub.appoint_master_agent(name, &viewer(hub, headers)),
+    };
+    match appointed {
         Ok((code, record)) => (
             StatusCode::CREATED,
             Json(serde_json::json!({

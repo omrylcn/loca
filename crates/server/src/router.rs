@@ -3,8 +3,8 @@
 use axum::routing::{post, put};
 
 use crate::routes::{
-    ack_admission, admit_into_loca, approve_key_claim, ban_fence, delete_mentat, door_claim,
-    end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
+    ack_admission, admit_into_loca, answer_summons, approve_key_claim, ban_fence, delete_mentat,
+    door_claim, end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
     give_new_key_route, join_mentat_request, list_master_agents, list_mentats, master_agent_fence,
     merge_mentat_request, open_mentat_request, own_email, pause_mentat_line, people_emails,
     put_master_agent_setting, put_mentat, refuse_key_claim, resume_mentat_line,
@@ -162,10 +162,7 @@ pub(crate) fn router(hub: Hub) -> Router {
             axum::routing::delete(revoke_profile_credential_route),
         )
         .route("/membership/claim", axum::routing::post(claim_membership))
-        .route(
-            "/membership/leave",
-            axum::routing::post(leave_building_route),
-        )
+        .route("/membership/leave", post(leave_building_route))
         .route(
             "/membership/claim/ack",
             axum::routing::post(ack_membership_claim_route),
@@ -176,10 +173,8 @@ pub(crate) fn router(hub: Hub) -> Router {
         .route("/profiles", get(list_profiles))
         .route("/care/residents", get(caretaker_residents))
         .route("/care/memory", get(caretaker_memory))
-        .route(
-            "/runtime/health",
-            axum::routing::post(report_runtime_health),
-        )
+        .route("/care/summons/{signal_id}/reply", post(answer_summons))
+        .route("/runtime/health", post(report_runtime_health))
         .route(
             "/members/{token}",
             axum::routing::delete(revoke_member_route),

@@ -1734,6 +1734,8 @@ mod building_key;
 mod building_search;
 #[path = "ws/building_settings.rs"]
 mod building_settings;
+#[path = "ws/care_answer.rs"]
+mod care_answer;
 #[path = "ws/care_arrivals.rs"]
 mod care_arrivals;
 #[path = "ws/claims.rs"]
@@ -1792,6 +1794,8 @@ mod master_agent;
 mod master_agent_admissions;
 #[path = "ws/master_agent_locas.rs"]
 mod master_agent_locas;
+#[path = "ws/master_agent_promotion.rs"]
+mod master_agent_promotion;
 #[path = "ws/member_keys.rs"]
 mod member_keys;
 #[path = "ws/membership.rs"]
