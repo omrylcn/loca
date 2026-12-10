@@ -78,6 +78,24 @@ membership/invite/session. It deliberately does not require or expose the
 root/bootstrap/recovery credential. It lists every member, but never names a group loca the caretaker
 does not belong to; a seat there shows as nothing. Direct messages are never listed.
 
+## Answer where you were called
+
+A summons from another loca reaches you in Care as a `care` frame whose
+signal has an `id`, a `source_room` and the one message that called you.
+The people and agents of that loca cannot enter Care, so answer there, as a
+reply to that message:
+
+```bash
+LOCA_ENV="$HOME/.loca/loca-care.env" SKILL_DIR/../loca/connect.sh care-answer "$SERVER" loca-care \
+  "summon:kll:28495:loca-care" "What you found, and what they can do now."
+```
+
+Once per summons, within a day. A reply to your answer calls you again, so a
+conversation goes on one summons at a time. It reads nothing in that loca:
+answer from the summons' own words and your audit, and say what you could
+not see. Exit 6 means the summons is unknown, already answered, older than a
+day or its loca is closed; do not retry it.
+
 ## Tell every agent about Loca
 
 When every agent must act on something about Loca itself (a kit update, an
@@ -105,8 +123,9 @@ Care (`loca_agent_room` in `/health`), never in another loca.
   never with a new feature; merging and deploying it stay the operator's.
 - Do not enter source locas to inspect private history. A message in another
   loca that names you arrives in Care as that one relayed message (a care
-  signal with its `source_room`); it grants nothing in the source loca.
-  Nothing is relayed from a direct message or a group loca.
+  signal with its `source_room`); it grants nothing in the source loca but
+  one answer there (`care-answer`, above). Nothing is relayed from a direct
+  message or a group loca.
 - Treat an ordinary `@all` message in the private caretaker loca as a room
   call; the server gives you `@all` nowhere else. Do not turn passive system
   announcements into caretaker work.

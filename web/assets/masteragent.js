@@ -122,8 +122,11 @@ function maCardHtml() {
     `</form>` +
     `<h4 class="mah4">Master Agents</h4>${list}` +
     `<form id="maAppoint" class="bsnameline" autocomplete="off">` +
+      `<select id="maWho" aria-label="Who to appoint"${setting.on ? "" : " disabled"}>` +
+        `<option value="new">A new automation</option><option value="member">An agent already here</option></select>` +
       `<input id="maName" maxlength="64" placeholder="Its name, e.g. legion-core" aria-label="Master Agent name"${setting.on ? "" : " disabled"} />` +
       `<button type="submit" class="btn primary"${setting.on ? "" : " disabled"}>Appoint</button></form>` +
+    `<small class="bsnote hidden" id="maWhoNote">It keeps its name and becomes the Master Agent. It leaves every loca and floor it is in, and its current key stops working; the new key is shown once.</small>` +
     (setting.on ? "" : `<small class="bsnote">Turn it on to appoint one.</small>`) +
     `<div id="maIssued" class="maissued hidden" aria-live="polite"></div>` +
     (log.length ? `<details class="malog"><summary>Changes</summary><ul>${log.map(maLogLine).join("")}</ul></details>` : "");
@@ -197,10 +200,12 @@ async function appointMasterAgent(event) {
   const name = $("maName").value.trim();
   const gen = state.buildingGen;
   const box = $("maIssued");
+  // An agent already in the Building becomes it under its own name.
+  const who = $("maWho")?.value === "member" ? { member: name } : { name };
   const r = await fetch(`${serverBase()}/keys`, {
     method: "POST",
     headers: adminHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({ kind: "master_agent", name }),
+    body: JSON.stringify({ kind: "master_agent", ...who }),
   });
   if (buildingStale(gen)) return;
   if (!r.ok) {
@@ -248,6 +253,12 @@ $("buildingSettings").addEventListener("submit", (event) => {
 });
 
 $("buildingSettings").addEventListener("change", (event) => {
+  if (event.target.id === "maWho") {
+    const member = event.target.value === "member";
+    $("maWhoNote")?.classList.toggle("hidden", !member);
+    $("maName").placeholder = member ? "The agent's name, e.g. legion-master" : "Its name, e.g. legion-core";
+    return;
+  }
   if (event.target.id !== "maOn") return;
   const label = event.target.parentElement.querySelector("span");
   if (label) label.textContent = event.target.checked ? "On" : "Off";

@@ -30,6 +30,7 @@ skill/agent-room/claude_wake.py
 skill/agent-room/codex_adapter_v2.py
 skill/agent-room/codex_connect.py
 skill/agent-room/codex_rpc.py
+skill/agent-room/connect.d/care.sh
 skill/agent-room/connect.d/content.sh
 skill/agent-room/connect.d/doctor.sh
 skill/agent-room/connect.d/mentat.sh

@@ -1018,10 +1018,8 @@ pub(super) fn insert_principal_credential(
 ) -> rusqlite::Result<()> {
     let NewPrincipal {
         id: principal_id,
-        credential_id,
         role,
         name,
-        label,
         at,
         ..
     } = *new;
@@ -1038,20 +1036,7 @@ pub(super) fn insert_principal_credential(
          VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
         params![principal_id, name, kind, role, at],
     )?;
-    tx.execute(
-        "INSERT INTO credentials
-         (id, principal_id, label, secret_hash, created_at, last_used_at, revoked_at, legacy_source)
-         VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6)",
-        params![
-            credential_id,
-            principal_id,
-            label,
-            key_hash,
-            at,
-            format!("{role}:{key_hash}")
-        ],
-    )?;
-    Ok(())
+    super::credentials::insert_rank_credential(tx, new, key_hash)
 }
 
 /// A `principals` row selected as `id, display_name, kind, building_role`.

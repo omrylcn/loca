@@ -243,6 +243,7 @@ impl Store {
         at: u64,
     ) -> rusqlite::Result<MasterAgentRecord> {
         let ids = MasterAgentIds::minted(code);
+        let principal_id = ids.principal_id.clone();
         let Some(mut c) = self.conn() else {
             return Err(rusqlite::Error::InvalidQuery);
         };
@@ -260,33 +261,9 @@ impl Store {
             },
             &ids.secret_hash,
         )?;
-        tx.execute(
-            "INSERT INTO master_agents
-             (management_id, secret_hash, principal_id, credential_id, fingerprint,
-              name, appointed_by, appointed_at, revoked_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
-            params![
-                ids.management_id,
-                ids.secret_hash,
-                ids.principal_id,
-                ids.credential_id,
-                ids.fingerprint,
-                name,
-                appointed_by,
-                at
-            ],
-        )?;
+        let record = register_master_agent(&tx, ids, &principal_id, name, appointed_by, at)?;
         tx.commit()?;
-        Ok(MasterAgentRecord {
-            id: ids.management_id,
-            principal_id: ids.principal_id,
-            name: name.to_string(),
-            fingerprint: ids.fingerprint,
-            appointed_by: appointed_by.to_string(),
-            appointed_at: at,
-            revoked_at: None,
-            last_used_at: None,
-        })
+        Ok(record)
     }
 
     /// Every Master Agent ever appointed, newest first.
@@ -425,4 +402,44 @@ impl Store {
         })?;
         rows.collect()
     }
+}
+
+/// The Master Agent registry row of `principal_id`, whose key `ids` names,
+/// inside the caller's transaction: a newly minted principal
+/// (`add_master_agent`) or an agent already in the Building
+/// (`promote_member_to_master_agent`).
+pub(super) fn register_master_agent(
+    tx: &rusqlite::Transaction<'_>,
+    ids: MasterAgentIds,
+    principal_id: &str,
+    name: &str,
+    appointed_by: &str,
+    at: u64,
+) -> rusqlite::Result<MasterAgentRecord> {
+    tx.execute(
+        "INSERT INTO master_agents
+         (management_id, secret_hash, principal_id, credential_id, fingerprint,
+          name, appointed_by, appointed_at, revoked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
+        params![
+            ids.management_id,
+            ids.secret_hash,
+            principal_id,
+            ids.credential_id,
+            ids.fingerprint,
+            name,
+            appointed_by,
+            at
+        ],
+    )?;
+    Ok(MasterAgentRecord {
+        id: ids.management_id,
+        principal_id: principal_id.to_string(),
+        name: name.to_string(),
+        fingerprint: ids.fingerprint,
+        appointed_by: appointed_by.to_string(),
+        appointed_at: at,
+        revoked_at: None,
+        last_used_at: None,
+    })
 }

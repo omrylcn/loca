@@ -93,6 +93,7 @@ from listen_state import (  # noqa: F401 — re-exported: `listen.X` names the s
     CREDENTIAL_LOCK,
     ROOM_SESSIONS,
     session_for_room,
+    keep_loca_session,
     persist_env_value,
     durable_flush,
     room_env_key,
@@ -308,9 +309,8 @@ def renew_session(url):
         # present, whatever another loca's renewal writes to the shared slot
         # meanwhile.
         ROOM_SESSIONS[room_env_key(room)] = new
-        os.environ["LOCA_SESSION"] = new
-        # persist so a restart of THIS process doesn't have to renew again
-        persist_env_value("LOCA_SESSION", new)
+        # persist, with its loca, so a restart of THIS process doesn't renew again
+        keep_loca_session(room, new)
     sys.stderr.write("session renewed (server had restarted)\n")
     return u._replace(query=urlencode({k: v[0] for k, v in q.items()})).geturl()
 

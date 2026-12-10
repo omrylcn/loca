@@ -105,20 +105,37 @@ def session_for_room(room):
 
 def persist_env_value(key, value):
     """Atomically replace one credential in this identity's 0600 env file."""
+    return persist_env_values({key: value})
+
+
+def persist_env_values(values):
+    """Atomically replace several credentials at once, as one change."""
     with CREDENTIAL_LOCK:
         path = os.environ.get("LOCA_ENV") or os.path.join(
             os.path.expanduser("~"), ".loca", "env"
         )
         try:
-            update_env_values(path, {key: value or None})
+            update_env_values(path, {key: value or None for key, value in values.items()})
         except (CredentialError, OSError) as e:
             sys.stderr.write(f"credential update failed: {e}\n")
             return False
-        if value:
-            os.environ[key] = value
-        else:
-            os.environ.pop(key, None)
+        for key, value in values.items():
+            if value:
+                os.environ[key] = value
+            else:
+                os.environ.pop(key, None)
         return True
+
+
+def keep_loca_session(room, token):
+    """Keep a loca's renewed session in the shared slot WITH the loca it opens.
+
+    A session opens only its own loca, and the kit presents the kept one only
+    where LOCA_SESSION_LOCA names that loca. Written alone, the slot held the
+    last renewed loca's session under the name of a loca it cannot open, and
+    the kit's reads there met 401 with a valid invite.
+    """
+    return persist_env_values({"LOCA_SESSION": token, "LOCA_SESSION_LOCA": room})
 
 
 def durable_flush(sinks):

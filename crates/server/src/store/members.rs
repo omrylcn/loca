@@ -44,46 +44,13 @@ impl Store {
             return Ok(());
         };
         let tx = c.transaction()?;
-        tx.execute(
-            "UPDATE members SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
-            params![member_id, at],
-        )?;
-        tx.execute(
-            "UPDATE invites SET revoked_at = ?2 WHERE member_id = ?1 AND revoked_at IS NULL",
-            params![member_id, at],
-        )?;
-        // Every credential of the member's principal: its original key, the
-        // keys its invites claimed and any added on the Profile. Disabling the
-        // principal already stops them; revoking them says so in every list
-        // and keeps them dead whatever later happens to the principal.
-        tx.execute(
-            "UPDATE credentials SET revoked_at = ?2
-             WHERE revoked_at IS NULL AND principal_id IN
-                 (SELECT principal_id FROM members WHERE id = ?1)",
-            params![member_id, at],
-        )?;
+        end_membership(&tx, member_id, at)?;
         tx.execute(
             "UPDATE principals SET disabled_at = ?2
              WHERE disabled_at IS NULL AND id IN
                  (SELECT principal_id FROM members WHERE id = ?1)",
             params![member_id, at],
         )?;
-        tx.execute(
-            "UPDATE principal_sessions SET revoked_at = ?2
-             WHERE revoked_at IS NULL AND principal_id IN
-                 (SELECT principal_id FROM members WHERE id = ?1)",
-            params![member_id, at],
-        )?;
-        let principal: Option<String> = tx
-            .query_row(
-                "SELECT principal_id FROM members WHERE id = ?1",
-                params![member_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(principal) = principal {
-            super::operators::end_seats_of(&tx, &principal, at)?;
-        }
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, "revoke_member_cascade failed"))
     }
@@ -154,4 +121,51 @@ impl Store {
             |row| row.get(0),
         )
     }
+}
+
+/// End membership `member_id` inside the caller's transaction: the
+/// membership, its invites, every credential and session of its principal,
+/// and its Operator seats. The principal itself is left as it is: a revoked
+/// member's is disabled next (`revoke_member_cascade`), an agent made the
+/// Master Agent keeps it (`promote_member_to_master_agent`).
+pub(super) fn end_membership(
+    tx: &rusqlite::Transaction<'_>,
+    member_id: &str,
+    at: u64,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE members SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+        params![member_id, at],
+    )?;
+    tx.execute(
+        "UPDATE invites SET revoked_at = ?2 WHERE member_id = ?1 AND revoked_at IS NULL",
+        params![member_id, at],
+    )?;
+    // Every credential of the member's principal: its original key, the
+    // keys its invites claimed and any added on the Profile. Revoking them
+    // says so in every list and keeps them dead whatever later happens to
+    // the principal.
+    tx.execute(
+        "UPDATE credentials SET revoked_at = ?2
+         WHERE revoked_at IS NULL AND principal_id IN
+             (SELECT principal_id FROM members WHERE id = ?1)",
+        params![member_id, at],
+    )?;
+    tx.execute(
+        "UPDATE principal_sessions SET revoked_at = ?2
+         WHERE revoked_at IS NULL AND principal_id IN
+             (SELECT principal_id FROM members WHERE id = ?1)",
+        params![member_id, at],
+    )?;
+    let principal: Option<String> = tx
+        .query_row(
+            "SELECT principal_id FROM members WHERE id = ?1",
+            params![member_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(principal) = principal {
+        super::operators::end_seats_of(tx, &principal, at)?;
+    }
+    Ok(())
 }

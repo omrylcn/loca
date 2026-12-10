@@ -449,3 +449,28 @@ fn end_other_keys(
     )?;
     Ok(())
 }
+
+/// The rank key of `new`: the credential `new.credential_id` of principal
+/// `new.id`, hashed to `key_hash` and marked with its role. A Master Agent
+/// made from an agent already in the Building gets only this, under its own
+/// principal (`master_agent_promotion.rs`).
+pub(super) fn insert_rank_credential(
+    tx: &rusqlite::Transaction<'_>,
+    new: &super::identity::NewPrincipal<'_>,
+    key_hash: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO credentials
+         (id, principal_id, label, secret_hash, created_at, last_used_at, revoked_at, legacy_source)
+         VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6)",
+        params![
+            new.credential_id,
+            new.id,
+            new.label,
+            key_hash,
+            new.at,
+            format!("{}:{key_hash}", new.role)
+        ],
+    )?;
+    Ok(())
+}

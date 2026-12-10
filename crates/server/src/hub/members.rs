@@ -110,6 +110,14 @@ impl Hub {
         }
         let now = (self.now_ms)();
         self.store.revoke_member_cascade(member_id, now)?;
+        self.forget_membership(member_id);
+        Ok(true)
+    }
+
+    /// The in-memory half of ending membership `member_id` once the store has
+    /// ended it: its Operator seats, invites, sessions, sockets and keys. Held
+    /// under `member_lifecycle` by the caller.
+    pub(super) fn forget_membership(&self, member_id: &str) {
         let principal = self
             .members
             .lock_or_recover()
@@ -152,7 +160,6 @@ impl Hub {
         let _ = self.lobby_tx.send(LobbyEvent::MembershipRevoked {
             member: member_id.to_string(),
         });
-        Ok(true)
     }
 
     /// `principal_id` leaves the Building of their own accord (PRINCIPLES

@@ -741,6 +741,19 @@ const ROWS: &[Row] = &[
     row("GET /care/residents", Rule::CaretakerOnly, &[]),
     // current behaviour, not stated in PRINCIPLES
     row("GET /care/memory", Rule::CaretakerOnly, &[]).current(),
+    // PRINCIPLES "loca-care": named in another Loca, the caretaker answers
+    // there once (`hub::care_reply`); nobody else may.
+    row(
+        "POST /care/summons/:signal_id/reply",
+        Rule::CaretakerOnly,
+        &[cur(
+            Who::Caretaker,
+            None,
+            Want::Refuse,
+            "this world holds no summons, so the caretaker is told 404; \
+             care_answer.rs answers a real one",
+        )],
+    ),
     // current behaviour, not stated in PRINCIPLES: runtime health is reported
     // with a raw membership key; a session is not accepted.
     row("POST /runtime/health", Rule::Nobody, &[]).current(),
@@ -2398,6 +2411,7 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "POST /profile/credentials" => j(serde_json::json!({"label": format!("probe-{t}")})),
         "POST /members" => j(serde_json::json!({"name": format!("enrollee-{t}"), "kind": "agent"})),
         "POST /runtime/health" => j(serde_json::json!({"wake": "IDLE", "ack": "IDLE"})),
+        "POST /care/summons/:signal_id/reply" => j(serde_json::json!({"text": "probe"})),
         "POST /members/:token/suspension" => j(serde_json::json!({"suspended": true})),
         "POST /rooms/:id/call" | "POST /rooms/:id/invites" => {
             j(serde_json::json!({"name": "reserve"}))

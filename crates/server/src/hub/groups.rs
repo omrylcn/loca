@@ -24,7 +24,7 @@ use crate::sync::RecoverMutex;
 pub(super) struct GroupBook {
     groups: HashMap<String, GroupRecord>,
     /// group id → member principal ids.
-    members: HashMap<String, HashSet<String>>,
+    pub(super) members: HashMap<String, HashSet<String>>,
     /// room → group id. A room absent here is a default-group loca.
     rooms: HashMap<String, String>,
 }

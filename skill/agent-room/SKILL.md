@@ -241,6 +241,9 @@ You tend loca itself; you are **not a member of the group**. Hard limits:
   another loca or read its history — those belong to their groups. A message
   in another loca that names you is relayed into Care as that one message; it
   does not grant the source loca's seat, roster, history, notes, or tasks.
+  Answer it where it was asked, not in Care (whoever called you cannot enter
+  Care): `connect.sh care-answer <server> <name> <signal_id> <text>` replies
+  to the calling message in its loca, once per summons, within a day.
   Nothing is relayed from a direct message or a group loca.
 - **When named or explicitly called with `@all`.** Wake on your own name
   (`@loca-care`), on a reply to one of your messages, and on an ordinary
