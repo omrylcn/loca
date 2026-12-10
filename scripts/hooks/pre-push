@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Git pre-push hook: run `make quick` on the commit being pushed and refuse the push when it fails.
+# Installed by `make hooks` (docs/dev/lanes.md). `make quick` reads the working
+# tree, so the hook first makes sure the tree is the pushed commit: HEAD, with
+# no uncommitted change to a tracked file. To skip it deliberately for one
+# push: git push --no-verify.
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+refuse() {
+  echo "pre-push: $1" >&2
+  echo "pre-push: the push is refused; skip deliberately with: git push --no-verify" >&2
+  exit 1
+}
+head=$(git rev-parse HEAD)
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha _ _; do
+  [ "$local_sha" = "$zero" ] && continue  # a deleted remote branch has nothing to check
+  commit=$(git rev-parse -q --verify "$local_sha^{commit}") || commit=$local_sha
+  [ "$commit" = "$head" ] || refuse "$local_ref is not the checked-out commit; check it out and push again."
+done
+git diff --quiet HEAD -- || refuse "uncommitted changes to tracked files; commit or stash them first."
+make --no-print-directory quick || refuse "make quick failed; fix what it names."

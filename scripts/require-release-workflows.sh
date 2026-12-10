@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Wait until the CI, security and dependency-audit workflows have passed on one
 # commit, or fail after 30 minutes.
+#
+# Only the runs of the push to master count: a scheduled or manual run on the
+# same commit (CI's weekly full run) is not the run a release waits for.
 set -euo pipefail
 
 sha=${1:?usage: require-release-workflows.sh COMMIT_SHA}
@@ -15,7 +18,7 @@ while (( SECONDS < deadline )); do
 
   for workflow in "${required[@]}"; do
     record=$(jq -r --arg workflow "$workflow" '
-      [.workflow_runs[] | select(.name == $workflow)]
+      [.workflow_runs[] | select(.name == $workflow and .event == "push")]
       | sort_by(.created_at) | last
       | if . == null then "missing\t\t0" else [.status, (.conclusion // ""), (.run_attempt // 1)] | @tsv end
     ' <<<"$runs")

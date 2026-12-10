@@ -7,8 +7,15 @@ Passing source tests or checksums alone does not prove installed functionality.
 
 - Review the diff, compatibility, credential handling and regression tests.
 - Require a green gate on the current PR head. Missing, skipped or stale
-  required results are not passes. GitHub CI runs only in the public
-  repository (quality, container, browser and secret-scan jobs). The private
+  required results are not passes. The one exception is a fast-lane T1
+  change in the private repository ([lanes](dev/lanes.md#the-fast-lane-t1)):
+  its own tests and `make quick` pass on the head, it merges, the full gate
+  starts on the merge commit at once (in the background, while it deploys),
+  and a red result there reverts it. GitHub CI runs only in the public
+  repository (quality, container, browser and secret-scan jobs); on a tree
+  with a valid signed gate record (stage 4 below) the quality job builds,
+  compiles the tests and runs the quick checks instead of the full suite,
+  and each browser part passes without running any test. The private
   repository has no GitHub CI: its gate is the full local gate in Docker on
   the exact commit, in three parts (check, container, browser), posted on the
   pull request with the tested SHA (see the pull request rules in
@@ -32,8 +39,10 @@ that must be refused, checked by its status code and by state that did not
 change. Report for each test whether it fails on the unfixed code. One that
 also passes there guards the outcome; it is not evidence for the fix.
 
-These suites hold the boundaries. All of them run in the quality job through
-`cargo test --workspace`; the browser surface runs in `make browser-check`.
+These suites hold the boundaries. All of them run through
+`cargo test --workspace` in `make check` (the private gate's check part, and
+the public quality job on a tree without a valid gate record); the browser
+surface runs in `make browser-check`.
 
 | Boundary | Suite |
 |---|---|
@@ -92,11 +101,34 @@ each stage stops on the first red result:
    counts. A commit that changes the database schema is first started on a
    copy of the production database with the container's environment and
    limits.
-4. **Public sync**: the export of the merged commit, the leak checks, and a
-   pull request in the public repository whose CI, Security gates and
-   Dependency security audit must pass on the first attempt. A red check is
+4. **Public sync**, started as soon as stage 2's merge exists, while stage 3
+   deploys: the export of the merged commit, the leak checks, and a pull
+   request in the public repository whose CI, Security gates and
+   Dependency security audit must pass on the first attempt. It merges only
+   after stage 3's deployment of that commit is done. A red check is
    never re-run: the fix is a new private commit through stages 1 to 3.
-5. **Signed tag** on the public merge commit, then the **release** (below).
+   The full suite runs once, in stage 1's gate: the sync commit carries a
+   signed gate record, a `gated/*` tag made by `scripts/sign-gate-record.sh`
+   only from the green record of the exported private tree, and naming the
+   public tree, the private commit and its tree, the gate's commit and its
+   three exit lines. On a tree whose record `scripts/verify-gate-record.sh`
+   accepts (signed with a key of `.github/release-signers` on `master`, for
+   exactly that tree), CI's quality job builds, compiles the tests and runs
+   `make quick` instead of the full suite, and each browser part passes
+   without running a test; container build, secret scan, CodeQL and the
+   dependency audit always run. Without a valid record (a fork, an unsigned
+   change, a tree that differs by one byte) CI runs the full suite; it also
+   runs it on `master` once a week. The first sync after the gate record
+   came in is never gated: its base has no verifier yet.
+5. **Signed tag** on the public merge commit as soon as it merges, then the
+   **release** (below). The release workflow checks the gate record of the
+   tagged tree instead of re-running the gates, and re-runs them when the
+   record is missing or invalid. It builds while the merge commit's CI,
+   Security gates and Dependency security audit run, and creates the draft
+   only after all three passed on the first attempt; the release is published
+   only then. If one is red, nothing is published: the release stays a draft
+   (or is never created), the tag is never moved, and the fix ships as the
+   next version.
 
 Before each stage, fetch and check that private `master` has not moved since
 the gate and that production serves the version you expect: someone else may

@@ -204,7 +204,11 @@ Each rule is followed by its reason.
    result is posted as a comment on the pull request with the tested SHA for
    each part.** A result that is not on the pull request for that SHA does
    not exist for the merge decision. The gate has three parts, and
-   maintainers run all three before merging:
+   maintainers run all three before merging, except for a fast-lane T1
+   change ([docs/dev/lanes.md](docs/dev/lanes.md#the-fast-lane-t1)): that
+   one merges after its own tests and `make quick`, the full gate runs on
+   the merged `master` right after the merge, and the change is reverted if
+   that gate is red:
    - **check**: `make check` (format, Clippy with warnings denied, the Rust,
      kit and caretaker tests, the panic-surface and release-metadata checks,
      shell syntax and ShellCheck, documentation links, compose, smoke, package, onboarding, Wiki protocol
@@ -212,10 +216,17 @@ Each rule is followed by its reason.
    - **container**: the production image build (`make container-check`);
    - **browser**: the Playwright suite (`make browser-check`).
 
-   Green means all three passed and the tested SHA is the one that merges.
+   Green means all three passed and the tested SHA is the one that merges
+   (for a T1 change, the merge commit, whose tree is the tested head's).
    The gate runs on a full clone, not a git worktree, and one gate at a time
    on a machine: parallel load makes timing tests fail for reasons that are
-   not the code.
+   not the code. This gate is the one full run of a release's tree: the
+   public sync commit gets a signed record of it (a `gated/*` tag,
+   `scripts/sign-gate-record.sh`), and on a tree with a valid record the
+   public repository's CI and Release workflows build, scan and audit
+   without running the full suite again. A pull request or push without a
+   valid record (from a fork, unsigned, or a tree that differs by one byte)
+   runs the full suite, and the public CI runs it in full every week.
 7. **A gate failure is recorded on the pull request even when a rerun is
    green, with the evidence for why it failed. A red result on a
    constituent's own head is recorded on the integration pull request even

@@ -468,16 +468,20 @@ pub(crate) async fn delete_note(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     if let Err(status) = mutation_actor(&hub, &headers, String::new(), SenderType::User) {
-        return status;
+        return status.into_response();
     }
     let id = access.room;
     if !hub.is_writable(&id) {
-        return StatusCode::CONFLICT;
+        return (StatusCode::CONFLICT, "this loca is closed — read-only").into_response();
     }
     match hub.delete_note(&id, &key) {
-        Ok(true) => StatusCode::NO_CONTENT,
-        Ok(false) => StatusCode::NOT_FOUND,
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE,
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, "no such note").into_response(),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not delete note — try again",
+        )
+            .into_response(),
     }
 }
 /// Past versions of a note (newest first) — the room's memory of a fact.
