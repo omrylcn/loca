@@ -20,9 +20,14 @@ SHELL_SCRIPTS := \
 	scripts/build-remote-agent-kit.sh \
 	scripts/check-release.sh \
 	scripts/require-release-workflows.sh \
+	scripts/gate-record-ci.sh \
+	scripts/sign-gate-record.sh \
+	scripts/verify-gate-record.sh \
+	scripts/verify-ssh-tag.sh \
 	scripts/init-self-host.sh \
 	scripts/version.sh \
-	scripts/smoke.sh
+	scripts/smoke.sh \
+	scripts/hooks/pre-push
 
 .PHONY: help check rust-check python-check shell-check docs-check \
 	compose-check smoke package-check container-check browser-check benchmark-local \
@@ -30,6 +35,8 @@ SHELL_SCRIPTS := \
 
 help:
 	@printf '%s\n' \
+		'make quick           Seconds-long checks, no Docker/cargo/npm (the pre-push hook)' \
+		'make hooks           Install the pre-push hook that runs make quick' \
 		'make check           Run the same non-container gates as CI' \
 		'make arch-check      Code-health ratchet (last step of make check; exit 3: run --write)' \
 		'make container-check Build the production container' \
@@ -72,6 +79,53 @@ arch-check:
 		echo "arch-check: no $(ARCH_AGAINST) in this checkout; the comparison with the target branch is skipped"; \
 	fi
 
+# The seconds-long checks that need no Docker, cargo or npm (docs/dev/lanes.md):
+# every lane runs them before a push, and the pre-push hook runs them. One line
+# per check; the output of a failing one follows it, and the target fails if any
+# check fails. cargo fmt and clippy are not here: they need the toolchain of the
+# CI image and run in `make check`. The export check reads HEAD, not the working
+# tree; it classifies only where the private list exists (the public tree
+# has none and is the export's output). QUICK_TESTS are the unit tests of the
+# scripts these checks and the gate record use.
+QUICK_TESTS := test_arch_ratchet test_code_map test_export_public_tree test_skill_bundles test_change_insight test_feature_map test_gate_record
+.PHONY: quick hooks
+quick:
+	@failed=0; \
+	run() { \
+		name=$$1; shift; \
+		if out=$$("$$@" 2>&1); then echo "ok    $$name"; \
+		else echo "FAIL  $$name"; printf '%s\n' "$$out" | tail -n 25 | sed 's/^/      /'; failed=1; fi; \
+	}; \
+	run "arch ratchet (--check, --against $(ARCH_AGAINST))" $(MAKE) --no-print-directory arch-check; \
+	run "code map" $(MAKE) --no-print-directory code-map-check; \
+	run "skill bundle file list" $(PYTHON) scripts/skill_bundle_files.py . --check; \
+	if git cat-file -e HEAD:packaging/private-source-paths.txt 2>/dev/null; then \
+		run "export classification of HEAD (0 unclassified)" $(PYTHON) scripts/export-public-tree.py --check; \
+	else echo "skip  export classification (no private list at HEAD: the public tree)"; fi; \
+	run "documentation links" $(PYTHON) scripts/check-doc-links.py; \
+	run "brief and feature pages" $(PYTHON) scripts/check-feature-map.py; \
+	run "panic surface" $(PYTHON) scripts/check-panic-surface.py; \
+	run "scripts unit tests" sh -c 'cd skill/agent-room/tests && $(PYTHON) -m unittest -q $(QUICK_TESTS)'; \
+	exit $$failed
+
+# Links the hooks directory's pre-push to scripts/hooks/pre-push. A link and
+# not core.hooksPath, so any other hook a contributor keeps there still runs;
+# a pre-push hook of their own is left alone. A link to any checkout's
+# scripts/hooks/pre-push is ours (worktrees share one hooks directory) and is
+# kept while it resolves. Skip the hook for one push with
+# `git push --no-verify`; delete the link to stop it.
+hooks:
+	@dir=$$(git rev-parse --git-path hooks) && mkdir -p "$$dir" && target="$$dir/pre-push"; \
+	ours="$$(pwd)/scripts/hooks/pre-push"; \
+	case "$$(readlink "$$target" 2>/dev/null)" in \
+		*/scripts/hooks/pre-push) if [ -e "$$target" ]; then echo "already installed: $$target -> $$(readlink "$$target")"; exit 0; fi ;; \
+		*) if [ -e "$$target" ] || [ -L "$$target" ]; then \
+			echo "make hooks: $$target is another hook; left as it is. Call scripts/hooks/pre-push from it, or move it and run make hooks again." >&2; \
+			exit 1; \
+		fi ;; \
+	esac; \
+	ln -sfn "$$ours" "$$target" && echo "installed: $$target -> $$ours (skip once: git push --no-verify)"
+
 rust-check:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets -- -D warnings
@@ -92,6 +146,7 @@ shell-check:
 
 docs-check:
 	$(PYTHON) scripts/check-doc-links.py
+	$(PYTHON) scripts/check-feature-map.py
 	git diff --check
 
 compose-check:

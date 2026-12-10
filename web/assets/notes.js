@@ -55,7 +55,7 @@ function renderNotes(flashKey) {
   captureNoteDraft();
   const box = $("noteList");
   const keys = Object.keys(state.notes).sort();
-  if (!keys.length) { box.innerHTML = `<div class="sysline notesempty">no notes yet — create one below</div>`; return; }
+  if (!keys.length) { $("noteReader")?.close(); box.innerHTML = `<div class="sysline notesempty">no notes yet — create one below</div>`; return; }
   box.innerHTML = "";
   for (const key of keys) {
     const n = state.notes[key];
@@ -84,6 +84,7 @@ function renderNotes(flashKey) {
           ${title}
         </div>
         <div class="nbody markdown">${renderMarkdown(n.body)}</div>
+        <button type="button" class="nmore hidden" data-read="${esc(key)}">Read more</button>
         <div class="nmeta" title="${esc(`revision ${n.rev} · ${fmtFull(n.updated_at)}`)}">${star}${esc(n.updated_by)} · ${esc(relativeTime(n.updated_at))}<span class="nrev"> · rev ${n.rev}</span></div>
         <div class="nwrite">${cw}</div>
         <div class="nactions"><button data-edit="${esc(key)}">Edit</button><button data-hist="${esc(key)}">History</button><button data-del="${esc(key)}">Delete</button></div>
@@ -91,6 +92,54 @@ function renderNotes(flashKey) {
     }
     box.appendChild(el);
   }
+  measureReadMore();
+  // A reader open over the list shows the note as it is now, or closes.
+  const reader = $("noteReader");
+  if (reader?.open) state.notes[reader.dataset.key] ? fillNoteReader(reader, reader.dataset.key) : reader.close();
+}
+
+// A card shows the start of a long note; Read more opens all of it. Measured
+// again when the list's width changes (a narrower window wraps more lines).
+function measureReadMore() {
+  for (const more of $("noteList").querySelectorAll("[data-read]")) {
+    const body = more.previousElementSibling;
+    more.classList.toggle("hidden", body.scrollHeight <= body.clientHeight + 1);
+  }
+}
+new ResizeObserver(measureReadMore).observe($("noteList"));
+
+// A whole note to read: over the page, closed by ✕, Esc or a click outside it.
+function openNoteReader(key) {
+  if (!state.notes[key]) return;
+  let reader = $("noteReader");
+  if (!reader) {
+    reader = document.createElement("dialog");
+    reader.id = "noteReader";
+    reader.className = "notereader";
+    reader.setAttribute("aria-labelledby", "noteReaderKey");
+    // Outside means pressed and let go on the backdrop: a drag that selects
+    // text and ends outside the note does not close it.
+    let pressed = null;
+    reader.addEventListener("mousedown", e => { pressed = e.target; });
+    reader.addEventListener("click", e => {
+      if ((e.target === reader && pressed === reader) || e.target.closest("[data-reader-close]")) reader.close();
+    });
+    // Back to its Read more, which a redraw of the list may have replaced.
+    reader.addEventListener("close", () => $("noteList").querySelector(`[data-read="${CSS.escape(reader.dataset.key)}"]`)?.focus());
+    document.body.appendChild(reader);
+  }
+  fillNoteReader(reader, key);
+  if (!reader.open) reader.showModal();
+}
+function fillNoteReader(reader, key) {
+  const n = state.notes[key];
+  const title = n.title && n.title !== key ? `<span class="ntitle">${esc(n.title)}</span>` : "";
+  reader.dataset.key = key;
+  reader.innerHTML = `<div class="readerbox">
+    <div class="readerhead"><div><h2 class="nkey" id="noteReaderKey">${esc(key)}</h2>${title}</div>
+      <button type="button" class="iconbtn" data-reader-close aria-label="Close">✕</button></div>
+    <div class="nbody markdown">${renderMarkdown(n.body)}</div>
+    <div class="nmeta">${esc(n.updated_by)} · ${esc(relativeTime(n.updated_at))} · rev ${n.rev}</div></div>`;
 }
 
 // "New note" beside the explanation: the form is always open below the

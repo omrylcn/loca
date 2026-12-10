@@ -340,6 +340,9 @@ test("typing a notification keeps the focus and the caret while the poll brings 
     const since = Number(new URL(route.request().url()).searchParams.get("since")) || 0;
     return route.fulfill({ json: { notifications: list.filter(x => x.id > since), more: false, unread: arrived ? 1 : 0 } });
   });
+  // The page may already have read real notifications (other tests send them
+  // to the Master): start from the routed inbox only.
+  await master.evaluate(() => Object.assign(state.notif, { loaded: false, items: [], newest: 0, catchup: null, inflight: false }));
   await master.locator("#notifBell").click();
   const panel = master.locator("#notifPanel");
   await expect(panel.locator(".notifitem")).toHaveCount(14);

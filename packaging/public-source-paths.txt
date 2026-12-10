@@ -53,6 +53,9 @@ docs/code-map.md
 docs/code-terms.json
 docs/concepts.md
 docs/concepts-at-a-glance.svg
+docs/dev/lanes.md
+docs/dev/brief.md
+docs/dev/features
 docs/getting-started.md
 docs/giris.md
 docs/goal-attention-care.html

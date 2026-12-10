@@ -40,6 +40,19 @@
 #notesPanel .note .nkey { margin: 0; padding: 0; background: transparent; border-radius: 0; font: 600 14px var(--font-mono, var(--mono)); color: var(--accent2); overflow-wrap: anywhere; }
 #notesPanel .note .ntitle { font-size: 14px; font-weight: 600; color: var(--txt); overflow-wrap: anywhere; }
 #notesPanel .note .nbody { margin: 0; font-size: 16px; line-height: 1.5; color: var(--txt); overflow-wrap: anywhere; }
+/* A card shows about ten lines of a note; Read more opens the rest. */
+#notesPanel .note:not(.editing) .nbody { max-height: 15em; overflow: hidden; }
+#notesPanel .note .nmore { align-self: flex-start; height: auto; padding: 0; border: 0; background: none; color: var(--accent2); font: inherit; font-size: 14px; cursor: pointer; }
+#notesPanel .note .nmore:hover { background: none; text-decoration: underline; }
+/* The note reader: the whole note at a reading width, over the page. */
+.notereader { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 64px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--txt); }
+.notereader::backdrop { background: rgba(0, 0, 0, .55); }
+.notereader .readerbox { padding: 22px 26px; display: flex; flex-direction: column; gap: 12px; }
+.notereader .readerhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.notereader .nkey { margin: 0; font: 600 15px var(--font-mono, var(--mono)); color: var(--accent2); overflow-wrap: anywhere; }
+.notereader .ntitle { display: block; margin-top: 2px; font-weight: 600; }
+.notereader .nbody { font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.notereader .nmeta { font-size: 12px; color: var(--dim); }
 #notesPanel .note .nmeta { margin: 0; font-size: 12px; color: var(--dim); }
 #notesPanel .note .nrev { color: var(--dim); }
 #notesPanel .note .nwrite { font-size: 12px; color: var(--dim); }
