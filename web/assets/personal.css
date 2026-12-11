@@ -339,6 +339,18 @@
     padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid var(--line); }
   .personcard .personcardactions:empty { display: none; }
   .personcard .grpmember .pname { gap: 7px; }
+  /* The Coworker section (coworker.js), above the floors. */
+  .personcard .personcardcoworker { margin-bottom: 24px; }
+  .personcard .personcardcoworker:empty { display: none; }
+  /* Add to a floor: the picker takes the room the button leaves and cuts a
+     long floor name. Drawn like the floor search above (.grpaddsearch), at
+     the height of the card's own .btn, which keeps its base size. */
+  .personcard .grpadd { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .personcard .grpadd select { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 9px; border: 1px solid var(--line);
+    border-radius: 7px; background: var(--panel); color: var(--txt); font: 12px var(--mono);
+    color-scheme: var(--scheme); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .personcard .grpadd select:focus { outline: none; border-color: var(--accent); }
+  .personcard .grpadd .btn { flex: 0 0 auto; }
   @media (max-width: 520px) {
     #personCard .personcard { width: 100%; border-left: 0; padding: 18px; }
   }

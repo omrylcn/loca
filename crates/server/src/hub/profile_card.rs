@@ -8,11 +8,15 @@ use std::collections::HashMap;
 use protocol::{Member, ServerFrame};
 
 use super::{is_address_word, Hub, RESERVED_NAMES};
+
+pub(crate) mod picture;
+pub(crate) mod seats;
 use crate::store::{CardPatch, ProfileCard, ProfileCardError};
 use crate::sync::RecoverMutex;
 
 /// The profile icons, drawn by the clients in the app's own line style. A
-/// closed list: no uploads, no URLs, no emoji.
+/// closed list. A card's one uploaded picture, stored by the Building, is
+/// apart from it (`picture.rs`); still no URLs, no emoji, no SVG.
 /// Values are only ever added: a stored icon keeps meaning what it meant.
 /// None is a loca's icon (`protocol::LOCA_ICONS`), so a person and a loca
 /// are never drawn alike.
@@ -231,6 +235,32 @@ pub(crate) fn validate_avatar_shape(raw: &str) -> Result<Option<String>, String>
     validate_choice("avatar_shape", AVATAR_SHAPES, raw)
 }
 
+/// A card field's check: `Ok(None)` clears it, `Err` says why it is refused.
+type FieldCheck = fn(&str) -> Result<Option<String>, String>;
+
+/// The card fields `PUT /profile/card` sets, each with its check, in the
+/// order its refusals name them.
+const EDITABLE: &[(&str, FieldCheck)] = &[
+    ("full_name", validate_full_name),
+    ("icon", validate_icon),
+    ("avatar_color", validate_avatar_color),
+    ("avatar_shape", validate_avatar_shape),
+];
+
+/// The names `PUT /profile/card` sets, in order.
+pub(crate) fn editable_fields() -> Vec<&'static str> {
+    EDITABLE.iter().map(|(name, _)| *name).collect()
+}
+
+/// `a, b, c and d`.
+fn spoken_list(names: &[&str]) -> String {
+    match names.split_last() {
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
 /// A field of the body: absent leaves it, `null` or `""` clears it.
 fn field<'a>(
     fields: &'a serde_json::Map<String, serde_json::Value>,
@@ -295,32 +325,36 @@ impl Hub {
                 "the body must be a JSON object".into(),
             ));
         };
-        const FIELDS: [&str; 4] = ["full_name", "icon", "avatar_color", "avatar_shape"];
-        if let Some(key) = fields.keys().find(|k| !FIELDS.contains(&k.as_str())) {
+        if let Some(key) = fields
+            .keys()
+            .find(|k| !EDITABLE.iter().any(|(name, _)| name == k))
+        {
             return Err(ProfileCardError::Invalid(format!(
-                "unknown field `{key}`: only full_name, icon, avatar_color and avatar_shape are set here"
+                "unknown field `{key}`: only {} are set here",
+                spoken_list(&editable_fields())
             )));
         }
-        let checked = |key: &str, validate: fn(&str) -> Result<Option<String>, String>| {
-            field(fields, key)
+        let mut checked = Vec::with_capacity(EDITABLE.len());
+        for (name, validate) in EDITABLE {
+            let value = field(fields, name)
                 .map_err(ProfileCardError::Invalid)?
                 .map(validate)
                 .transpose()
-                .map_err(ProfileCardError::Invalid)
-        };
-        let full_name = checked("full_name", validate_full_name)?;
-        let icon = checked("icon", validate_icon)?;
-        let avatar_color = checked("avatar_color", validate_avatar_color)?;
-        let avatar_shape = checked("avatar_shape", validate_avatar_shape)?;
-        let card = self.store.set_profile_card(
-            principal_id,
-            &CardPatch {
-                full_name: full_name.as_ref().map(Option::as_deref),
-                icon: icon.as_ref().map(Option::as_deref),
-                avatar_color: avatar_color.as_ref().map(Option::as_deref),
-                avatar_shape: avatar_shape.as_ref().map(Option::as_deref),
-            },
-        )?;
+                .map_err(ProfileCardError::Invalid)?;
+            checked.push((*name, value));
+        }
+        let mut patch = CardPatch::default();
+        for (name, value) in &checked {
+            // `EDITABLE` names card fields only (a test holds it to
+            // `ProfileCard::FIELDS`); a name that is none is refused, never
+            // a value checked and dropped.
+            let slot = patch.field_mut(name).ok_or_else(|| {
+                tracing::error!(name, "an editable card field is no field of the card");
+                ProfileCardError::Storage
+            })?;
+            *slot = value.as_ref().map(Option::as_deref);
+        }
+        let card = self.store.set_profile_card(principal_id, &patch)?;
         self.announce_profile_card(principal_id);
         Ok(card)
     }

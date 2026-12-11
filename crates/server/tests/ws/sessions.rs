@@ -191,6 +191,7 @@ async fn a_seventeenth_session_ends_the_oldest_of_its_invite_or_key_even_when_ta
         .await
         .unwrap();
     let membership = member["token"].as_str().unwrap().to_string();
+    keep_member_key(&base, "cap-worker", &membership);
     let invite = invite_for(&base, MASTER, "cap", "cap-worker").await;
     // The same person's second key has a count of its own.
     let laptop: Value = reqwest::Client::new()

@@ -20,7 +20,9 @@ async fn admit_key(base: &str, name: &str, kind: &str) -> String {
         .json()
         .await
         .unwrap();
-    member["token"].as_str().unwrap().to_string()
+    let key = member["token"].as_str().unwrap().to_string();
+    keep_member_key(base, name, &key);
+    key
 }
 
 async fn status(request: reqwest::RequestBuilder) -> u16 {

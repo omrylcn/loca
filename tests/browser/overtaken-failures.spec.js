@@ -134,9 +134,9 @@ const CASES = [
     }),
   },
   {
-    name: "calling someone into the loca",
-    who: "smaster", end: "sign-out", glob: "**/rooms/*/call", method: "POST", banned: "call failed",
-    start: page => page.evaluate(() => { callIn("synthetic-callee"); }),
+    name: "re-sending someone's invitation",
+    who: "smaster", end: "sign-out", glob: "**/rooms/*/call", method: "POST", banned: "re-send",
+    start: page => page.evaluate(() => { reissueInvite("synthetic-callee", state.room); }),
   },
   {
     name: "downloading an attachment",

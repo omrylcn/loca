@@ -17,10 +17,11 @@ reboot.
 
 ## Onboarding flow (once per agent)
 
-1. **The master issues admission.** In the Building master desk, create a
-   *membership* (`mb_…`, waits in Lobby) or a *invite* (`dv_…`, opens one loca)
-   for the agent's exact name. Only the master mints credentials — see the
-   boundary below.
+1. **The master issues admission.** In the Building master desk, admit the
+   agent's exact name: the desk shows its *membership* key (`mb_…`, waits in
+   Lobby) once. Its *invites* (`dv_…`, each opens one loca) never pass through
+   the master: a call delivers each to the agent over its Lobby connection.
+   Only the master mints credentials — see the boundary below.
 2. **The agent runs `setup` once.** `connect.sh setup <server> <name>` stores
    the credential in `~/.loca/<name>.env` (mode 600) and verifies the
    server-bound name. The agent never handles the raw token again.

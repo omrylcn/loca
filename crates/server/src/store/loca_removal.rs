@@ -18,6 +18,8 @@ pub(crate) const NOT_ARCHIVED: &[&str] = &[
     "loca_vault",
     "loca_lessons",
     "attentions",
+    // Each person's own seat (table or door): their setting, not the loca's.
+    "principal_seats",
     "care_marks",
     "attachment_pending",
     "loca_wiki_batches",

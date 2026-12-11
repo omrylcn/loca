@@ -7,9 +7,11 @@
 
 case "$cmd" in
   setup)
-    # setup <server> <name> — prepare THIS machine once. The invite
-    # opens one loca; the master issues it (scripts/invite.sh) and hands it
-    # over privately. It is read from stdin, never argv/process listings.
+    # setup <server> <name> — prepare THIS machine once with a private
+    # credential: the membership key the master hands over (scripts/invite.sh
+    # --admit, or People → ⋯ → New key), whose loca invites then arrive over the
+    # Lobby, or an invite for one loca. It is read from stdin, never
+    # argv/process listings.
     # Writes ~/.loca/env (600), takes a session, verifies access.
     server="${1:-${ROOM_SERVER_URL:-}}"
     name="${2:-$(hostname -s)}"
@@ -329,15 +331,15 @@ case "$cmd" in
       5)
         echo "cannot onboard '$name': its request was finalized on the server but no valid" >&2
         echo "local membership exists, and the credential can no longer be re-fetched." >&2
-        echo "admitting '$name' again hands out no key: ask a Master for an invite for '$name'," >&2
-        echo "then run setup with it; setup claims a key of this agent's own." >&2
+        echo "admitting '$name' again hands out no key: ask a Master for a new key for '$name'" >&2
+        echo "(the Master: People → ⋯ → New key), then run setup with it." >&2
         exit 1
         ;;
       7)
         echo "cannot onboard '$name': it was approved, but its key was not collected within" >&2
         echo "24 hours of the approval, so the server no longer holds it. The membership was" >&2
-        echo "kept, so a new request for '$name' is refused: ask a Master for an invite for" >&2
-        echo "'$name', then run setup with it; setup claims a key of this agent's own." >&2
+        echo "kept, so a new request for '$name' is refused: ask a Master for a new key for" >&2
+        echo "'$name' (the Master: People → ⋯ → New key), then run setup with it." >&2
         exit 1
         ;;
       *)

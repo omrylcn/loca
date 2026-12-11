@@ -19,6 +19,10 @@ pub enum ClaimRefusal {
     NoInvite,
     /// A membership key was presented. A key cannot mint another key.
     MembershipKey,
+    /// The invite is a person's. A claim is an agent kit's set-up; a person
+    /// signs in with the invite and claims no key, so whoever issued it
+    /// cannot mint keys in the person's name.
+    NotAgent,
     /// The claim could not be read or written.
     Storage,
 }
@@ -164,6 +168,9 @@ impl Hub {
         let member = self
             .member_by_id(&invite.member_id)
             .ok_or(ClaimRefusal::NoInvite)?;
+        if !super::invites::InviteHolder::of(&member.kind).claims_keys() {
+            return Err(ClaimRefusal::NotAgent);
+        }
         let invite_id = invite.id.clone();
         let claim_hash = claim_id.map(secret_hash);
         let key = Self::secure_token("mb_", 32);

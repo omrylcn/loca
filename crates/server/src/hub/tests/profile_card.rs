@@ -7,8 +7,8 @@ use protocol::{Member, SenderType, ServerFrame};
 use serde_json::json;
 
 use super::super::profile_card::{
-    validate_avatar_color, validate_avatar_shape, validate_full_name, validate_icon, AVATAR_COLORS,
-    AVATAR_SHAPES, FULL_NAME_MAX_CHARS, PROFILE_ICONS,
+    editable_fields, validate_avatar_color, validate_avatar_shape, validate_full_name,
+    validate_icon, AVATAR_COLORS, AVATAR_SHAPES, FULL_NAME_MAX_CHARS, PROFILE_ICONS,
 };
 use super::critical_restart_hub;
 use crate::store::{ProfileCardError, Store};
@@ -219,9 +219,9 @@ fn an_avatar_colour_and_shape_are_saved_announced_and_a_bad_one_changes_nothing(
     let me = entry(&roster, "ada");
     assert_eq!(
         (
-            me.icon.as_deref(),
-            me.avatar_color.as_deref(),
-            me.avatar_shape.as_deref()
+            me.card.icon.as_deref(),
+            me.card.avatar_color.as_deref(),
+            me.card.avatar_shape.as_deref()
         ),
         (Some("fox"), Some("plum"), Some("hexagon"))
     );
@@ -315,8 +315,8 @@ fn two_people_with_one_full_name_stay_two_and_an_open_door_seat_borrows_no_card(
     assert_eq!(roster.len(), 2, "two people, not one");
     for name in ["ada", "bo"] {
         let member = entry(&roster, name);
-        assert_eq!(member.full_name.as_deref(), Some("Ada Lovelace"));
-        assert_eq!(member.icon.as_deref(), Some("leaf"));
+        assert_eq!(member.card.full_name.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(member.card.icon.as_deref(), Some("leaf"));
         assert_eq!(member.role, None, "a full name carries no rank");
     }
     assert_eq!(
@@ -339,8 +339,8 @@ fn two_people_with_one_full_name_stay_two_and_an_open_door_seat_borrows_no_card(
     hub.prove_seat("open", "name:ada", None);
     assert!(hub.join("open", "name:ada", "ada", SenderType::User, 3));
     let roster = last_roster(&mut open).expect("a roster frame");
-    assert_eq!(entry(&roster, "ada").full_name, None);
-    assert_eq!(entry(&roster, "ada").icon, None);
+    assert_eq!(entry(&roster, "ada").card.full_name, None);
+    assert_eq!(entry(&roster, "ada").card.icon, None);
     assert_eq!(entry(&roster, "ada").principal_id, None);
 
     // A body that names another person changes nobody.
@@ -374,14 +374,35 @@ fn two_people_with_one_full_name_stay_two_and_an_open_door_seat_borrows_no_card(
         .unwrap();
     assert!(cleared.is_empty());
     let roster = last_roster(&mut rx).expect("the change is announced");
-    assert_eq!(entry(&roster, "bo").full_name, None);
-    assert_eq!(entry(&roster, "bo").icon, None);
+    assert_eq!(entry(&roster, "bo").card.full_name, None);
+    assert_eq!(entry(&roster, "bo").card.icon, None);
     assert_eq!(
-        entry(&roster, "ada").full_name.as_deref(),
+        entry(&roster, "ada").card.full_name.as_deref(),
         Some("Ada Lovelace")
     );
     assert!(
         last_roster(&mut open).is_none(),
         "no roster where Bo has no seat"
     );
+}
+
+/// The fields `PUT /profile/card` sets are card fields, by the card's own
+/// list: a name there that is no field would be a value checked and then
+/// dropped. The picture is the card's but is set by its upload only.
+#[test]
+fn every_field_the_card_route_sets_is_a_field_of_the_card() {
+    let editable = editable_fields();
+    for name in &editable {
+        assert!(
+            protocol::ProfileCard::FIELDS.contains(name),
+            "{name} is set by PUT /profile/card but is no card field"
+        );
+    }
+    let mut rest: Vec<&str> = protocol::ProfileCard::FIELDS
+        .iter()
+        .copied()
+        .filter(|name| !editable.contains(name))
+        .collect();
+    rest.sort();
+    assert_eq!(rest, vec!["picture"], "only the upload sets these");
 }

@@ -53,10 +53,10 @@
 #peoplePanel .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* Who is a person and who an agent: a green dot, a blue star. */
-#peoplePanel .kindmark, #callList .kindmark, #addPeople .kindmark { display: inline-block; width: auto; height: auto; flex: 0 0 auto;
+#peoplePanel .kindmark, #addPeople .kindmark { display: inline-block; width: auto; height: auto; flex: 0 0 auto;
   background: none; border-radius: 0; line-height: 1; }
-#peoplePanel .kindmark.human::before, #callList .kindmark.human::before, #addPeople .kindmark.human::before { content: "●"; color: var(--human); font-size: 12px; }
-#peoplePanel .kindmark.agent::before, #callList .kindmark.agent::before, #addPeople .kindmark.agent::before { content: "*"; color: var(--agent);
+#peoplePanel .kindmark.human::before, #addPeople .kindmark.human::before { content: "●"; color: var(--human); font-size: 12px; }
+#peoplePanel .kindmark.agent::before, #addPeople .kindmark.agent::before { content: "*"; color: var(--agent);
   font: 700 15px var(--mono); }
 #peoplePanel .chip.on .kindmark::before { color: inherit; }
 
@@ -238,20 +238,6 @@
 #peoplePanel .ptable .newkeybox .keyissued, #keyIssued .keyissued.newkey { margin: 0; padding: 0; border: 0;
   box-shadow: none; background: none; }
 
-/* ---- Add people: the call list beside the table ----------------------- */
-#callList { border-radius: 10px; background: var(--panel); }
-#callList .callhead { padding: 10px 12px 6px; color: var(--txt); font-size: 13px; font-weight: 600; }
-#callList .callrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--panel2);
-  font-family: inherit; font-size: 13px; }
-#callList .callrow:hover { background: var(--panel2); color: var(--txt); }
-#callList .callwho { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
-#callList .callwho b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--txt); }
-#callList .callrow .where { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--muted); font-size: 12px; }
-#callList .callinvite { flex: 0 0 auto; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 8px;
-  background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; }
-#callList .callnone { padding: 10px 12px; font-size: 13px; color: var(--muted); }
-
 /* ---- Add people: the dialog the heading's button opens --------------- */
 #addPeople .extcard { display: flex; flex-direction: column; width: min(640px, 100%); padding: 0; border-radius: 16px;
   background: var(--panel); box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent);
@@ -341,6 +327,10 @@
 #notifPanel .notifbody { margin: 0; color: var(--muted); font-size: 14px; }
 #notifPanel .notifitem:not(.unread) .notifbody { color: var(--muted); }
 #notifPanel .notifmeta { gap: 0 5px; margin: 0; color: var(--dim); font-size: 12px; }
+/* A coworker request's answers (coworker.js): Accept and Decline, then a line. */
+#notifPanel .notifcoworker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 2px; }
+#notifPanel p.notifcoworker { color: var(--muted); font-size: 13px; }
+#notifPanel .notifcoworkererr { color: var(--bad); font-size: 12px; }
 #notifPanel .notiffrom { color: var(--gold); }
 #notifPanel .notifcounts { margin: 0; color: var(--muted); font-size: 12px; }
 #notifPanel .notifempty { font-size: 14px; }

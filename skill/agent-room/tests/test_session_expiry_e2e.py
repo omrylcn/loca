@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from test_listener_backfill_e2e import SERVER_BIN, free_port
+from test_listener_backfill_e2e import SERVER_BIN, free_port, lobby_invite
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SKILL_DIR.parents[1]
@@ -154,7 +154,8 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
 
     def call_into(self, room):
         master(self.base, "/rooms", {"name": room})
-        return master(self.base, f"/rooms/{room}/invites", {"name": "worker"})["token"]
+        master(self.base, f"/rooms/{room}/invites", {"name": "worker"})
+        return lobby_invite(self.base, self.member["token"], room)
 
     def write_env(self, lines):
         self.env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")

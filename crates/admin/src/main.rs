@@ -193,11 +193,11 @@ impl App {
             return;
         }
         match self.api.issue(&loca, &name) {
-            Ok(token) => {
-                self.minted = Some((loca.clone(), name.clone(), token));
+            Ok(issued) => {
+                self.minted = issued.minted(&loca, &name);
                 self.f_name.clear();
                 self.refresh();
-                self.say(format!("{name} is invited to {loca}"));
+                self.say(issued.invited(&name, &loca));
             }
             Err(e) => self.say(format!("could not issue: {e}")),
         }
@@ -216,13 +216,10 @@ impl App {
     /// A fresh invite for the seat the holder already has; the old one ends.
     fn reissue(&mut self, inv: &Invite) {
         match self.api.reissue(&inv.room, &inv.name) {
-            Ok(Reissued::Fresh(token)) => {
-                self.minted = Some((inv.room.clone(), inv.name.clone(), token));
+            Ok(Reissued::Fresh(issued)) => {
+                self.minted = issued.minted(&inv.room, &inv.name);
                 self.load_invites();
-                self.say(format!(
-                    "{} has a fresh invite; the previous one no longer works",
-                    inv.name
-                ));
+                self.say(issued.reissued(&inv.name));
             }
             Ok(Reissued::Unsupported) => self.say(format!(
                 "this building cannot re-send yet; {}'s invite was not changed",

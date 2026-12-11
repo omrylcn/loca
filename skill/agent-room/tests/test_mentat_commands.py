@@ -12,7 +12,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, request_json
+from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, lobby_invite, request_json
 
 ADMIN = "mentat-e2e-admin"
 ROOM = "sage-room"
@@ -67,8 +67,9 @@ class MentatCommandsEndToEndTests(unittest.TestCase):
                                 body={"name": name, "kind": "agent"})
         membership = next((v for v in admitted.values()
                            if isinstance(v, str) and v.startswith("mb_")), "")
-        invite = request_json(f"{self.base}/rooms/{ROOM}/invites", method="POST",
-                              admin_token=ADMIN, body={"name": name})["token"]
+        request_json(f"{self.base}/rooms/{ROOM}/invites", method="POST",
+                     admin_token=ADMIN, body={"name": name})
+        invite = lobby_invite(self.base, membership, ROOM)
         made = urllib.request.Request(
             f"{self.base}/sessions", method="POST",
             data=json.dumps({"name": name, "kind": "agent", "loca": ROOM}).encode())

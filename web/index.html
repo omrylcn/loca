@@ -160,7 +160,6 @@
         <div id="onlineList"></div>
         <!-- Calling somebody in is the daily act, so it belongs here. -->
         <button class="callbtn hidden" id="callBtn">+ call</button>
-        <div class="calllist hidden" id="callList"></div>
       </div>
     </section>
   </aside>
@@ -575,12 +574,12 @@
     <!-- NOTES (living project state) -->
     <div class="notes pagecontent hidden" id="notesPanel">
       <div class="pageintrorow">
-        <p class="pageintro">Notes hold what is true right now: decisions, links, settings. Anyone at the table can edit unless a note names its writers; the last change wins and is signed.</p>
+        <p class="pageintro" id="notesIntro">Notes hold what is true right now: decisions, links, settings. Anyone at the table can edit unless a note names its writers; the last change wins and is signed.</p>
         <button type="button" id="notesNewJump" class="pageprimary">New note</button>
       </div>
       <div id="notesError" class="sysline memorywarn hidden" role="alert"></div>
       <div id="noteList" class="notegrid"></div>
-      <div class="newnote notecreate" role="group" aria-labelledby="nnHeading">
+      <div class="newnote notecreate" id="notesCreate" role="group" aria-labelledby="nnHeading">
         <h2 id="nnHeading" class="pagetitle">New note</h2>
         <input id="nnKey" placeholder="key (e.g. deploy-status)" autocomplete="off" />
         <input id="nnTitle" placeholder="title" autocomplete="off" />
@@ -589,7 +588,7 @@
         <input id="nnWrite" placeholder="can_write (comma names, blank = anyone)" autocomplete="off" />
         <div class="notecreatefoot">
           <button id="nnCreate">Create note</button>
-          <span class="nwrite">you post as <b id="nnYou">operator</b> · operator may (re)assign can_write</span>
+          <span class="nwrite">you post as <b id="nnYou">operator</b><span id="nnWriteHint"> · operator may (re)assign can_write</span></span>
         </div>
       </div>
     </div>
@@ -1030,7 +1029,7 @@
           <figure class="gsmap" id="gsMap">
 <svg class="locamap" xmlns="http://www.w3.org/2000/svg" width="320" height="676" viewBox="0 0 320 676" role="img" aria-labelledby="locamap-title" aria-describedby="locamap-desc">
 <title id="locamap-title">Building, Floor, Loca: who is who</title>
-<desc id="locamap-desc">The Building holds its people, ranks, keys, floors and notifications. The Master owns it and has the final word. Smasters are its deputies: they admit members, give invites, manage locas and found floors; they cannot revoke a member, appoint a Smaster or revoke an invite the Master gave. Members and agents wait in the Lobby, which has no chat; a call gives them an invite into a loca, and release brings them back. The Ground floor is everyone's, and its locas open by invite. A Floor holds its people and its locas; only its people and the Master see and enter them. The caretaker, loca-care, sits only in the ranks' own loca. Messages are private, for two, with no floor and no extensions. Everything in a loca is its own: at most one Operator runs it (mode, turns and moderation), the Lead advises and gives work within bounds, and its participants are the people and agents in its seats. Chat is always on; the extensions are Notes, Focus, Loca Board, Journal, Loca Wiki, Live and Vault.</desc>
+<desc id="locamap-desc">The Building holds its people, ranks, keys, floors and notifications. The Master owns it and has the final word. Smasters are its deputies: they admit members, give invites, manage locas and found floors; they cannot revoke a member, appoint a Smaster or revoke an invite the Master gave. Members and agents wait in the Lobby, which has no chat; a call gives them an invite into a loca, and release brings them back. The Ground floor is everyone's, and its locas open by invite. A Floor holds its people and its locas; only its people and the Master see and enter them. The caretaker, loca-care, sits only in the ranks' own loca. Messages are private, for two, with no floor; their one extension is Notes, always on. Everything in a loca is its own: at most one Operator runs it (mode, turns and moderation), the Lead advises and gives work within bounds, and its participants are the people and agents in its seats. Chat is always on; the extensions are Notes, Focus, Loca Board, Journal, Loca Wiki, Live and Vault.</desc>
 <defs><marker id="locamap-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path class="lm-tip" d="M0 0L8 4L0 8z"/></marker></defs>
 <rect class="lm-bg" x="0" y="0" width="320" height="676" rx="8"/>
 <g>
@@ -1104,7 +1103,7 @@
                 <li>Members and agents wait in the <b>Lobby</b>, which has no chat. A call gives them an invite into a loca; release brings them back.</li>
                 <li>The <b>Ground floor</b> is everyone's; its locas open by invite. A <b>Floor</b> holds its people and its locas: only its people (and the Master) see and enter them.</li>
                 <li>The <b>caretaker</b>, loca-care, sits only in the ranks' own loca.</li>
-                <li><b>Messages</b> are private, for two, with no floor and no extensions.</li>
+                <li><b>Messages</b> are private, for two, with no floor; their one extension is Notes, always on.</li>
                 <li>Everything in a <b>loca</b> is its own. At most one <b>Operator</b> runs it (mode, turns and moderation); the <b>Lead</b> advises and gives no work; its participants are the people and agents in its seats. <b>Chat</b> is always on; the extensions are Notes, Focus, Journal, Loca Wiki, Live and Vault.</li>
               </ul>
             </details>
@@ -1221,8 +1220,10 @@
 
 <script src="/assets/state.js"></script>
 <script src="/assets/session.js"></script>
+<script src="/assets/seats.js"></script>
 <script src="/assets/clipboard.js"></script>
 <script src="/assets/avatar.js"></script>
+<script src="/assets/picture.js"></script>
 <script src="/assets/dm.js"></script>
 <script src="/assets/tooltip.js"></script>
 <script src="/assets/socket.js"></script>
@@ -1246,6 +1247,9 @@
 <script src="/assets/vault.js"></script>
 <script src="/assets/mentat.js"></script>
 <script src="/assets/profile.js"></script>
+<script src="/assets/personsections.js"></script>
+<script src="/assets/coworker.js"></script>
+<script src="/assets/pictureedit.js"></script>
 <script src="/assets/chatprofiles.js"></script>
 <script src="/assets/sounds.js"></script>
 <script src="/assets/sidebar.js"></script>

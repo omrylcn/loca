@@ -4,7 +4,7 @@ let healthTimer = null;
 function startHealthPoll() {
   if (healthTimer) clearInterval(healthTimer);
   healthTimer = setInterval(pollHealth, 5000);
-  pollHealth();
+  return pollHealth();
 }
 async function pollHealth() {
   try {

@@ -287,7 +287,7 @@ class OnboardTest(unittest.TestCase):
             r = self._onboard(base, "erin", home)
             self.assertEqual(r.returncode, 5, r.stderr)
             # Admitting the name again hands out no key; only an invite does.
-            self.assertIn("invite for this same name", r.stderr)
+            self.assertIn("new key for this same name", r.stderr)
             self.assertNotIn("re-admit", r.stderr)
             self.assertFalse((home / ".loca" / "env").exists())
         finally:
@@ -416,7 +416,7 @@ class DeliveryWindowTest(unittest.TestCase):
         self.assertNotIn("finalized", r.stderr)
         # A membership for an existing name carries no key; only an invite
         # (and setup with it) leads back.
-        self.assertIn("invite for this same name", r.stderr)
+        self.assertIn("new key for this same name", r.stderr)
         self.assertNotIn("a membership or", r.stderr)
 
     def test_an_expired_window_seen_by_the_poll_stops_with_its_own_exit(self):
@@ -459,7 +459,7 @@ class DeliveryWindowTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, proc.stderr)
             self.assertIn("not collected within", proc.stderr)
             self.assertIn("24 hours", proc.stderr)
-            self.assertIn("ask a Master for an invite for", proc.stderr)
+            self.assertIn("ask a Master for a new key for", proc.stderr)
             self.assertNotIn("a membership or a davet", proc.stderr)
             self.assertNotIn("RESULT: LOBBY", proc.stdout)
         finally:
@@ -530,7 +530,7 @@ class StorageUnavailableTest(unittest.TestCase):
             r = self._onboard(base, "patient", home)
             self.assertEqual(r.returncode, 1, r.stderr)
             self.assertIn("re-run to retry", r.stderr)
-            self.assertNotIn("invite for this same name", r.stderr)
+            self.assertNotIn("new key for this same name", r.stderr)
             self.assertTrue((home / ".loca" / "patient.request").exists())
             srv.state["unavailable"] = set()
             again = self._onboard(base, "patient", home, timeout="8")

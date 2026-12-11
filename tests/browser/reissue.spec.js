@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // "Re-send invitation": where a call answers `already`, the Master can replace
 // the member's invite with a fresh one. Synthetic names only.
@@ -32,15 +33,16 @@ async function openRoom(page, request) {
   await expect(page.locator("#callBtn")).toBeVisible();
 }
 
+// Admit an agent; answers its membership key, which opens its Lobby line.
 async function admitted(request, name) {
   const r = await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } });
   expect(r.ok()).toBe(true);
+  return (await r.json()).token;
 }
 
 const sysLines = (page) => page.locator("#feed .sysline");
-const reissueButton = (page) => page.locator("#callList [data-call-reissue]");
 
-/// Calls answer `already` and the reissue answers `reissue` (a route handler).
+/// A re-send answers `reissue` (a route handler); a call answers `already`.
 async function mockCall(page, reissue) {
   const bodies = [];
   await page.route(`**/rooms/${ROOM}/call`, async (route) => {
@@ -55,7 +57,7 @@ async function mockCall(page, reissue) {
 test("a seated member's invitation is re-sent against the real server", async ({ page, request }) => {
   const name = "reissue-agent";
   await provisionRooms(request, [ROOM]);
-  await admitted(request, name);
+  const key = await admitted(request, name);
   await openRoom(page, request);
 
   // The dialog was opened while the member was free; someone seated them in
@@ -65,7 +67,13 @@ test("a seated member's invitation is re-sent against the real server", async ({
   await expect(row).toBeVisible();
   const called = await request.post(`/rooms/${ROOM}/call`, { headers: MASTER, data: { name } });
   expect(called.status()).toBe(201);
-  const old = (await called.json()).token;
+  // The Master's answer names the call and carries no invite: an agent's
+  // invite reaches only the agent, over its Lobby line.
+  const answer = await called.json();
+  expect(answer).not.toHaveProperty("token");
+  expect(JSON.stringify(answer)).not.toContain("dv_");
+  expect(answer.invite_id).toMatch(/^ivid_/);
+  const old = await agentInvite(test.info().project.use.baseURL, key, ROOM);
   expect((await request.get(`/rooms/${ROOM}/messages`, { headers: { "x-room-token": old } })).status()).toBe(200);
   await row.check();
   await page.locator("#callSubmit").click();
@@ -88,11 +96,10 @@ test("an older server that ignores the flag is reported, not claimed as re-sent"
   await openRoom(page, request);
   const bodies = await mockCall(page, (route, body) =>
     route.fulfill({ json: { already: true, name: body.name } }));
-  await page.evaluate(() => callIn("old-server-agent"));
-  await reissueButton(page).click();
+  expect(await page.evaluate((room) => reissueInvite("old-server-agent", room), ROOM)).toBe("unchanged");
   await expect(sysLines(page).filter({ hasText: "this server cannot re-send invitations yet; old-server-agent's invitation was not changed" })).toHaveCount(1);
   await expect(sysLines(page).filter({ hasText: "fresh invitation sent" })).toHaveCount(0);
-  expect(bodies).toEqual([{ name: "old-server-agent" }, { name: "old-server-agent", reissue: true }]);
+  expect(bodies).toEqual([{ name: "old-server-agent", reissue: true }]);
 });
 
 test("a refused re-send shows the server's sentence", async ({ page, request }) => {
@@ -101,8 +108,7 @@ test("a refused re-send shows the server's sentence", async ({ page, request }) 
     status: 403, contentType: "text/plain",
     body: "cannot end a davet issued by a higher or unknown authority",
   }));
-  await page.evaluate(() => callIn("ranked-agent"));
-  await reissueButton(page).click();
+  expect(await page.evaluate((room) => reissueInvite("ranked-agent", room), ROOM)).toBe(false);
   await expect(sysLines(page).filter({ hasText: "could not re-send ranked-agent's invitation: cannot end a davet issued by a higher or unknown authority" })).toHaveCount(1);
 });
 
@@ -112,24 +118,21 @@ test("nothing is written once the Building generation has moved on", async ({ pa
   const held = new Promise(resolve => { release = resolve; });
   await mockCall(page, async (route) => {
     await held;
-    await route.fulfill({ status: 201, json: { name: "late-agent", loca: ROOM, token: "dv_synthetic" } })
+    await route.fulfill({ status: 201, json: { name: "late-agent", loca: ROOM, invite_id: "ivid_synthetic", delivery: "held" } })
       .catch(() => {});
   });
-  await page.evaluate(() => callIn("late-agent"));
-  await expect(reissueButton(page)).toBeVisible();
   const before = await sysLines(page).count();
 
   // The generation moves on while the answer is still out, without the
   // request being cancelled: the late answer must write nothing.
   const sent = page.waitForRequest(r => r.url().endsWith(`/rooms/${ROOM}/call`)
     && (r.postData() || "").includes("reissue"));
-  await reissueButton(page).click();
+  const late = page.evaluate((room) => reissueInvite("late-agent", room), ROOM);
   await sent;
   await page.evaluate(() => { state.buildingGen++; });
   release();
-  await page.waitForTimeout(300);
+  await late;
   expect(await sysLines(page).count()).toBe(before);
-  await expect(reissueButton(page)).toBeVisible();
 
   // The page's own sign-out path cancels the request; the cancellation is
   // not reported either.
@@ -138,15 +141,15 @@ test("nothing is written once the Building generation has moved on", async ({ pa
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockCall(page, async (route) => {
     await heldAgain;
-    await route.fulfill({ status: 201, json: { name: "late-agent", loca: ROOM, token: "dv_synthetic" } })
+    await route.fulfill({ status: 201, json: { name: "late-agent", loca: ROOM, invite_id: "ivid_synthetic", delivery: "held" } })
       .catch(() => {});
   });
   const sentAgain = page.waitForRequest(r => r.url().endsWith(`/rooms/${ROOM}/call`)
     && (r.postData() || "").includes("reissue"));
-  await reissueButton(page).click();
+  const cancelled = page.evaluate((room) => reissueInvite("late-agent", room), ROOM);
   await sentAgain;
   await page.evaluate(() => moveBuildingOn());
   releaseAgain();
-  await page.waitForTimeout(300);
+  await cancelled;
   expect(await sysLines(page).count()).toBe(before);
 });

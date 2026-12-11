@@ -295,7 +295,8 @@ impl Store {
     }
 
     /// Revoke a Master Agent by its management id: the registry row, its
-    /// credentials, its sessions and its principal end in one transaction.
+    /// credentials, its sessions, its principal, its picture and its
+    /// coworker relation end in one transaction.
     /// Returns the principal it ended, or `None` if no live one has that id.
     pub fn revoke_master_agent(&self, id: &str, at: u64) -> rusqlite::Result<Option<String>> {
         let Some(mut c) = self.conn() else {
@@ -330,6 +331,8 @@ impl Store {
             "UPDATE principals SET disabled_at = ?2 WHERE id = ?1 AND disabled_at IS NULL",
             params![principal, at],
         )?;
+        super::profile_picture::clear_picture_in(&tx, &principal)?;
+        super::coworkers::forget_coworkers_in(&tx, &principal, at)?;
         tx.commit()?;
         Ok(Some(principal))
     }

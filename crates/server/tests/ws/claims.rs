@@ -45,20 +45,18 @@ async fn seated(base: &str) -> (String, String) {
         .json()
         .await
         .unwrap();
-    let invite: Value = client
+    let issued = client
         .post(format!("{base}/rooms/parlor/invites"))
         .header("x-admin-token", ROOT)
         .json(&serde_json::json!({ "name": "worker" }))
         .send()
         .await
-        .unwrap()
-        .json()
-        .await
         .unwrap();
-    (
-        member["token"].as_str().unwrap().to_string(),
-        invite["token"].as_str().unwrap().to_string(),
-    )
+    assert!(issued.status().is_success());
+    let key = member["token"].as_str().unwrap().to_string();
+    // The invite is read where only the member can: on its Lobby line.
+    let invite = lobby_invite(base, &key, "parlor").await;
+    (key, invite)
 }
 
 /// `POST /membership/claim` as the new kit sends it.
@@ -349,8 +347,9 @@ async fn an_older_kit_claims_a_key_per_call_until_the_cap_and_a_new_invite_count
             .json()
             .await
             .unwrap();
-        let fresh = called["token"].as_str().unwrap();
-        assert_ne!(fresh, invite);
+        assert!(called.get("token").is_none(), "{called}");
+        let fresh = &lobby_invite(&base, &original, "parlor").await;
+        assert_ne!(fresh, &invite);
         assert_eq!(claim(&base, fresh, None).await.0, 201, "{env:?}");
         assert_eq!(claim(&base, fresh, Some(SETUP_A)).await.0, 201, "{env:?}");
     }
@@ -795,4 +794,56 @@ async fn a_member_signed_in_only_with_a_claimed_key_shows_in_use_in_the_ledger()
         .expect("the member's ledger row");
     assert_eq!(row["state"], "active", "{row}");
     assert!(row["last_used_at"].as_u64().is_some());
+}
+
+/// A claim is an agent kit's set-up. A person's invite claims nothing: the
+/// rank who issued it (and was handed it) cannot mint keys in the person's
+/// name, with or without a claim id, and the person's invite still opens
+/// its loca.
+#[tokio::test]
+async fn a_persons_invite_claims_no_membership_key() {
+    let directory = tempfile::tempdir().unwrap();
+    let (port, _guard) =
+        spawn_server_env(ROOT, &persistent(&directory.path().join("person.sqlite3"))).await;
+    create_test_room(port, ROOT, "parlor").await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let person: Value = client
+        .post(format!("{base}/members"))
+        .header("x-admin-token", ROOT)
+        .json(&serde_json::json!({ "name": "claim-reader", "kind": "user" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let person_key = person["token"].as_str().unwrap().to_string();
+    let issued: Value = client
+        .post(format!("{base}/rooms/parlor/invites"))
+        .header("x-admin-token", ROOT)
+        .json(&serde_json::json!({ "name": "claim-reader" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let invite = issued["token"]
+        .as_str()
+        .expect("a person's invite is handed to the issuer")
+        .to_string();
+    let before = credentials(&base, &person_key).await.len();
+    for setup in [None, Some(SETUP_A)] {
+        let (status, _, text) = claim(&base, &invite, setup).await;
+        assert_eq!(status, 403, "{setup:?}: {text}");
+        assert!(text.contains("a person's"), "{text}");
+    }
+    assert_eq!(
+        credentials(&base, &person_key).await.len(),
+        before,
+        "no key was minted"
+    );
+    let (status, who) = whoami(&base, ("x-room-token", &invite)).await;
+    assert_eq!(status, 200, "the invite still opens its loca: {who}");
 }

@@ -3,7 +3,7 @@
 ## What it is
 A loca's shared, editable current facts: keyed Markdown documents (decisions, links, settings).
 Anyone at the table may write unless a note names its writers; the last change wins and is signed.
-An extension (`notes`), on by default; it never exists in a Birebir.
+An extension (`notes`), on by default; a Birebir's one, always on, for its two alone (AUTH-21).
 
 ## Sub-features
 - The Notes tab: cards, create form, edit with kept drafts, Read more reader, Delete, and History
@@ -54,7 +54,7 @@ An extension (`notes`), on by default; it never exists in a Birebir.
 - DATA-6: `notes` and `note_revisions` are in `ROOM_KEYED_TABLES`.
 - PROTO-1, WEB-2, KIT-1: every note frame is listed and named by the web and the kit.
 - DATA-8 and PROTO-3, PROTO-4: an extension that is off is refused, deletes nothing; absent means on.
-- PRINCIPLES.md: "Loca extensions"; "Birebir—a private two-person loca" (no notes there).
+- PRINCIPLES.md: "Loca extensions"; "Birebir—a private two-person loca" (its two people's Notes).
 
 ## Traps
 - A redraw must go through `renderNotes`, which saves the open editor's draft first (keyed by

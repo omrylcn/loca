@@ -13,6 +13,7 @@ mod board_off;
 mod building_settings;
 mod care_reply;
 mod content;
+mod coworkers;
 mod dm;
 mod door;
 mod downloads;
@@ -31,6 +32,9 @@ mod mentat;
 mod notifications;
 mod operators;
 mod profile;
+mod profile_picture;
+mod rank_seats;
+mod rate_window;
 mod rooms;
 mod search;
 mod sessions;
@@ -73,6 +77,9 @@ pub(crate) use content::{
     get_loca_memory_snapshot, get_note, get_notes, get_reactions, list_long_memory_entries,
     note_history, post_journal, post_message, search_room, set_loca_memory_owner, set_reaction,
     update_note, write_short_memory,
+};
+pub(crate) use coworkers::{
+    accept_coworker, ask_coworker, coworker_of, decline_coworker, own_coworker, set_coworker_of,
 };
 pub(crate) use dm::{
     dm_candidates_route, dm_close_route, dm_fence, dm_master_route, dm_overview_route,
@@ -132,6 +139,11 @@ pub(crate) use profile::{
     create_profile_credential_route, get_profile_preferences, list_profile_credentials,
     profile_view, put_profile_card, put_profile_preferences, revoke_profile_credential_route,
 };
+pub(crate) use profile_picture::{
+    clear_own_profile_picture, clear_profile_picture_of, get_profile_picture, put_profile_picture,
+    PICTURE_BODY_LIMIT,
+};
+pub(crate) use rank_seats::put_profile_seats;
 pub(crate) use rooms::{
     actor_of, caller_reach, create_invite, create_loca_route, delete_room, get_members,
     get_messages, get_mod, get_mode, get_settings, implicit_loca_refusal, list_building_bans,

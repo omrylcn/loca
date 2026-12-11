@@ -28,6 +28,23 @@ function requestJson(method, path, body) {
   });
 }
 
+// A GET of bytes from this server (a profile picture), signed in as whoever
+// holds the page: the Response, as `fetch` gives it.
+function requestBytes(path) {
+  return fetch(`${serverBase()}${path}`, { headers: adminHeaders({}) });
+}
+
+// A write of raw bytes to this server (a profile picture as `PUT
+// /profile/picture` takes it), signed in as whoever holds the page, with
+// the blob's own type: the Response, as `fetch` gives it.
+function sendBytes(method, path, blob) {
+  return fetch(`${serverBase()}${path}`, {
+    method,
+    headers: adminHeaders({ "content-type": blob.type || "application/octet-stream" }),
+    body: blob,
+  });
+}
+
 // Exchange the room key for a session (server-derived identity). Admin
 // sessions persist across deploys until their selected expiry; invite sessions
 // can be renewed from their local invite after a restart.

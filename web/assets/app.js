@@ -321,14 +321,6 @@ $("peopleList").onclick = async (e) => {
   fetchPeople();
 };
 $("callBtn").onclick = () => openCallDialog();
-$("callList").onclick = (e) => {
-  const ai = e.target.closest("[data-admit-invite]");
-  if (ai) { admitAndInvite(ai.dataset.admitInvite); return; }
-  const re = e.target.closest("[data-call-reissue]");
-  if (re) { reissueInvite(re.dataset.callReissue, re.dataset.room); return; }
-  const cancel = e.target.closest("[data-call-cancel]");
-  if (cancel) $("callList").classList.add("hidden");
-};
 $("tabTasks").onclick = () => switchTab("tasks");
 $("tabBoard").onclick = () => switchTab("board");
 $("tabJournal").onclick = () => switchTab("journal");
@@ -560,9 +552,7 @@ $("seatToggle").onclick = () => setSeat(isWatchingDoor());
 // Another tab of this browser sat down or stepped out of the shown loca:
 // follow it, so this tab neither speaks from the door nor stays seated alone.
 window.addEventListener("storage", (e) => {
-  if (![SEATED_ROOMS_KEY, DOOR_ROOMS_KEY].includes(e.key) || !state.room || state.adminSession !== true) return;
-  const wasWatching = state.ws && /[?&]watch=1/.test(state.ws.url || "");
-  if (wasWatching !== isWatchingDoor()) openWs(); else renderDoor();
+  if ([SEATED_ROOMS_KEY, DOOR_ROOMS_KEY].includes(e.key)) followSeatsHere();
 });
 $("doorTakeSeat").onclick = () => setSeat(true);
 $("evictedUse").onclick = () => useItHere();
@@ -725,7 +715,10 @@ async function bootstrapIdentity() {
     // (its caretakers, a new build to reload into), the loca list kept fresh
     // and an owed renewal retried. A page restored from a stored session
     // never passes the door, and went without all of it.
-    startHealthPoll();
+    await startHealthPoll();
+    // A door sign-in loads a rank's seats at loca:seat-taken (seats.js); they
+    // need Care's id, which the first /health above gave.
+    loadRankSeats();
   }
   await refreshRooms();
 }

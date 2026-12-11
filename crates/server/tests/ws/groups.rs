@@ -165,7 +165,7 @@ async fn a_group_loca_opens_only_to_its_members_and_the_master() {
     let (_, inner) = smaster(&base, "inner").await;
     let ali_key = member(&base, "ali", "user").await;
     let veli_key = member(&base, "veli", "user").await;
-    member(&base, "bot", "agent").await;
+    let bot_key = member(&base, "bot", "agent").await;
     member(&base, "stray", "agent").await;
     let ali = session(&base, ("x-room-token", &ali_key), "ali", "user").await;
     let veli = session(&base, ("x-room-token", &veli_key), "veli", "user").await;
@@ -401,7 +401,8 @@ async fn a_group_loca_opens_only_to_its_members_and_the_master() {
     )
     .await;
     assert_eq!(status, 201, "{called}");
-    let bot_invite = called["token"].as_str().unwrap().to_string();
+    assert!(called.get("token").is_none(), "{called}");
+    let bot_invite = lobby_invite(&base, &bot_key, "gl").await;
     assert_eq!(
         rest_can(&base, "gl", &[("x-room-token", &bot_invite)]).await,
         200
@@ -479,7 +480,7 @@ async fn leaving_a_group_ends_access_at_once_even_on_an_open_socket() {
     let base = format!("http://127.0.0.1:{port}");
     let (_, lead) = smaster(&base, "kaan").await;
     let ali_key = member(&base, "ali", "user").await;
-    member(&base, "bot", "agent").await;
+    let bot_key = member(&base, "bot", "agent").await;
     let ali = session(&base, ("x-room-token", &ali_key), "ali", "user").await;
     let (_, group) = post(
         format!("{base}/groups"),
@@ -511,7 +512,8 @@ async fn leaving_a_group_ends_access_at_once_even_on_an_open_socket() {
         serde_json::json!({"name": "bot"}),
     )
     .await;
-    let invite = called["token"].as_str().unwrap().to_string();
+    assert!(called.get("token").is_none(), "{called}");
+    let invite = lobby_invite(&base, &bot_key, "ops-room").await;
     let bot_session = session(&base, ("x-room-token", &invite), "bot", "agent").await;
 
     let (mut ali_ws, _) = tokio_tungstenite::connect_async(format!(
@@ -581,28 +583,41 @@ async fn leaving_a_group_ends_access_at_once_even_on_an_open_socket() {
     assert_eq!(rest_can(&base, "ops-room", &sess(&lead)).await, 200);
 }
 
+/// A group loca calls its caretaker like any loca (PRINCIPLES "loca-care"),
+/// but its words go to the caretaker alone: a rank outside the group sitting
+/// in Care gets no envelope, and Care's history never holds them.
 #[tokio::test]
-async fn a_group_loca_is_never_copied_into_care_loca() {
+async fn a_group_loca_summons_its_caretaker_without_copying_into_care() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("groups-iye.db");
     let (port, _guard) = closed_building(&db).await;
     let base = format!("http://127.0.0.1:{port}");
     let (_, lead) = smaster(&base, "kaan").await;
-    member(&base, "care-two", "agent").await;
-    let (status, care_loca_invite) = send(
+    // A Smaster outside the group, sitting in Care and hearing all of it.
+    let (_, outsider) = smaster(&base, "zeki").await;
+    let care_two_key = member(&base, "care-two", "agent").await;
+    let (status, issued) = send(
         reqwest::Method::POST,
         format!("{base}/rooms/iye/invites"),
         &[("x-admin-token", MASTER)],
         Some(serde_json::json!({"name": "care-two"})),
     )
     .await;
-    assert_eq!(status, 200, "{care_loca_invite}");
-    let care_loca_invite = care_loca_invite["token"].as_str().unwrap().to_string();
+    assert_eq!(status, 200, "{issued}");
+    let care_loca_invite = lobby_invite(&base, &care_two_key, "iye").await;
     let (mut caretaker, _) = tokio_tungstenite::connect_async(format!(
         "ws://127.0.0.1:{port}/ws?room=iye&name=care-two&type=agent&filter=mentions&turn_max=1&token={care_loca_invite}"
     ))
     .await
     .unwrap();
+    let (mut rank, _) = tokio_tungstenite::connect_async(format!(
+        "ws://127.0.0.1:{port}/ws?room=iye&name=zeki&type=user&session={outsider}"
+    ))
+    .await
+    .unwrap();
+    // Seated in Care before anything is posted, or the silence below proves
+    // nothing.
+    let _ = wait_for(&mut rank, |v| v["t"] == "history").await;
 
     let (_, group) = post(
         format!("{base}/groups"),
@@ -620,35 +635,51 @@ async fn a_group_loca_is_never_copied_into_care_loca() {
     .await;
     assert_eq!(status, 201);
 
-    // First the group loca summons the caretaker, then a default loca does.
-    for room in ["hidden", "plain"] {
+    // `@all` in the group loca calls nobody; naming the caretaker calls it.
+    // Then a default loca calls it too, as a marker that the stream moved on.
+    for (room, text, target) in [
+        ("hidden", "@all standup in five", "all"),
+        ("hidden", "@care-two look at hidden", "care-two"),
+        ("plain", "@care-two look at plain", "care-two"),
+    ] {
         let (status, v) = post(
             format!("{base}/rooms/{room}/messages"),
             &lead,
             serde_json::json!({
-                "sender": "x", "sender_type": "user", "target": "care-two",
-                "text": format!("@care-two look at {room}")
+                "sender": "x", "sender_type": "user", "target": target, "text": text
             }),
         )
         .await;
         assert!(status < 300, "{v}");
     }
-    // Frames arrive in order: the default loca's summons arrives, and the
-    // group loca's never came before it.
-    loop {
+    // The caretaker gets the group loca's call (and not the @all), then the
+    // default loca's.
+    let mut sources = Vec::new();
+    while sources.last().map(String::as_str) != Some("plain") {
         let care = wait_for(&mut caretaker, |v| v["t"] == "care").await;
-        let source = care["signal"]["source_room"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        assert_ne!(
-            source, "hidden",
-            "a group loca's words were copied into Care"
+        assert!(
+            !care.to_string().contains("standup in five"),
+            "@all summoned the caretaker: {care}"
         );
-        if source == "plain" {
-            break;
-        }
+        sources.push(
+            care["signal"]["source_room"]
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+        );
     }
+    assert_eq!(sources, vec!["hidden".to_string(), "plain".to_string()]);
+    // The rank outside the group, in Care, saw neither envelope.
+    let leaked = tokio::time::timeout(
+        std::time::Duration::from_millis(600),
+        wait_for(&mut rank, |v| v["t"] == "care"),
+    )
+    .await;
+    assert!(
+        leaked.is_err(),
+        "a rank in Care got a caretaker's envelope: {leaked:?}"
+    );
+    // And Care's history holds none of the group loca's words.
     let (_, care_loca_messages) = send(
         reqwest::Method::GET,
         format!("{base}/rooms/iye/messages"),
@@ -952,7 +983,26 @@ async fn moving_a_loca_between_groups_matrix_for_every_kind_of_person() {
         )
         .await;
         assert!(status < 300, "invite {name}: {status} {v}");
-        invite_keys.insert(name, v["token"].as_str().unwrap().to_string());
+        // A person's invite is in the answer; an agent's only on its Lobby line.
+        let invite = match name {
+            "mv-a-in" | "mv-a-out" => {
+                assert!(
+                    v.get("token").is_none(),
+                    "an agent's invite in the answer: {v}"
+                );
+                let key = if name == "mv-a-in" {
+                    &a_in_key
+                } else {
+                    &a_out_key
+                };
+                lobby_invite(&base, key, "mv").await
+            }
+            _ => v["token"]
+                .as_str()
+                .expect("a person's invite is in the answer")
+                .to_string(),
+        };
+        invite_keys.insert(name, invite);
     }
     let (status, _) = post(
         format!("{base}/rooms/mv/lead"),

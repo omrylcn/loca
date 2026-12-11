@@ -208,8 +208,9 @@ fn holder_is_a_person(
 }
 
 /// End the rank of `principal_id` inside the caller's transaction: its
-/// registry row, every live key and session, the principal, and every
-/// Operator seat it holds. `None` when
+/// registry row, every live key and session, the principal, its picture,
+/// every Operator seat it holds, the seats it kept at loca tables and every
+/// coworker relation it is a side of. `None` when
 /// no live registry row names it.
 fn remove_rank(
     tx: &rusqlite::Transaction<'_>,
@@ -248,6 +249,9 @@ fn remove_rank(
         "UPDATE principals SET disabled_at = ?2 WHERE id = ?1 AND disabled_at IS NULL",
         params![principal_id, at],
     )?;
+    super::profile_picture::clear_picture_in(tx, principal_id)?;
+    super::coworkers::forget_coworkers_in(tx, principal_id, at)?;
+    super::rank_seats::forget_seats_in(tx, principal_id)?;
     super::operators::end_seats_of(tx, principal_id, at)?;
     Ok(Some(ended))
 }

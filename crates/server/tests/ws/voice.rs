@@ -250,13 +250,8 @@ async fn only_the_agent_of_a_birebir_with_a_person_keeps_more() {
     )
     .await;
     assert!(status < 300, "{invite}");
-    let seated = session(
-        &base,
-        ("x-room-token", invite["token"].as_str().unwrap()),
-        "more-bot",
-        "agent",
-    )
-    .await;
+    let invite = lobby_invite(&base, &bot_key, "more-table").await;
+    let seated = session(&base, ("x-room-token", &invite), "more-bot", "agent").await;
     let at_a_table = post(&base, "more-table", &seated, more("at a table", "agent")).await;
     assert!(at_a_table.get("more").is_none(), "{at_a_table}");
 

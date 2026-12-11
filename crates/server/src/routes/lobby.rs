@@ -12,7 +12,9 @@ use crate::{
 ///
 /// This is the lightweight everyday action: the master, looking at a loca,
 /// says "bring them in". The server issues a persisted invite and delivers it
-/// privately over the member's building-lobby socket.
+/// privately over the member's building-lobby socket. The answer names who
+/// was called, where, and how the invite went (`issued_invite_answer`); it
+/// carries an agent's invite to nobody but the agent.
 pub(crate) async fn call_into_loca(
     State(hub): State<Hub>,
     Path(id): Path<String>,
@@ -25,9 +27,14 @@ pub(crate) async fn call_into_loca(
     if Hub::is_master_agent(&actor) {
         let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("");
         return match hub.master_agent_call(&id, name, &actor) {
-            Ok(Some((_, invite))) => (
+            Ok(Some((invite, key))) => (
                 StatusCode::CREATED,
-                Json(serde_json::json!({ "name": name.trim(), "loca": id, "token": invite })),
+                Json(issued_invite_answer(
+                    &hub,
+                    &invite,
+                    &key,
+                    serde_json::json!({ "name": name.trim(), "loca": id }),
+                )),
             )
                 .into_response(),
             Ok(None) => (
@@ -66,7 +73,7 @@ pub(crate) async fn call_into_loca(
     };
     // Calling in seats an EXISTING member — knowing someone and inviting them
     // to the table are different acts. An unknown name is not called in; it is
-    // admitted first (the UI offers "Admit & invite" as two explicit steps).
+    // admitted first, as its own request.
     let Some(member) = hub.member_by_name(&name) else {
         return (
             StatusCode::NOT_FOUND,
@@ -77,11 +84,16 @@ pub(crate) async fn call_into_loca(
     let authority = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
     if reissue {
         return match hub.reissue_invite(&member.id, &id, &authority) {
-            // The same answer a first call gives: the fresh invite goes back
-            // to the caller here and to the member over its Lobby line.
-            Ok((_, invite)) => (
+            // The same answer a first call gives: the fresh invite goes to
+            // the member over its Lobby line.
+            Ok((invite, key)) => (
                 StatusCode::CREATED,
-                Json(serde_json::json!({ "name": name, "loca": id, "token": invite })),
+                Json(issued_invite_answer(
+                    &hub,
+                    &invite,
+                    &key,
+                    serde_json::json!({ "name": name, "loca": id }),
+                )),
             )
                 .into_response(),
             Err(hub::ReissueError::NotHeld) => (
@@ -99,9 +111,14 @@ pub(crate) async fn call_into_loca(
         };
     }
     match hub.invite_member_to_room(&member.id, &id, &authority.invitation_issuer()) {
-        Ok((_, invite)) => (
+        Ok((invite, key)) => (
             StatusCode::CREATED,
-            Json(serde_json::json!({ "name": name, "loca": id, "token": invite })),
+            Json(issued_invite_answer(
+                &hub,
+                &invite,
+                &key,
+                serde_json::json!({ "name": name, "loca": id }),
+            )),
         )
             .into_response(),
         // Already seated here — say so plainly rather than minting a second
@@ -113,6 +130,26 @@ pub(crate) async fn call_into_loca(
             .into_response(),
         Err(error) => call_refused(error),
     }
+}
+
+/// The answer to an invite just issued, by a call, a re-issue or an invite
+/// route: `fields`, then the invite's management id (`invite_id`), where it
+/// went (`delivery`: "sent" or "held", `Hub::invite_delivery`), and the
+/// invite itself (`token`) only when it is a person's
+/// (`Hub::invite_for_issuer`). An agent's invite is in no answer: it goes to
+/// the agent alone, over its Lobby line.
+pub(crate) fn issued_invite_answer(
+    hub: &Hub,
+    invite: &crate::store::InviteRecord,
+    key: &str,
+    mut fields: serde_json::Value,
+) -> serde_json::Value {
+    fields["invite_id"] = invite.id.clone().into();
+    fields["delivery"] = hub.invite_delivery(invite).into();
+    if let Some(key) = Hub::invite_for_issuer(invite, key) {
+        fields["token"] = key.into();
+    }
+    fields
 }
 
 /// What a call (or a re-issue) answers when the invite cannot be issued.

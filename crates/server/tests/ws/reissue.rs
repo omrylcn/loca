@@ -170,7 +170,7 @@ async fn a_call_without_reissue_answers_as_before() {
     let (port, _guard) = closed_building(&dir.path().join("plain.db"), &[]).await;
     create_test_room(port, MASTER, "parlor").await;
     let base = format!("http://127.0.0.1:{port}");
-    member_key(&base, "worker").await;
+    let key = member_key(&base, "worker").await;
     let admin = ("x-admin-token", MASTER);
 
     let (status, first) = call(
@@ -181,12 +181,14 @@ async fn a_call_without_reissue_answers_as_before() {
     )
     .await;
     assert_eq!(status, 201, "{first}");
-    let token = first["token"].as_str().unwrap().to_string();
+    let token = lobby_invite(&base, &key, "parlor").await;
     assert!(token.starts_with("dv_"));
     assert_eq!(
         first,
-        serde_json::json!({ "name": "worker", "loca": "parlor", "token": token }),
-        "a first call answers name, loca and the invite, nothing else"
+        serde_json::json!({
+            "name": "worker", "loca": "parlor", "invite_id": invite_ref(&token), "delivery": "held"
+        }),
+        "a first call answers name, loca, the invite's id and where it went, never the invite"
     );
 
     for body in [
@@ -247,12 +249,13 @@ async fn reissue_ends_the_old_invite_and_delivers_a_fresh_one() {
     )
     .await;
     assert_eq!(status, 201, "{first}");
-    let old = first["token"].as_str().unwrap().to_string();
+    assert!(first.get("token").is_none(), "{first}");
 
     let mut lobby = lobby(port, &key).await;
     wait_for(&mut lobby, |v| v["t"] == "lobby_ready").await;
     let replay = wait_for(&mut lobby, |v| v["t"] == "called").await;
-    assert_eq!(replay["token"], old.as_str());
+    let old = replay["token"].as_str().unwrap().to_string();
+    assert_eq!(first["invite_id"], invite_ref(&old).as_str());
 
     let (status, session) = take_session(&base, &old, "worker").await;
     assert_eq!(status, 201);
@@ -262,14 +265,7 @@ async fn reissue_ends_the_old_invite_and_delivers_a_fresh_one() {
 
     let (status, fresh) = reissue(&base, "parlor", admin, "worker").await;
     assert_eq!(status, 201, "{fresh}");
-    let new = fresh["token"].as_str().unwrap().to_string();
-    assert!(new.starts_with("dv_"));
-    assert_ne!(new, old);
-    assert_eq!(
-        fresh,
-        serde_json::json!({ "name": "worker", "loca": "parlor", "token": new }),
-        "a re-issue answers with a first call's shape"
-    );
+    assert!(fresh.get("token").is_none(), "{fresh}");
 
     // The socket seated with the old invite closes, and is not told `kicked`:
     // a listener forgets a loca's invite on `kicked`, which would race the
@@ -283,7 +279,16 @@ async fn reissue_ends_the_old_invite_and_delivers_a_fresh_one() {
     let called = calls_within(&mut lobby, Duration::from_millis(800)).await;
     assert_eq!(called.len(), 1, "exactly one called: {called:?}");
     assert_eq!(called[0]["room"], "parlor");
-    assert_eq!(called[0]["token"], new.as_str());
+    let new = called[0]["token"].as_str().unwrap().to_string();
+    assert!(new.starts_with("dv_"));
+    assert_ne!(new, old);
+    assert_eq!(
+        fresh,
+        serde_json::json!({
+            "name": "worker", "loca": "parlor", "invite_id": invite_ref(&new), "delivery": "sent"
+        }),
+        "a re-issue answers with a first call's shape"
+    );
 
     // The old invite is dead at every door; its session ended with it.
     assert_eq!(take_session(&base, &old, "worker").await.0, 401);
@@ -404,14 +409,15 @@ async fn a_failed_reissue_write_changes_nothing() {
     let base = format!("http://127.0.0.1:{port}");
     let key = member_key(&base, "worker").await;
     let admin = ("x-admin-token", MASTER);
-    let (_, first) = call(
+    let (status, first) = call(
         &base,
         "parlor",
         admin,
         serde_json::json!({ "name": "worker" }),
     )
     .await;
-    let old = first["token"].as_str().unwrap().to_string();
+    assert_eq!(status, 201, "{first}");
+    let old = lobby_invite(&base, &key, "parlor").await;
     let (_, session) = take_session(&base, &old, "worker").await;
     let old_session = session["session_token"].as_str().unwrap().to_string();
     let mut lobby = lobby(port, &key).await;
@@ -493,23 +499,23 @@ async fn a_restart_keeps_the_old_invite_dead_and_the_new_one_working() {
         let (port, guard) = closed_building(&db, &[]).await;
         create_test_room(port, MASTER, "parlor").await;
         let base = format!("http://127.0.0.1:{port}");
-        member_key(&base, "worker").await;
+        let key = member_key(&base, "worker").await;
         let admin = ("x-admin-token", MASTER);
-        let (_, first) = call(
+        let (status, first) = call(
             &base,
             "parlor",
             admin,
             serde_json::json!({ "name": "worker" }),
         )
         .await;
+        assert_eq!(status, 201, "{first}");
+        let old = lobby_invite(&base, &key, "parlor").await;
         let (status, fresh) = reissue(&base, "parlor", admin, "worker").await;
         assert_eq!(status, 201, "{fresh}");
+        let new = lobby_invite(&base, &key, "parlor").await;
         drop(guard);
         wait_for_server_shutdown(port).await;
-        (
-            first["token"].as_str().unwrap().to_string(),
-            fresh["token"].as_str().unwrap().to_string(),
-        )
+        (old, new)
     };
     let (port, _guard) = closed_building(&db, &[]).await;
     let base = format!("http://127.0.0.1:{port}");
@@ -557,16 +563,17 @@ async fn a_smaster_reissues_only_what_it_may_end() {
     let smaster = s["session_token"].as_str().unwrap().to_string();
     let as_smaster = ("x-session-token", smaster.as_str());
 
-    member_key(&base, "by-master").await;
+    let by_master = member_key(&base, "by-master").await;
     member_key(&base, "by-deputy").await;
-    let (_, m) = call(
+    let (status, m) = call(
         &base,
         "parlor",
         admin,
         serde_json::json!({ "name": "by-master" }),
     )
     .await;
-    let master_invite = m["token"].as_str().unwrap().to_string();
+    assert_eq!(status, 201, "{m}");
+    let master_invite = lobby_invite(&base, &by_master, "parlor").await;
     let (status, d) = call(
         &base,
         "parlor",
@@ -670,16 +677,17 @@ async fn a_suspended_member_is_refused_a_reissue_like_a_call() {
     let (port, _guard) = closed_building(&dir.path().join("suspended.db"), &[]).await;
     create_test_room(port, MASTER, "parlor").await;
     let base = format!("http://127.0.0.1:{port}");
-    member_key(&base, "worker").await;
+    let key = member_key(&base, "worker").await;
     let admin = ("x-admin-token", MASTER);
-    let (_, first) = call(
+    let (status, first) = call(
         &base,
         "parlor",
         admin,
         serde_json::json!({ "name": "worker" }),
     )
     .await;
-    let old = first["token"].as_str().unwrap().to_string();
+    assert_eq!(status, 201, "{first}");
+    let old = lobby_invite(&base, &key, "parlor").await;
     let (_, residents) = send(
         reqwest::Method::GET,
         format!("{base}/residents"),

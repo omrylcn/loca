@@ -24,16 +24,62 @@ struct RoomRow {
     room: String,
 }
 
-#[derive(Deserialize)]
-struct IssuedInvite {
-    token: String,
+/// What an issued invite's answer handed back.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Issued {
+    /// The invite itself, shown once and handed over by eye: a person's, or
+    /// any from an older building.
+    Key(String),
+    /// An agent's invite, which the building gives to the agent alone, over
+    /// its Lobby line: `sent` when the agent was listening then, otherwise
+    /// held for its next Lobby connect.
+    Lobby { sent: bool },
+}
+
+impl Issued {
+    /// The invite to show, when the answer carried one.
+    pub fn key(&self) -> Option<String> {
+        match self {
+            Issued::Key(token) => Some(token.clone()),
+            Issued::Lobby { .. } => None,
+        }
+    }
+
+    /// The invite to show big, `(loca, name, invite)`, when the answer
+    /// carried one.
+    pub fn minted(&self, loca: &str, name: &str) -> Option<(String, String, String)> {
+        self.key()
+            .map(|token| (loca.to_string(), name.to_string(), token))
+    }
+
+    /// The status line after an issue.
+    pub fn invited(&self, name: &str, loca: &str) -> String {
+        format!("{name} is invited to {loca}{}", self.lobby_note())
+    }
+
+    /// The status line after a re-send.
+    pub fn reissued(&self, name: &str) -> String {
+        format!(
+            "{name} has a fresh invite; the previous one no longer works{}",
+            self.lobby_note()
+        )
+    }
+
+    /// Where an agent's invite went.
+    fn lobby_note(&self) -> &'static str {
+        match self {
+            Issued::Key(_) => "",
+            Issued::Lobby { sent: true } => "; sent to them over their Lobby line",
+            Issued::Lobby { sent: false } => "; held for their next Lobby connect",
+        }
+    }
 }
 
 /// What a re-send answered.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reissued {
-    /// The fresh invite, shown once like a minted one.
-    Fresh(String),
+    /// The fresh invite, read as an issued one.
+    Fresh(Issued),
     /// An older building ignored the request and answered as to a call:
     /// nothing was re-sent and the invite is unchanged.
     Unsupported,
@@ -90,15 +136,16 @@ impl Api {
         json(self.get(&format!("/rooms/{loca}/invites"))?)
     }
 
-    /// Mint one. Returns the invite itself — shown once, handed over by eye.
-    pub fn issue(&self, loca: &str, name: &str) -> R<String> {
+    /// Mint one. A person's invite comes back to be shown once and handed
+    /// over by eye; an agent's goes to the agent over its Lobby line.
+    pub fn issue(&self, loca: &str, name: &str) -> R<Issued> {
         let resp = answered(
             self.keyed(ureq::post(&format!("{}/rooms/{loca}/invites", self.server)))
                 .send_json(serde_json::json!({ "name": name })),
             true,
         )?;
-        let d: IssuedInvite = json(resp)?;
-        Ok(d.token)
+        let answer: serde_json::Value = json(resp)?;
+        issued_from(&answer)
     }
 
     /// Re-send one: the holder's invite for this loca ends and a fresh one
@@ -139,11 +186,20 @@ fn reissued_from(answer: &serde_json::Value) -> R<Reissued> {
     if answer.get("already").and_then(|v| v.as_bool()) == Some(true) {
         return Ok(Reissued::Unsupported);
     }
-    answer
-        .get("token")
-        .and_then(|v| v.as_str())
-        .map(|token| Reissued::Fresh(token.to_string()))
-        .ok_or_else(|| "the building answered without an invite".into())
+    issued_from(answer).map(Reissued::Fresh)
+}
+
+/// The invite when the answer carries one, else where the building sent it
+/// (`delivery`).
+fn issued_from(answer: &serde_json::Value) -> R<Issued> {
+    if let Some(token) = answer.get("token").and_then(|v| v.as_str()) {
+        return Ok(Issued::Key(token.to_string()));
+    }
+    match answer.get("delivery").and_then(|v| v.as_str()) {
+        Some("sent") => Ok(Issued::Lobby { sent: true }),
+        Some("held") => Ok(Issued::Lobby { sent: false }),
+        _ => Err("the building answered without an invite".into()),
+    }
 }
 
 /// Turn an answer into something a person can act on. A refused key and an
@@ -175,13 +231,23 @@ fn answered(result: Result<Reply, ureq::Error>, keep_reason: bool) -> R<Reply> {
 mod tests {
     use super::*;
 
-    /// A fresh invite comes back as one; an older building that ignores the
-    /// flag answers `already`, which is not mistaken for a re-send.
+    /// A fresh invite comes back as one (a person's, or any from an older
+    /// building); an agent's is named by where it went; an older building
+    /// that ignores the flag answers `already`, which is not mistaken for a
+    /// re-send.
     #[test]
     fn a_reissue_answer_is_read_for_what_it_is() {
         assert_eq!(
             reissued_from(&serde_json::json!({ "name": "w", "loca": "l", "token": "dv_x" })),
-            Ok(Reissued::Fresh("dv_x".into()))
+            Ok(Reissued::Fresh(Issued::Key("dv_x".into())))
+        );
+        assert_eq!(
+            reissued_from(&serde_json::json!({ "name": "w", "delivery": "sent" })),
+            Ok(Reissued::Fresh(Issued::Lobby { sent: true }))
+        );
+        assert_eq!(
+            reissued_from(&serde_json::json!({ "name": "w", "delivery": "held" })),
+            Ok(Reissued::Fresh(Issued::Lobby { sent: false }))
         );
         assert_eq!(
             reissued_from(&serde_json::json!({ "already": true, "name": "w" })),
@@ -248,7 +314,8 @@ mod tests {
     }
 
     /// The console's whole job, against a live building: see the locas, mint an
-    /// invite, see it listed, take it back.
+    /// invite, see it listed, take it back. `console-test` is an agent member
+    /// of that building, so its invite goes to its Lobby line, never here.
     #[test]
     fn issue_list_revoke_round_trip() {
         let Some(server) = std::env::var("LOCA_TEST_SERVER").ok() else {
@@ -261,8 +328,12 @@ mod tests {
         let locas = api.locas().expect("locas");
         assert!(locas.iter().any(|l| l == "general"), "general must exist");
 
-        let token = api.issue("general", "console-test").expect("issue");
-        assert!(token.starts_with("dv_"), "an invite is minted, got {token}");
+        // An agent's invite is not in the answer: it went to its Lobby line.
+        let issued = api.issue("general", "console-test").expect("issue");
+        assert!(
+            matches!(issued, Issued::Lobby { .. }),
+            "an agent's invite came back: {issued:?}"
+        );
 
         let held = api.invites("general").expect("list");
         let id = held
@@ -271,14 +342,16 @@ mod tests {
             .map(|i| i.id.clone())
             .expect("the invite shows up under its holder");
         assert!(id.starts_with("ivid_"), "a safe management id is listed");
-        assert_ne!(id, token, "the one-time secret must not be listed");
 
         // Re-send it: a fresh invite, the old one gone, still one under the name.
         let Reissued::Fresh(fresh) = api.reissue("general", "console-test").expect("re-send")
         else {
             panic!("a current building re-sends");
         };
-        assert!(fresh.starts_with("dv_") && fresh != token);
+        assert!(
+            matches!(fresh, Issued::Lobby { .. }),
+            "an agent's fresh invite came back: {fresh:?}"
+        );
         let held = api.invites("general").expect("list after re-send");
         let ours: Vec<&Invite> = held.iter().filter(|i| i.name == "console-test").collect();
         assert_eq!(ours.len(), 1, "a re-send never leaves two invites");

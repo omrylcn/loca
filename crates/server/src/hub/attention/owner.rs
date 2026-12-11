@@ -147,7 +147,9 @@ impl Hub {
         signal: &mut CareSignal,
         source_room: &str,
     ) {
-        // A group loca's words never travel to Care, where every rank reads.
+        // A group loca's reminders are never re-homed to Care: a reminder carries
+        // the loca's last several messages, not one message that asked for the
+        // caretaker. (A message that names it arrives alone as a summons: post.rs.)
         if signal.owner.as_deref() == Some("loca-care")
             && source_room != self.home_room.as_str()
             && !self.is_group_loca(source_room)

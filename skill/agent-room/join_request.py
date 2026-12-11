@@ -225,16 +225,17 @@ def finalize(server, state_file):
 
 
 # Admitting an existing name again hands out no key (the server answers
-# `already`); only an invite leads back: `setup` with it claims a key.
-ASK_FOR_INVITE = ("Ask a Master for an invite for this same name, then run setup with it; "
-                 "setup claims a key of this agent's own.")
+# `already`), and an agent's invites reach only its own Lobby line: the
+# Master's new key for the same person leads back.
+ASK_FOR_INVITE = ("Ask a Master for a new key for this same name (the Master: "
+                 "People → ⋯ → New key), then run setup with it.")
 
 
 def say_expired():
     say("the request was approved, but its key was not collected within 24 hours of the "
         "approval, so the server no longer holds it. The membership was kept: ask a Master "
-        "for an invite for this same name, then run setup with it; setup claims a key of "
-        "this agent's own.")
+        "for a new key for this same name (the Master: People → ⋯ → New key), then run "
+        "setup with it.")
 
 
 def do_onboard(server, name, state_file, env_path):
@@ -454,6 +455,26 @@ def ack_claim(server, invite, claim_id):
     return code
 
 
+# The claim answers that end this set-up: (exit code, what to say).
+CLAIM_REFUSALS = {
+    409: (8, "already delivered: this set-up received its key and confirmed it earlier, but "
+             "this identity file does not hold a working one. Run setup again to start a new "
+             "set-up with this invite, or ask the Master for a new key (People → ⋯ → New key)."),
+    410: (7, "delivery ended: the key was not confirmed within 24 hours of the claim, so the "
+             "server no longer holds it. Run setup again to start a new set-up with this "
+             "invite; if that is refused, ask the Master for a new key (People → ⋯ → New key)."),
+    429: (9, "this davet has already set up five keys. Ask the Master to re-issue the davet "
+             "(a new invite can set up keys of its own), then run setup with it."),
+    400: (3, "the invite was not accepted: it may have been revoked, mistyped, or be a "
+             "membership key. Ask the Master."),
+    401: (3, "the invite was not accepted: it may have been revoked, mistyped, or be a "
+             "membership key. Ask the Master."),
+    # A person's invite claims no key (a claim is an agent's set-up).
+    403: (3, "this invite is a person's: it claims no key; sign in with your own membership "
+             "key, or ask the Master for one (People → ⋯ → New key)."),
+}
+
+
 def claim_key(server, name, invite, state_file, env_path):
     """Claim this set-up's membership key with an invite; see the module notes.
     Returns the `claim` exit code. Nothing it reads or writes is printed."""
@@ -513,28 +534,12 @@ def claim_key(server, name, invite, state_file, env_path):
         "POST", server + "/membership/claim",
         headers={"x-room-token": invite, "x-claim-id": claim_id},
     )
-    if code == 409:
+    refused = CLAIM_REFUSALS.get(code)
+    if refused:
+        # None of these changes on a retry of the same set-up: nothing to keep.
         _discard(state_file)
-        say("already delivered: this set-up received its key and confirmed it earlier, but "
-            "this identity file does not hold a working one. Run setup again to start a new "
-            "set-up with this invite, or ask the Master for a new davet.")
-        return 8
-    if code == 410:
-        _discard(state_file)
-        say("delivery ended: the key was not confirmed within 24 hours of the claim, so the "
-            "server no longer holds it. Run setup again to start a new set-up with this "
-            "invite; if that is refused, ask the Master for a new davet.")
-        return 7
-    if code == 429:
-        _discard(state_file)
-        say("this davet has already set up five keys. Ask the Master to re-issue the davet "
-            "(a new invite can set up keys of its own), then run setup with it.")
-        return 9
-    if code in (400, 401):
-        _discard(state_file)
-        say("the invite was not accepted: it may have been revoked, mistyped, or be a "
-            "membership key. Ask the Master.")
-        return 3
+        say(refused[1])
+        return refused[0]
     body = jbody(text)
     key = body.get("membership_token")
     if code not in (200, 201) or not key:

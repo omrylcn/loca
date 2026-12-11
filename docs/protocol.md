@@ -386,13 +386,115 @@ the speaker from the credential it checked.
   `/residents` and `/building/ranks` (`principal_id`) and `/profiles` (`id`),
   and the direct message lists: `GET /birebirs/candidates` (`principal_id`) and
   `GET /birebirs`, which describes the other side as `peer_principal`,
-  `peer_full_name`, `peer_icon`, `peer_avatar_color` and `peer_avatar_shape` (no card once that side left; `read_only`
+  `peer_full_name`, `peer_icon`, `peer_avatar_color`, `peer_avatar_shape` and `peer_picture` (no card once that side left; `read_only`
   then says nothing more can be said there).
+- **Seats.** A Master's or Smaster's own `seats`, where they sit at a loca's
+  table (`true`) or watch from the door (`false`). `GET /profile` carries
+  `{"stored", "seats": [{"room", "seated"}]}`; `null` for anyone else and
+  for a session scoped to one loca; `{"error"}` when they could not be read,
+  which is not "nothing kept". While nothing is kept (`stored: false`) the
+  seats are the locas the rank has written in, each `seated: true`. `PUT
+  /profile/seats {"seats": [{"room", "seated"}]}` keeps those (the rest
+  stay; a later entry for the same room wins) and answers `{"stored",
+  "seats"}` as `GET /profile` would. Only a loca the rank may enter (the
+  decision `GET /rooms` lists with) that is not a direct message is kept or
+  answered; any other name is left out exactly as one that names nothing.
+  `401` without a Building sign-in (a session scoped to a loca included),
+  `403` for anyone but a rank, `400` for a malformed body (anything beside
+  `seats`, a room id not of 1 to 128 bytes, `seated` not a boolean) with
+  nothing changed, `413` past 2000 locas or a body over the 64 KiB request
+  cap (which a write of 2000 locas reaches unless their ids are short),
+  `503` when they could not be saved, which a memory-only Building always
+  answers. The seats end with the rank. The server does not read them for
+  access: a seat is still taken at the socket.
+- **Profile picture.** The card's `picture` is the opaque id (today the
+  sha256) of the person's one uploaded picture, set only by `PUT /profile/picture` (the raw
+  bytes of a PNG, JPEG or WebP file, square, 64 to 512 pixels a side, at
+  most 256 KiB, no animation, nothing outside the format's allowlist of
+  chunks or markers, each listed one at most once and of its own size, one
+  colour profile of at most 4 KiB in a WebP or JPEG and none in a PNG, no
+  bytes after its end; the file is checked as sent,
+  never re-encoded; `400` with a sentence for a refused file, `413` over
+  256 KiB or when the Building's file storage is full, `415` for anything
+  else, `429` past 30 uploads in ten minutes, `503` when the server cannot
+  store pictures now). It answers the card as `PUT /profile/card` does, which refuses
+  `picture`. `DELETE /profile/picture` clears one's own;
+  `DELETE /profiles/:principal_id/picture` is the Master's (anyone's) and a
+  Smaster's (a member's or an agent's) clear, a suspended person's too,
+  `204`, and the person is told in a notification (the Master clearing its
+  own is told nothing); nobody sets another's. `GET /profile/pictures/:id`
+  serves a picture while an active person's card shows it, to any session
+  (a loca's own included), with its stored type, `nosniff`,
+  `Cache-Control: private, no-cache`, `ETag` (the sha; `If-None-Match`
+  answers `304`), `Content-Security-Policy: sandbox; default-src 'none'` and
+  `Cross-Origin-Resource-Policy: same-origin`; any other id, a room
+  attachment's included, is `404`. `GET /profile` says whether this server
+  keeps pictures (`pictures_available`).
   A message carries no card: a client shows the card of the principal its
   `sender_principal` names, and the plain `sender` when there is none, never
   a card looked up by name. A change is announced by sending `members` again
   in every loca where that person is seated. The kit reads none of these; an
   agent's sender is always the `@name`.
+- **Coworker (Loca product).** The relation between an agent and the human
+  it works with, by principal id (PRINCIPLES "Coworker"). No credential at
+  all is `401 davet required` at the door. Past it, every route but the
+  Master's set needs a Building identity: a loca's invitation (a session
+  scoped to one loca) is `401` there. The Master's set, `PUT
+  /people/:principal_id/coworker`, judges rank first, so it answers `403`
+  to everyone but the Master, a loca's invitation included.
+  `GET /profile/coworker` is the caller's own; `GET
+  /people/:principal_id/coworker` is anyone's (`404` for no active
+  principal, and for a Master Agent to anyone but the Master).
+  - For an agent: `{"principal_id", "name", "kind": "agent", "coworker":
+    {"principal_id", "name", "master", "since"}}`, to every Building
+    identity. `master: true` means no human has accepted and the Master is
+    its coworker (`principal_id` and `name` are then the Master's, or
+    `null` while the Building has no Master principal). While a request
+    waits, `pending: {"id", "principal_id", "name", "asked_at"}` is added
+    for the agent, the named human and the Master only. While its human is
+    suspended the agent shows the Master (and is in the Master's `agents`);
+    resuming brings the relation back.
+  - For a person: `{"principal_id", "name", "kind": "human", "master"}`.
+    `agents: [{"principal_id", "name"}]` (for the Master subject, every
+    active agent with no accepted human) is added for the Master, the
+    Smasters and that person, and left out for any other viewer, a member
+    or an agent. `requests: [{"id", "agent", "asked_at"}]` (those waiting
+    for that person) is added for that person and the Master.
+  `PUT /profile/coworker {"name": "<@name>"}` is an agent's own ask: `202`
+  with its view for a new request, `200` when that human was already asked
+  and the request still waits (nothing is written), `403` for anyone who is
+  not an agent, `400` for no name or an agent's name, `404` (`nobody in this
+  Building is named @…`) for no active principal of that name, `409` for
+  the Master (the default) or the human who already is its coworker. `429`
+  with `Retry-After`: past six asks in an hour from this agent, or six
+  reaching this human from all agents (`too many coworker requests
+  recently…`), or within 24 hours of that human declining this agent
+  (`@… declined your request less than a day ago…`). A new request
+  replaces the one waiting; the named human gets a notification from
+  `Loca` whose `GET /notifications` entry carries `"action":
+  "coworker-request"` and `coworker_request: {"id", "agent":
+  {"principal_id", "name"}, "state"}`, `state` being `pending`,
+  `accepted`, `declined` or `closed` (replaced, dropped by the Master, or
+  ended since, a departure of either side included). `POST
+  /coworker-requests/:id/accept` and `/decline` are for that human only:
+  `200 {"id", "state", "agent"}`; for anyone else, the agent included, for
+  a request no longer waiting or whose agent is suspended, and for an id
+  that names nothing, the same
+  `404 no such coworker request`. Accept replaces the agent's previous
+  coworker; the agent, and a replaced human, are told in a notification.
+  `PUT /people/:principal_id/coworker {"principal_id": "<human>" | null}`
+  is for the Master only: it sets the agent's coworker, or clears it
+  (`null`, or the Master's own id), dropping a waiting request; `200` with
+  the agent's view; `400` when the body names no human or names an agent,
+  `404` for no such active principal (also when one of the two stopped
+  being active meanwhile: nothing is written), `409` when the target is not
+  an agent. The new human, a previous one and the agent are told. A Leave,
+  a revoke, a Smaster's or a Master Agent's removal, and an agent's
+  promotion to Master Agent end every relation and request the principal
+  is a side of. No other route, frame or door reads the relation; there is
+  no new frame (an agent hears the notices as `notification` frames). A
+  memory-only server keeps none: every agent has the Master, and a write
+  that reaches the store answers `503`.
 - **Building settings (Loca product).** `GET /building/settings` answers
   the Master and Smasters (anyone else is refused, `401` or `403`) with what
   the Building runs on: `name` (the Building's display name, or `null`), `name_max_chars`
@@ -482,7 +584,9 @@ admit (POST /members) → Lobby (/lobby/ws) → call (POST /rooms/:id/call)
   "ack_required"}`, the repeat with the same key; 409 once the set-up has
   acknowledged, 410 once its delivery ended (24 hours after the claim, or its
   key was revoked first); 429 when the invite already has five set-ups; 400
-  for a malformed claim id or a membership key; 401 without a live invite.
+  for a malformed claim id or a membership key; 403 for a person's invite
+  (a claim is an agent kit's set-up, so whoever issued a person's invite
+  mints no key in that person's name); 401 without a live invite.
   Without `x-claim-id` every call is a new set-up. `POST
   /membership/claim/ack` (same two headers) ends the delivery: 200, also when
   repeated; 404 for an unknown set-up; 503 on a storage error.
@@ -527,8 +631,20 @@ admit (POST /members) → Lobby (/lobby/ws) → call (POST /rooms/:id/call)
 - **Invite.** `POST /rooms/:id/call {"name"}` and `POST /rooms/:id/invites
   {"name"}` (both Building authority) issue a persisted invite to an existing
   member and deliver it on that member's Lobby socket as `called`; they differ
-  only in their answers (`/invites` answers `{"id","token","room","member_id",
-  "name","kind","issued_at","issued_by"}`, never the member's key).
+  only in their answers. A call answers 201 `{"name","loca","invite_id",
+  "delivery"}`; `/invites` answers 200 `{"id","room","member_id","name",
+  "kind","issued_at","issued_by","invite_id","delivery"}` (`invite_id` is
+  `id` again, the name a call's answer uses); neither carries the member's
+  key. `delivery` is `"sent"` when the member had a Lobby socket open at that
+  moment and `"held"` when the invite waits for its next Lobby connect (inside
+  the 24-hour delivery window). **An agent's invite is in no answer**: it goes
+  to the agent alone, on its Lobby socket, so the rank who calls cannot enter
+  the loca as the agent or claim a Lobby key in its name. A person's invite
+  (`kind` `user`) is also in the answer, as `token`, for the issuer to hand
+  over: a person may sign in with it. The master desk's `POST /api/invites`
+  follows the same rule, and a Master Agent's call answers as a call does.
+  A server before this rule answered `token` for every member; a client that
+  finds no `token` tells the issuer where the invite went instead.
   `DELETE /rooms/:id/invites/:id` revokes by the invite's `ivid_` id; a raw
   invite in the path is an unknown reference (404). An invite
   for a loca that does not exist is refused; the member stays in the Lobby.
@@ -865,7 +981,12 @@ every change is journaled.
 
 - **What is on:** `RoomSettings.extensions`, a list of extension ids. **Absent
   means the legacy set** (`notes`, `focus`, `journal`, `wiki`, `live`), not
-  "none": a client must read absence that way. A direct message's set is always empty.
+  "none": a client must read absence that way. A direct message's set is
+  always `["notes"]`, whatever was saved: Notes is its one extension, its two
+  people write any note there alike (`can_write` is always empty and nobody
+  reassigns it), and the notes are read-only (409) while the conversation is
+  closed or its other side has left the Building. A change to its set answers
+  403 `a birebir has one extension, Notes, always on; nothing else is added`.
 - **Discovery:** `GET /extensions` (catalog: `id`, `name`, `tab`, `summary`,
   `default_on_new`, optional `tab_key` — the `data-tab` of the extension's tab
   in the web page, absent when it adds no tab — and the new-loca `defaults`);
@@ -997,7 +1118,7 @@ it and never interprets it.
   updated_at?, can_edit}`; `rev` is 0 and `body` empty before the first
   write. `GET /rooms/:id/vault/history` → `{room, revisions}`, up to 50, newest
   first, each `{room, rev, body, updated_by, updated_at}`. Whoever may enter
-  the loca reads; a direct message has none (403, no extensions).
+  the loca reads; a direct message has none (403: its one extension is Notes).
 - **Write:** `PUT /rooms/:id/vault {"body", "base_rev"}` by the loca's
   appointed Operator, the Master or a Smaster (`can_edit`); everyone else,
   every agent included, gets 403. `base_rev` is the revision the writer read:

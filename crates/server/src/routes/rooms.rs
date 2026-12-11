@@ -465,6 +465,7 @@ fn set_identity(
 
 /// Issue an invite for one loca (master only). The token is minted here — the
 /// master never types one in, so an invite cannot be guessed or hand-forged.
+/// It is delivered over the member's Lobby line, like a call's.
 pub(crate) async fn create_invite(
     State(hub): State<Hub>,
     Path(id): Path<String>,
@@ -498,20 +499,26 @@ pub(crate) async fn create_invite(
         .resolve_authority(admin_token_of(&headers), session_of(&headers))
         .invitation_issuer();
     match hub.invite_member_to_room(&member.id, &id, &issued_by) {
-        // The invite is handed over once, here. The member it seats is named
-        // by its management id: the server keeps no member key to give.
+        // The member it seats is named by its management id: the server keeps
+        // no member key to give. A person's invite is handed back here, once,
+        // for the issuer to pass on; an agent's goes only to the agent, over
+        // its Lobby line (`issued_invite_answer`).
         Ok((inv, invite)) => (
             StatusCode::OK,
-            Json(serde_json::json!({
-                "id": inv.id,
-                "token": invite,
-                "room": inv.room,
-                "member_id": inv.member_id,
-                "name": inv.name,
-                "kind": inv.kind,
-                "issued_at": inv.issued_at,
-                "issued_by": inv.issued_by,
-            })),
+            Json(super::lobby::issued_invite_answer(
+                &hub,
+                &inv,
+                &invite,
+                serde_json::json!({
+                    "id": inv.id,
+                    "room": inv.room,
+                    "member_id": inv.member_id,
+                    "name": inv.name,
+                    "kind": inv.kind,
+                    "issued_at": inv.issued_at,
+                    "issued_by": inv.issued_by,
+                }),
+            )),
         )
             .into_response(),
         Err(hub::InviteError::AlreadyInvited) => {

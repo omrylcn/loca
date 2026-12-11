@@ -406,8 +406,8 @@ pub(crate) async fn create_note(
     Json(mut body): Json<CreateNote>,
 ) -> impl IntoResponse {
     let id = access.room;
-    if !hub.is_writable(&id) {
-        return (StatusCode::CONFLICT, "this loca is closed — read-only").into_response();
+    if let Some(why) = hub.notes_read_only(&id) {
+        return (StatusCode::CONFLICT, why).into_response();
     }
     if body.key.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, "empty key").into_response();
@@ -437,8 +437,8 @@ pub(crate) async fn update_note(
     Json(mut body): Json<UpdateNote>,
 ) -> impl IntoResponse {
     let id = access.room;
-    if !hub.is_writable(&id) {
-        return (StatusCode::CONFLICT, "this loca is closed — read-only").into_response();
+    if let Some(why) = hub.notes_read_only(&id) {
+        return (StatusCode::CONFLICT, why).into_response();
     }
     // Operator authority (may reassign `can_write`) comes from the admin
     // token OR a live admin session, never from the request body. Open when no
@@ -471,8 +471,8 @@ pub(crate) async fn delete_note(
         return status.into_response();
     }
     let id = access.room;
-    if !hub.is_writable(&id) {
-        return (StatusCode::CONFLICT, "this loca is closed — read-only").into_response();
+    if let Some(why) = hub.notes_read_only(&id) {
+        return (StatusCode::CONFLICT, why).into_response();
     }
     match hub.delete_note(&id, &key) {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),

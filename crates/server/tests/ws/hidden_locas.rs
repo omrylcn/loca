@@ -262,9 +262,8 @@ async fn building() -> Building {
         "create atelier",
     )
     .await;
-    let mut lodger_invite = String::new();
     for name in ["opal", "envoy", "lodger"] {
-        let d = json_ok(
+        json_ok(
             root(client.post(format!("{base}/rooms/atelier/invites")))
                 .json(&serde_json::json!({"name": name}))
                 .send()
@@ -273,10 +272,8 @@ async fn building() -> Building {
             "seat in atelier",
         )
         .await;
-        if name == "lodger" {
-            lodger_invite = d["token"].as_str().unwrap().to_string();
-        }
     }
+    let lodger_invite = lobby_invite(&base, &keys["lodger"], "atelier").await;
     json_ok(
         root(client.post(format!("{base}/rooms/iye/invites")))
             .json(&serde_json::json!({"name": "loca-care"}))

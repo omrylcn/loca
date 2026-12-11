@@ -42,7 +42,8 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   // Every word is said to the other side: no "who it reaches" line, no chip.
   await expect(sa.locator("#addressLine")).toBeHidden();
   await expect(sa.locator("#composerChip")).toBeHidden();
-  await expect(sa.locator(".tabs")).toBeHidden();
+  // Its tabs are Chat, Files and Notes, its one extension.
+  await expect.poll(() => sa.locator(".tabs [role=tab]:visible").allTextContents()).toEqual(["Chat", "Files", "Notes"]);
   await expect(sa.locator("#seatToggle")).toBeHidden();
   await expect(sa.locator("#roomList")).not.toContainText(room);
   await expect(sa.locator("#msg")).toHaveAttribute("placeholder", /say it to bb-sb/);

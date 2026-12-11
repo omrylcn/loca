@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // The kit version a connected agent sent (`kit_version`, docs/protocol.md
 // "Kit version") is shown to the Master, a Smaster and the loca's Operator
@@ -66,8 +67,10 @@ test("the Master sees an agent's older kit; a browser seat and a member see noth
   const base = new URL(test.info().project.use.baseURL);
 
   // A seated agent that sent an older kit version.
-  expect((await request.post("/members", { headers: MASTER, data: { name: "kv-agent", kind: "agent" } })).ok()).toBeTruthy();
-  const { token: invite } = await (await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name: "kv-agent" } })).json();
+  const kvAdmitted = await request.post("/members", { headers: MASTER, data: { name: "kv-agent", kind: "agent" } });
+  expect(kvAdmitted.ok()).toBeTruthy();
+  expect((await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name: "kv-agent" } })).ok()).toBeTruthy();
+  const invite = await agentInvite(base.href, (await kvAdmitted.json()).token, ROOM);
   const session = await (await request.post("/sessions", {
     headers: { "x-room-token": invite }, data: { name: "kv-agent", kind: "agent", loca: ROOM },
   })).json();
@@ -119,8 +122,10 @@ test("the loca's Operator sees an agent's kit on the roster; a Smaster on the ro
   const room = "kit-version-viewers";
   await provisionRooms(request, [room]);
   const base = new URL(test.info().project.use.baseURL);
-  expect((await request.post("/members", { headers: MASTER, data: { name: "kvv-agent", kind: "agent" } })).ok()).toBeTruthy();
-  const { token: invite } = await (await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: "kvv-agent" } })).json();
+  const kvvAdmitted = await request.post("/members", { headers: MASTER, data: { name: "kvv-agent", kind: "agent" } });
+  expect(kvvAdmitted.ok()).toBeTruthy();
+  expect((await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: "kvv-agent" } })).ok()).toBeTruthy();
+  const invite = await agentInvite(base.href, (await kvvAdmitted.json()).token, room);
   const session = await (await request.post("/sessions", {
     headers: { "x-room-token": invite }, data: { name: "kvv-agent", kind: "agent", loca: room },
   })).json();

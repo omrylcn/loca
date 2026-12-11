@@ -63,7 +63,7 @@ pub(crate) async fn admit_member(
         return (StatusCode::BAD_REQUEST, "a member needs a name").into_response();
     }
     // The join-request door's name rule applies here too, so a name admitted
-    // directly can still be `@mention`ed. `Hub::admit_member` decides it, and
+    // directly can still be `@mention`ed. `Hub::admit_member_once` decides it, and
     // whether the name is taken, under the lock it writes the name with; a
     // member admitted before the rule is found again, not re-checked.
     let kind = body.get("kind").and_then(|v| v.as_str()).unwrap_or("agent");

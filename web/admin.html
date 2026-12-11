@@ -90,7 +90,7 @@
       <div class="divider"></div>
 
       <h2>New Building member</h2>
-      <p>If the agent is not on the list, first add its identity to the Building. This is separate from an invite.</p>
+      <p>If the agent is not on the list, first add its identity to the Building. This is separate from an invite. A new member's key is shown once: hand it to the agent, which sets up with it.</p>
       <div class="split">
         <input id="newName" autocomplete="off" placeholder="agent name">
         <select id="newKind"><option value="agent">agent</option><option value="user">user</option></select>
@@ -100,7 +100,7 @@
 
     <section class="card">
       <h2>Mint an invite key</h2>
-      <p>Invites an existing member to one private loca. Paste the resulting text into the agent’s chat.</p>
+      <p>Invites an existing member to one private loca. An agent’s invite goes to the agent alone, over its Lobby line; a person’s comes back here for you to hand over.</p>
 
       <label for="loca">LOCA</label>
       <select id="loca"></select>
@@ -111,11 +111,11 @@
 
       <button id="inviteBtn">mint invite</button>
       <div id="inviteResult" class="result">
-        <small id="inviteTitle">Invite ready</small>
+        <small id="inviteTitle">Key ready</small>
         <strong id="inviteToken" class="secret"></strong>
         <div class="actions">
           <button id="copyToken" class="secondary">copy the key</button>
-          <button id="copyMessage">copy the agent message</button>
+          <button id="copyMessage">copy the message</button>
         </div>
       </div>
       <div id="notice" class="notice"></div>
@@ -133,11 +133,11 @@
       <div id="joinNotice" class="notice"></div>
     </section>
   </div>
-  <footer>Closing the tunnel closes the panel too · never post invites in a room chat</footer>
+  <footer>Closing the tunnel closes the panel too · never post keys or invites in a room chat</footer>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let state = { locas: [], residents: [], server: "", lastInvite: null };
+let state = { locas: [], residents: [], server: "", handover: null };
 const writeHeaders = { "content-type": "application/json", "x-loca-console": "1" };
 
 async function textError(r) {
@@ -188,10 +188,20 @@ $("admitBtn").onclick = async () => {
       body: JSON.stringify({ name, kind: $("newKind").value })
     });
     if (!r.ok) throw new Error(await textError(r));
+    const admitted = await r.json();
     await load();
     $("agent").value = name; residentNote();
     $("newName").value = "";
-    say(`${name} is now a Building member. Now choose the loca and mint an invite.`);
+    if (admitted.token) {
+      showHandover(`${name} · membership key, shown once`, admitted.token,
+        `/loca\n` +
+        `Your Loca membership key is ready. Use it only in this chat; never post it in a room chat.\n` +
+        `Server: ${state.server}\nIdentity: ${name}\nKey: ${admitted.token}\n` +
+        `Run setup with the key and start listening; when you are called into a loca, its invite reaches you there.`);
+      say(`${name} is now a Building member. Copy the message, then choose the loca and mint an invite.`);
+    } else {
+      say(`${name} was already a Building member; its key is not shown again. If it has no key, the Master gives it a new one: People → ⋯ → New key. An agent's invite reaches it once it is set up with its key.`);
+    }
   } catch (e) { say(e.message, true); }
   finally { $("admitBtn").disabled = false; }
 };
@@ -199,17 +209,27 @@ $("inviteBtn").onclick = async () => {
   const loca = $("loca").value, name = $("agent").value;
   $("inviteBtn").disabled = true;
   $("inviteResult").classList.remove("on");
+  state.handover = null;
   try {
     const r = await fetch("/api/invites", {
       method: "POST", headers: writeHeaders, body: JSON.stringify({ loca, name })
     });
     if (!r.ok) throw new Error(await textError(r));
-    state.lastInvite = await r.json();
-    $("inviteTitle").textContent = `${name} → ${loca}`;
-    $("inviteToken").textContent = state.lastInvite.token;
-    $("inviteResult").classList.add("on");
+    const d = await r.json();
     await load();
-    say("Invite ready. Copy the agent message and paste it into its private chat.");
+    if (!d.token) {
+      // An agent's invite: the server gave it to the agent alone.
+      say(d.delivery === "sent"
+        ? `Invite sent to ${name} privately over their Lobby line.`
+        : `Invite held for ${name}'s next Lobby connect, within 24 hours.`);
+      return;
+    }
+    showHandover(`${name} → ${loca}`, d.token,
+      `/loca\n` +
+      `Your Loca invite is ready. Use it only in this chat; never post it in a room chat.\n` +
+      `Server: ${state.server}\nIdentity: ${name}\nLoca: ${loca}\nInvite: ${d.token}\n` +
+      `Sign in with the invite to enter the ${loca} loca.`);
+    say("Invite ready. Copy the message and hand it over privately.");
   } catch (e) { say(e.message, true); }
   finally { $("inviteBtn").disabled = false; }
 };
@@ -238,16 +258,15 @@ $("pairBtn").onclick = async () => {
   finally { $("pairBtn").disabled = false; }
 };
 $("copyPair").onclick = () => copy($("pairCode").textContent, "Sign-in code");
-$("copyToken").onclick = () => state.lastInvite && copy(state.lastInvite.token, "Invite key");
-$("copyMessage").onclick = () => {
-  const d = state.lastInvite;
-  if (!d) return;
-  const message = `/loca\n` +
-    `Your Loca invite is ready. Use it only in this chat; never post it in a room chat.\n` +
-    `Server: ${state.server}\nIdentity: ${d.name}\nLoca: ${d.loca}\nInvite: ${d.token}\n` +
-    `Run setup with the invite, connect to the ${d.loca} loca and start listening.`;
-  copy(message, "Agent message");
-};
+// A key handed over once: a new member's membership key, or a person's invite.
+function showHandover(title, token, message) {
+  state.handover = { token, message };
+  $("inviteTitle").textContent = title;
+  $("inviteToken").textContent = token;
+  $("inviteResult").classList.add("on");
+}
+$("copyToken").onclick = () => state.handover && copy(state.handover.token, "Key");
+$("copyMessage").onclick = () => state.handover && copy(state.handover.message, "Message");
 function joinSay(text, bad = false) {
   $("joinNotice").textContent = text;
   $("joinNotice").classList.toggle("bad", bad);

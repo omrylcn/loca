@@ -507,7 +507,12 @@ async fn a_locas_title_is_display_only_governed_and_kept() {
     for name in ["oper", "part", "bot"] {
         let (status, v) = invite(&base, room, name).await;
         assert!(status < 300, "{v}");
-        invites.insert(name, v["token"].as_str().unwrap().to_string());
+        // A person's invite is in the answer; the agent's only on its Lobby line.
+        let invite = match v["token"].as_str() {
+            Some(token) => token.to_string(),
+            None => lobby_invite(&base, &bot_key, room).await,
+        };
+        invites.insert(name, invite);
     }
     let oper = session(&base, ("x-room-token", &oper_key), "oper", "user").await;
     let part = session(&base, ("x-room-token", &part_key), "part", "user").await;

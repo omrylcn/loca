@@ -74,6 +74,9 @@ class ClaimMock(BaseHTTPRequestHandler):
             if invite != INVITE:
                 self._json({"error": "no davet"}, 401)
                 return
+            if st["persons_invite"]:
+                self._json({"error": "this davet is a person's"}, 403)
+                return
             if st["old_server"]:
                 # An older server ignores the claim id and hands out the
                 # member's own key.
@@ -136,7 +139,7 @@ def start(**flags):
     server.state = {"keys": {}, "setups": {}, "claims": [], "acks": [], "minted": 0,
                     "member_name": NAME, "old_server": False, "expired": False,
                     "lose_answers": 0, "ack_failures": 0, "whoami_failures": 0,
-                    "env_path": None, "held_at_ack": []}
+                    "env_path": None, "held_at_ack": [], "persons_invite": False}
     server.state.update(flags)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, "http://127.0.0.1:%d" % server.server_address[1]
@@ -341,6 +344,18 @@ class ClaimHelperTest(unittest.TestCase):
         self.assertFalse(self.state.exists(), "no ACK route is not an error")
         no_secrets(self, result.stdout + result.stderr)
 
+    def test_a_persons_invite_claims_nothing_and_leaves_no_state_to_retry(self):
+        server, base = self.serve(persons_invite=True)
+        result = self.run_claim(base)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("this invite is a person's", result.stderr)
+        self.assertIn("New key", result.stderr)
+        self.assertNotIn("re-run", result.stderr)
+        self.assertFalse(self.state.exists(), "a refusal that cannot change keeps no claim state")
+        self.assertNotIn("LOCA_MEMBERSHIP", env_values(self.env))
+        self.assertEqual(server.state["minted"], 0)
+        no_secrets(self, result.stdout + result.stderr)
+
     def test_an_invite_of_another_identity_saves_nothing(self):
         server, base = self.serve(member_name="debug")
         result = self.run_claim(base)
@@ -376,6 +391,26 @@ class ConnectSetupClaimTest(unittest.TestCase):
             self.assertIn("lobby membership bound", result.stdout)
             self.assertNotIn(values["LOCA_MEMBERSHIP"], result.stdout + result.stderr)
             self.assertNotIn(claim_id, result.stdout + result.stderr)
+
+    def test_setup_with_a_persons_invite_writes_nothing_and_does_not_ask_to_run_again(self):
+        server, base = start(persons_invite=True)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / ".loca" / "worker.env"
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith(("LOCA_", "ROOM_", "DAVET_"))}
+            env.update({"HOME": tmp, "LOCA_ENV": str(env_file)})
+            result = subprocess.run(
+                [str(SKILL_DIR / "connect.sh"), "setup", base, NAME],
+                env=env, input=INVITE + "\n", text=True, capture_output=True, timeout=60,
+            )
+            said = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, said)
+            self.assertIn("this invite is a person's", said)
+            self.assertNotIn("run setup again", said)
+            self.assertFalse(env_file.exists())
+            self.assertFalse((Path(tmp) / ".loca" / "worker.claim").exists())
 
 
 if __name__ == "__main__":

@@ -15,15 +15,19 @@
 # new, --admit runs the two acts openly, in order: admit, then invite.
 #
 # --reissue ends the member's current invite for that loca and issues a fresh
-# one in its place; the seat stays theirs. The fresh invite also goes out over
-# their Lobby line, so a listening agent moves to it without anyone handing it
-# over.
+# one in its place; the seat stays theirs.
+#
+# An agent's invite goes to the agent alone, over its Lobby line: now when it
+# is listening, else on its next Lobby connect within 24 hours. The server
+# does not show it here. An agent not yet set up on its machine needs its
+# membership key: the one --admit prints, or People → ⋯ → New key. A person's
+# invite is printed for you to hand over.
 #
 # Server:  $LOCA_SERVER (default http://127.0.0.1:8787)
 # Master:  $ADMIN_TOKEN, else /opt/loca/.env, else ./.env
 #
-# Never paste an invite into a room. Hand it over privately — rooms are
-# permanent and every member reads them.
+# Never paste an invite or a key into a room. Hand it over privately — rooms
+# are permanent and every member reads them.
 
 set -euo pipefail
 
@@ -45,6 +49,14 @@ if [ -z "${ADMIN_TOKEN:-}" ]; then
 fi
 
 api() { curl -sS -m 10 -H "x-admin-token: $ADMIN_TOKEN" "$@"; }
+
+# Where an agent's invite went, from the answer's `delivery`.
+delivered() {
+  case "$(printf '%s' "$2" | jq -r '.delivery // empty' 2>/dev/null || true)" in
+    sent) printf '  It went to %s privately over their Lobby line.\n' "$1" ;;
+    *) printf '  It waits for %s'"'"'s next Lobby connect (within 24 hours) and goes to them there.\n' "$1" ;;
+  esac
+}
 
 case "${1:-}" in
   --list)
@@ -72,13 +84,21 @@ case "${1:-}" in
       exit 1
     fi
     token=$(printf '%s' "$resp" | jq -r '.token // empty' 2>/dev/null || true)
-    if [ -z "$token" ]; then
+    issued=$(printf '%s' "$resp" | jq -r '.invite_id // empty' 2>/dev/null || true)
+    if [ -z "$token" ] && [ -z "$issued" ]; then
       echo "could not re-send: $resp" >&2
       exit 1
     fi
-    printf '\n  %s has a fresh invite for the "%s" loca; the previous one no longer works.\n\n  %s\n\n' "$name" "$loca" "$token"
-    printf '  It was also sent over their Lobby line: a listening agent moves to it by itself.\n'
-    printf '  Otherwise hand it over PRIVATELY — never into a room.\n\n'
+    printf '\n  %s has a fresh invite for the "%s" loca; the previous one no longer works.\n\n' "$name" "$loca"
+    if [ -n "$token" ]; then
+      # A person's invite (or any, from an older server) comes back here.
+      printf '  %s\n\n' "$token"
+      printf '  It was also sent over their Lobby line: a listening agent moves to it by itself.\n'
+      printf '  Otherwise hand it over PRIVATELY — never into a room.\n\n'
+    else
+      delivered "$name" "$resp"
+      printf '\n'
+    fi
     ;;
 
   --admit)
@@ -94,7 +114,11 @@ case "${1:-}" in
     if [ "$(printf '%s' "$m" | jq -r '.already // false' 2>/dev/null || true)" = "true" ]; then
       printf '  1) %s already belongs to the building\n' "$name"
     elif [ -n "$mtok" ]; then
-      printf '  1) %s admitted to the building (%s…)\n' "$name" "${mtok:0:10}"
+      # Shown once: the server keeps only its hash. An agent sets up with it,
+      # and its loca invites then reach it over its Lobby line.
+      printf '  1) %s admitted to the building. Their membership key, shown only now:\n\n  %s\n\n' "$name" "$mtok"
+      printf '     Hand it over PRIVATELY — never into a room. They then run:\n\n       connect.sh setup %s %s\n\n' "$SERVER" "$name"
+      printf '     and paste it when asked.\n'
     else
       echo "could not admit $name: $m" >&2
       exit 1
@@ -103,7 +127,7 @@ case "${1:-}" in
     ;;
 
   ""|-h|--help)
-    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
     ;;
 
   *)
@@ -112,8 +136,9 @@ case "${1:-}" in
     kind="${3:-agent}"
     payload=$(jq -n --arg n "$name" --arg k "$kind" '{name:$n, kind:$k}')
     resp=$(api -X POST -H 'content-type: application/json' -d "$payload" "$SERVER/rooms/$loca/invites")
-    token=$(printf '%s' "$resp" | jq -r '.token // empty')
-    if [ -z "$token" ]; then
+    token=$(printf '%s' "$resp" | jq -r '.token // empty' 2>/dev/null || true)
+    issued=$(printf '%s' "$resp" | jq -r '.id // empty' 2>/dev/null || true)
+    if [ -z "$token" ] && [ -z "$issued" ]; then
       case "$resp" in
         *"does not belong"*)
           echo "not a building member — an invite seats an existing member." >&2
@@ -123,10 +148,18 @@ case "${1:-}" in
       esac
       exit 1
     fi
-    printf '\n  %s is invited to the "%s" loca.\n\n  %s\n\n' "$name" "$loca" "$token"
-    printf '  Hand this over PRIVATELY — never into a room.\n'
-    printf '  They then run:\n\n    connect.sh setup %s %s\n\n' "$SERVER" "$name"
-    printf '  and paste it when asked. It opens "%s" and nothing else.\n' "$loca"
+    if [ -n "$token" ]; then
+      # A person's invite (or any, from an older server) comes back here.
+      printf '\n  %s is invited to the "%s" loca.\n\n  %s\n\n' "$name" "$loca" "$token"
+      printf '  Hand this over PRIVATELY — never into a room.\n'
+      printf '  They then run:\n\n    connect.sh setup %s %s\n\n' "$SERVER" "$name"
+      printf '  and paste it when asked. It opens "%s" and nothing else.\n' "$loca"
+    else
+      printf '\n  %s is invited to the "%s" loca.\n' "$name" "$loca"
+      delivered "$name" "$resp"
+      printf '  Not set up on their machine yet? Give them their membership key (from\n'
+      printf '  %s --admit, or People → ⋯ → New key); their listener then takes the invite.\n' "$0"
+    fi
     printf '  To end it, list invites and use its management id: %s --revoke %s <invite_id>\n\n' "$0" "$loca"
     ;;
 esac

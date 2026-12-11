@@ -306,6 +306,29 @@ test("the panel is a sheet that fits a phone, and Escape closes it (guard)", asy
   await context.close();
 });
 
+// A control that takes itself off the page when clicked (a question that
+// gives way to its answer) was read as a click outside the panel, which
+// closed the panel under the person.
+test("a panel control that removes itself when clicked leaves the panel open; a click outside closes it", async ({ browser, request }) => {
+  const { context, page } = await newPage(browser);
+  await signInAsMaster(page, request);
+  await openPanel(page);
+  await page.evaluate(() => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "selfRemoving";
+    button.textContent = "Gone when clicked";
+    button.addEventListener("click", () => button.remove());
+    document.querySelector("#whoami #profileSecYou").prepend(button);
+  });
+  await page.locator("#selfRemoving").click();
+  await expect(page.locator("#selfRemoving")).toHaveCount(0);
+  await expect(page.locator("#whoami details.profilemenu")).toHaveAttribute("open", "");
+  await page.mouse.click(1200, 400);
+  await expect(page.locator("#whoami details.profilemenu")).not.toHaveAttribute("open", "");
+  await context.close();
+});
+
 // The look's Preview stayed pinned near the top of the panel as it scrolled
 // (sticky), and lay over Theme and Reading beneath it.
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {

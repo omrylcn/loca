@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // The Building's caretaker (the agent the server declares in /health
 // `loca_agents`) wears a "caretaker" badge on its lines in every loca, not
@@ -18,8 +19,9 @@ test("the caretaker's lines carry a caretaker badge in an ordinary loca; nobody 
   expect(admitted.ok(), await admitted.text()).toBeTruthy();
   const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: keeper } });
   expect(invited.ok(), await invited.text()).toBeTruthy();
+  const invite = await agentInvite(test.info().project.use.baseURL, (await admitted.json()).token, room);
   const keeperSession = await (await request.post("/sessions", {
-    headers: { "x-room-token": (await invited.json()).token }, data: { name: keeper, kind: "agent" },
+    headers: { "x-room-token": invite }, data: { name: keeper, kind: "agent" },
   })).json();
 
   // The page is told this agent is the Building's caretaker, as a Building
@@ -64,11 +66,13 @@ test("a page restored from a stored session shows the caretaker badge too", asyn
   const tag = Date.now().toString(36);
   const room = `ct-restored-${tag}`, keeper = `ct-keeper-r-${tag}`;
   await provisionRooms(request, [room]);
-  expect((await request.post("/members", { headers: MASTER, data: { name: keeper, kind: "agent" } })).ok()).toBeTruthy();
+  const admitted = await request.post("/members", { headers: MASTER, data: { name: keeper, kind: "agent" } });
+  expect(admitted.ok(), await admitted.text()).toBeTruthy();
   const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: keeper } });
   expect(invited.ok(), await invited.text()).toBeTruthy();
+  const invite = await agentInvite(test.info().project.use.baseURL, (await admitted.json()).token, room);
   const keeperSession = await (await request.post("/sessions", {
-    headers: { "x-room-token": (await invited.json()).token }, data: { name: keeper, kind: "agent" },
+    headers: { "x-room-token": invite }, data: { name: keeper, kind: "agent" },
   })).json();
   const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
   const master = await (await request.post("/sessions", {

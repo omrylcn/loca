@@ -31,6 +31,18 @@ impl Hub {
         is(&self.room_token) || is(&self.admin_token)
     }
 
+    /// Test-only: `admit_member_once` without the key.
+    #[cfg(test)]
+    pub fn admit_member(
+        &self,
+        name: &str,
+        kind: &str,
+        by: &str,
+    ) -> Result<MemberRecord, AdmitError> {
+        self.admit_member_once(name, kind, by)
+            .map(|(member, _)| member)
+    }
+
     /// Admit somebody to the building. The founding act: it creates the
     /// identity every invite later refers to. Legacy admission remains idempotent by
     /// name, so admitting an existing member returns the existing principal
@@ -44,17 +56,8 @@ impl Hub {
     /// cannot both get in, two racing requests for the same exact name get
     /// the same member, and a member admitted before the rule is found again
     /// while it lasts, but its name is not admitted anew once it is revoked.
-    pub fn admit_member(
-        &self,
-        name: &str,
-        kind: &str,
-        by: &str,
-    ) -> Result<MemberRecord, AdmitError> {
-        self.admit_member_once(name, kind, by)
-            .map(|(member, _)| member)
-    }
-
-    /// `admit_member`, with the key when this call admitted the member
+    ///
+    /// The answer carries the key when this call admitted the member
     /// (`Some`, the only time the key exists outside its holder) or `None`
     /// when it found the member already admitted: an existing member's key is
     /// not stored and cannot be read back out.

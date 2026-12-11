@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use super::Store;
 
 mod claim_window;
+mod coworkers;
 mod email_anchor;
 mod invite_delivery;
 mod join_window;
@@ -19,6 +20,7 @@ mod operator_founder;
 mod operator_seats;
 mod preferences;
 mod profile_card;
+mod profile_picture;
 mod random_principals;
 mod smaster_repair;
 mod sound_preferences;

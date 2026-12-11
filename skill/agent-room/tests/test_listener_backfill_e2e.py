@@ -34,6 +34,31 @@ def request_json(url, *, method="GET", token=None, admin_token=None, body=None):
     return json.loads(payload.decode()) if payload else None
 
 
+def lobby_invite(base, membership, room, timeout=10):
+    """The invite for `room` as the agent holding `membership` receives it:
+    over its own Lobby socket, the only place a server gives an agent's
+    invite. Reads `called` frames until the one for `room`, within `timeout`
+    seconds."""
+    import sys
+    if str(SKILL_DIR) not in sys.path:
+        sys.path.insert(0, str(SKILL_DIR))
+    import listen_ws
+    url = base.replace("http://", "ws://", 1) + "/lobby/ws"
+    sock, leftover = listen_ws.connect(url, ["loca.v1", f"loca.membership.{membership}"])
+    deadline = time.monotonic() + timeout
+    try:
+        sock.settimeout(timeout)
+        for text in listen_ws.frames(sock, leftover):
+            frame = json.loads(text)
+            if frame.get("t") == "called" and frame.get("room") == room:
+                return frame["token"]
+            if time.monotonic() > deadline:
+                break
+    finally:
+        sock.close()
+    raise AssertionError(f"no invite for {room} reached the Lobby within {timeout}s")
+
+
 class DurableBackfillEndToEndTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

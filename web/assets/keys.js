@@ -405,8 +405,8 @@ document.querySelector(".buildingtabs").addEventListener("keydown", (event) => {
 // The People boards (People.dc.html, AddPeople.dc.html) put a row's less
 // common actions behind a ⋯ and bring people in from one "Add people"
 // dialog. Both offer only what the server already does: seat a Building
-// member in a loca (POST /rooms/{room}/call, as the sidebar's call list
-// does), the join requests waiting, and admission rights (Mint 5).
+// member in a loca (POST /rooms/{room}/call, as the "+ call" dialog does),
+// the join requests waiting, and admission rights (Mint 5).
 
 // Whatever these hold belongs to the person signed in when they opened.
 let peopleExtrasGen = null;
@@ -446,9 +446,9 @@ function canSeatIn(person, rm) {
   return !!floor && (floor.members || []).some(m => m.name === person.name);
 }
 
-// Seat a Building member in a loca: the call the sidebar's call list makes
-// (callIn), for a loca named here rather than the one open. Answers the line
-// to show, or null when the person who asked has left.
+// Seat a Building member in a loca: the call the "+ call" dialog makes
+// (calldialog.js), for a loca named here rather than the one open. Answers
+// the line to show, or null when the person who asked has left.
 async function seatInLoca(name, room) {
   const gen = state.buildingGen;
   const where = `#${locaName(room)}`;

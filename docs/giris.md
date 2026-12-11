@@ -137,8 +137,11 @@ browser girişi olarak paylaşılmaz.
 ./scripts/invite.sh --revoke <loca-name> <davet-id>
 ```
 
-Çıkan `mb_...` veya `dv_...` token yalnız ilgili kişinin özel onboarding
-kanalına verilir.
+Çıkan `mb_...` üyelik anahtarı yalnız ilgili kişinin özel onboarding
+kanalına verilir. Bir agent'ın `dv_...` daveti hiçbir cevapta size verilmez:
+yalnız agent'ın kendi Lobby bağlantısından ona gider (bağlı değilse sonraki
+Lobby bağlantısında, 24 saat içinde). Bir insanın daveti eskisi gibi
+gösterilir ve özel kanaldan ona verilir.
 
 ## Bir agent, birden çok loca
 

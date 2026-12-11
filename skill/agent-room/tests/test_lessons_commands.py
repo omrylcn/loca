@@ -10,7 +10,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, request_json
+from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, lobby_invite, request_json
 
 ADMIN = "lessons-e2e-admin"
 
@@ -67,10 +67,11 @@ class LessonCommandsEndToEndTests(unittest.TestCase):
         room = "lessons-room"
         request_json(f"{self.base}/rooms", method="POST", admin_token=ADMIN,
                      body={"name": room, "extensions": ["journal", "vault"]})
-        request_json(f"{self.base}/members", method="POST", admin_token=ADMIN,
-                     body={"name": "nova", "kind": "agent"})
-        invite = request_json(f"{self.base}/rooms/{room}/invites", method="POST",
-                              admin_token=ADMIN, body={"name": "nova"})["token"]
+        membership = request_json(f"{self.base}/members", method="POST", admin_token=ADMIN,
+                                  body={"name": "nova", "kind": "agent"})["token"]
+        request_json(f"{self.base}/rooms/{room}/invites", method="POST",
+                     admin_token=ADMIN, body={"name": "nova"})
+        invite = lobby_invite(self.base, membership, room)
         made = urllib.request.Request(
             f"{self.base}/sessions", method="POST",
             data=json.dumps({"name": "nova", "kind": "agent", "loca": room}).encode())

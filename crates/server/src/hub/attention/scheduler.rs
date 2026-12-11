@@ -194,9 +194,9 @@ impl Hub {
     /// bounds wake storms while preserving counters across restarts.
     pub fn tick_care(&self) {
         let now = (self.now_ms)();
-        // A group loca keeps its in-room reminders, but none that would be
-        // relayed to Care (loca-care's home), where every rank reads and the
-        // group's words would leak. Taken before `rooms` (lock order).
+        // A group loca keeps its in-room reminders but none relayed to Care: a
+        // reminder relay carries several of the loca's messages, not one that
+        // named the caretaker. Taken before `rooms` (lock order).
         let group_locas = self.group_locas();
         let mut rooms = self.rooms.lock_or_recover();
         // A direct message raises no care: nothing it says may travel to Care.
