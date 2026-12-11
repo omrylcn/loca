@@ -435,23 +435,25 @@ async fn leaving_a_loca_has_four_distinct_meanings() {
     let seat = |name: &'static str| {
         let (c, b) = (client.clone(), base.clone());
         async move {
-            c.post(format!("{b}/members"))
+            let admitted: Value = c
+                .post(format!("{b}/members"))
                 .header("x-admin-token", "MASTER")
                 .json(&serde_json::json!({ "name": name, "kind": "agent" }))
-                .send()
-                .await
-                .unwrap();
-            let r: Value = c
-                .post(format!("{b}/rooms/parlor/call"))
-                .header("x-admin-token", "MASTER")
-                .json(&serde_json::json!({ "name": name }))
                 .send()
                 .await
                 .unwrap()
                 .json()
                 .await
                 .unwrap();
-            r["token"].as_str().unwrap().to_string()
+            let called = c
+                .post(format!("{b}/rooms/parlor/call"))
+                .header("x-admin-token", "MASTER")
+                .json(&serde_json::json!({ "name": name }))
+                .send()
+                .await
+                .unwrap();
+            assert!(called.status().is_success());
+            lobby_invite(&b, admitted["token"].as_str().unwrap(), "parlor").await
         }
     };
     let act = |action: &'static str, name: &'static str| {
@@ -570,8 +572,21 @@ async fn leave_and_listen(action: &'static str) -> (Vec<Value>, bool) {
     )
     .await;
     wait_for(&mut lobby, |v| v["t"] == "lobby_ready").await;
-    let invite = invite_for(&base, "leave-master", "leave-room", "leave-agent").await;
-    wait_for(&mut lobby, |v| v["t"] == "called" && v["token"] == invite).await;
+    let issued = client
+        .post(format!("{base}/rooms/leave-room/invites"))
+        .header("x-admin-token", "leave-master")
+        .json(&serde_json::json!({ "name": "leave-agent" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(issued.status().is_success());
+    let invite = wait_for(&mut lobby, |v| {
+        v["t"] == "called" && v["room"] == "leave-room"
+    })
+    .await["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let mut seat = connect_ws_protocols(
         format!("ws://127.0.0.1:{port}/ws?room=leave-room&name=leave-agent&type=agent"),
         &["loca.v1".into(), format!("loca.room.{invite}")],

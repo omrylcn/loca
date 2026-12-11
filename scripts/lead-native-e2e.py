@@ -50,11 +50,12 @@ def main():
                 operator_headers = {"x-session-token": operator["session_token"]}
                 name = "native-lead-probe"
                 member = gate.http(base, "POST", "/members", {"name": name, "kind": "agent"}, admin=True)
-                invite = gate.http(base, "POST", "/rooms/probe/invites", {"name": name}, admin=True)
+                gate.http(base, "POST", "/rooms/probe/invites", {"name": name}, admin=True)
+                invite = gate.lobby_invite(base, member["token"], "probe")
                 identity = work / "probe.env"
                 identity.write_text("ROOM_SERVER_URL=" + base + "\nLOCA_NAME=" + name
                                     + "\nLOCA_MEMBERSHIP=" + member["token"]
-                                    + "\nDAVET_probe=" + invite["token"] + "\n")
+                                    + "\nDAVET_probe=" + invite + "\n")
                 identity.chmod(0o600)
                 env["LOCA_ENV"] = str(identity)
                 inbox = work / "inbox.jsonl"

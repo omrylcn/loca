@@ -39,6 +39,9 @@ pub(crate) const WEB_CALL_PANEL: &str = include_str!("../../../../web/assets/cal
 pub(crate) const WEB_CALL_TONES: &str = include_str!("../../../../web/assets/calltones.js");
 pub(crate) const WEB_PERSON_KEYS: &str = include_str!("../../../../web/assets/personkeys.js");
 pub(crate) const WEB_PERSON_EMAIL: &str = include_str!("../../../../web/assets/personemail.js");
+pub(crate) const WEB_COWORKER: &str = include_str!("../../../../web/assets/coworker.js");
+pub(crate) const WEB_PERSON_SECTIONS: &str =
+    include_str!("../../../../web/assets/personsections.js");
 pub(crate) const WEB_DOOR_KEY: &str = include_str!("../../../../web/assets/doorkey.js");
 pub(crate) const WEB_AUDIO_CALL_STYLES: &str = include_str!("../../../../web/assets/audiocall.css");
 pub(crate) const WEB_VOICE_RECIPIENTS: &str =
@@ -56,8 +59,11 @@ pub(crate) const WEB_MSG_ACTIONS: &str = include_str!("../../../../web/assets/ms
 pub(crate) const WEB_CALL_DIALOG_STYLES: &str =
     include_str!("../../../../web/assets/calldialog.css");
 pub(crate) const WEB_AVATAR: &str = include_str!("../../../../web/assets/avatar.js");
+pub(crate) const WEB_PICTURE: &str = include_str!("../../../../web/assets/picture.js");
+pub(crate) const WEB_PICTURE_EDIT: &str = include_str!("../../../../web/assets/pictureedit.js");
 pub(crate) const WEB_STATE: &str = include_str!("../../../../web/assets/state.js");
 pub(crate) const WEB_SESSION: &str = include_str!("../../../../web/assets/session.js");
+pub(crate) const WEB_SEATS: &str = include_str!("../../../../web/assets/seats.js");
 pub(crate) const WEB_SOCKET: &str = include_str!("../../../../web/assets/socket.js");
 pub(crate) const WEB_PEOPLE: &str = include_str!("../../../../web/assets/people.js");
 pub(crate) const WEB_CHAT: &str = include_str!("../../../../web/assets/chat.js");
@@ -231,6 +237,8 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "calltones.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_TONES)),
         "personkeys.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_KEYS)),
         "personemail.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_EMAIL)),
+        "coworker.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER)),
+        "personsections.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_SECTIONS)),
         "doorkey.js" => Some(("text/javascript; charset=utf-8", WEB_DOOR_KEY)),
         "audiocall.css" => Some(("text/css; charset=utf-8", WEB_AUDIO_CALL_STYLES)),
         "voicerecipients.js" => Some(("text/javascript; charset=utf-8", WEB_VOICE_RECIPIENTS)),
@@ -246,8 +254,11 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "msgactions.js" => Some(("text/javascript; charset=utf-8", WEB_MSG_ACTIONS)),
         "calldialog.css" => Some(("text/css; charset=utf-8", WEB_CALL_DIALOG_STYLES)),
         "avatar.js" => Some(("text/javascript; charset=utf-8", WEB_AVATAR)),
+        "picture.js" => Some(("text/javascript; charset=utf-8", WEB_PICTURE)),
+        "pictureedit.js" => Some(("text/javascript; charset=utf-8", WEB_PICTURE_EDIT)),
         "state.js" => Some(("text/javascript; charset=utf-8", WEB_STATE)),
         "session.js" => Some(("text/javascript; charset=utf-8", WEB_SESSION)),
+        "seats.js" => Some(("text/javascript; charset=utf-8", WEB_SEATS)),
         "socket.js" => Some(("text/javascript; charset=utf-8", WEB_SOCKET)),
         "people.js" => Some(("text/javascript; charset=utf-8", WEB_PEOPLE)),
         "chat.js" => Some(("text/javascript; charset=utf-8", WEB_CHAT)),

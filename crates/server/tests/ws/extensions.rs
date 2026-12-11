@@ -633,8 +633,11 @@ async fn existing_locas_keep_every_extension_across_an_upgrade() {
     assert_eq!(note["body"], "from before");
 }
 
+/// A direct message's set is Notes and nothing else: nobody changes it, not
+/// a party, not the Master, and every other extension's routes answer the
+/// two as they answer in a loca that has it off.
 #[tokio::test]
-async fn a_dm_has_no_extensions() {
+async fn a_dms_one_extension_is_notes_and_nobody_changes_it() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("bb-ext.db");
     let (port, _guard) = spawn_server_env(
@@ -652,6 +655,7 @@ async fn a_dm_has_no_extensions() {
     seat(&base, "team", "ayse").await;
     seat(&base, "team", "mehmet").await;
     let ayse = session(&base, ("x-room-token", &ayse_key), "ayse", "user").await;
+    let mehmet = session(&base, ("x-room-token", &mehmet_key), "mehmet", "user").await;
     let (status, opened) = call(
         reqwest::Method::POST,
         format!("{base}/birebirs"),
@@ -662,16 +666,42 @@ async fn a_dm_has_no_extensions() {
     assert_eq!(status, 201, "{opened}");
     let room = opened["birebir"]["room"].as_str().unwrap().to_string();
 
-    let v = extensions_of(&base, &room, ("x-session-token", &ayse)).await;
-    assert!(enabled(&v).is_empty());
-    assert_eq!(v["birebir"], true);
-    assert_eq!(v["can_manage"], false);
-    // Nobody can give a direct message an extension: not a party, not the Master.
+    let same_set = || async {
+        for who in [&ayse, &mehmet] {
+            let v = extensions_of(&base, &room, ("x-session-token", who)).await;
+            assert_eq!(enabled(&v), ["notes"]);
+            assert_eq!(v["birebir"], true);
+            assert_eq!(v["can_manage"], false);
+            // The settings say the same set.
+            let (status, settings) = call(
+                reqwest::Method::GET,
+                format!("{base}/rooms/{room}/settings"),
+                ("x-session-token", who),
+                None,
+            )
+            .await;
+            assert_eq!(status, 200, "{settings}");
+            assert_eq!(settings["extensions"], serde_json::json!(["notes"]));
+        }
+    };
+    same_set().await;
+    // Nobody changes a direct message's set: not a party, not the Master.
     for header in [
         ("x-session-token", ayse.as_str()),
+        ("x-session-token", mehmet.as_str()),
         ("x-admin-token", MASTER),
     ] {
         for (method, path, body) in [
+            (
+                reqwest::Method::PUT,
+                format!("/rooms/{room}/extensions/wiki"),
+                None,
+            ),
+            (
+                reqwest::Method::DELETE,
+                format!("/rooms/{room}/extensions/notes"),
+                None,
+            ),
             (
                 reqwest::Method::PUT,
                 format!("/rooms/{room}/extensions/notes"),
@@ -680,27 +710,68 @@ async fn a_dm_has_no_extensions() {
             (
                 reqwest::Method::PUT,
                 format!("/rooms/{room}/extensions"),
-                Some(serde_json::json!({ "enabled": ["notes"] })),
+                Some(serde_json::json!({ "enabled": ["notes", "journal"] })),
+            ),
+            (
+                reqwest::Method::PUT,
+                format!("/rooms/{room}/extensions"),
+                Some(serde_json::json!({ "enabled": [] })),
+            ),
+            (
+                reqwest::Method::PUT,
+                format!("/rooms/{room}/settings"),
+                Some(serde_json::json!({ "extensions": ["notes", "focus"] })),
             ),
         ] {
             let (status, v) = call(method, format!("{base}{path}"), header, body).await;
-            assert!(status == 403 || status == 404, "{path}: {status} {v}");
+            if header.0 == "x-admin-token" {
+                // Not one of the two: the conversation is not there.
+                assert_eq!(
+                    (status, v.as_str()),
+                    (404, Some("loca does not exist; create it first")),
+                    "{path}"
+                );
+            } else if path.contains("/extensions") {
+                // One of the two: told why, in the extension rule's words.
+                assert_eq!(
+                    (status, v.as_str()),
+                    (
+                        403,
+                        Some(
+                            "a birebir has one extension, Notes, always on; nothing else is added"
+                        )
+                    ),
+                    "{path}"
+                );
+            } else {
+                assert_eq!(status, 403, "{path}: {v}");
+            }
         }
     }
+    same_set().await;
     // A loca cannot be created under the direct message prefix to sneak one in.
     assert_eq!(create(&base, "bb-fake", Some(&["notes"])).await.0, 409);
-    // Its extension routes answer 403 to the two.
-    for (_, method, path, body) in probes(&room) {
-        let (status, _) = call(
-            method.clone(),
-            format!("{base}{path}"),
-            ("x-session-token", &ayse),
-            body,
-        )
-        .await;
-        assert_eq!(status, 403, "{method} {path}");
+    // Every other extension's routes answer the two with the fence's 403;
+    // Notes answers them.
+    for who in [&ayse, &mehmet] {
+        for (ext, method, path, body) in probes(&room) {
+            let (status, v) = call(
+                method.clone(),
+                format!("{base}{path}"),
+                ("x-session-token", who),
+                body,
+            )
+            .await;
+            if ext == "notes" {
+                // The second person's create meets the first one's note.
+                let again = method == reqwest::Method::POST && who == &mehmet;
+                let answered = if again { status == 409 } else { status < 300 };
+                assert!(answered, "{method} {path}: {status} {v}");
+            } else {
+                assert_eq!(status, 403, "{method} {path}: {v}");
+            }
+        }
     }
-    let _ = mehmet_key;
 }
 
 #[tokio::test]

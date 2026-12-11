@@ -13,7 +13,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, request_json
+from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, lobby_invite, request_json
 
 ADMIN = "session-loca-admin"
 FIRST, SECOND = "first-loca", "second-loca"
@@ -83,12 +83,13 @@ class SessionPerLocaEndToEndTests(unittest.TestCase):
         for room in (FIRST, SECOND):
             request_json(f"{self.base}/rooms", method="POST", admin_token=ADMIN,
                          body={"name": room})
-        request_json(f"{self.base}/members", method="POST", admin_token=ADMIN,
-                     body={"name": "dev", "kind": "agent"})
+        membership = request_json(f"{self.base}/members", method="POST", admin_token=ADMIN,
+                                  body={"name": "dev", "kind": "agent"})["token"]
         invites = {}
         for room in (FIRST, SECOND):
-            invites[room] = request_json(f"{self.base}/rooms/{room}/invites", method="POST",
-                                         admin_token=ADMIN, body={"name": "dev"})["token"]
+            request_json(f"{self.base}/rooms/{room}/invites", method="POST",
+                         admin_token=ADMIN, body={"name": "dev"})
+            invites[room] = lobby_invite(self.base, membership, room)
         first_session = self.session("dev", FIRST, invites[FIRST])
         # A file from before the session's loca was kept: one session, two
         # invites, nothing saying which loca the session is for.

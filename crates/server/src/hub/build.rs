@@ -478,16 +478,7 @@ impl Hub {
                 deleted.insert(room);
             }
         }
-        {
-            let mut dms = hub.dms.lock_or_recover();
-            for b in hub
-                .store
-                .load_dms()
-                .expect("persistent direct messages are unreadable; refusing to start")
-            {
-                dms.insert(b.room.clone(), b);
-            }
-        }
+        hub.load_dms();
         // After the legacy operator migration above, so it sees its result.
         *hub.operators.lock_or_recover() = hub
             .store

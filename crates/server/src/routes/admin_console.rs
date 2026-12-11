@@ -65,18 +65,25 @@ pub(crate) async fn admin_console_admit(
         return (StatusCode::BAD_REQUEST, "agent name required").into_response();
     }
     // The rule is for a name being admitted now, decided by
-    // `Hub::admit_member` under the lock it writes the name with. A member
+    // `Hub::admit_member_once` under the lock it writes the name with. A member
     // admitted before the rule keeps answering here: this door finds it again.
     let kind = body.get("kind").and_then(|v| v.as_str()).unwrap_or("agent");
     if kind != "agent" && kind != "user" {
         return (StatusCode::BAD_REQUEST, "kind must be agent or user").into_response();
     }
-    match hub.admit_member(name, kind, "master-console") {
-        Ok(member) => (
-            StatusCode::CREATED,
-            Json(serde_json::json!({ "name": member.name, "kind": member.kind })),
-        )
-            .into_response(),
+    // A fresh member's key comes back once, here, as `POST /members` gives
+    // it: the desk hands it to the agent, whose set-up takes it; its loca
+    // invites then reach it over its Lobby line. A member found again gets
+    // no key: an existing member's key is not stored.
+    match hub.admit_member_once(name, kind, "master-console") {
+        Ok((member, key)) => {
+            let mut answer = serde_json::json!({ "name": member.name, "kind": member.kind });
+            match key {
+                Some(key) => answer["token"] = key.into(),
+                None => answer["already"] = true.into(),
+            }
+            (StatusCode::CREATED, Json(answer)).into_response()
+        }
         Err(hub::AdmitError::Rule(rule)) => (StatusCode::BAD_REQUEST, rule).into_response(),
         Err(hub::AdmitError::Worn) => (StatusCode::CONFLICT, NAME_WORN_RULE).into_response(),
         Err(hub::AdmitError::Storage) => (
@@ -122,14 +129,20 @@ pub(crate) async fn admin_console_invite(
             .into_response();
     };
     match hub.invite_member_to_room(&member.id, loca, "master") {
+        // A person's invite comes back for the desk to show; an agent's goes
+        // only to the agent, over its Lobby line (`issued_invite_answer`).
         Ok((invite, invite_key)) => (
             StatusCode::CREATED,
-            Json(serde_json::json!({
-                "token": invite_key,
-                "loca": invite.room,
-                "name": invite.name,
-                "kind": invite.kind,
-            })),
+            Json(routes::lobby::issued_invite_answer(
+                &hub,
+                &invite,
+                &invite_key,
+                serde_json::json!({
+                    "loca": invite.room,
+                    "name": invite.name,
+                    "kind": invite.kind,
+                }),
+            )),
         )
             .into_response(),
         Err(hub::InviteError::AlreadyInvited) => (

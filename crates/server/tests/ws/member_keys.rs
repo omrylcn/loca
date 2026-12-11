@@ -63,8 +63,10 @@ async fn admit_key(base: &str, name: &str) -> String {
     member["token"].as_str().unwrap().to_string()
 }
 
-async fn invite(base: &str, room: &str, name: &str) -> String {
-    let (status, invite_key) = send(
+/// Issue `name` (whose key is `key`) an invite for `room`, and read it where
+/// only the member can: on its Lobby line.
+async fn invite(base: &str, room: &str, name: &str, key: &str) -> String {
+    let (status, issued) = send(
         reqwest::Method::POST,
         base,
         &format!("/rooms/{room}/invites"),
@@ -72,11 +74,11 @@ async fn invite(base: &str, room: &str, name: &str) -> String {
         Some(serde_json::json!({ "name": name })),
     )
     .await;
-    assert_eq!(status, 200, "{invite_key}");
-    invite_key["token"].as_str().unwrap().to_string()
+    assert_eq!(status, 200, "{issued}");
+    lobby_invite(base, key, room).await
 }
 
-async fn call_in(base: &str, room: &str, name: &str, reissue: bool) -> String {
+async fn call_in(base: &str, room: &str, name: &str, key: &str, reissue: bool) -> String {
     let (status, called) = send(
         reqwest::Method::POST,
         base,
@@ -86,7 +88,7 @@ async fn call_in(base: &str, room: &str, name: &str, reissue: bool) -> String {
     )
     .await;
     assert_eq!(status, 201, "{called}");
-    called["token"].as_str().unwrap().to_string()
+    lobby_invite(base, key, room).await
 }
 
 /// A join request approved and collected: the requester's key, and whether
@@ -282,10 +284,10 @@ async fn no_key_or_invite_is_stored_anywhere_but_a_delivery_copy_inside_its_wind
     let device = device["secret"].as_str().unwrap().to_string();
 
     // Minted for delivery and never used: its copy is held.
-    let ada_owed = invite(&base, "parlor", "ada").await;
+    let ada_owed = invite(&base, "parlor", "ada", &ada).await;
     // Used by a session: its copy ends at once. The same invite claims a key
     // for two set-ups, one acknowledged, one not.
-    let bea_used = call_in(&base, "parlor", "bea", false).await;
+    let bea_used = call_in(&base, "parlor", "bea", &bea, false).await;
     let claimed_acked = claim(&base, &bea_used, SETUP_ACKED).await;
     let (status, _) = send(
         reqwest::Method::POST,
@@ -329,11 +331,11 @@ async fn no_key_or_invite_is_stored_anywhere_but_a_delivery_copy_inside_its_wind
     .await;
     assert_eq!(status, 200);
     // Re-issued: the first invite ends, the fresh one is owed.
-    let cem_first = call_in(&base, "ops", "cem", false).await;
-    let cem_fresh = call_in(&base, "ops", "cem", true).await;
+    let cem_first = call_in(&base, "ops", "cem", &cem, false).await;
+    let cem_fresh = call_in(&base, "ops", "cem", &cem, true).await;
     // Ended by a suspension (then resumed) and by revoking the membership.
-    let dan_invite = invite(&base, "ops", "dan").await;
-    let eve_invite = invite(&base, "ops", "eve").await;
+    let dan_invite = invite(&base, "ops", "dan", &dan).await;
+    let eve_invite = invite(&base, "ops", "eve", &eve).await;
     let (status, _) = send(
         reqwest::Method::POST,
         &base,
@@ -491,7 +493,7 @@ async fn a_stored_hash_id_fingerprint_or_scope_key_opens_no_door_after_a_restart
     let base = format!("http://127.0.0.1:{port}");
     create_test_room(port, ROOT, "parlor").await;
     let key = admit_key(&base, "ada").await;
-    let invite_key = invite(&base, "parlor", "ada").await;
+    let invite_key = invite(&base, "parlor", "ada", &key).await;
     drop(guard);
     wait_for_server_shutdown(port).await;
 
@@ -653,12 +655,12 @@ async fn suspension_and_both_revoke_doors_hold_across_a_restart() {
     let base = format!("http://127.0.0.1:{port}");
     create_test_room(port, ROOT, "parlor").await;
     let paused = admit_key(&base, "paused").await;
-    let paused_invite = invite(&base, "parlor", "paused").await;
+    let paused_invite = invite(&base, "parlor", "paused", &paused).await;
     let gone = admit_key(&base, "gone").await;
-    let gone_invite = invite(&base, "parlor", "gone").await;
+    let gone_invite = invite(&base, "parlor", "gone", &gone).await;
     let gone_claimed = claim(&base, &gone_invite, SETUP_ACKED).await;
     let kept = admit_key(&base, "kept").await;
-    let kept_invite = invite(&base, "parlor", "kept").await;
+    let kept_invite = invite(&base, "parlor", "kept", &kept).await;
     let kept_claimed = claim(&base, &kept_invite, SETUP_ACKED).await;
     let (status, _) = send(
         reqwest::Method::POST,

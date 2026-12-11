@@ -632,11 +632,8 @@ fn loca_roster_wears_each_building_rank_beside_the_name() {
         name: "worker".into(),
         kind: SenderType::Agent,
         role: None,
-        full_name: None,
         principal_id: None,
-        icon: None,
-        avatar_color: None,
-        avatar_shape: None,
+        card: Default::default(),
         kit_version: None,
     })
     .unwrap();

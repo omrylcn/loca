@@ -1,6 +1,7 @@
 //! Membership over HTTP: `whoami`, claiming a membership key with an invite,
 //! acknowledging the claim, and leaving the Building.
 
+use crate::store::CardJson;
 use crate::{
     hub, member_token_of, session_of, HeaderMap, Hub, IntoResponse, Json, State, StatusCode,
     SESSION_HEADER,
@@ -111,7 +112,9 @@ fn claim_storage_unavailable() -> axum::response::Response {
 /// delivered, 410 delivery ended) and nothing new is minted. A call without a
 /// claim id (an older kit) mints a key every time. Either way one invite sets
 /// up at most five keys; the sixth set-up is 429 and the Master re-issues the
-/// invite. `membership_token` keeps the name older kits read.
+/// invite. `membership_token` keeps the name older kits read. Only an
+/// agent's invite claims: a person's is refused (403), so whoever issued it
+/// cannot mint keys in the person's name.
 pub(crate) async fn claim_membership(
     State(hub): State<Hub>,
     headers: HeaderMap,
@@ -132,6 +135,14 @@ pub(crate) async fn claim_membership(
                 StatusCode::BAD_REQUEST,
                 "this is a membership key, not a davet: it already opens the Lobby and \
                  cannot claim another key",
+            )
+                .into_response()
+        }
+        Err(hub::ClaimRefusal::NotAgent) => {
+            return (
+                StatusCode::FORBIDDEN,
+                "this davet is a person's: a person signs in with it and claims no key; \
+                 only an agent's set-up claims a membership key",
             )
                 .into_response()
         }
@@ -162,20 +173,21 @@ pub(crate) async fn claim_membership(
             StatusCode::CONFLICT,
             "already delivered: this set-up received its key and confirmed it was stored, so \
              the server no longer holds it and mints nothing new. Use the key that set-up \
-             stored. If it is lost, ask the Master for a new davet.",
+             stored. If it is lost, ask the Master for a new key: People → ⋯ → New key.",
         )
             .into_response(),
         crate::store::MemberClaim::DeliveryEnded => (
             StatusCode::GONE,
             "delivery ended: this set-up's key was not confirmed within 24 hours of the claim \
              (or was revoked first), so the server no longer holds it and mints nothing new. \
-             Ask the Master for a new davet.",
+             Ask the Master for a new key: People → ⋯ → New key.",
         )
             .into_response(),
         crate::store::MemberClaim::CapReached => (
             StatusCode::TOO_MANY_REQUESTS,
             "this davet has already set up five keys. Ask the Master to re-issue the davet; \
-             a new davet can set up keys of its own.",
+             a new davet can set up keys of its own. For a new key instead, the Master: \
+             People → ⋯ → New key.",
         )
             .into_response(),
     }

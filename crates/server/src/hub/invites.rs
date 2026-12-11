@@ -561,6 +561,28 @@ impl Hub {
         crate::store::hashed_id("ivid_", &format!("invite:{token}"))
     }
 
+    /// The invite an issuer's answer may carry. A person's goes back to the
+    /// issuer, who hands it over: a person may sign in with it. An agent's
+    /// never does: it reaches the agent alone, over the agent's own Lobby
+    /// line (`LobbyEvent::Called` and the delivery copy). Whoever held it
+    /// could enter the loca as the agent and claim Lobby keys in its name.
+    pub fn invite_for_issuer<'a>(invite: &InviteRecord, key: &'a str) -> Option<&'a str> {
+        InviteHolder::of(&invite.kind)
+            .handed_to_issuer()
+            .then_some(key)
+    }
+
+    /// Where an invite just issued went: "sent" when its member has a Lobby
+    /// socket open at this moment, "held" when it waits for the member's next
+    /// Lobby connect inside its delivery window.
+    pub fn invite_delivery(&self, invite: &InviteRecord) -> &'static str {
+        if self.lobby_is_online(&invite.member_id) {
+            "sent"
+        } else {
+            "held"
+        }
+    }
+
     /// The live invite whose management id (`ivid_`) is `reference`. A raw
     /// invite is not a reference and finds nothing.
     pub fn invite_by_ref(&self, reference: &str) -> Option<InviteRecord> {
@@ -700,5 +722,37 @@ impl Hub {
             .collect();
         v.sort_by_key(|i| i.issued_at);
         v
+    }
+}
+
+/// Who an invite seats, for the two rules that depend on it (AUTH-19): an
+/// agent's invite reaches only the agent and claims membership keys for it
+/// (`Hub::claim_membership_key`); a person's is handed to whoever issued it
+/// and claims none; a member of any other kind gets neither.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum InviteHolder {
+    Agent,
+    Person,
+    Other,
+}
+
+impl InviteHolder {
+    /// The holder a member's `kind` names.
+    pub(crate) fn of(kind: &str) -> Self {
+        match kind {
+            "agent" => Self::Agent,
+            "user" => Self::Person,
+            _ => Self::Other,
+        }
+    }
+
+    /// Does the issuer's answer carry the invite?
+    pub(crate) fn handed_to_issuer(self) -> bool {
+        self == Self::Person
+    }
+
+    /// May the invite claim a membership key?
+    pub(crate) fn claims_keys(self) -> bool {
+        self == Self::Agent
     }
 }

@@ -1,6 +1,7 @@
 //! A person's own profile: the profile view and card, reading preferences,
 //! and the profile's own credentials.
 
+use crate::store::CardJson;
 use crate::{
     admin_token_of, room_decision_of, session_of, HashMap, HeaderMap, Hub, IntoResponse, Json,
     Path, Query, State, StatusCode,
@@ -75,7 +76,15 @@ pub(crate) async fn profile_view(
     Json(serde_json::json!({
         "principal": principal,
         "building_role": authority.building_role,
+        // Whether this server keeps profile pictures (a memory-only one does not).
+        "pictures_available": hub.pictures_enabled(),
         "groups": if scoped.is_some() { Vec::new() } else { hub.groups_of_principal(principal_id) },
+        // Where a rank sits (a table or the door), kept for every device.
+        "seats": if scoped.is_none() && authority.is_building_admin() {
+            super::rank_seats::seats_view(&hub, &headers, principal_id)
+        } else {
+            serde_json::Value::Null
+        },
         "loca": room.map(|room| serde_json::json!({
             "room": room,
             "roles": loca_roles,
@@ -120,23 +129,7 @@ pub(crate) async fn put_profile_card(
         return (StatusCode::BAD_REQUEST, "the body must be a JSON object").into_response();
     };
     match hub.update_profile_card(&principal_id, &patch) {
-        Ok(card) => {
-            // `full_name` and `icon` are always there (null when unset), as
-            // before; the avatar's colour and shape only when set.
-            let mut saved = serde_json::json!({
-                "full_name": card.full_name,
-                "icon": card.icon,
-            });
-            if let Some(fields) = saved.as_object_mut() {
-                if let Some(color) = card.avatar_color {
-                    fields.insert("avatar_color".into(), color.into());
-                }
-                if let Some(shape) = card.avatar_shape {
-                    fields.insert("avatar_shape".into(), shape.into());
-                }
-            }
-            Json(saved).into_response()
-        }
+        Ok(card) => Json(saved_card(&card)).into_response(),
         Err(crate::store::ProfileCardError::Invalid(reason)) => {
             (StatusCode::BAD_REQUEST, reason).into_response()
         }
@@ -149,6 +142,17 @@ pub(crate) async fn put_profile_card(
         )
             .into_response(),
     }
+}
+
+/// The card as a write answers it: `full_name` and `icon` always there
+/// (null when unset), as before; every other field only when set.
+pub(super) fn saved_card(card: &crate::store::ProfileCard) -> serde_json::Value {
+    let mut saved = serde_json::json!({
+        "full_name": card.full_name,
+        "icon": card.icon,
+    });
+    card.decorate(&mut saved);
+    saved
 }
 
 /// Add each person's principal id, full name and icon (when set) to rows

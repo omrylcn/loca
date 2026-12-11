@@ -105,7 +105,8 @@ function setMobileSidebar(open) {
 // Looking in from the door is not sitting at the table. A Master or Smaster
 // can open every loca; opening one only WATCHES it (a `?watch=1` socket: the
 // stream flows, no roster seat, nothing said). Taking a seat is an explicit,
-// per-loca choice remembered in this browser. Care is the exception: it is
+// per-loca choice, kept on the server for the person (seats.js) and copied
+// in this browser's lists here. Care is the exception: it is
 // the ranks' own house (PRINCIPLES: "Master and Smaster enter by rank"),
 // so there they sit by default and stepping out is the remembered choice.
 const SEATED_ROOMS_KEY = "loca-seated-rooms";

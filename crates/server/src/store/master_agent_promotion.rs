@@ -6,8 +6,9 @@
 //! so everything the membership held ends with it, exactly as a revoked
 //! membership's does (`revoke_member_cascade`), except that the principal is
 //! not disabled: its membership, its invites, its keys, its sessions, its
-//! Operator seats and its floor places. Its one key from now on is the
-//! Master Agent key minted for it.
+//! Operator seats, its floor places and its coworker relation (a Master
+//! Agent is the Master's appointment, so its coworker is the Master). Its
+//! one key from now on is the Master Agent key minted for it.
 
 use rusqlite::{params, OptionalExtension};
 
@@ -43,6 +44,7 @@ impl Store {
             return Ok(None);
         };
         super::members::end_membership(&tx, member_id, at)?;
+        super::coworkers::forget_coworkers_in(&tx, &principal, at)?;
         tx.execute(
             "DELETE FROM group_members WHERE principal_id = ?1",
             params![principal],

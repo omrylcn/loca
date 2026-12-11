@@ -25,10 +25,7 @@ function dmOf(room) {
 
 // The other side's card (full name, icon and avatar), as the server describes them.
 function dmPeerCard(b) {
-  return b ? cardOf({
-    full_name: b.peer_full_name, icon: b.peer_icon, name: b.peer,
-    avatar_color: b.peer_avatar_color, avatar_shape: b.peer_avatar_shape,
-  }) : null;
+  return b ? cardOf({ ...cardFields(b, "peer_"), name: b.peer }) : null;
 }
 
 // What the header and lists call a room: a direct message by the other
@@ -221,6 +218,10 @@ function renderRoomNote(inside, care) {
   renderAddressLine();
 }
 
+// The bar is the conversation's, above its composer: it shows on the Chat
+// tab of a direct message, not over its Files or Notes (switchTab asks too).
+function dmBarShown() { return isDm(state.room) && state.tab === "chat"; }
+
 // The bar above the composer in a direct message: who can read it, honestly, and
 // the one way a third person ever does — the Master, called in by a side.
 function renderDmBar() {
@@ -234,7 +235,7 @@ function renderDmBar() {
   main.classList.toggle("carehome", !inside && typeof isRankHome === "function" && isRankHome(state.room));
   main.dataset.dmPeer = inside ? (dmOf(state.room)?.peer_kind || "") : "";
   renderRoomNote(inside, main.classList.contains("carehome"));
-  bar.classList.toggle("hidden", !inside);
+  bar.classList.toggle("hidden", !dmBarShown());
   if (!inside) return;
   if ($("target")) $("target").value = "";
   const b = dmOf(state.room);

@@ -243,8 +243,12 @@ async fn invite_opens_one_loca_only() {
         .json()
         .await
         .unwrap();
-    let invite = inv["token"].as_str().unwrap().to_string();
+    assert!(
+        inv.get("token").is_none(),
+        "an agent's invite goes to the agent alone: {inv}"
+    );
     assert_eq!(inv["room"], "mobile");
+    let invite = lobby_invite(&base, &kept_member_key(&base, "sb-feature"), "mobile").await;
 
     // Its own loca: open, for reading and for speaking.
     let r = client
@@ -469,8 +473,8 @@ async fn a_smaster_does_everything_but_the_master_has_the_last_word() {
         .await
         .unwrap();
     assert!(
-        own["token"].as_str().unwrap().starts_with("dv_"),
-        "a smaster issues invites"
+        own["id"].as_str().unwrap().starts_with("ivid_") && own.get("token").is_none(),
+        "a smaster issues invites, and an agent's goes to the agent alone: {own}"
     );
 
     let mine = client

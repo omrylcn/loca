@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // Home (the Home and HomeLoca boards): the overview a person opens from the
 // top of the sidebar. It is not a room: it opens no socket and has no
@@ -23,7 +24,6 @@ async function admit(request, name, kind = "user") {
 async function invite(request, room, name) {
   const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name } });
   expect(invited.ok(), await invited.text()).toBeTruthy();
-  return (await invited.json()).token;
 }
 
 test("Home shows each loca with what is new and who named you, and leaves back to the loca that was open", async ({ page, request }) => {
@@ -35,10 +35,11 @@ test("Home shows each loca with what is new and who named you, and leaves back t
   for (const room of rooms) await invite(request, room, member);
   // An agent seated in the second loca, set up before the member looks, so
   // that only what it says afterwards is new.
-  await admit(request, agent, "agent");
-  const agentInvite = await invite(request, rooms[1], agent);
+  const agentKey = await admit(request, agent, "agent");
+  await invite(request, rooms[1], agent);
+  const botInvite = await agentInvite(test.info().project.use.baseURL, agentKey, rooms[1]);
   const session = await (await request.post("/sessions", {
-    headers: { "x-room-token": agentInvite }, data: { name: agent, kind: "agent" },
+    headers: { "x-room-token": botInvite }, data: { name: agent, kind: "agent" },
   })).json();
 
   await page.goto("/");

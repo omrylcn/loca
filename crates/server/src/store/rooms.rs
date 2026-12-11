@@ -60,6 +60,8 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     "master_agent_locas",
     // Its admission claims follow the loca they seated into.
     "master_agent_admissions",
+    // Who sits at its table follows the loca's name.
+    "principal_seats",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id

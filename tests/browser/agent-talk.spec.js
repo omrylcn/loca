@@ -969,6 +969,34 @@ test("Esc discards what was not sent and says so once; nothing goes to the messa
   expect(bodies).toHaveLength(1);
 });
 
+test("a talk survives Chat, then Files, then Chat in its Birebir, and starts on Files too", async ({ page, request }) => {
+  await installFakes(page);
+  await birebir(page, request);
+  await startTalk(page);
+  await expect(status(page)).toContainText("Listening");
+  // Files is the same Birebir: the talk goes on, also past the events that
+  // check where the person is.
+  await page.locator("#tabFiles").click();
+  await expect(page.locator("#filesPanel")).toBeVisible();
+  await run(page, () => { for (const type of ["loca-members", "loca-dms"]) document.dispatchEvent(new CustomEvent(type)); });
+  await expect(page.locator("#audioCallPanel")).toBeVisible();
+  await expect(status(page)).toContainText("Listening");
+  expect(await run(page, () => locaTalk.holds() && !talkRuns[0].aborted)).toBe(true);
+  await page.locator("#tabChat").click();
+  await expect(status(page)).toContainText("Listening");
+  expect(await run(page, () => locaTalk.holds() && !talkRuns[0].aborted)).toBe(true);
+  // End, then a talk started from the header phone while Files is open.
+  await page.locator("#audioCallEnd").click();
+  await expect(page.locator("#audioCallPanel")).toBeHidden();
+  await page.locator("#tabFiles").click();
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => runs(page)).toBe(2);
+  await expect(status(page)).toContainText("Listening");
+  await run(page, () => { for (const type of ["loca-members", "loca-dms"]) document.dispatchEvent(new CustomEvent(type)); });
+  await expect(status(page)).toContainText("Listening");
+  expect(await run(page, () => locaTalk.holds() && !talkRuns[1].aborted)).toBe(true);
+});
+
 test("a page lock ends the talk at once", async ({ page, request }) => {
   await installFakes(page);
   await birebir(page, request);

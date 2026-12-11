@@ -6,6 +6,10 @@
 //! refused by the server (see `routes::extensions::extension_fence`), not
 //! merely hidden, and turning one off never deletes its records. Every change
 //! is written to the loca's Journal with who made it.
+//!
+//! A direct message's set is fixed: exactly [`DM_EXTENSIONS`], Notes. It is
+//! decided by the room's kind, never by its stored settings, and nobody
+//! changes it.
 
 use protocol::{extension_spec, SenderType, ServerFrame, EXTENSIONS};
 
@@ -16,7 +20,7 @@ use crate::sync::RecoverMutex;
 pub enum ExtensionError {
     /// A name that is not in the catalog.
     Unknown(String),
-    /// A direct message is conversation; it has no extensions.
+    /// A direct message's set is fixed (`DM_EXTENSIONS`); nobody changes it.
     Dm,
     /// The loca is closed (read-only) or sealed.
     NotWritable,
@@ -29,12 +33,25 @@ impl ExtensionError {
     pub fn message(&self) -> String {
         match self {
             Self::Unknown(name) => format!("unknown extension: {name}"),
-            Self::Dm => "a birebir has no extensions".into(),
+            Self::Dm => DM_FIXED.into(),
             Self::NotWritable => "this loca is closed — read-only".into(),
             Self::BoardNeedsLead => "the Loca Board needs a Lead: select a Lead first".into(),
             Self::Storage => "could not save extensions — try again".into(),
         }
     }
+}
+
+/// The extensions of every direct message: Notes, always on, and nothing
+/// else (PRINCIPLES "Loca extensions").
+pub(super) const DM_EXTENSIONS: &[&str] = &["notes"];
+
+/// The refusal for any change to a direct message's set.
+const DM_FIXED: &str = "a birebir has one extension, Notes, always on; nothing else is added";
+
+/// `settings` as a direct message keeps them: its extension set is
+/// `DM_EXTENSIONS`, whatever was saved (one opened before Notes saved none).
+pub(super) fn fix_dm_extensions(settings: &mut protocol::RoomSettings) {
+    settings.extensions = Some(DM_EXTENSIONS.iter().map(|id| id.to_string()).collect());
 }
 
 /// What one change did, for the response and the Journal line.
@@ -105,11 +122,11 @@ pub fn opened_line(enabled: &[String]) -> String {
 }
 
 impl Hub {
-    /// Whether extension `id` is on in `room`. A direct message has none, whatever
-    /// its stored settings say.
+    /// Whether extension `id` is on in `room`. A direct message has exactly
+    /// `DM_EXTENSIONS`, whatever its stored settings say.
     pub fn extension_enabled(&self, room: &str, id: &str) -> bool {
         if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
-            return false;
+            return DM_EXTENSIONS.contains(&id);
         }
         self.settings(room).extension_enabled(id)
     }
@@ -117,7 +134,7 @@ impl Hub {
     /// The enabled extension ids of `room`, in catalog order.
     pub fn enabled_extensions(&self, room: &str) -> Vec<String> {
         if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
-            return Vec::new();
+            return DM_EXTENSIONS.iter().map(|id| id.to_string()).collect();
         }
         self.settings(room).enabled_extensions()
     }

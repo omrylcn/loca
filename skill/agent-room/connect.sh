@@ -69,6 +69,9 @@
 #   connect.sh reconnect   <server> <name>                        # restart an existing managed runtime
 #   connect.sh doctor      [server] [--fix]                       # client health: leaked/duplicate listeners, port squatters
 #   connect.sh owner       <server> <name> [<user>|--clear]       # who this agent's user is (references/authority.md)
+#   connect.sh coworker    <server> <name> | coworker-set <server> <name> <human> # your coworker; name your human (they accept)
+#   connect.sh profile     <server> <name>                        # your own card: full name, icon, avatar, picture (display only)
+#   connect.sh profile-set <server> <name> [--full-name "..."] [--icon X] [--color X] [--shape X] [--picture FILE] [--clear full-name|icon|color|shape|picture]...
 #
 # <target>: "all" | "<username>" | "-" (plain wall post, no reply expected)
 # Env: ROOM_LOG (listen output path, default .agent-room/<room>.jsonl)
@@ -227,7 +230,7 @@ case "${1:-}" in
   listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve)
     _requested_identity="${4:-}"
     ;;
-  session|status|reconnect|notifications|notify-agents|care-answer|owner|first-reply|mentats|await-call|session-lease)
+  session|status|reconnect|notifications|notify-agents|care-answer|owner|coworker|coworker-set|profile|profile-set|first-reply|mentats|await-call|session-lease)
     _requested_identity="${3:-}"
     ;;
   tasks)
@@ -777,38 +780,9 @@ case "$cmd" in
       || _kit_notice "$(curl -sS -m 5 "$server/health" 2>/dev/null | _jq_raw '.version // empty' 2>/dev/null || true)"
     ;;
 
-  owner)
-    # Who this agent's user is (references/authority.md): their exact Loca
-    # @name. Only that person, verified by the server, asks for what is the
-    # user's own (level 3); everyone at the table works on the loca's
-    # project. Shown, set, or cleared here; never a credential.
-    server="$1"; name="${2:?name required}"; user="${3:-}"
-    if [ ! -f "$LOCA_ENV" ] || [ "$(_credential_value "$LOCA_ENV" LOCA_NAME || true)" != "$name" ]; then
-      echo "no local identity for '$name' — set its user after setup or request-join" >&2
-      exit 3
-    fi
-    if [ -z "$user" ]; then
-      _owner_line
-      exit 0
-    fi
-    if [ "$user" = "--clear" ]; then
-      printf '%s\0%s\0' LOCA_OWNER "" | _credential_patch
-      LOCA_OWNER=""
-      _owner_line
-      exit 0
-    fi
-    user="${user#@}"
-    if ! [[ "$user" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
-      echo "a user is a Loca @name: 1-64 ASCII letters, digits, dot, dash, or underscore, starting with a letter or digit" >&2
-      exit 2
-    fi
-    if [ "$user" = "$name" ]; then
-      echo "an agent is not its own user" >&2
-      exit 2
-    fi
-    printf '%s\0%s\0' LOCA_OWNER "$user" | _credential_patch
-    LOCA_OWNER="$user"
-    _owner_line
+  owner|coworker|coworker-set|profile|profile-set)
+    # shellcheck disable=SC1091 # connect.d/self.sh is checked on its own
+    . "$SCRIPT_DIR/connect.d/self.sh"
     ;;
 
   reconnect)

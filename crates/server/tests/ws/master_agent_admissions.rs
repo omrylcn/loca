@@ -282,6 +282,10 @@ async fn it_calls_only_agents_it_admitted_into_locas_it_opened() {
     };
     let (status, text) = call("beta", "alpha-one").await;
     assert_eq!(status, 201, "{text}");
+    assert!(
+        json(&text).get("token").is_none() && !text.contains("dv_"),
+        "the agent's invite goes to the agent alone, not to the Master Agent: {text}"
+    );
     let (status, text) = call("beta", "envoy").await;
     assert_eq!(status, 403, "an agent it did not admit: {text}");
     for room in [b.floor_loca.as_str(), "ground", "lobby"] {

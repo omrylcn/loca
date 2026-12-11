@@ -166,7 +166,7 @@ fn apply(
     open_tasks: &OpenTasksQuery,
 ) -> axum::response::Response {
     if hub.is_dm(room) {
-        return (StatusCode::FORBIDDEN, "a birebir has no extensions").into_response();
+        return (StatusCode::FORBIDDEN, hub::ExtensionError::Dm.message()).into_response();
     }
     if !may_manage(hub, room, headers) {
         return (

@@ -5,9 +5,10 @@
 // as long as its message is. It lists, finds and opens; nothing is uploaded,
 // renamed or removed here. The list is read when the tab is opened, never at
 // sign-in, and a file shared while the tab is open is added from the `msg`
-// frame the page already receives. The Lobby room and a direct message do
-// not offer it: the one is the Building's waiting room, the other shows only
-// its conversation.
+// frame the page already receives. Every loca offers it, a direct message
+// too (its two people read their conversation's files, as they read its
+// messages; it is no extension), but the Lobby room, the Building's waiting
+// room, does not.
 //
 // Names (of files and of people) are untrusted: they reach the page only as
 // text nodes, never as markup. Bytes are opened and saved through Chat's own
@@ -64,7 +65,7 @@ const filesPreviewQueue = new IntersectionObserver(onFilesPreviewVisible, { root
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", "tabFiles");
   panel.innerHTML = `
-    <p class="pageintro">Every file shared in this loca's messages, newest first, listed as long as its message is. Text and images open in a new tab; other files download. Images up to 1 MB show a small preview, downloaded when their row comes into view.</p>
+    <p class="pageintro">Every file shared in <span id="filesPlace">this loca</span>'s messages, newest first, listed as long as its message is. Text and images open in a new tab; other files download. Images up to 1 MB show a small preview, downloaded when their row comes into view.</p>
     <div class="filesbar" role="search">
       <input id="filesQuery" type="search" autocomplete="off" spellcheck="false"
         placeholder="Find a file by name" aria-label="Find a file by name" aria-controls="filesList">
@@ -94,8 +95,12 @@ const filesPreviewQueue = new IntersectionObserver(onFilesPreviewVisible, { root
 
 /* ---- the tab's life: opened, a loca changed, a frame heard ---- */
 
-// Where Files is offered: every loca but the Lobby room and a direct message.
-function filesOffered(room) { return !!room && !isDm(room) && !isLobbyRoom(room); }
+// Where Files is offered: every loca but the Lobby room, a direct message
+// included.
+function filesOffered(room) { return !!room && !isLobbyRoom(room); }
+
+// What the tab's words call the place whose files it lists.
+function filesPlace(room) { return isDm(room) ? "this conversation" : "this loca"; }
 
 // switchTab (focus.js) shows the panel; this reads the list the first time,
 // or again when the loca or the person changed since.
@@ -123,6 +128,8 @@ function resetFilesForRoom() {
   $("filesStatus").textContent = "";
   $("filesMore").classList.add("hidden");
   const offered = filesOffered(state.room);
+  $("filesPlace").textContent = filesPlace(state.room);
+  $("filesList").setAttribute("aria-label", `Files shared in ${filesPlace(state.room)}`);
   $("tabFiles").classList.toggle("hidden", !offered);
   // The reader goes back to Chat when its history arrives (filesHearFrame).
   if (!offered) $("filesPanel").classList.add("hidden");
@@ -260,7 +267,7 @@ function renderFiles() {
   }
   if (v.status === "error") {
     status.textContent = v.reason || (v.refused
-      ? "You cannot read this loca's files."
+      ? `You cannot read ${filesPlace(filesView.room)}'s files.`
       : "The files could not be read. Refresh to try again.");
     if (!v.rows.length) list.replaceChildren();
     return;

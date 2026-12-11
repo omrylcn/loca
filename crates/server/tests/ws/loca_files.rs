@@ -464,6 +464,157 @@ async fn whoever_is_refused_a_locas_history_is_refused_its_files_the_same_way() 
     }
 }
 
+/// The Files tab of a direct message: its two people list every file either
+/// of them shared there, and everyone the history refuses (a third member at
+/// their table, by their own key or their seat's invite, a Smaster, the
+/// Master even when called in to read, one of the two with a session taken
+/// for another loca, nobody) is refused the list with the history's answer
+/// and a listed file's bytes with an unknown file's answer: both the answer
+/// for a conversation that does not exist.
+#[tokio::test]
+async fn a_direct_messages_files_are_its_two_peoples_and_nobody_elses() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, _guard) = server(&dir, &[]).await;
+    let base = format!("http://127.0.0.1:{port}");
+    create_room(&base, "desk").await;
+    let orvek = member(&base, "orvek").await;
+    let pallun = member(&base, "pallun").await;
+    let tazmir_own = member(&base, "tazmir").await;
+    // All three share a table, so either of the pair may open the conversation.
+    let mut desk = Vec::new();
+    for name in ["orvek", "pallun", "tazmir"] {
+        desk.push(
+            take_session(
+                &base,
+                ("x-room-token", &invite(&base, "desk", name).await),
+                name,
+            )
+            .await,
+        );
+    }
+    let tazmir = desk.pop().unwrap();
+    let _pallun_desk = desk.pop().unwrap();
+    let orvek_desk = desk.pop().unwrap();
+    let (_deputy_key, deputy) = super::rank_restrictions::smaster_with_key(&base, "deputy").await;
+    let master = master(&base).await;
+
+    let opened = post(
+        &base,
+        "/birebirs",
+        ("x-session-token", &orvek.session),
+        serde_json::json!({"name": "pallun"}),
+    )
+    .await;
+    assert_eq!(opened.status(), 201);
+    let opened: Value = opened.json().await.unwrap();
+    let dm = opened["birebir"]["room"].as_str().unwrap().to_string();
+
+    // Nothing shared yet: an empty list, not an error, for both.
+    for session in [&orvek.session, &pallun.session] {
+        let empty = files(&base, &dm, session, "").await;
+        assert_eq!(empty, serde_json::json!({"files": [], "next": null}));
+    }
+
+    // Each side shares a file; both read both, newest first.
+    let sketch = upload(&base, &dm, &orvek.session, "sketch.txt", b"draft\n").await;
+    let first = cite(&base, &dm, &orvek.session, "a sketch", &[&sketch]).await;
+    let reply = upload(&base, &dm, &pallun.session, "reply notes.md", b"# notes\n").await;
+    let second = cite(&base, &dm, &pallun.session, "my notes", &[&reply]).await;
+    for (who, session) in [("orvek", &orvek.session), ("pallun", &pallun.session)] {
+        let page = files(&base, &dm, session, "").await;
+        assert_eq!(names(&page), ["reply notes.md", "sketch.txt"], "{who}");
+        let order: Vec<u64> = page["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["message_id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(order, [second, first], "{who}");
+        assert_eq!(page["files"][0]["sender"], "pallun", "{who}");
+        assert_eq!(page["files"][1]["sender"], "orvek", "{who}");
+        assert_eq!(
+            names(&files(&base, &dm, session, "?q=SKETCH").await),
+            ["sketch.txt"]
+        );
+        assert!(same_as_history(&base, &dm, Some(("x-session-token", session)), who).await);
+        let (status, text) = get(
+            &base,
+            &format!("/rooms/{dm}/attachments/{sketch}"),
+            Some(("x-session-token", session)),
+        )
+        .await;
+        assert_eq!(
+            (status, text.as_str()),
+            (200, "draft\n"),
+            "{who} opens a file"
+        );
+    }
+
+    // Everyone else: refused as the history refuses them, with the bytes an
+    // id that names nothing gets; a listed file's bytes as an unknown file's.
+    let unknown = "0".repeat(64);
+    let refused = |master_state: &'static str| {
+        let (base, dm, sketch, unknown) =
+            (base.clone(), dm.clone(), sketch.clone(), unknown.clone());
+        let callers = [
+            (
+                "a third member at their table, by their own key",
+                Some(tazmir_own.session.clone()),
+            ),
+            (
+                "a third member at their table, by their seat's invite",
+                Some(tazmir.clone()),
+            ),
+            ("a Smaster", Some(deputy.clone())),
+            ("the Master", Some(master.clone())),
+            ("orvek, in a session for desk", Some(orvek_desk.clone())),
+            ("nobody", None),
+        ];
+        async move {
+            for (who, session) in &callers {
+                let who = format!("{who} ({master_state})");
+                let auth = session.as_deref().map(|s| ("x-session-token", s));
+                assert!(!same_as_history(&base, &dm, auth, &who).await, "{who}");
+                let nothing = get(&base, "/rooms/bb-nothing-here/attachments", auth).await;
+                let answer = get(&base, &format!("/rooms/{dm}/attachments"), auth).await;
+                assert_eq!(answer, nothing, "{who}");
+                let bytes = get(&base, &format!("/rooms/{dm}/attachments/{sketch}"), auth).await;
+                let unknown_here =
+                    get(&base, &format!("/rooms/{dm}/attachments/{unknown}"), auth).await;
+                let unknown_nowhere = get(
+                    &base,
+                    &format!("/rooms/bb-nothing-here/attachments/{sketch}"),
+                    auth,
+                )
+                .await;
+                assert_ne!(bytes.0, 200, "{who} read a file's bytes");
+                assert_eq!(bytes, unknown_here, "{who}: a listed file");
+                assert_eq!(bytes, unknown_nowhere, "{who}: no such conversation");
+            }
+        }
+    };
+    refused("the Master not called in").await;
+
+    // Called in, the Master reads the conversation through the witness route
+    // only; the room's own routes, the files list among them, stay shut.
+    let called = post(
+        &base,
+        &format!("/birebirs/{dm}/master"),
+        ("x-session-token", &pallun.session),
+        serde_json::json!({"action": "call"}),
+    )
+    .await;
+    assert_eq!(called.status(), 200);
+    let (witness, _) = get(
+        &base,
+        &format!("/building/birebirs/{dm}/messages"),
+        Some(("x-session-token", &master)),
+    )
+    .await;
+    assert_eq!(witness, 200, "the Master is called in");
+    refused("the Master called in").await;
+}
+
 /// A suspended member, a revoked key, a mentat loca, the Lobby room and a
 /// loca whose records were removed answer as their history does.
 #[tokio::test]

@@ -21,15 +21,7 @@ async fn wiki_http_editor_revision_and_private_room_boundaries() {
     let client = reqwest::Client::new();
     let mut sessions = Vec::new();
     for name in ["editor", "reader"] {
-        client
-            .post(format!("{base}/members"))
-            .header("x-admin-token", "MASTER")
-            .json(&serde_json::json!({"name":name,"kind":"agent"}))
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap();
+        admit(&base, "MASTER", name, "agent").await;
         let invite = invite_for(&base, "MASTER", "general", name).await;
         let response: Value = client
             .post(format!("{base}/sessions"))

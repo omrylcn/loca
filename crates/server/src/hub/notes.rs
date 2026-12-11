@@ -1,8 +1,34 @@
 //! Notes: a loca's editable current facts.
+//!
+//! A direct message keeps Notes too, for its two people alone (the direct
+//! message fence lets nobody else in). Neither side has more say there: a
+//! note in a direct message names no writers, so either of the two creates,
+//! edits and deletes any of them, and they are read-only exactly when the
+//! conversation is.
 
 use super::{CreateNote, Hub, Note, NoteError, RecoverMutex, ServerFrame, UpdateNote};
 
 impl Hub {
+    /// Why no note in `room` may be written now, or `None` when one may: a
+    /// sealed or closed loca or direct message, or a direct message whose
+    /// other side left the Building.
+    pub fn notes_read_only(&self, room: &str) -> Option<&'static str> {
+        let dm = self.dm(room);
+        if !self.is_writable(room) {
+            return Some(if dm.is_some() {
+                "this conversation is closed — read-only"
+            } else {
+                "this loca is closed — read-only"
+            });
+        }
+        if dm.is_some_and(|b| self.dm_read_only(&b)) {
+            return Some(
+                "this conversation is read-only — the other person is no longer a member here",
+            );
+        }
+        None
+    }
+
     /// All notes in a room (sorted by key for stable display).
     pub fn notes(&self, room: &str) -> Vec<Note> {
         let rooms = self.rooms.lock_or_recover();
@@ -21,7 +47,11 @@ impl Hub {
     }
 
     /// Create a note. Errors if the key already exists (use `update_note`).
-    pub fn create_note(&self, room: &str, req: CreateNote) -> Result<Note, NoteError> {
+    /// In a direct message the note names no writers, whatever was asked.
+    pub fn create_note(&self, room: &str, mut req: CreateNote) -> Result<Note, NoteError> {
+        if self.is_dm(room) {
+            req.can_write = Vec::new();
+        }
         let mut rooms = self.rooms.lock_or_recover();
         if rooms
             .get(room)
@@ -53,7 +83,8 @@ impl Hub {
     /// `create_note`). Soft permissions: an unassigned writer still succeeds,
     /// but a `NoteWarn` frame is broadcast. `can_write` is only reassigned when
     /// `is_operator` — derived by the caller from the admin token, never from
-    /// the request body.
+    /// the request body. A direct message has no operator: there nobody
+    /// reassigns it, the Master as one of the two included.
     pub fn update_note(
         &self,
         room: &str,
@@ -61,6 +92,7 @@ impl Hub {
         req: UpdateNote,
         is_operator: bool,
     ) -> Result<Note, NoteError> {
+        let is_operator = is_operator && !self.is_dm(room);
         let mut rooms = self.rooms.lock_or_recover();
         let r = rooms.get_mut(room).ok_or(NoteError::NotFound)?;
         // (note: room must already exist; we don't create on update)

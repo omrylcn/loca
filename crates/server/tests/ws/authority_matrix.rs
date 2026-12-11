@@ -387,7 +387,7 @@ fn at_door(who: Who, kind: Kind, allowed: bool) -> Want {
 /// "Master … retains Building management authority across locas". The group
 /// loca's founder Smaster holds its Operator seat ("Human Master/Smaster
 /// founders receive the appointment atomically"). PRINCIPLES "Birebir": "There
-/// are no tasks, goals, wiki, notes, operator, or lead". Care has no appointed
+/// are no tasks, goals, wiki, operator, or lead". Care has no appointed
 /// Operator; Master and Smaster "enter by rank".
 fn manages(who: Who, kind: Kind) -> bool {
     use Who::*;
@@ -620,9 +620,45 @@ const ROWS: &[Row] = &[
     // DESIGN "Kişisel görünüm": preferences belong to the principal.
     row("GET /profile/preferences", Rule::Profile, &[]),
     row("PUT /profile/preferences", Rule::Profile, &[]),
+    // Where a rank sits (a table or the door): the ranks' own, nobody else's.
+    row("PUT /profile/seats", Rule::Ranks, &[]),
     // The caller's own full name and icon: display only, no authority, so
     // every verified principal sets its own and nobody names another.
     row("PUT /profile/card", Rule::Profile, &[]),
+    // The caller's own picture, a card field like the rest: set and cleared
+    // by its owner only. The ranks clear anyone's they outrank (the target
+    // is a member agent) and set nobody's (docs/concepts.md, "Full name and
+    // profile icon"). Every session reads the pictures the cards it sees
+    // show, a loca's own included.
+    row("PUT /profile/picture", Rule::Profile, &[]),
+    row("DELETE /profile/picture", Rule::Profile, &[]),
+    row("DELETE /profiles/:principal_id/picture", Rule::Ranks, &[]),
+    row("GET /profile/pictures/:id", Rule::Holder, &[]),
+    // PRINCIPLES "Coworker": the relation is always visible, so every
+    // Building identity reads it; an agent names its own human (the target
+    // here is the spare agent, and the body clears it, which only the
+    // Master may); only the human a request names answers it, and anyone
+    // else is told what an unknown request tells; the Master settles it.
+    row("GET /profile/coworker", Rule::Profile, &[]),
+    row(
+        "PUT /profile/coworker",
+        Rule::Only(&[Who::Caretaker, Pt]),
+        &[],
+    ),
+    row("GET /people/:principal_id/coworker", Rule::Profile, &[]),
+    row("PUT /people/:principal_id/coworker", Rule::MasterOnly, &[]),
+    row(
+        "POST /coworker-requests/:id/accept",
+        Rule::Own(Who::Lobby),
+        &[],
+    )
+    .iso(PerRow),
+    row(
+        "POST /coworker-requests/:id/decline",
+        Rule::Own(Who::Lobby),
+        &[],
+    )
+    .iso(PerRow),
     // PRINCIPLES "Identity, login, and authority": "one principal may have
     // many credentials"; DESIGN "Profile": credential create/list/revoke.
     row("GET /profile/credentials", Rule::Profile, &[]),
@@ -900,7 +936,8 @@ const ROWS: &[Row] = &[
     // muting, and moderation"; a Lead "cannot moderate"; "If lead and
     // operator conflict, the operator wins". "Birebir": "no … operator, or
     // lead". "Loca extensions": "the operator, the Master, and Smasters change
-    // it"; "A birebir has no extensions".
+    // it"; "A birebir has one extension, Notes, always on; nothing else is
+    // added to a birebir".
     row("PUT /rooms/:id/mode", Rule::Manage, &[]),
     row("PUT /rooms/:id/settings", Rule::Manage, &[]),
     row("POST /rooms/:id/lead", Rule::Manage, &[]),
@@ -1066,20 +1103,24 @@ const ROWS: &[Row] = &[
     row("DELETE /rooms/:id/waits/:name", Rule::AgentOrManage, &[])
         .current()
         .iso(PerCaller),
-    // --- Notes, journal, wiki, memory: features of a loca --------------
+    // --- Notes: a loca's, and a direct message's one extension ----------
     // PRINCIPLES "Loca extensions": "Notes · Journal, Loca Wiki … become an
-    // extension"; "A birebir has no extensions". Who among the seated may
-    // write is not stated.
-    row("GET /rooms/:id/notes", Rule::Feature, &[]),
-    row("GET /rooms/:id/notes/:key", Rule::Feature, &[]),
-    row("GET /rooms/:id/notes/:key/history", Rule::Feature, &[]),
+    // extension"; "A birebir has one extension, Notes, always on". "Birebir":
+    // "the two keep shared Notes, which nobody else reads". Who among the
+    // seated of a loca may write is not stated.
+    row("GET /rooms/:id/notes", Rule::Room, &[]),
+    row("GET /rooms/:id/notes/:key", Rule::Room, &[]),
+    row("GET /rooms/:id/notes/:key/history", Rule::Room, &[]),
     // current behaviour, not stated in PRINCIPLES: every seated caller,
-    // invite holder included, creates, edits and deletes a note.
-    row("POST /rooms/:id/notes", Rule::Feature, &[]).current(),
-    row("PUT /rooms/:id/notes/:key", Rule::Feature, &[]).current(),
-    row("DELETE /rooms/:id/notes/:key", Rule::Feature, &[])
+    // invite holder included, creates, edits and deletes a note; in a
+    // direct message, either of its two people.
+    row("POST /rooms/:id/notes", Rule::Room, &[]).current(),
+    row("PUT /rooms/:id/notes/:key", Rule::Room, &[]).current(),
+    row("DELETE /rooms/:id/notes/:key", Rule::Room, &[])
         .current()
         .iso(PerCaller),
+    // --- Journal, wiki, memory: features of a loca -----------------------
+    // PRINCIPLES "Loca extensions": nothing but Notes is added to a birebir.
     row("GET /rooms/:id/journal", Rule::Feature, &[]),
     // current behaviour, not stated in PRINCIPLES
     row("POST /rooms/:id/journal", Rule::Feature, &[]).current(),
@@ -1524,6 +1565,8 @@ struct World {
     quarry_invite_ref: String,
     group: String,
     spare_principal: String,
+    /// The sha of the picture `portrait`'s card shows; no route here changes it.
+    picture: String,
     /// A free key's request to be matched to `idler`'s account, by its
     /// e-mail: what the Master approves or refuses.
     key_claim: String,
@@ -1535,6 +1578,8 @@ struct World {
     key_id: String,
     join_request: String,
     notification: String,
+    /// The coworker request `reserve` made of `idler`: only idler answers it.
+    coworker_request: String,
 }
 
 impl World {
@@ -1606,6 +1651,7 @@ impl World {
             quarry_invite_ref: String::new(),
             group: String::new(),
             spare_principal: String::new(),
+            picture: String::new(),
             key_claim: String::new(),
             quarry_ref: String::new(),
             second_smaster_ref: String::new(),
@@ -1614,6 +1660,7 @@ impl World {
             key_id: String::new(),
             join_request: String::new(),
             notification: String::new(),
+            coworker_request: String::new(),
         };
         let url = |p: &str| format!("{base}{p}");
 
@@ -1717,9 +1764,46 @@ impl World {
         let envoy = admit("envoy", "agent").await;
         let idler = admit("idler", "user").await;
         let care = admit("loca-care", "agent").await;
-        let _lodger = admit("lodger", "agent").await;
-        let _reserve = admit("reserve", "agent").await;
+        let lodger = admit("lodger", "agent").await;
+        let reserve = admit("reserve", "agent").await;
         let _quarry = admit("quarry", "agent").await;
+        let portrait = admit("portrait", "agent").await;
+        let uploaded = w
+            .client
+            .put(format!("{}/profile/picture", w.base))
+            .header("x-admin-token", &portrait)
+            .body(super::picture_bytes::png(64, 64))
+            .send()
+            .await
+            .unwrap();
+        w.picture = ok(
+            Resp {
+                status: uploaded.status().as_u16(),
+                body: uploaded.text().await.unwrap(),
+            },
+            "portrait's picture",
+        )["picture"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        // The spare agent asks idler to be its coworker: a request only
+        // idler answers.
+        let asked = w
+            .client
+            .put(format!("{}/profile/coworker", w.base))
+            .header("x-admin-token", &reserve)
+            .json(&serde_json::json!({"name": "idler"}))
+            .send()
+            .await
+            .unwrap();
+        w.coworker_request = ok(
+            Resp {
+                status: asked.status().as_u16(),
+                body: asked.text().await.unwrap(),
+            },
+            "reserve asks idler",
+        )["pending"]["id"]
+            .to_string();
         w.memberships.insert(Who::Operator, opal.clone());
         w.memberships.insert(Who::Participant, envoy.clone());
         w.memberships.insert(Who::Lobby, idler.clone());
@@ -1830,7 +1914,7 @@ impl World {
             );
             quarry_invite_ref = d["id"].as_str().unwrap().to_string();
         }
-        let lodger_invite = ok(
+        ok(
             w.call(
                 Who::Master,
                 "POST",
@@ -1839,10 +1923,9 @@ impl World {
             )
             .await,
             "lodger invite",
-        )["token"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        );
+        // An agent's invite reaches only the agent, on its Lobby line.
+        let lodger_invite = lobby_invite(&w.base, &lodger, "atelier").await;
         ok(
             w.call(
                 Who::Master,
@@ -2078,6 +2161,16 @@ impl World {
             .await;
             w.attachments.insert(kind, att);
             if kind == Kind::Dm {
+                // Notes, a direct message's one extension.
+                w.seed(
+                    author,
+                    "POST",
+                    &at("/notes"),
+                    Body::Json(serde_json::json!({
+                        "key": "seed", "title": "Seed", "body": "seed", "by": "x"
+                    })),
+                )
+                .await;
                 continue;
             }
             // The Vault is not in the legacy set: switch it on, so its rows
@@ -2350,6 +2443,8 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":id" if segs[1] == "keys" => w.key_id.clone(),
             ":id" if segs[1] == "key-claims" => w.key_claim.clone(),
             ":id" if segs[1] == "master-agents" => w.master_agent_ref.clone(),
+            ":id" if segs[1] == "profile" => w.picture.clone(),
+            ":id" if segs[1] == "coworker-requests" => w.coworker_request.clone(),
             ":principal_id" => w.spare_principal.clone(),
             ":credential_id" => w.credential_id.clone(),
             ":token" if segs[1] == "members" => w.quarry_ref.clone(),
@@ -2406,7 +2501,14 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
             "title": "probe", "body": "probe", "audience": {"all": true}
         })),
         "PUT /profile/preferences" => j(serde_json::json!({"theme": "dark"})),
+        "PUT /profile/seats" => j(serde_json::json!({"seats": []})),
         "PUT /profile/card" => j(serde_json::json!({"icon": "leaf"})),
+        "PUT /profile/coworker" => j(serde_json::json!({"name": "opal"})),
+        "PUT /people/:principal_id/coworker" => j(serde_json::json!({"principal_id": null})),
+        "PUT /profile/picture" => Body::Bytes(
+            Box::leak(super::picture_bytes::png(64, 64).into_boxed_slice()),
+            "image/png",
+        ),
         "PUT /building/settings" => j(serde_json::json!({"name": format!("Building {t}")})),
         "POST /profile/credentials" => j(serde_json::json!({"label": format!("probe-{t}")})),
         "POST /members" => j(serde_json::json!({"name": format!("enrollee-{t}"), "kind": "agent"})),
@@ -2750,6 +2852,20 @@ async fn run_row(w: &World, row: &Row, callers: &[Who]) -> (Vec<String>, String)
             // there, and only axum's own fallback answers 404 with no body.
             let unrouted = seen.status == 405
                 || (who == Who::Outsider && seen.status == 404 && seen.body.is_empty());
+            // A call or an invite for an agent answers every caller who may
+            // make it without the invite: it reaches the agent alone, over its
+            // Lobby line (the probe's member, `reserve`, is an agent).
+            if matches!(
+                row.route,
+                "POST /rooms/:id/call" | "POST /rooms/:id/invites"
+            ) && seen.body.contains("dv_")
+            {
+                failures.push(format!(
+                    "{} {}: the agent's invite reached the caller",
+                    row.name(),
+                    cell_label(who, kind)
+                ));
+            }
             if let Some(leak) = identity_leak(who, &seen) {
                 failures.push(format!(
                     "{} {}: {leak} reached a caller who may not enter that loca",

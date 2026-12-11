@@ -9,6 +9,8 @@ mod memory;
 pub use memory::*;
 mod mentat;
 pub use mentat::*;
+mod profile_card;
+pub use profile_card::{CardPatch, PeerCard, ProfileCard};
 
 /// Who sent a message. `agent` = a Claude Code instance (via the skill),
 /// `user` = a human (the operator or any other person in the room).
@@ -103,26 +105,15 @@ pub struct Member {
     /// for ordinary members and agents; older clients simply ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
-    /// The person's optional full name, for display beside `name` only: not
-    /// unique, never an address, never an authority. Absent when unset, and
-    /// on a seat no credential proves; older clients ignore it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub full_name: Option<String>,
     /// The principal the server verified for this seat at the door (the one
     /// its messages carry as `sender_principal`). Absent on a seat taken
     /// without a verified principal; older clients ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub principal_id: Option<String>,
-    /// The person's optional profile icon, one of a closed list the server
-    /// validates. Absent when unset; older clients ignore it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    /// The avatar's colour and shape beside the icon, each one of a closed
-    /// list the server validates. Absent when unset; older clients ignore them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub avatar_color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub avatar_shape: Option<String>,
+    /// The person's card (full name, icon, avatar), each field beside `name`
+    /// and display only. Empty on a seat no credential proves.
+    #[serde(flatten)]
+    pub card: ProfileCard,
     /// The agent kit version this seat's live connection sent when it
     /// connected (`MAJOR.MINOR.PATCH`, validated by the server). Display only,
     /// never an authority; absent for a browser, an older kit, or once that

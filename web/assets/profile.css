@@ -8,6 +8,8 @@
 .avatar { display: inline-grid; place-items: center; flex: 0 0 auto; overflow: hidden;
   color: var(--av-ink, var(--accent2)); background: var(--av-bg, color-mix(in srgb, var(--accent) 14%, var(--panel2))); }
 .avatar .picon { margin: 0; vertical-align: 0; }
+/* A person's picture (picture.js) fills the avatar's shape. */
+.avatar .avpicture { display: block; width: 100%; height: 100%; object-fit: cover; }
 .av-circle { border-radius: 50%; }
 .av-rounded { border-radius: 30%; }
 .av-square { border-radius: 10%; }
@@ -121,6 +123,31 @@
 .avswatch.none { background: transparent; border: 1.5px dashed var(--dim); }
 .avshape { width: 18px; height: 18px; background: currentColor; }
 .avinitials.small { font-size: 12px; }
+/* The Picture row and its crop step (pictureedit.js): the studio's own
+   buttons and sizes; the frame over the image dims what it leaves out. The
+   row and the crop take the panel's width, never the stage's: pictureedit.js
+   reads the crop's width to size the stage. */
+.pictedit { display: grid; gap: 10px; min-width: 0; }
+.pictcontrols { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.pictface .avatar { width: 40px; height: 40px; }
+.pictbuttons { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pictcontrols [hidden] { display: none; }
+.pictask { font-size: 12px; color: var(--txt); }
+.pictcrop { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+/* The stage takes the image's own aspect (pictureedit.js sizes it). */
+.pictstage { position: relative; justify-self: center; max-width: 100%; overflow: hidden;
+  border-radius: 10px; background: var(--panel2); cursor: grab; touch-action: none; user-select: none; }
+.pictstage.dragging { cursor: grabbing; }
+.pictstage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pictsource { display: block; width: 100%; height: 100%; }
+.pictframe { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); pointer-events: none;
+  box-shadow: 0 0 0 999px color-mix(in srgb, var(--bg) 62%, transparent); transition: left .12s, top .12s, width .12s, height .12s; }
+.pictstage.dragging .pictframe { transition: none; }
+.pictzoom { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; }
+.profilepanel .profilerename .pictzoom label { font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.pictzoom input { width: 100%; margin: 0; accent-color: var(--accent); }
+.pictpreviews { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pictline { font-size: 13px; color: var(--txt); }
 
 /* ── Where you are ── */
 .profilepanel .profileserver { display: flex; align-items: center; justify-content: space-between; gap: 10px;

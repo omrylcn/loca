@@ -313,7 +313,7 @@ test("a save that fails says why and saves nothing", async ({ page, request }) =
   expect(await notes(request)).toHaveLength(0);
 });
 
-test("Save to Notes is not offered with Notes off, in a closed loca, or in a direct message", async ({ page, request }) => {
+test("Save to Notes is not offered with Notes off or in a closed loca; a direct message offers it", async ({ page, request }) => {
   await signIn(page, request);
   await say(page, { id: 8101, sender: "bob", sender_type: "user", text: "where can this go" });
   const offered = async () => {
@@ -336,7 +336,7 @@ test("Save to Notes is not offered with Notes off, in a closed loca, or in a dir
   await expect.poll(() => page.evaluate(() => !!state.settings?.archived)).toBe(true);
   expect(await offered()).toEqual(["⌖ Pin"]);
 
-  // A direct message has no extensions.
+  // A direct message has Notes, its one extension.
   const peer = `peer-${Date.now().toString(36)}`;
   expect((await request.post("/members", { headers: MASTER, data: { name: peer, kind: "agent" } })).ok()).toBeTruthy();
   await page.evaluate(name => openDm(name), peer);
@@ -344,7 +344,7 @@ test("Save to Notes is not offered with Notes off, in a closed loca, or in a dir
   const dm = await page.evaluate(() => state.room);
   await say(page, { id: 8102, room: dm, sender: peer, sender_type: "agent", text: "said in private" });
   await openMenu(page, 8102);
-  await expect(items(page)).toHaveText(["⌖ Pin", "▶ Listen"]);
+  await expect(items(page)).toHaveText(["⌖ Pin", "▶ Listen", "✎ Save to Notes"]);
 });
 
 test("a title is cut between whole characters, so a message of emoji saves", async ({ page, request }) => {

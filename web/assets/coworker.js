@@ -1,0 +1,178 @@
+"use strict";
+// The coworker relation in the page: the person card's Coworker section, and Accept or Decline on a request's notice.
+//
+// An agent names its human from its kit; the named person hears it as a
+// Building notice from Loca whose `action` is `coworker-request`, drawn here
+// with Accept and Decline while the request waits (personemail.js
+// `notifActionHtml` hands that notice over). The person card draws its
+// sections through personsections.js, which asks this file for the
+// Coworker one: it reads `GET /people/:id/coworker` when the card shows
+// someone new and draws the section above the floors. Every name is put in
+// as text. Recording the relation restricts nothing in the page.
+
+// What a request's notice says once it no longer waits.
+const COWORKER_NOTICE_DONE = {
+  accepted: "You accepted: you are its coworker.",
+  declined: "You declined.",
+  closed: "This request is closed.",
+};
+
+// The notice's part under its body: the two answers while it waits, a line
+// after. Nothing in it comes from a name.
+function coworkerNoticeHtml(notice) {
+  const request = notice.coworker_request;
+  if (!request) return "";
+  if (request.state !== "pending") {
+    return `<p class="notifcoworker done">${COWORKER_NOTICE_DONE[request.state] || COWORKER_NOTICE_DONE.closed}</p>`;
+  }
+  const id = Number(request.id);
+  return `<div class="notifcoworker"><button type="button" class="btn primary" data-coworker-answer="accept" data-coworker-request="${id}">Accept</button>` +
+    `<button type="button" class="btn" data-coworker-answer="decline" data-coworker-request="${id}">Decline</button>` +
+    `<span class="notifcoworkererr" role="alert"></span></div>`;
+}
+
+// Answer a request from its notice; the notice then shows where it stands.
+let coworkerAnswering = false;
+async function answerCoworkerRequest(button) {
+  if (coworkerAnswering) return;
+  const id = Number(button.dataset.coworkerRequest);
+  const verb = button.dataset.coworkerAnswer === "accept" ? "accept" : "decline";
+  const row = button.closest(".notifcoworker");
+  const said = row?.querySelector(".notifcoworkererr");
+  const gen = state.buildingGen;
+  coworkerAnswering = true;
+  row?.querySelectorAll("button").forEach(b => { b.disabled = true; });
+  try {
+    const response = await requestJson("POST", `/coworker-requests/${id}/${verb}`);
+    if (buildingStale(gen)) return;
+    const notice = (state.notif.items || []).find(x => Number(x.coworker_request?.id) === id);
+    if (response.ok || response.status === 404) {
+      // 404: answered elsewhere, replaced or ended meanwhile; it waits no more.
+      if (notice) notice.coworker_request.state = response.ok ? (verb === "accept" ? "accepted" : "declined") : "closed";
+      renderNotifPanel();
+      if (coworkerCardId) renderPersonCardCoworker(coworkerCardId, true);
+      return;
+    }
+    if (said) said.textContent = (await response.text()) || "Could not answer. Try again.";
+  } catch (error) {
+    if (!buildingStale(gen) && said) said.textContent = "Could not reach the Building. Try again.";
+  } finally {
+    coworkerAnswering = false;
+    if (!buildingStale(gen)) row?.querySelectorAll("button").forEach(b => { b.disabled = false; });
+  }
+}
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-coworker-answer]");
+  if (button) answerCoworkerRequest(button);
+});
+
+// ---- The person card's Coworker section ---------------------------------
+let coworkerCardKey = "";
+let coworkerCardId = null;
+let coworkerCardSequence = 0;
+
+function coworkerCardSlot() {
+  let slot = $("personCardCoworker");
+  if (!slot) {
+    slot = document.createElement("div");
+    slot.id = "personCardCoworker";
+    slot.className = "personcardcoworker";
+    $("personCardBody").before(slot);
+  }
+  return slot;
+}
+
+function coworkerRow(text, note) {
+  const row = document.createElement("div");
+  row.className = "grpmember";
+  const name = document.createElement("span");
+  name.className = "pname";
+  const bold = document.createElement("b");
+  bold.textContent = text;
+  name.append(bold);
+  if (note) {
+    const kind = document.createElement("span");
+    kind.className = "pkind";
+    kind.textContent = note;
+    name.append(kind);
+  }
+  row.append(name);
+  return row;
+}
+
+function coworkerSection(title, rows, empty) {
+  const head = document.createElement("div");
+  head.className = "extsectionhead";
+  head.textContent = title;
+  const list = document.createElement("div");
+  list.className = "grpmembers";
+  if (rows.length) list.append(...rows);
+  else {
+    const none = document.createElement("div");
+    none.className = "bbempty";
+    none.textContent = empty;
+    list.append(none);
+  }
+  return [head, list];
+}
+
+// What the card shows: for an agent, its coworker (a person, or the Master)
+// and, to its two sides and the Master, the request that waits; for a
+// person, the agents whose coworker they are, when this viewer is given
+// them (that person, the Master and the Smasters), and the requests waiting
+// for them (that person and the Master).
+function coworkerCardParts(view) {
+  if (view.kind === "agent") {
+    const c = view.coworker || {};
+    const rows = [c.master
+      ? coworkerRow("the Master", "no other coworker has accepted")
+      : coworkerRow(`@${c.name || ""}`)];
+    if (view.pending) rows.push(coworkerRow(`@${view.pending.name || ""}`, "asked, not answered yet"));
+    return coworkerSection("Coworker", rows, "");
+  }
+  if (!Array.isArray(view.agents) && !Array.isArray(view.requests)) return [];
+  const own = view.principal_id === state.principalId;
+  const rows = (view.agents || []).map(a => coworkerRow(`@${a.name || ""}`));
+  for (const r of view.requests || []) {
+    rows.push(coworkerRow(`@${r.agent?.name || ""}`,
+      own ? "asks you; answer in Notifications" : "asks them; not answered yet"));
+  }
+  const empty = view.master ? "Every agent has another coworker." : "No agent works with them yet.";
+  const parts = coworkerSection("Agent coworkers", rows, empty);
+  if (view.master && rows.length) {
+    const note = document.createElement("p");
+    note.className = "extnote";
+    note.textContent = "The Master is the coworker of every agent with no other.";
+    parts.push(note);
+  }
+  return parts;
+}
+
+// The Coworker section of the card that shows `id` now (personsections.js
+// calls it, as registered below, each time the card is drawn): read again only when the card
+// shows someone else, a new viewer or Building, or `force` (an answer
+// changed it).
+async function renderPersonCardCoworker(id, force = false) {
+  const key = id ? `${state.buildingGen}|${state.principalId}|${id}` : "";
+  if (!force && key === coworkerCardKey) return;
+  coworkerCardKey = key;
+  coworkerCardId = id || null;
+  const sequence = ++coworkerCardSequence;
+  const slot = coworkerCardSlot();
+  if (!id) { slot.replaceChildren(); return; }
+  try {
+    const response = await requestJson("GET", `/people/${encodeURIComponent(id)}/coworker`);
+    // An older server has no such route: the card shows no section.
+    const view = response.ok ? await response.json() : null;
+    if (sequence !== coworkerCardSequence) return;
+    slot.replaceChildren(...(view ? coworkerCardParts(view) : []));
+  } catch (error) {
+    if (sequence === coworkerCardSequence) slot.replaceChildren();
+  }
+}
+
+addPersonCardSection({
+  name: "coworker",
+  render: id => { renderPersonCardCoworker(id); },
+  clear: () => { renderPersonCardCoworker(null); },
+});

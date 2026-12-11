@@ -1,15 +1,18 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 test("real Wiki send and editor request persist in room history without claiming model acceptance", async ({ page, request }) => {
   const room = "wiki-send-e2e", admin = { "x-admin-token": "MASTER" };
   await provisionRooms(request, [room]);
   const agents = {};
   for (const name of ["wiki-writer", "wiki-reader"]) {
-    expect((await request.post("/members", { headers: admin, data: { name, kind: "agent" } })).ok()).toBeTruthy();
-    const invite = await (await request.post(`/rooms/${room}/invites`, { headers: admin, data: { name } })).json();
+    const admitted = await request.post("/members", { headers: admin, data: { name, kind: "agent" } });
+    expect(admitted.ok()).toBeTruthy();
+    expect((await request.post(`/rooms/${room}/invites`, { headers: admin, data: { name } })).ok()).toBeTruthy();
+    const invite = await agentInvite(test.info().project.use.baseURL, (await admitted.json()).token, room);
     const session = await (await request.post("/sessions", {
-      headers: { "x-room-token": invite.token }, data: { name, kind: "agent", loca: room },
+      headers: { "x-room-token": invite }, data: { name, kind: "agent", loca: room },
     })).json();
     agents[name] = { "x-session-token": session.session_token };
   }

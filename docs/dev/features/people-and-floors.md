@@ -22,7 +22,7 @@ A floor's founder or the Master adds and removes its people from the floor's car
 - `web/assets/groups.js`: the Floors tab, the add-person picker, floor colours, the loca-move panel.
 - `web/assets/keys.js`: `syncBuildingTabs`, which tab a rank sees and which pane shows.
 - `web/assets/state.js`, `web/assets/sidebar.js`: the sidebar's floor headings and folding; a heading's + (new loca).
-- `web/assets/profile.js`: the person card's floor chips and add/remove (a native select); "Your floors".
+- `web/assets/profile.js`, `web/assets/personsections.js`, `web/assets/coworker.js`: the person card, "Your floors", its Floors and Coworker sections (`docs/protocol.md`, "Coworker").
 - `web/assets/page-people.css`, `web/assets/floors.css`: the People table, floor cards, picker; six floor colours.
 - also uses: `web/assets/personal.css` (floor chips, the picker, floor headings; no page yet)
 
@@ -54,7 +54,7 @@ A floor's founder or the Master adds and removes its people from the floor's car
   `cargo test -p server --test ws_roundtrip groups::`
 
 ## Invariants
-- SEC-3 (an outsider sees no group loca), SEC-4 (no words leave a group loca for Care), DATA-10
+- SEC-3 (an outsider sees no group loca), SEC-4 (a group loca's words reach only the caretaker they name, never Care's history or its other sockets), DATA-10
   (lock order: `rooms` then `groups`), AUTH-11 (a Smaster notifies only its own groups).
 - PRINCIPLES.md "Groups—a group's own locas" and "Authority and departure matrix".
 

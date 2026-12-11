@@ -170,6 +170,8 @@ function renderSettings() {
   $("composer").classList.toggle("gated", arch || !canITalk());
   $("msg").disabled = arch;
   $("msg").placeholder = arch ? "this loca is closed — read-only" : "Message, @ to address someone";
+  // Its notes are read-only with it (notes.js).
+  refreshNotesReadOnly();
   renderDoor();
   applyLocaExtensions();
   applyLocaIdentity();
@@ -212,6 +214,7 @@ function renderDoor() {
 function setSeat(seated) {
   if (!state.room) return;
   setSeatedHere(state.room, seated);
+  saveRankSeat(state.room, seated);
   renderDoor();
   openWs();
 }

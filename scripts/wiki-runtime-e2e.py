@@ -49,8 +49,8 @@ def main():
             try:
                 protocol.eventually(lambda:protocol.http(base,"GET","/health"),"server startup failed")
                 admin = {"x-admin-token":protocol.ADMIN}
-                protocol.http(base,"POST","/members",{"name":"editor","kind":"agent"},admin)
-                invite = protocol.http(base,"POST","/rooms/general/invites",{"name":"editor"},admin)["token"]
+                membership = protocol.http(base,"POST","/members",{"name":"editor","kind":"agent"},admin)["token"]
+                invite = protocol.issued_invite(base,"editor","agent",membership,"general",admin)
                 session = protocol.http(base,"POST","/sessions",{"name":"editor","kind":"agent","loca":"general"},
                     {"x-room-token":invite})["session_token"]
                 home = work/"editor"

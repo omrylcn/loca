@@ -699,6 +699,8 @@ function renderLeadControl() {
     `<option value="${esc(name)}">◆ ${esc(name)}</option>`
   ).join("");
   select.value = current;
+  select.classList.toggle("set", !!current);
+  $("leadKey").classList.toggle("set", !!current);
   select.dataset.tip = current ? `${current} is lead` : "No lead yet";
   select.dataset.tipDetail = current
     ? "Choose another name to transfer, or no lead to end."

@@ -81,18 +81,20 @@ impl Loca {
             .await
             .unwrap();
         assert!(admitted.status().is_success(), "admit {name}");
-        let invite: Value = self
+        let key = admitted.json::<Value>().await.unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let issued = self
             .client
             .post(format!("{}/rooms/proj/invites", self.base))
             .header("x-admin-token", ROOT)
             .json(&serde_json::json!({ "name": name }))
             .send()
             .await
-            .unwrap()
-            .json()
-            .await
             .unwrap();
-        let invite = invite["token"].as_str().unwrap().to_string();
+        assert!(issued.status().is_success(), "invite {name}");
+        let invite = lobby_invite(&self.base, &key, "proj").await;
         let session = session_with(&self.base, ("x-room-token", &invite), name, Some("proj")).await;
         Seat { invite, session }
     }

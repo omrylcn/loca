@@ -729,7 +729,7 @@ async fn an_old_invite_opens_nothing_after_a_new_key_ends_the_others() {
     )
     .await;
     assert!(status < 300, "{invite}");
-    let invite = invite["token"].as_str().unwrap().to_string();
+    let invite = lobby_invite(base, &key, "parlor").await;
     let seat = take_session_loca(base, &invite)
         .await
         .expect("the invite seats them");
@@ -1172,27 +1172,22 @@ async fn a_new_key_never_frees_a_seat_in_a_full_loca() {
     .await;
     assert_eq!(status, 201, "{made}");
     let key = member(base, "fk-away", "agent").await;
-    member(base, "fk-stays", "agent").await;
+    let stays_key = member(base, "fk-stays", "agent").await;
     member(base, "fk-waiting", "agent").await;
     let principal = principal_of(base, ("x-admin-token", &key)).await;
     let client = reqwest::Client::new();
     let mut seats = Vec::new();
-    for name in ["fk-away", "fk-stays"] {
-        let (status, invite) = call(
+    for (name, member_key) in [("fk-away", &key), ("fk-stays", &stays_key)] {
+        let (status, issued) = call(
             reqwest::Method::POST,
             format!("{base}/rooms/booth/invites"),
             ("x-admin-token", ROOT),
             Some(serde_json::json!({ "name": name })),
         )
         .await;
-        assert!(status < 300, "{invite}");
-        let session = session_with(
-            base,
-            ("x-room-token", invite["token"].as_str().unwrap()),
-            name,
-            Some("booth"),
-        )
-        .await;
+        assert!(status < 300, "{issued}");
+        let invite = lobby_invite(base, member_key, "booth").await;
+        let session = session_with(base, ("x-room-token", &invite), name, Some("booth")).await;
         let mut seat = connect_ws_protocols(
             format!("ws://127.0.0.1:{port}/ws?room=booth&name={name}&type=agent"),
             &["loca.v1".into(), format!("loca.session.{session}")],

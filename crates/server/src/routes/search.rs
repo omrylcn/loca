@@ -16,10 +16,10 @@ const MAX_LIMIT: usize = 200;
 
 /// The longest query, in characters.
 const MAX_QUERY_CHARS: usize = 200;
-/// Searches one caller may run in [`SEARCH_WINDOW`]. A search reads every
-/// loca the caller may enter, so a loop of them is a load on the server.
-const SEARCH_BURST: usize = 30;
-const SEARCH_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+/// Searches one caller may run in a minute. A search reads every loca the
+/// caller may enter, so a loop of them is a load on the server.
+static SEARCHES: super::rate_window::RateWindow =
+    super::rate_window::RateWindow::new(30, std::time::Duration::from_secs(60));
 
 /// Who is searching, for the rate limit: the session's name, else a hash of
 /// the credential presented (the raw secret is never kept), else "anon".
@@ -42,37 +42,6 @@ fn caller_key(hub: &Hub, headers: &HeaderMap) -> String {
     }
 }
 
-/// Seconds to wait when `key` has used its searches, else `None` (and the
-/// search is counted).
-fn rate_limited(key: String) -> Option<u64> {
-    use std::collections::VecDeque;
-    use std::sync::{Mutex, OnceLock};
-    use std::time::Instant;
-    static RECENT: OnceLock<Mutex<HashMap<String, VecDeque<Instant>>>> = OnceLock::new();
-    let now = Instant::now();
-    let mut recent = RECENT
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    recent.retain(|_, times| {
-        while times
-            .front()
-            .is_some_and(|t| now.duration_since(*t) >= SEARCH_WINDOW)
-        {
-            times.pop_front();
-        }
-        !times.is_empty()
-    });
-    let times = recent.entry(key).or_default();
-    if times.len() >= SEARCH_BURST {
-        let oldest = *times.front()?;
-        let wait = SEARCH_WINDOW.saturating_sub(now.duration_since(oldest));
-        return Some(wait.as_secs().max(1));
-    }
-    times.push_back(now);
-    None
-}
-
 /// GET /search?q=needle[&limit=50]
 pub(crate) async fn search_building(
     State(hub): State<Hub>,
@@ -86,7 +55,7 @@ pub(crate) async fn search_building(
     if needle.chars().count() > MAX_QUERY_CHARS {
         return (StatusCode::BAD_REQUEST, "q is too long").into_response();
     }
-    if let Some(wait) = rate_limited(caller_key(&hub, &headers)) {
+    if let Some(wait) = SEARCHES.wait(caller_key(&hub, &headers)) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
             [(axum::http::header::RETRY_AFTER, wait.to_string())],

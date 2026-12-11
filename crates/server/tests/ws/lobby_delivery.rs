@@ -57,6 +57,8 @@ async fn member_key(base: &str, name: &str) -> String {
     v["token"].as_str().unwrap().to_string()
 }
 
+/// Call `name` into `room`; the answer's `invite_id`. The invite itself is
+/// in no answer: it is read from the member's Lobby frames.
 async fn call(base: &str, room: &str, name: &str) -> String {
     let (status, v) = send(
         reqwest::Method::POST,
@@ -66,7 +68,17 @@ async fn call(base: &str, room: &str, name: &str) -> String {
     )
     .await;
     assert_eq!(status, 201, "{v}");
-    v["token"].as_str().unwrap().to_string()
+    assert!(v.get("token").is_none(), "{v}");
+    v["invite_id"].as_str().unwrap().to_string()
+}
+
+/// The invite of the one `called` among `frames`, which must carry the
+/// invite id `issued`.
+fn the_called_invite(frames: &[Value], issued: &str) -> String {
+    let calls = calls(frames);
+    assert_eq!(calls.len(), 1, "{frames:?}");
+    assert_eq!(calls[0]["invite_id"], issued, "{frames:?}");
+    calls[0]["token"].as_str().unwrap().to_string()
 }
 
 async fn lobby(port: u16, key: &str) -> Socket {
@@ -181,9 +193,10 @@ async fn an_owed_invite_is_sent_again_unchanged_until_its_first_use() {
     let base = format!("http://127.0.0.1:{port}");
     let key = member_key(&base, "worker").await;
     // Called while no Lobby socket is open.
-    let invite = call(&base, "parlor", "worker").await;
+    let issued = call(&base, "parlor", "worker").await;
 
     let (mut first, ready, after) = connect_and_read(port, &key).await;
+    let invite = the_called_invite(&after, &issued);
     assert_seat_shape(&ready, &[("parlor", &invite)]);
     assert_eq!(calls(&after), vec![called("parlor", &invite)]);
 
@@ -255,13 +268,14 @@ async fn a_restart_resumes_an_owed_delivery_and_not_a_finished_one() {
         create_test_room(port, MASTER, "parlor").await;
         let base = format!("http://127.0.0.1:{port}");
         let key = member_key(&base, "worker").await;
-        let invite = call(&base, "parlor", "worker").await;
+        let issued = call(&base, "parlor", "worker").await;
         drop(guard);
         wait_for_server_shutdown(port).await;
-        (key, invite)
+        (key, issued)
     };
     let (port, guard) = closed_building(&db).await;
     let (_, ready, after) = connect_and_read(port, &key).await;
+    let invite = the_called_invite(&after, &invite);
     assert_seat_shape(&ready, &[("parlor", &invite)]);
     assert_eq!(calls(&after), vec![called("parlor", &invite)]);
     // First use: a session taken with the invite.
@@ -344,8 +358,9 @@ async fn a_profile_revoke_closes_exactly_that_credentials_lobby_sockets() {
         open && frames.is_empty(),
         "the other credential's socket stays: {frames:?}"
     );
-    let invite = call(&base, "parlor", "worker").await;
+    let issued = call(&base, "parlor", "worker").await;
     let live = wait_for(&mut kept, |v| v["t"] == "called").await;
+    let invite = the_called_invite(std::slice::from_ref(&live), &issued);
     assert_eq!(live, called("parlor", &invite));
     assert_eq!(lobby_status(port, &key).await, 101);
 }

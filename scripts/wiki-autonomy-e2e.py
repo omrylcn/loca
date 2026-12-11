@@ -130,7 +130,7 @@ def main():
             invites={}
             for name,kind in (("editor","agent"),("reader","agent"),("operator","user")):
                 member=protocol.http(base,"POST","/members",{"name":name,"kind":kind},admin)
-                invite=protocol.http(base,"POST","/rooms/general/invites",{"name":name},admin)["token"]
+                invite=protocol.issued_invite(base,name,kind,member["token"],"general",admin)
                 invites[name]=invite
                 session=protocol.http(base,"POST","/sessions",{"name":name,"kind":kind,"loca":"general"},{"x-room-token":invite})["session_token"]
                 home=work/name; (home/".loca").mkdir(parents=True,mode=0o700)

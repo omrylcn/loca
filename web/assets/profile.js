@@ -447,7 +447,7 @@ function profileFallbackHtml(text) {
 function profileSummaryHtml(principal) {
   const card = cardOf(principal);
   // The avatar stands in the glyph's place; the label beside it is the name.
-  const label = card ? { ...card, icon: "", avatar_color: "" } : null;
+  const label = card ? { ...card, icon: "", avatar_color: "", picture: "" } : null;
   // Under the name: the Building rank when there is one, in its colour.
   const role = state.profile?.building_role;
   const rank = role === "master" ? "Master" : role === "smaster" ? "Smaster" : "";
@@ -688,9 +688,7 @@ function personIdentityById(id) {
   const peer = (state.dms || []).find(b => b.peer_principal === id && !b.read_only);
   const sources = [
     (state.members || []).find(p => p.principal_id === id), own,
-    peer ? { display_name: peer.peer, kind: peer.peer_kind,
-      full_name: peer.peer_full_name, icon: peer.peer_icon,
-      avatar_color: peer.peer_avatar_color, avatar_shape: peer.peer_avatar_shape } : null,
+    peer ? { display_name: peer.peer, kind: peer.peer_kind, ...cardFields(peer, "peer_") } : null,
     (state.people || []).find(p => p.principal_id === id),
     (state.ranks || []).find(p => p.principal_id === id),
     (state.profilesList || []).find(p => p.id === id),
@@ -707,8 +705,7 @@ function personIdentityById(id) {
     id, principal_id: id, display_name: person.display_name || person.name,
     kind: typed?.kind || typed?.type,
     role: op?.building_master?.principal_id === id ? "master" : ranked?.role || ranked?.building_role,
-    full_name: person.full_name, icon: person.icon,
-    avatar_color: person.avatar_color, avatar_shape: person.avatar_shape,
+    ...cardFields(person),
   };
 }
 
@@ -778,41 +775,7 @@ function renderPersonCard() {
     $("personCardActions").innerHTML = actions;
     if (focused) ($("personCardActions").querySelector(`[data-card-action="${focused}"]:not([disabled])`) || $("personCardClose")).focus({ preventScroll: true });
   }
-  // Memberships remain limited to floors returned to this viewer. Resolve by
-  // principal where possible so a reused display name never gains a floor.
-  const theirs = id
-    ? (state.groups || []).filter(g => (g.members || []).some(m => m.principal_id === id))
-    : groupsOfPerson(name);
-  const chips = theirs.length ? theirs.map(g => {
-    const founder = !g.owned_by_master && id && g.owner_id === id;
-    const remove = g.can_manage && !founder && id
-      ? `<button type="button" class="btn danger grpremove" data-card-remove="${esc(g.id)}" aria-label="Remove ${esc(name)} from ${esc(g.name)}" title="Remove from ${esc(g.name)}">${GROUP_REMOVE_ICON}<span>Remove</span></button>`
-      : "";
-    return `<div class="grpmember"><span class="pname">${GROUP_ICON}<b>${esc(g.name)}</b>${founder ? `<span class="pkind">founder</span>` : ""}</span><span class="pacts">${remove}</span></div>`;
-  }).join("") : `<div class="bbempty">No shared floors to show.</div>`;
-  let add = "";
-  if (role === "master") {
-    add = `<p class="extnote">The Master sees every floor and is never a member of one.</p>`;
-  } else if (id && id !== state.principalId) {
-    const open = (state.groups || []).filter(g =>
-      g.can_manage && !g.archived && !(g.members || []).some(m => m.principal_id === id));
-    if (open.length) {
-      add = `<div class="grpadd"><select id="personCardGroup" aria-label="Floor to add ${esc(name)} to">` +
-        open.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("") +
-        `</select><button type="button" class="btn primary" id="personCardAdd">Add to floor</button></div>`;
-    }
-  }
-  const body = `<div class="extsectionhead">Floors</div><div class="grpmembers">${chips}</div>${add}`;
-  if ($("personCardBody").innerHTML !== body) {
-    const focused = $("personCardBody").contains(document.activeElement) ? document.activeElement : null;
-    const focusedId = focused?.id;
-    const focusedFloor = focused?.dataset.cardRemove;
-    $("personCardBody").innerHTML = body;
-    const next = focusedId ? $(focusedId)
-      : focusedFloor ? Array.from($("personCardBody").querySelectorAll("[data-card-remove]"))
-        .find(button => button.dataset.cardRemove === focusedFloor) : null;
-    if (focused) (next || $("personCardClose")).focus({ preventScroll: true });
-  }
+  renderPersonCardSections(id, name, role);
 }
 
 async function showPersonCard(name, id = null) {
@@ -852,7 +815,7 @@ function closePersonCard(restoreFocus = true) {
   personCardSnapshot = "";
   $("personCardHero").innerHTML = "";
   $("personCardActions").innerHTML = "";
-  $("personCardBody").innerHTML = "";
+  clearPersonCardSections();
   $("personCardError").textContent = "";
   if (restoreFocus && personCardReturnFocus && document.contains(personCardReturnFocus)) {
     personCardReturnFocus.focus({ preventScroll: true });
@@ -982,6 +945,7 @@ function profileCardHtml(principal) {
     `<div class="avstudio"><span class="plabel" id="profileIconLabel">Avatar</span>` +
       `<div class="avrow" role="radiogroup" aria-label="Avatar colour"><small>Colour</small><div class="appearanceopts">${colors}</div></div>` +
       `<div class="avrow" role="radiogroup" aria-label="Avatar shape"><small>Shape</small><div class="appearanceopts">${shapes}</div></div>` +
+      pictureRowHtml(principal) +
       `<div class="avicons" role="radiogroup" aria-label="Profile icon">${groups}</div>` +
     `</div>` +
     `<div class="profilerenamenote" id="profileCardNote" role="status"></div></div>`;
@@ -1005,7 +969,7 @@ function previewProfileCard() {
   const principal = state.profile?.principal;
   if (!preview || !principal) return;
   const draft = profileCardDraft();
-  preview.innerHTML = avatarHtml(draft, principal.display_name, "xl");
+  preview.innerHTML = avatarHtml({ ...cardOf(principal), ...draft }, principal.display_name, "xl");
   const saved = cardOf(principal) || {};
   const changed = ["full_name", "icon", "avatar_color"].some(key => (saved[key] || "") !== draft[key])
     || (saved.avatar_shape || "circle") !== (draft.avatar_shape || "circle");
@@ -1021,11 +985,7 @@ async function saveProfileCard() {
   const gen = state.buildingGen;
   let response;
   try {
-    response = await fetch(`${serverBase()}/profile/card`, {
-      method: "PUT",
-      headers: adminHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ ...draft, full_name: input.value }),
-    });
+    response = await requestJson("PUT", "/profile/card", { ...draft, full_name: input.value });
   } catch (e) {
     if (note && !buildingStale(gen)) note.textContent = "could not reach the server — not saved";
     return;
@@ -1039,10 +999,7 @@ async function saveProfileCard() {
   const saved = await response.json();
   const principal = state.profile?.principal;
   if (buildingStale(gen) || !principal) return;
-  principal.full_name = saved.full_name || undefined;
-  principal.icon = saved.icon || undefined;
-  principal.avatar_color = saved.avatar_color || undefined;
-  principal.avatar_shape = saved.avatar_shape || undefined;
+  for (const key of Object.keys(CARD_FIELDS)) principal[key] = saved[key] || undefined;
   renderProfile(true);
   const menu = $("whoami").querySelector("details.profilemenu");
   if (menu) menu.open = true;
@@ -1056,11 +1013,7 @@ async function saveProfileCard() {
 async function applyChosenName(name) {
   const gen = state.buildingGen;
   try {
-    const response = await fetch(`${serverBase()}/profile`, {
-      method: "PUT",
-      headers: adminHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ display_name: name }),
-    });
+    const response = await requestJson("PUT", "/profile", { display_name: name });
     if (!response.ok) return (await response.text()) || "the name was refused";
     const own = (await response.json()).display_name;
     // The name is its asker's: never worn by whoever signed in meanwhile.
@@ -1086,11 +1039,7 @@ async function renameProfile() {
   const name = input?.value.trim();
   if (!name || name === state.profile?.principal?.display_name) return;
   const gen = state.buildingGen;
-  const response = await fetch(`${serverBase()}/profile`, {
-    method: "PUT",
-    headers: adminHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({ display_name: name }),
-  });
+  const response = await requestJson("PUT", "/profile", { display_name: name });
   if (buildingStale(gen)) return;   // signed out meanwhile: not the next person's name
   if (!response.ok) {
     const why = await response.text();
@@ -1330,5 +1279,5 @@ $("whoami").addEventListener("input", event => {
 
 document.addEventListener("click", event => {
   const menu = $("whoami").querySelector("details.profilemenu");
-  if (menu?.open && !$("whoami").contains(event.target)) menu.open = false;
+  if (menu?.open && !event.composedPath().includes($("whoami"))) menu.open = false;
 });

@@ -14,6 +14,8 @@ module.exports = defineConfig({
   // sign-in line) arrived after it. The tests still wait for the real state.
   expect: { timeout: 10_000 },
   workers: 1,
+  // The Master's seats are kept on the server, shared by every spec.
+  globalSetup: require.resolve("./tests/browser/support/global-setup.js"),
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH

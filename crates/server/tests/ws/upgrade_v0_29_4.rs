@@ -136,14 +136,19 @@ async fn a_building_made_by_v0_29_4_keeps_every_row_key_and_session_and_its_name
         let conn = rusqlite::Connection::open(&db).unwrap();
         conn.execute_batch(&std::fs::read_to_string(format!("{FIXTURE}/v0.29.4.sql")).unwrap())
             .unwrap();
-        // The one edit: the sessions were taken for hours, so their expiry
-        // is moved 30 days from now, so that the test does not depend on the
-        // day it runs. Nothing else is touched.
-        let later = (std::time::SystemTime::now()
+        // The two edits, so that the test does not depend on the day it
+        // runs: the sessions were taken for hours, so their expiry is moved
+        // 30 days from now; and the Smaster codes are issued now, because a
+        // code nobody used ends 7 days after it was issued
+        // (`Hub::expire_unused_smasters`) and the fixture's day is fixed.
+        // Nothing else is touched.
+        let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
-            .as_millis() as i64)
-            + 30 * 24 * 60 * 60 * 1000;
+            .as_millis() as i64;
+        let later = now + 30 * 24 * 60 * 60 * 1000;
+        conn.execute("UPDATE smasters SET issued_at = ?1", [now])
+            .unwrap();
         conn.execute("UPDATE principal_sessions SET expires_at = ?1", [later])
             .unwrap();
         conn.execute("UPDATE admin_sessions SET expires_at = ?1", [later])

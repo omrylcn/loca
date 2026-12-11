@@ -45,6 +45,7 @@ async fn evicted_names_the_seat_by_the_membership_id_never_the_key() {
         .as_str()
         .expect("the minted key")
         .to_string();
+    keep_member_key(&base, "cyber", &key);
     let invite = invite_for(&base, "MASTER", "general", "cyber").await;
     let id = member_id(&base, "MASTER", "cyber").await;
     assert_eq!(id, management_id("mbid_", &format!("member:{key}")));
@@ -170,7 +171,10 @@ async fn the_server_log_carries_no_membership_key_or_invite() {
         .as_str()
         .unwrap()
         .to_string();
-    assert!(!called.to_string().is_empty());
+    assert!(
+        called.get("token").is_none() && !called.to_string().contains(&invite),
+        "the call's answer carries no invite: {called}"
+    );
     let session = session_with(&base, ("x-room-token", &invite), "worker", None).await;
     let posted = client
         .post(format!("{base}/rooms/general/messages"))

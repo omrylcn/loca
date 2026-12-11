@@ -83,7 +83,7 @@ def main():
                 headers = {}
                 for name, kind in (("reader", "agent"), ("operator", "user")):
                     member = protocol.http(base, "POST", "/members", {"name": name, "kind": kind}, admin)
-                    invite = protocol.http(base, "POST", "/rooms/general/invites", {"name": name}, admin)["token"]
+                    invite = protocol.issued_invite(base, name, kind, member["token"], "general", admin)
                     session = protocol.http(base, "POST", "/sessions", {"name": name, "kind": kind, "loca": "general"},
                                             {"x-room-token": invite})["session_token"]
                     headers[name] = {"x-session-token": session}

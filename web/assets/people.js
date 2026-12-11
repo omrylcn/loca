@@ -97,54 +97,11 @@ function runtimeProfileHtml(p) {
   return `<span class="pstatus runtime${profile.approval === "never" ? " warn" : ""}" title="${esc(title)}">${esc(parts.join(" · "))}</span>`;
 }
 
-/// Seat a member in this loca. They belong to the building already, so nothing
-/// is handed over and nobody re-runs setup — they are simply in.
-async function callIn(name) {
-  const gen = state.buildingGen;
-  try {
-    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(state.room)}/call`, {
-      method: "POST",
-      headers: adminHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ name }),
-    });
-    if (buildingStale(gen)) return;
-    if (r.ok) {
-      const v = await r.json().catch(() => ({}));
-      if (buildingStale(gen)) return;
-      if (v.already) {
-        addSys(`${name} already has a seat in this loca`);
-        offerReissue(name);
-      } else {
-        addSys(`${name} called into this loca`);
-        $("callList").classList.add("hidden");
-      }
-      refreshRooms();
-      fetchLobby();
-      fetchSeated();
-    } else if (r.status === 404) {
-      // Not a building member. Admitting is its own act — offer it openly,
-      // never do it silently behind an invite.
-      offerAdmitAndInvite(name);
-    } else {
-      const why = await r.text();
-      if (!buildingStale(gen)) addSys(`could not call ${name}: ${why}`);
-    }
-  } catch (e) { if (!buildingStale(gen)) addSys("call failed to send"); }
-}
-
 /// Someone who already holds a seat may have lost the invitation behind it
 /// (an agent that was offline, a reinstalled machine). Re-sending replaces it
 /// with a fresh one, delivered over their Lobby line like a call; the old one
-/// stops working and the seat stays theirs.
-function offerReissue(name) {
-  const box = $("callList");
-  box.classList.remove("hidden");
-  box.innerHTML =
-    `<div class="callnone">${esc(name)} already has a seat here. If their invitation was lost, send a fresh one; the current one stops working.</div>` +
-    `<button type="button" class="callrow" data-call-reissue="${esc(name)}" data-room="${esc(state.room)}"><span>Re-send invitation</span></button>` +
-    `<button type="button" class="callrow" data-call-cancel="1"><span>cancel</span></button>`;
-}
-
+/// stops working and the seat stays theirs. Offered by the call dialog where
+/// a call answers `already` (calldialog.js).
 async function reissueInvite(name, room) {
   const gen = state.buildingGen;
   try {
@@ -161,7 +118,6 @@ async function reissueInvite(name, room) {
     }
     const v = await r.json().catch(() => ({}));
     if (buildingStale(gen)) return;
-    $("callList").classList.add("hidden");
     // An older server ignores the flag and answers as to a call. Nothing was
     // re-sent then, and the person is told so.
     if (v.already) addSys(`this server cannot re-send invitations yet; ${name}'s invitation was not changed`);
@@ -170,56 +126,6 @@ async function reissueInvite(name, room) {
     return v.already ? "unchanged" : "sent";
   } catch (e) { if (!buildingStale(gen)) addSys("re-send failed to send"); }
   return false;
-}
-
-/// The open two-step for an outsider: admit to the building, then invite to
-/// this loca. Two explicit requests, two records — no identity is created as
-/// a side effect of an invite.
-function offerAdmitAndInvite(name) {
-  const box = $("callList");
-  box.classList.remove("hidden");
-  box.innerHTML =
-    `<div class="callnone">${esc(name)} is not a building member.</div>` +
-    `<button type="button" class="callrow" data-admit-invite="${esc(name)}"><span>admit &amp; invite</span></button>` +
-    `<button type="button" class="callrow" data-call-cancel="1"><span>cancel</span></button>`;
-}
-
-/// The name is someone's already: never a second identity. The same agent
-/// gets a new key (People, its row's New key); another needs another name.
-function offerSameAgent(same) {
-  const box = $("callList");
-  box.classList.remove("hidden");
-  const agent = same.kind === "agent";
-  box.innerHTML =
-    `<div class="callnone">@${esc(same.name)} is already ${agent ? "an agent" : "someone"} in this building. ` +
-    `${agent ? "The same agent? Give it a new key. Another agent? Choose another name." : "The same person? Give them a new key. Someone else? Choose another username."}</div>` +
-    `<button type="button" class="callrow" data-same-agent="1"><span>give @${esc(same.name)} a new key</span></button>` +
-    `<button type="button" class="callrow" data-call-cancel="1"><span>cancel</span></button>`;
-  box.querySelector("[data-same-agent]").onclick = () => {
-    box.classList.add("hidden");
-    switchTab("people");
-    openNewKey({ principal_id: same.principal_id, name: same.name, full_name: same.full_name, kind: same.kind, role: same.role }, "people");
-  };
-}
-
-async function admitAndInvite(name) {
-  // Two steps of one person's decision: the second is not taken, into
-  // whatever loca is open then, for whoever signed in after the first.
-  const gen = state.buildingGen;
-  try {
-    const a = await fetch(`${serverBase()}/members`, {
-      method: "POST",
-      headers: adminHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ name, kind: "agent" }),
-    });
-    if (buildingStale(gen)) return;
-    if (!a.ok) { const why = await a.text(); if (!buildingStale(gen)) addSys(`could not admit ${name}: ${why}`); return; }
-    const admitted = await a.json().catch(() => ({}));
-    if (buildingStale(gen)) return;
-    if (admitted.already && admitted.same_person) { offerSameAgent(admitted.same_person); return; }
-    addSys(`${name} admitted to the building`);
-    await callIn(name);
-  } catch (e) { if (!buildingStale(gen)) addSys("admit failed to send"); }
 }
 
 /// Building rank worn beside the name: the name says who, the badge says what.
@@ -737,14 +643,10 @@ function personNameHtml(name, card, principalId, kind) {
 // The card a person-describing object carries, or null.
 function cardOf(person) {
   if (!person) return null;
-  const fullName = typeof person.full_name === "string" ? person.full_name : "";
-  const icon = person.icon === "initials" || Object.hasOwn(PROFILE_ICONS, person.icon) ? person.icon : "";
-  const color = Object.hasOwn(AVATAR_COLORS, person.avatar_color) ? person.avatar_color : "";
-  const shape = AVATAR_SHAPES.includes(person.avatar_shape) ? person.avatar_shape : "";
+  const card = Object.fromEntries(Object.entries(CARD_FIELDS).map(([key, field]) => [key, field.clean(person[key])]));
   // The @name the object names, for initials only (never to look a card up).
   const name = typeof (person.display_name ?? person.name) === "string" ? (person.display_name ?? person.name) : "";
-  return fullName || icon || color
-    ? { full_name: fullName, icon, avatar_color: color, avatar_shape: shape, name } : null;
+  return Object.entries(CARD_FIELDS).some(([key, field]) => field.shows && card[key]) ? { ...card, name } : null;
 }
 
 // The card of one principal, by id: what a message's writer wears. Only a

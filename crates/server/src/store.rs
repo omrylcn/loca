@@ -19,6 +19,7 @@ mod attachments;
 mod attention;
 mod building_settings;
 mod care_reply;
+mod coworkers;
 mod directory;
 mod dm;
 mod emails;
@@ -27,6 +28,9 @@ pub use account_checks::account_check_action;
 pub(crate) use attachment_index::{AttachError, BlobServe};
 use claims::PAST_CLAIM_DELIVERY_DEADLINE;
 pub use claims::{MemberClaim, CLAIM_DELIVERY_WINDOW_MS, MEMBERSHIP_CLAIMS_PER_INVITE};
+pub use coworkers::{
+    Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow, SetOutcome,
+};
 pub use credentials::{CredentialGrant, GivenKey, IssuedCredential, Reseat};
 pub use dm::Dm;
 pub use emails::{AccountState, EmailChange, EmailHolder, EmailSet};
@@ -43,6 +47,7 @@ pub use notifications::{
     NotificationPage, NotificationRecipientRow, NotificationRow, NotificationSend, SendLimit,
     SentNotificationRow,
 };
+pub use rank_seats::{SeatError, SEATS_MAX};
 pub use smasters::{CodeExpiry, RankEnded, SmasterRecord, UnusedSmasterCode};
 mod admission;
 mod claims;
@@ -67,6 +72,8 @@ mod notifications;
 mod operators;
 mod preferences;
 mod profile_card;
+mod profile_picture;
+mod rank_seats;
 mod rooms;
 mod schema;
 mod smasters;
@@ -84,7 +91,8 @@ use migrations::{
     settle_owed_checkpoint_logged, DeliveryCopies,
 };
 pub use preferences::{PreferenceError, Preferences};
-pub use profile_card::{CardPatch, ProfileCard, ProfileCardError};
+pub use profile_card::{CardJson, CardPatch, ProfileCard, ProfileCardError};
+pub use profile_picture::{PictureNotice, PictureStoreError};
 #[cfg(test)]
 pub(crate) use schema::LEGACY_MEMBER_TABLES;
 use schema::STORAGE_MAINTENANCE_SCHEMA;
@@ -401,15 +409,9 @@ impl Store {
         // (Lead/Person and everything written before this) keep NULL here and stay
         // on the name-based delivery path.
         add_column(&conn, "care_outbox", "owner_principal_id TEXT")?;
-        // A person's optional full name and profile icon (`store/profile_card.rs`):
-        // display only, never an address or an authority. NULL is "none set",
-        // so every older row reads as before.
-        add_column(&conn, "principals", "full_name TEXT")?;
-        add_column(&conn, "principals", "icon TEXT")?;
-        // The avatar's colour and shape beside that icon, display only and
-        // from closed lists; NULL is "none set", so older rows read as before.
-        add_column(&conn, "principals", "avatar_color TEXT")?;
-        add_column(&conn, "principals", "avatar_shape TEXT")?;
+        // A person's card, one column per field, and who set the picture
+        // (`store/profile_card.rs`); NULL is "none set", so older rows read as before.
+        profile_card::add_card_columns(&conn)?;
         // Who gave a key to someone else (the Master's principal); NULL for a
         // key the person made, an admission's, a migrated one. A key given to
         // a person shows in the key ledger and in that person's Profile.
