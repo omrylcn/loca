@@ -289,6 +289,7 @@ async fn a_member_stored_as_keeps_working(word: &str) {
         "{members:?}"
     );
 
+    keep_member_key(&base, word, &membership);
     let invite = invite_for(&base, "MASTER", "parlor", word).await;
     let session = session_with(&base, ("x-room-token", &invite), word, None).await;
     let posted = client

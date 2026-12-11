@@ -8,8 +8,9 @@
 //! history and is allowed only for a direct summons the server itself
 //! delivered to this caretaker (the Care outbox row), not older than a day,
 //! once per summons. A reply to the answer summons the caretaker again, so a
-//! conversation goes on one summons at a time. A direct message or a group
-//! loca never summons a caretaker, so it never receives an answer either.
+//! conversation goes on one summons at a time. A direct message never
+//! summons a caretaker, so it never receives an answer either; a group loca
+//! does, and gets its answer like any other.
 
 use protocol::{CareReason, Message, MessageKind, PostMessage, SenderType};
 
@@ -67,7 +68,6 @@ impl Hub {
             || source_room.is_empty()
             || source_room == self.home_room.as_str()
             || self.is_dm(&source_room)
-            || self.is_group_loca(&source_room)
         {
             return Err(SummonsAnswerError::NotFound);
         }

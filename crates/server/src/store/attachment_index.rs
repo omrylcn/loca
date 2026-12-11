@@ -33,7 +33,7 @@ pub(crate) struct BlobServe {
     pub name: String,
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
+pub(super) fn sha_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     let digest = h.finalize();
@@ -85,13 +85,10 @@ impl Store {
             .map_err(|_| AttachError::Storage)?;
         let new_to_room = !room_has_sha(&c, room, &sha).map_err(|_| AttachError::Storage)?;
 
-        if blob_is_new {
-            let building_used =
-                sum_i64(&c, "SELECT COALESCE(SUM(size),0) FROM attachment_blobs", [])
-                    .map_err(|_| AttachError::Storage)?;
-            if building_used.saturating_add(size) > building_max {
-                return Err(AttachError::QuotaBuilding);
-            }
+        if blob_is_new
+            && !building_has_room(&c, size, building_max).map_err(|_| AttachError::Storage)?
+        {
+            return Err(AttachError::QuotaBuilding);
         }
         if new_to_room {
             let room_used = sum_i64(
@@ -266,9 +263,10 @@ impl Store {
 
     /// Collect orphans and GC'd blobs. Two waves, idempotent. First, drop
     /// `pending` uploads older than `ttl_ms` (never sent). Then delete the file
-    /// and blob row for any blob with neither a ref nor a pending slot — an
-    /// upload swept in the first wave, or a blob whose last referencing message
-    /// was deleted (CASCADE dropped its refs). Returns how many physical files
+    /// and blob row for any blob nothing cites (`UNCITED`) — an upload swept
+    /// in the first wave, a blob whose last referencing message was deleted
+    /// (CASCADE dropped its refs), or a profile picture cleared with its
+    /// principal. Returns how many physical files
     /// were deleted (for telemetry/tests).
     pub(crate) fn sweep_attachments(&self, now: u64, ttl_ms: u64) -> usize {
         let Some(blobs) = self.blobs.as_ref() else {
@@ -283,11 +281,9 @@ impl Store {
             params![cutoff],
         );
         let orphans: Vec<String> = {
-            let mut stmt = match c.prepare(
-                "SELECT sha FROM attachment_blobs b
-                 WHERE NOT EXISTS (SELECT 1 FROM attachment_refs r WHERE r.sha = b.sha)
-                   AND NOT EXISTS (SELECT 1 FROM attachment_pending p WHERE p.sha = b.sha)",
-            ) {
+            let mut stmt = match c.prepare(&format!(
+                "SELECT sha FROM attachment_blobs b WHERE {UNCITED}"
+            )) {
                 Ok(s) => s,
                 Err(_) => return 0,
             };
@@ -310,7 +306,48 @@ impl Store {
     }
 }
 
-fn row_exists(c: &Connection, sql: &str, param: &str) -> rusqlite::Result<bool> {
+/// A blob row `b` nothing cites: no message reference, no pending upload and
+/// no principal's profile picture (a suspended one's included, since resume
+/// brings it back). The one definition the sweep and a replaced picture use.
+pub(super) const UNCITED: &str = "NOT EXISTS (SELECT 1 FROM attachment_refs r WHERE r.sha = b.sha)
+     AND NOT EXISTS (SELECT 1 FROM attachment_pending p WHERE p.sha = b.sha)
+     AND NOT EXISTS (SELECT 1 FROM principals c WHERE c.picture = b.sha)";
+
+/// Delete the blob `sha` (file, then row) when nothing cites it any more,
+/// under the caller's hold of the connection lock, in the order the sweep
+/// uses: a file that cannot be deleted keeps its row for the next sweep.
+pub(super) fn release_if_uncited(
+    c: &Connection,
+    blobs: &super::attachments::BlobStore,
+    sha: &str,
+) -> rusqlite::Result<()> {
+    let uncited = c
+        .query_row(
+            &format!("SELECT 1 FROM attachment_blobs b WHERE b.sha = ?1 AND {UNCITED}"),
+            params![sha],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if uncited && blobs.delete(sha).is_ok() {
+        c.execute("DELETE FROM attachment_blobs WHERE sha = ?1", params![sha])?;
+    }
+    Ok(())
+}
+
+/// Whether the Building's blob storage takes `size` more bytes under
+/// `building_max` (a blob already stored adds nothing: the caller asks only
+/// for a new one).
+pub(super) fn building_has_room(
+    c: &Connection,
+    size: u64,
+    building_max: u64,
+) -> rusqlite::Result<bool> {
+    let used = sum_i64(c, "SELECT COALESCE(SUM(size),0) FROM attachment_blobs", [])?;
+    Ok(used.saturating_add(size) <= building_max)
+}
+
+pub(super) fn row_exists(c: &Connection, sql: &str, param: &str) -> rusqlite::Result<bool> {
     Ok(c.query_row(sql, params![param], |_| Ok(()))
         .optional()?
         .is_some())

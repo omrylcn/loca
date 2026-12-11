@@ -272,16 +272,18 @@ async fn admit_and_invite_creates_two_distinct_records() {
         .json()
         .await
         .unwrap();
-    assert!(inv["token"].as_str().unwrap().starts_with("dv_"));
+    assert!(
+        inv.get("token").is_none() && !inv.to_string().contains("dv_"),
+        "an agent's invite goes to the agent alone: {inv}"
+    );
     assert_eq!(
         inv["member_id"].as_str().unwrap(),
         member_ref(mb),
         "the invite names its member, by the member's management id"
     );
-    assert_eq!(
-        inv["id"].as_str().unwrap(),
-        invite_ref(inv["token"].as_str().unwrap())
-    );
+    let delivered = lobby_invite(&base, mb, "general").await;
+    assert!(delivered.starts_with("dv_"));
+    assert_eq!(inv["id"].as_str().unwrap(), invite_ref(&delivered));
     assert!(
         inv.get("member").is_none() && !inv.to_string().contains("mb_"),
         "issuing an invite must not hand the issuer the member's key: {inv}"
@@ -831,11 +833,13 @@ async fn kick_keeps_membership_so_recall_is_one_step() {
         again.status().is_success(),
         "kick keeps membership — recall is one step"
     );
-    let fresh: Value = again.json().await.unwrap();
+    let answer: Value = again.json().await.unwrap();
+    assert!(answer.get("token").is_none(), "{answer}");
+    let fresh = lobby_invite(&base, &kept_member_key(&base, "cyber"), "parlor").await;
     assert_eq!(
         client
             .get(format!("{base}/rooms/parlor/messages"))
-            .header("x-room-token", fresh["token"].as_str().unwrap())
+            .header("x-room-token", &fresh)
             .send()
             .await
             .unwrap()
@@ -2098,6 +2102,7 @@ async fn two_members_differing_only_by_case_before_the_refusal_keep_working() {
             .await
             .unwrap();
         assert_eq!(desk.status(), 201, "the desk refused {name}");
+        keep_member_key(&base, name, token);
         let invite = invite_for(&base, "MASTER", "parlor", name).await;
         let url = format!(
             "ws://127.0.0.1:{port}/ws?room=parlor&name={name}&type=agent&filter=mentions&turn_max=1&token={invite}"

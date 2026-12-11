@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { resetMasterSeats } = require("./support/master-seats");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -34,51 +35,60 @@ async function roster(request, room) {
 test("opening a loca only watches it from the door; a seat is a separate, explicit step", async ({ page, request }) => {
   await provisionRooms(request, ["door-room"]);
   const info = await masterSession(request, "door-boss");
-  await openAs(page, info, "door-boss");
-  await page.evaluate(() => joinRoom("door-room"));
-  await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+  try {
+    await openAs(page, info, "door-boss");
+    await page.evaluate(() => joinRoom("door-room"));
+    await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
 
-  // Watching: the stream flows, the roster does not include us, nothing can be said.
-  await expect(page.locator("#doorBar")).toBeVisible();
-  await expect(page.locator("#seatToggle")).toHaveAttribute("aria-label", "Take a seat at this table");
-  await expect(page.locator("#msg")).toBeDisabled();
-  await expect(page.locator("#sendBtn")).toBeDisabled();
-  await expect(page.locator("#stopBtn")).toBeDisabled();
-  expect(await page.evaluate(() => state.ws.url)).toContain("watch=1");
-  await page.waitForTimeout(300);
-  expect(await roster(request, "door-room")).not.toContain("Master");
+    // Watching: the stream flows, the roster does not include us, nothing can be said.
+    await expect(page.locator("#doorBar")).toBeVisible();
+    await expect(page.locator("#seatToggle")).toHaveAttribute("aria-label", "Take a seat at this table");
+    await expect(page.locator("#msg")).toBeDisabled();
+    await expect(page.locator("#sendBtn")).toBeDisabled();
+    await expect(page.locator("#stopBtn")).toBeDisabled();
+    expect(await page.evaluate(() => state.ws.url)).toContain("watch=1");
+    await page.waitForTimeout(300);
+    expect(await roster(request, "door-room")).not.toContain("Master");
 
-  // Someone speaks at the table; the watcher still sees it.
-  const speaker = await masterSession(request, "door-speaker");
-  const spoken = await request.post("/rooms/door-room/messages", {
-    headers: { "x-session-token": speaker.session_token },
-    data: { sender: "door-speaker", sender_type: "user", text: "heard at the door" },
-  });
-  expect(spoken.status(), await spoken.text()).toBeLessThan(300);
-  await expect(page.locator("#feed")).toContainText("heard at the door");
+    // Someone speaks at the table; the watcher still sees it.
+    const speaker = await masterSession(request, "door-speaker");
+    const spoken = await request.post("/rooms/door-room/messages", {
+      headers: { "x-session-token": speaker.session_token },
+      data: { sender: "door-speaker", sender_type: "user", text: "heard at the door" },
+    });
+    expect(spoken.status(), await spoken.text()).toBeLessThan(300);
+    await expect(page.locator("#feed")).toContainText("heard at the door");
 
-  // Take a seat: now in the roster, the composer opens.
-  await page.locator("#doorTakeSeat").click();
-  await expect.poll(() => roster(request, "door-room")).toContain("Master");
-  await expect(page.locator("#doorBar")).toBeHidden();
-  await expect(page.locator("#seatToggle")).toHaveAttribute("aria-label", "Step out to the door");
-  await expect(page.locator("#msg")).toBeEnabled();
-  await page.locator("#msg").fill("now at the table");
-  await page.locator("#sendBtn").click();
-  await expect(page.locator("#feed")).toContainText("now at the table");
+    // Take a seat: now in the roster, the composer opens.
+    await page.locator("#doorTakeSeat").click();
+    await expect.poll(() => roster(request, "door-room")).toContain("Master");
+    await expect(page.locator("#doorBar")).toBeHidden();
+    await expect(page.locator("#seatToggle")).toHaveAttribute("aria-label", "Step out to the door");
+    await expect(page.locator("#msg")).toBeEnabled();
+    await page.locator("#msg").fill("now at the table");
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#feed")).toContainText("now at the table");
 
-  // The choice is remembered for this loca across a reload.
-  await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await page.evaluate(() => joinRoom("door-room"));
-  await expect.poll(() => roster(request, "door-room")).toContain("Master");
-  await expect(page.locator("#doorBar")).toBeHidden();
+    // The choice is remembered for this loca across a reload.
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    await page.evaluate(() => joinRoom("door-room"));
+    await expect.poll(() => roster(request, "door-room")).toContain("Master");
+    await expect(page.locator("#doorBar")).toBeHidden();
 
-  // Step out: back to the door, gone from the roster.
-  await page.locator("#seatToggle").click();
-  await expect.poll(() => roster(request, "door-room")).not.toContain("Master");
-  await expect(page.locator("#doorBar")).toBeVisible();
-  await expect(page.locator("#msg")).toBeDisabled();
+    // Step out: back to the door, gone from the roster.
+    await page.locator("#seatToggle").click();
+    await expect.poll(() => roster(request, "door-room")).not.toContain("Master");
+    await expect(page.locator("#doorBar")).toBeVisible();
+    await expect(page.locator("#msg")).toBeDisabled();
+  } finally {
+    // The Master's seats are kept on the server for the next spec too: the
+    // loca is left from the door, as the test ends.
+    await request.put("/profile/seats", {
+      headers: { "x-session-token": info.session_token },
+      data: { seats: [{ room: "door-room", seated: false }] },
+    });
+  }
 });
 
 test("a watcher cannot send even if the composer is forced", async ({ page, request }) => {
@@ -108,25 +118,29 @@ test("members are unaffected: no door bar, no seat icon", async ({ page }) => {
 
 test("Care is the ranks' own house: they sit there by default and may step out", async ({ page, request }) => {
   const info = await masterSession(request, "iye-boss");
-  await openAs(page, info, "iye-boss");
-  const home = await page.evaluate(() => state.homeRoom);
-  await page.evaluate((room) => joinRoom(room), home);
-  await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
-  expect(await page.evaluate(() => state.ws.url)).not.toContain("watch=1");
-  await expect.poll(() => roster(request, home)).toContain("Master");
-  await expect(page.locator("#doorBar")).toBeHidden();
-  await expect(page.locator("#msg")).toBeEnabled();
-  await expect(page.locator("#seatToggle")).toHaveAttribute("aria-label", "Step out to the door");
+  try {
+    await openAs(page, info, "iye-boss");
+    const home = await page.evaluate(() => state.homeRoom);
+    await page.evaluate((room) => joinRoom(room), home);
+    await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+    expect(await page.evaluate(() => state.ws.url)).not.toContain("watch=1");
+    await expect.poll(() => roster(request, home)).toContain("Master");
+    await expect(page.locator("#doorBar")).toBeHidden();
+    await expect(page.locator("#msg")).toBeEnabled();
+    await expect(page.locator("#seatToggle")).toHaveAttribute("aria-label", "Step out to the door");
 
-  // Stepping out of Care is remembered like any other seat choice.
-  await page.locator("#seatToggle").click();
-  await expect.poll(() => roster(request, home)).not.toContain("Master");
-  await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await page.evaluate((room) => joinRoom(room), home);
-  await expect(page.locator("#doorBar")).toBeVisible();
-  await page.locator("#doorTakeSeat").click();
-  await expect.poll(() => roster(request, home)).toContain("Master");
+    // Stepping out of Care is remembered like any other seat choice.
+    await page.locator("#seatToggle").click();
+    await expect.poll(() => roster(request, home)).not.toContain("Master");
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    await page.evaluate((room) => joinRoom(room), home);
+    await expect(page.locator("#doorBar")).toBeVisible();
+    await page.locator("#doorTakeSeat").click();
+    await expect.poll(() => roster(request, home)).toContain("Master");
+  } finally {
+    await resetMasterSeats(request);
+  }
 });
 
 test("the header keeps the seat icon beside Properties, never a text button", async ({ page, request }) => {

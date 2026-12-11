@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // An agent's runtime says it is replying (`POST /rooms/:id/typing`, its own
 // loca session): the room shows "<agent> is typing…", and the agent's message
@@ -12,8 +13,11 @@ test("an agent that is replying shows as typing until its message arrives", asyn
   await provisionRooms(request, [ROOM]);
   const base = new URL(test.info().project.use.baseURL);
 
-  expect((await request.post("/members", { headers: MASTER, data: { name: "rp-agent", kind: "agent" } })).ok()).toBeTruthy();
-  const { token: invite } = await (await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name: "rp-agent" } })).json();
+  const admitted = await request.post("/members", { headers: MASTER, data: { name: "rp-agent", kind: "agent" } });
+  expect(admitted.ok()).toBeTruthy();
+  const { token: key } = await admitted.json();
+  expect((await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name: "rp-agent" } })).ok()).toBeTruthy();
+  const invite = await agentInvite(base.href, key, ROOM);
   const { session_token: session } = await (await request.post("/sessions", {
     headers: { "x-room-token": invite }, data: { name: "rp-agent", kind: "agent", loca: ROOM },
   })).json();

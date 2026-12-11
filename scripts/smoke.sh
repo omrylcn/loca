@@ -36,6 +36,27 @@ assert() {  # assert <label> <expected> <actual>
   fi
 }
 
+# lobby_invite <membership> <room>: the invite for <room> as the agent holding
+# <membership> receives it, over its own Lobby socket (the kit's client). An
+# agent's invite is in no call or invite answer.
+lobby_invite() {
+  python3 - "$B" "$1" "$2" <<'PY'
+import json, sys
+sys.path.insert(0, "skill/agent-room")
+import listen_ws
+base, membership, room = sys.argv[1:]
+sock, leftover = listen_ws.connect(base.replace("http://", "ws://", 1) + "/lobby/ws",
+                                   ["loca.v1", "loca.membership." + membership])
+sock.settimeout(10)
+for text in listen_ws.frames(sock, leftover):
+    frame = json.loads(text)
+    if frame.get("t") == "called" and frame.get("room") == room:
+        print(frame["token"])
+        break
+sock.close()
+PY
+}
+
 # code <method> <path> <data|-> [extra curl args...]   ("-" = no body)
 code() {
   local method="$1" path="$2" data="$3"; shift 3
@@ -124,8 +145,10 @@ assert "loca-care skill audits exact Building" "true" \
 
 INVITE_JSON=$(curl -sS -X POST "$B/rooms/general/invites" -H "$AH" -H 'content-type: application/json' \
   -d '{"name":"smoke-agent"}')
-INVITE=$(jq -r '.token // empty' <<<"$INVITE_JSON")
-assert "invite member -> token" "true" "$([[ "$INVITE" == dv_* ]] && echo true || echo false)"
+assert "invite answer carries no agent invite" "false:true" \
+  "$(jq -r '"\(has("token")):\(.invite_id | startswith("ivid_"))"' <<<"$INVITE_JSON")"
+INVITE=$(lobby_invite "$MEMBERSHIP" general)
+assert "agent's Lobby gets the invite" "true" "$([[ "$INVITE" == dv_* ]] && echo true || echo false)"
 assert "invite answer names the member by id, not key" "$MEMBERSHIP_ID:false" \
   "$(jq -r '"\(.member_id):\(has("member"))"' <<<"$INVITE_JSON")"
 assert "list invites -> 200"  "200" "$(code GET /rooms/general/invites - -H "$AH")"
@@ -176,7 +199,8 @@ assert "released invite refused -> 401" "401" \
   "$(code GET /rooms/general/messages - -H "x-room-token: $INVITE")"
 CALL_JSON=$(curl -sS -X POST "$B/rooms/general/call" -H "$AH" \
   -H 'content-type: application/json' -d '{"name":"smoke-agent"}')
-RECALLED_INVITE=$(jq -r '.token' <<<"$CALL_JSON")
+assert "recall answer carries no agent invite" "false" "$(jq -r 'has("token")' <<<"$CALL_JSON")"
+RECALLED_INVITE=$(lobby_invite "$MEMBERSHIP" general)
 assert "one-click recall mints fresh invite" "true" \
   "$([[ "$RECALLED_INVITE" == dv_* && "$RECALLED_INVITE" != "$INVITE" ]] && echo true || echo false)"
 assert "recalled invite opens loca" "200" \

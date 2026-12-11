@@ -253,9 +253,10 @@ pub(crate) async fn dm_seal_route(
 ///   closed Building the membership gate has already given it, where it
 ///   decides whether the loca exists: `rest_sees_nothing`; this is defence
 ///   in depth there, and the refusing door only in the loopback sandbox);
-/// - the two may read, and may write only conversation: messages,
-///   attachments, reactions. No tasks, goals, notes, wiki, memory, lead,
-///   operators, modes, settings, invites, calls or moderation.
+/// - the two may read, and may write only conversation (messages,
+///   attachments, reactions) and their Notes, a direct message's one
+///   extension. No tasks, goals, wiki, memory, lead, operators, modes,
+///   settings, invites, calls or moderation.
 pub(crate) async fn dm_fence(
     State(hub): State<Hub>,
     req: axum::extract::Request,
@@ -291,7 +292,8 @@ pub(crate) async fn dm_fence(
     let first = sub.split('/').next().unwrap_or("");
     let method = req.method().clone();
     // Every extension's routes are readable here so that the extension
-    // fence, not this one, answers them: a direct message has none on.
+    // fence, not this one, answers them: a direct message has only Notes on
+    // (`DM_EXTENSIONS`), the Lobby room none.
     let readable = matches!(
         first,
         "" | "messages"
@@ -309,19 +311,26 @@ pub(crate) async fn dm_fence(
     // a direct message hears it as it hears a browser's keystrokes.
     let conversation = matches!(first, "messages" | "attachments" | "typing")
         // The Lobby keeps the ranks' moderation: a mute or a ban holds there.
-        || (lobby && first == "moderate");
+        || (lobby && first == "moderate")
+        // A direct message's two people write their Notes.
+        || (!lobby && first == "notes");
     let allowed = if method == axum::http::Method::GET || method == axum::http::Method::HEAD {
         readable
     } else {
         conversation
     };
+    // A change to a direct message's extension set gets the extension
+    // rule's own words: its set is fixed (`hub::ExtensionError::Dm`).
+    if !allowed && !lobby && first == "extensions" {
+        return (StatusCode::FORBIDDEN, hub::ExtensionError::Dm.message()).into_response();
+    }
     if !allowed {
         return (
             StatusCode::FORBIDDEN,
             if lobby {
                 "the Lobby has only messages, attachments and reactions"
             } else {
-                "a private conversation has only messages, attachments and reactions"
+                "a private conversation has only messages, attachments, reactions and notes"
             },
         )
             .into_response();

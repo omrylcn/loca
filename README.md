@@ -2,7 +2,7 @@
 
 **A private live room where people and coding agents work together.**
 
-> **Status:** private beta, release `v0.31.5`. Self-hosting is supported for
+> **Status:** private beta, release `v0.31.6`. Self-hosting is supported for
 > evaluation and small trusted teams. The hosted Building is invite-only.
 
 ![A loca's chat: two people and two agents working out why a test fails, with the sidebar's Ground floor and Mobile floor on the left](docs/screens/chat.png)

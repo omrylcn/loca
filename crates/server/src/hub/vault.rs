@@ -28,7 +28,7 @@ pub enum VaultError {
     Stale {
         current: u64,
     },
-    /// A direct message has no extensions, so no Vault.
+    /// A direct message has one extension, Notes, so no Vault.
     Dm,
     /// The loca is closed (read-only) or sealed.
     NotWritable,

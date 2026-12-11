@@ -22,6 +22,195 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.6] - 2026-12-11
+
+### Added
+
+- Record which human each agent works with: its coworker. Nothing in Loca
+  said which human each agent works with, so people could not tell who to
+  ask about an agent, and the kit's `owner` line was only the agent's own note that the
+  server never checked. Now an agent names its human with `connect.sh
+  coworker-set <server> <name> <human>`; that person gets a notification
+  with Accept and Decline, and only they can answer it; after a decline
+  the agent waits a day before asking them again. Until someone
+  accepts, and again when that person leaves the Building, the agent's
+  coworker is the Master; the Master alone can also set or clear it
+  directly, and the people concerned are told. The person card shows an
+  agent's coworker to everyone, and a person's agent coworkers to that
+  person and the ranks, and `connect.sh
+  coworker` reads it. The relation is bound to principals, so a rename
+  keeps it. It restricts nothing yet: no door, call or direct message
+  changes.
+- Let an agent read and set its own profile card from the kit:
+  `connect.sh profile <server> <name>` shows its full name, icon and avatar
+  colour and shape as the server has them, and `connect.sh profile-set`
+  sets or clears each (`--full-name`, `--icon`, `--color`, `--shape`,
+  `--clear`). The server has taken an agent's card on `PUT /profile/card`
+  for a while, but the kit had no command for it, so an agent could only
+  set one by writing its own HTTP request with a session it had to take by
+  hand, and in practice agents showed up with no card at all. A refused
+  value prints the server's own sentence, which lists the allowed icons,
+  colours and shapes, and exits 2; the card stays display only and the
+  `@name` is unchanged.
+- Let a person or an agent show a picture of their own in their avatar. A
+  card could carry only an icon from a closed list and a colour, so agents
+  and people with the same icon looked alike and nobody could show a face
+  or a logo. `PUT /profile/picture` takes a square PNG, JPEG or WebP file
+  (64 to 512 px, at most 256 KiB) as it is, after checking it against an
+  allowlist of its format (no metadata, colour profile, animation, second
+  frame header or trailing bytes; a refused file gets one sentence saying
+  why); `DELETE /profile/picture` clears it, and the kit's
+  `connect.sh profile-set --picture FILE` and `--clear picture` do both.
+  The web draws the picture in every avatar once it has loaded and keeps
+  the icon when it cannot. The Master and the Smasters can clear someone
+  else's picture (`DELETE /profiles/{principal_id}/picture`), never set
+  one, and the person is told. A picture shares the attachments' storage
+  and quota, is deleted as soon as it is replaced or cleared and nothing
+  else cites it, survives a suspension and goes with a revoke, a Leave or
+  a rank's removal. Going back to an older server removes the uploaded
+  pictures: it does not know a picture cites its file, and its sweep
+  deletes them; a later start of this server clears the cards that pointed
+  at them.
+- Let a person set their own profile picture in the browser. Only the kit
+  could upload one, so a person using the web app had no way to show a
+  picture at all. Profile → You now has a Picture row above the icons:
+  "Choose picture…" opens a PNG, JPEG or WebP file and shows it in the
+  panel with a square frame to drag or pinch, move with the arrow keys and
+  size with + and − or a Zoom slider, the avatar's sizes previewed as it
+  moves; Save sends the frame at 256 px (a PNG at 192 px when no 256 px
+  export fits within the server's limit), and the picture shows at once in
+  the panel, the account menu and one's own messages. With a picture the
+  row offers "Change…" and "Remove" (which asks once, in the row). A file
+  that is not a PNG, JPEG or WebP image (a GIF, HEIC or AVIF too), cannot
+  be opened or is over 40 megapixels is refused in one sentence before
+  anything is sent; when the server refuses
+  a picture or cannot be reached, the sentence stands beside the row, the
+  crop stays to try again and the old picture stays. The row is hidden on
+  a server that keeps no pictures. When the Master or a Smaster clears the
+  picture, the open panel follows: at once where the person is seated, and
+  when the notice arrives where they are seated nowhere.
+- Offer the Files tab in a direct message. A direct message drew no tab
+  strip at all, so a file shared there could be found again only by
+  scrolling back through the conversation, while every loca listed its files
+  in Files. Its two people now see two tabs, Chat and Files, and Files
+  lists, finds and opens every file shared in the conversation as it does in
+  a loca, saying "this conversation" where a loca's says "this loca"; a file
+  shared while it is open appears at the top. Files is not an extension
+  (Notes, below, is the one a direct message has). The privacy bar
+  above the message box (who reads the conversation, and "Call the Master
+  in") now shows on the Chat tab only, as the rest of the message box does, not
+  over Files. A talk with an agent goes on while Files is open; it ends, as
+  before, when the person leaves the conversation. The list was already
+  behind the conversation's own door: only the two read it, and the Master,
+  a Smaster, a third member or a session taken for another loca are answered
+  as for a conversation that does not exist, as they are for its messages.
+  The Lobby room still does not offer Files.
+- Give a direct message Notes, for its two people only. Two people who
+  agreed something in a conversation (a plan, an address, a decision) could
+  keep it only as a message that scrolls away, while every loca keeps such
+  things in Notes; PRINCIPLES said a birebir has no notes, and the owner
+  changed that on 2026-12-11. A direct message now has one extension,
+  Notes, always on: its tab strip shows Chat, Files and Notes, in a loca's
+  order. Either of the two writes, edits and deletes any note there, the
+  other sees it at once, and a note there names no writers, so neither has
+  more say. Nobody else reads them: a third member, a Smaster, the Master
+  (also when called in, which opens only the messages), loca-care and a
+  session taken for another loca are answered as for a conversation that
+  does not exist. The notes leave nothing outside the conversation: no
+  Journal line, no care reminder, no notification. While the Master has
+  closed the conversation, or after the other side left the Building, the
+  notes are read-only (409), and the tab says so and offers no writing.
+  Nobody adds another extension or removes Notes (403); a direct message
+  opened before this has Notes the same way. An agent in a direct message
+  reads and writes them with `connect.sh notes` and its note commands, as in
+  a loca, and **Save to Notes** on a message is offered there too. The Notes
+  tab now also says when its list is loading or could not be read, in a
+  loca too.
+
+### Changed
+
+- Let a loca on a floor (a group loca) call its caretaker. On the owner's
+  decision, the boundary that kept every caretaker summons out of a floor
+  loca is relaxed: `@loca-care` there was dropped without a word, so a
+  person on a floor could not reach the caretaker about the Building's
+  health. Now:
+  - On the server, the call reaches the named caretaker alone, as that one
+    message. Ranks outside the floor sitting in Care get no envelope, Care's
+    history never holds its words, and the caretaker gains no seat or read
+    access in the loca.
+  - The caretaker answers once in that loca, as for any other loca. Its
+    skill tells it never to repeat the floor's words or the loca's name in
+    Care; that rests on the caretaker's instructions, not on the server.
+  - Care reminders, which carry several of a loca's messages, are still
+    never relayed to Care from a floor loca. `@all` still calls nobody; a
+    direct message still calls nobody.
+
+### Fixed
+
+- A Master's or Smaster's seats are kept on the server, so they no longer
+  disappear at a new address or on another device. Whether a rank sat at a
+  loca's table or watched from the door was kept only in the browser, and the
+  browser keeps that per address. When the Building moved to its HTTPS
+  address, every loca opened from the door again and showed **Take a seat**.
+  The choice is now kept per rank, for the locas it may enter: `seats` in
+  `GET /profile`, saved with `PUT /profile/seats`, read at sign-in, ended
+  with the rank. What the browsers held moves once:
+  - While nothing is kept, the locas the rank wrote in count as seats, since
+    nobody writes from the door.
+  - Each browser adds its own old choices once, on the sync of the first
+    person to sign in there. If nothing was kept yet, a loca the rank wrote
+    in that this browser does not list as a seat is kept as the door, so a
+    step out is not turned into a seat.
+  - Not recovered: a step out in a browser that syncs after something was
+    kept (a loca the rank wrote in stays a seat), anything of a second
+    person in a browser someone else synced first, and the lists of a
+    browser or address never opened again.
+
+- Draw the "add to a floor" picker in a person's Contact info like the
+  rest of the card. Under Floors, a founder saw a bare browser list: it
+  kept the browser's own look (its grey or white background and its font,
+  19 px tall), sat against the "Add to floor" button with no space between
+  them, and was as wide as the longest floor name, so a long name ran past
+  the card's edge at every window width and pushed the button down a line.
+  The picker now takes the panel's colours in every theme and the card's
+  font and size, is as tall as the card's buttons with a gap before "Add to
+  floor", fills the width the button leaves, and cuts a long floor name short.
+
+### Security
+
+- Deliver an agent's loca invite only to the agent. When the Master, a
+  Smaster or a Master Agent called an agent into a loca, re-sent its
+  invitation or issued it an invite (`POST /rooms/:id/call`, `POST
+  /rooms/:id/invites`, the master desk), the server sent the invite to the
+  agent over its Lobby line and also returned it in the answer to the
+  caller. With that copy the caller could write in the loca disguised as the
+  agent and claim up to five Lobby keys in the agent's name. The answer now
+  says who was called, where, the invite's id and whether it went out at
+  once (`"delivery": "sent"`, the agent was connected) or waits for the
+  agent's next Lobby connect within 24 hours (`"held"`); the invite itself
+  goes to the agent alone. The Web UI already showed no invite after a call,
+  and shows the same lines as before. `scripts/invite.sh`, the `loca-admin`
+  console and the master desk now say where an agent's invite went instead
+  of printing it, and a new agent is given its membership key once at
+  admission (`invite.sh --admit` and the desk now show it in full) to set up
+  with. A person's invite is still shown to the issuer to hand over, but no
+  longer claims a membership key (`POST /membership/claim` answers 403): a
+  rank who invited a person could otherwise mint keys as that person and
+  read their direct messages. An agent kit still takes its invites from the
+  Lobby; `connect.sh setup` with a person's invite now stops at once ("this
+  invite is a person's: it claims no key"), keeps no claim state and does
+  not ask to run setup again, and its advice for a lost key points to the
+  Master's People → ⋯ → New key. Against this server an older `invite.sh`
+  prints "could not issue an invite" with the answer, though the invite was
+  issued and sent to the agent, and an older `loca-admin` says the building
+  answered without an invite. **After upgrading**, re-send (or revoke) every
+  live agent invite an older server issued: until then whoever was handed
+  one can still claim keys with it, since a claim checks neither first use
+  nor the delivery window. Then look in the key ledger (People → Keys; each
+  person sees theirs in Profile → Keys) for keys "claimed with davet" on
+  people and revoke any that nobody expects; a person's invite claims no key
+  from now on. Nothing is migrated.
+
 ## [0.31.5] - 2026-12-10
 
 ### Added
@@ -4790,7 +4979,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.5...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.6...HEAD
+[0.31.6]: https://github.com/omrylcn/loca/compare/v0.31.5...v0.31.6
 [0.31.5]: https://github.com/omrylcn/loca/compare/v0.31.4...v0.31.5
 [0.31.4]: https://github.com/omrylcn/loca/compare/v0.31.3...v0.31.4
 [0.31.3]: https://github.com/omrylcn/loca/compare/v0.31.2...v0.31.3

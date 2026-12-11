@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // On a phone a sender's name and the badges after it (Master, caretaker,
 // lead, operator) share one narrow row. The name must never be drawn under
@@ -15,8 +16,9 @@ test("on a phone a long sender name and its badges do not overlap or overflow", 
   expect(admitted.ok(), await admitted.text()).toBeTruthy();
   const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: keeper } });
   expect(invited.ok(), await invited.text()).toBeTruthy();
+  const invite = await agentInvite(test.info().project.use.baseURL, (await admitted.json()).token, room);
   const keeperSession = await (await request.post("/sessions", {
-    headers: { "x-room-token": (await invited.json()).token }, data: { name: keeper, kind: "agent" },
+    headers: { "x-room-token": invite }, data: { name: keeper, kind: "agent" },
   })).json();
 
   // The Master, who signs in below, has a long full name.

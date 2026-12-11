@@ -500,6 +500,24 @@ anchor is its e-mail.**
   maintainers' deployment procedure.
 - Enforced by: not enforced: review only.
 
+**DATA-13. A profile picture's file lives exactly as long as a card or a message cites it.**
+- Rule: the picture's file, its `attachment_blobs` row and the principal's
+  `picture` are written under the store's one lock in one transaction.
+  Replacing or clearing a picture deletes its file at once when nothing
+  else cites it (`UNCITED`: a message, a pending upload or another card).
+  A revoke, a Leave and a rank's removal clear the principal's `picture` in
+  their own transaction, and the attachment sweep then removes the file. A
+  suspended person's picture is kept: the sweep counts every `picture`.
+  At start, a `picture` whose blob row is gone is cleared.
+- Why: a sweep between the file and its row loses a picture; repeated
+  uploads must not fill the Building between two sweeps; a card must not
+  point at a file an older server's sweep removed.
+- Where: `store/profile_picture.rs`, `store/attachment_index.rs`
+  (`UNCITED`, `release_if_uncited`, `sweep_attachments`).
+- Enforced by: `ws/profile_picture` (replace, clear, suspend, revoke,
+  Leave, rank and Master Agent removal, start),
+  `crates/server/src/store/tests/profile_picture.rs` (the sweep racing an upload).
+
 ## Protocol and compatibility
 
 **PROTO-1. One list of frames, kept true by four checks.**
@@ -680,15 +698,25 @@ exist.**
   `crates/server/src/routes/access/same_work.rs::a_hidden_loca_costs_the_rest_door_what_nothing_costs`,
   `…::a_hidden_loca_costs_the_socket_door_what_nothing_costs`.
 
-**SEC-4. No words leave a direct message or a group loca for Care.**
-- Rule: a direct message raises no care signal, and a group loca raises
-  none that would be relayed to `loca-care` in Care; its in-loca reminders
+**SEC-4. No words leave a direct message for Care; a group loca's words reach only the caretaker they name.**
+- Rule: a direct message raises no care signal and no caretaker summons. A
+  message in a group (floor) loca that names a caretaker is delivered to
+  that named caretaker alone, as one summons carrying that one message: it
+  never enters Care's history, and no other socket in Care receives it. The
+  caretaker gains no seat in the group loca and no read access to it; it may
+  answer the summons there once. Reminder relays, which carry several of the
+  loca's messages, are never raised from a group loca; its in-loca reminders
   to its Lead or a named person stay.
-- Why: care signals carry message context into Care, where every rank
-  reads.
-- Where: `hub/attention/scheduler.rs` (`tick_care`).
-- Enforced by: `ws/groups::a_group_loca_is_never_copied_into_care_loca`
-  (group locas; the direct-message half rests on review).
+- Why: Care is read by ranks outside the group; a summons is one message
+  someone chose to send the caretaker, a reminder relay is the loca's history.
+- Where: `hub/post.rs` (the summons), `ws.rs` (a re-homed envelope goes to its
+  owner alone), `hub/attention/care_reply.rs` (the one answer),
+  `hub/attention/scheduler.rs` (`tick_care`), `hub/attention/owner.rs`
+  (`rehome_caretaker_signal`).
+- Enforced by: `ws/groups::a_group_loca_summons_its_caretaker_without_copying_into_care`,
+  `ws/care_answer::caretaker_answers_a_summons_from_a_floor_loca`,
+  `crates/server/src/hub/tests.rs::a_group_loca_keeps_its_in_room_care_but_none_reaches_care_loca`
+  (the direct-message half rests on review).
 
 **SEC-5. Production fails closed and stays on loopback.**
 - Rule: the production compose file refuses to start without
@@ -784,6 +812,91 @@ exist.**
   `…::a_loca_whose_first_row_is_an_appointment_has_no_recorded_opener`,
   `tests/browser/operator-handover.spec.js`.
 
+**AUTH-19. An agent's loca invite is delivered only to that agent.**
+- Rule: an invite issued to an agent (a call, a re-send, `POST
+  /rooms/:id/invites`, the master desk's `POST /api/invites`, a Master
+  Agent's call) reaches the agent alone, as `called` on its own Lobby socket,
+  at once or from its delivery copy on a later connect inside the delivery
+  window. The answer to whoever issued it names who, where, the invite's
+  `ivid_` id and `delivery` (`sent` or `held`), never the invite. Only a
+  person's invite (`kind` `user`) is also answered to the issuer, who may hand
+  it over, and a person's invite claims no membership key.
+- Why: an invite is a bearer credential for the agent's seat. A rank who held
+  it could write in the loca as the agent and claim Lobby keys in the agent's
+  name (`POST /membership/claim`).
+- Where: `hub/invites.rs` (`Hub::invite_for_issuer`, `Hub::invite_delivery`,
+  `invite_member_to_room_inner`, `reissue_invite`), `routes/lobby.rs`
+  (`issued_invite_answer`, used by `call_into_loca`,
+  `routes/rooms.rs::create_invite` and `routes/admin_console.rs::admin_console_invite`;
+  `lobby_ws_session` and `send_owed_deliveries` send `called` only on the
+  socket whose member matches), `hub/credentials.rs::swap_reseated` and
+  `hub/groups.rs` (a re-seat's and a carried invite's delivery),
+  `routes/membership.rs::claim_membership` (a person's invite claims no
+  key).
+- Known and accepted: whoever admitted the agent (`POST /members`, the
+  master desk, a Master Agent's admission) and the Master after **New key**
+  hold a key equal to the agent's own until it is replaced, and with it can
+  open the agent's Lobby and read its invites. Rotating that key when the
+  kit sets up is a follow-up.
+- Enforced by: `ws/caller_holds_no_invite::neither_a_smaster_nor_the_master_is_handed_an_agents_invite`,
+  `ws/caller_holds_no_invite::the_master_desk_hands_over_a_new_agents_key_and_never_its_invite`,
+  `ws/authority_matrix::authority_matrix` (no `dv_` in any answer to a call
+  or an invite for its agent), `ws/reissue::a_call_without_reissue_answers_as_before`,
+  `ws/master_agent_admissions::it_calls_only_agents_it_admitted_into_locas_it_opened`,
+  `ws/claims::a_persons_invite_claims_no_membership_key`,
+  `tests/browser/reissue.spec.js`, `scripts/smoke.sh`.
+
+**AUTH-20. The coworker relation is bound to principals and decided by the human side.**
+- Rule: an agent's coworker is stored by principal id, the agent's and
+  the human's, never by name, so a rename keeps it. Only the agent asks,
+  for itself, and only while both it and the human are active; only the
+  human a waiting request names accepts or declines it, and for anyone
+  else the request answers as one that does not exist; only the Master
+  (not a Smaster) sets or clears it directly, recorded with the Master as
+  actor. An agent with no accepted human has the Master, derived and never
+  stored. A departure (Leave, revoke, a Smaster's or a Master Agent's
+  removal, an agent's promotion to Master Agent) ends every relation and
+  request of the principal in that departure's transaction. Every change
+  is a row of `coworker_log`, from which a decline keeps the same agent
+  from asking that human for 24 hours and at most six asks an hour leave
+  one agent or reach one human. An agent's coworker is visible to every
+  Building identity; a person's agent coworkers to the ranks and that
+  person. The relation restricts nothing: no door, call, direct message or
+  floor reads it.
+- Why: a relation either side could claim alone, or one keyed by a name
+  someone else may wear later, would let a person pass as an agent's human.
+- Where: `store/coworkers.rs` (`forget_coworkers_in`, called from
+  `store/members.rs` `revoke_member_cascade`, `store/smasters.rs`
+  `remove_rank`, `store/master_agents.rs` `revoke_master_agent`,
+  `store/master_agent_promotion.rs` `promote_member_to_master_agent`),
+  `hub/coworkers.rs`, `routes/coworkers.rs`.
+- Enforced by: `ws/coworkers` (each refusal, who sees what, the rename,
+  the Master's word, the decline cooldown, Leave and revoke),
+  `ws/authority_matrix` (the six routes),
+  `crates/server/src/store/tests/coworkers.rs` (one waiting and one
+  accepted row, the log, the limits, each departure, a departure that
+  fails leaving the relation as it was, a database from before).
+
+**AUTH-21. A direct message's one extension is Notes, and only its two read them.**
+- Rule: a direct message's extension set is exactly `DM_EXTENSIONS`
+  (Notes), decided by the room's kind, whatever its settings saved; nobody
+  changes it, the Master included. Its two people read and write its notes
+  alike: a note there names no writers and nobody reassigns them. Everyone
+  else, a called-in Master and loca-care included, is answered as for a
+  conversation that does not exist. The notes are read-only while the
+  conversation is closed, sealed or has lost its other side.
+- Why: the two keep what they agreed between them; a third reader, or a
+  rank who could add an extension, would make the conversation something
+  else.
+- Where: `hub/extensions.rs` (`DM_EXTENSIONS`, `fix_dm_extensions`),
+  `hub/dm.rs` (`Hub::load_dms`), `hub/door.rs` (`private_door`),
+  `hub/notes.rs` (`Hub::notes_read_only`), `routes/dm.rs` (`dm_fence`),
+  `routes/content.rs` (the notes routes' 409s).
+- Enforced by: `ws/dm_notes::a_direct_messages_notes_are_its_two_peoples_and_nobody_elses`,
+  `ws/dm_notes::a_direct_messages_notes_follow_its_read_only_state`,
+  `ws/extensions::a_dms_one_extension_is_notes_and_nobody_changes_it`,
+  `ws/authority_matrix` (the Notes rows), `tests/browser/dm-notes.spec.js`.
+
 **SEC-10. A person's e-mail is seen by them and the ranks only.**
 - Rule: an e-mail lives in `principal_emails`, never in `PrincipalIdentity`,
   so no profile list, roster, frame, `whoami`, kit answer or log carries it.
@@ -804,6 +917,27 @@ exist.**
   `ws/email_anchor::a_persons_own_changes_are_limited_and_an_agent_has_no_e_mail`,
   `crates/server/src/store/tests/email_anchor.rs::a_key_that_cancels_and_asks_again_stops_being_heard_after_five_requests`;
   the absence from logs rests on review.
+
+**SEC-11. A profile picture is checked whole and served only through a card.**
+- Rule: an uploaded picture passes an allowlist of its format's structure
+  (`picture_format`: PNG, JPEG or WebP; one frame header, the one a decoder
+  reads; each listed chunk or segment at most once, in its place and of
+  its own size; one colour profile of at most 4 KiB, shaped like one, in a
+  WebP or JPEG; square, 64 to 512 pixels, at most 256 KiB; no animation,
+  metadata or trailing bytes) and is stored as sent. The allowlist keeps
+  metadata out and bounds what a decoder does with the file; the bytes
+  inside the image data are not inspected and can carry anything. What
+  makes that harmless is the serving: the stored image type, `nosniff`, a
+  sandboxing policy, and a picture drawn only as an image.
+  `GET /profile/pictures/:id` finds an id only through an active
+  principal's `picture`, never through `attachment_blobs`.
+- Why: a decoder that reads another header than the check did can be made
+  to allocate without bound; metadata must not ride to every session; a
+  room attachment's id must not open its bytes to every session.
+- Where: `picture_format.rs`, `routes/profile_picture.rs`,
+  `store/profile_picture.rs` (`profile_picture_type`).
+- Enforced by: `ws/profile_picture` (every refusal, the size and count of
+  each listed chunk, the colour profile, the lookup).
 
 ## Server structure
 
@@ -1087,12 +1221,17 @@ in the same pull request.
   `hub/admission.rs::create_join_request` ignores a failed store write and
   still returns the request id and secret; `announce_join_request` ignores a
   failed write of the announcement and broadcasts it anyway.
-- **V-2. An invite can be exchanged for its member's key** (breaks AUTH-8
-  and SEC-3 for credential issuance). `POST /membership/claim`
-  (`hub/claims.rs::claim_membership_key`, `store/claims.rs`) mints, for an
-  invite, a membership key of the member it names, up to five per invite.
-  Whoever can obtain an invite for a member, a rank included, can obtain
-  that member's key, and with it the member's direct messages.
+- **V-2. An agent's invite can be exchanged for its member's key** (narrows
+  AUTH-8 and SEC-3 for credential issuance). `POST /membership/claim`
+  (`hub/claims.rs::claim_membership_key`, `store/claims.rs`) mints, for a
+  live agent's invite, a membership key of that agent, up to five per
+  invite; a person's invite is refused (403). A claim checks neither the
+  invite's first use nor its delivery window, and an invite does not
+  expire: an agent's invite that a server before AUTH-19 returned to a rank
+  stays claimable by that rank until it is revoked, re-sent or released.
+  A new invite reaches only the agent's Lobby line, so it can be claimed by
+  whoever holds the agent's identity file or a key equal to the agent's own
+  (AUTH-19, "Known and accepted").
 - **V-3. Some records are keyed by display name** (narrows AUTH-1 and
   AUTH-5). Bans and mutes (`Room.banned`, `Room.muted`), moderation ranks
   (`moderation_ranks`), the caretaker's reach (`Hub::is_caretaker`), the

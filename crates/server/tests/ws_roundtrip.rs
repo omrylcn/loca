@@ -44,6 +44,7 @@ async fn building_suspension_blocks_access_and_resume_keeps_identity() {
         .await
         .unwrap();
     let key = member["token"].as_str().unwrap();
+    keep_member_key(&base, "suspension-worker", key);
     let before: Value = client
         .get(format!("{base}/profile"))
         .header("x-admin-token", key)
@@ -558,6 +559,7 @@ async fn report_ready_runtime(
         .await
         .unwrap();
     let token = member["token"].as_str().unwrap().to_string();
+    keep_member_key(base, name, &token);
     let response = client
         .post(format!("{base}/runtime/health"))
         .header("x-room-token", &token)
@@ -619,11 +621,57 @@ async fn admit(base: &str, admin: &str, name: &str, kind: &str) {
         "admit {name} failed: {}",
         r.status()
     );
+    let v: Value = r.json().await.unwrap();
+    if let Some(key) = v["token"].as_str() {
+        keep_member_key(base, name, key);
+    }
 }
 
-/// Mint an invite for `name` into `room` (master action). An invite seats an
-/// existing member, so this admits the name first when needed — the exact
-/// two-step the model now demands.
+/// The membership keys handed out at admission in this test process, by
+/// server and name: a test reads an agent's invite where only the agent
+/// can, on its Lobby line, with its own key (`invite_for`).
+fn member_keys() -> &'static std::sync::Mutex<std::collections::HashMap<(String, String), String>> {
+    static KEYS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<(String, String), String>>,
+    > = std::sync::OnceLock::new();
+    KEYS.get_or_init(Default::default)
+}
+
+fn keep_member_key(base: &str, name: &str, key: &str) {
+    member_keys()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert((base.to_string(), name.to_string()), key.to_string());
+}
+
+fn kept_member_key(base: &str, name: &str) -> String {
+    let kept = member_keys()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&(base.to_string(), name.to_string()))
+        .cloned();
+    kept.unwrap_or_else(|| {
+        panic!("{name} was not admitted through `admit` here, so its membership key was not kept")
+    })
+}
+
+/// The invite for `room` the Lobby line of the member whose key is `key`
+/// carries: `called` is sent on every connect while the invite's delivery
+/// is owed.
+async fn lobby_invite(base: &str, key: &str, room: &str) -> String {
+    let url = format!("{}/lobby/ws", base.replacen("http", "ws", 1));
+    let mut lobby =
+        connect_ws_protocols(url, &["loca.v1".into(), format!("loca.membership.{key}")]).await;
+    let called = wait_for(&mut lobby, |v| v["t"] == "called" && v["room"] == room).await;
+    let _ = lobby.close(None).await;
+    called["token"].as_str().unwrap().to_string()
+}
+
+/// Mint an invite for `name` into `room` (master action) and return it as
+/// its holder gets it. An invite seats an existing member, so this admits
+/// the name first when needed — the exact two-step the model now demands.
+/// A person's invite is in the answer; an agent's never is, and is read on
+/// the agent's Lobby line.
 async fn invite_for(base: &str, admin: &str, room: &str, name: &str) -> String {
     admit(base, admin, name, "agent").await;
     let client = reqwest::Client::new();
@@ -640,7 +688,14 @@ async fn invite_for(base: &str, admin: &str, room: &str, name: &str) -> String {
         response.status()
     );
     let v: Value = response.json().await.unwrap();
-    v["token"].as_str().unwrap().to_string()
+    if v["kind"] == "user" {
+        return v["token"].as_str().unwrap().to_string();
+    }
+    assert!(
+        v.get("token").is_none() && !v.to_string().contains("dv_"),
+        "an agent's invite is in no answer to its issuer: {v}"
+    );
+    lobby_invite(base, &kept_member_key(base, name), room).await
 }
 
 /// The management id the server derives for an invite (`ivid_`) or a member
@@ -1734,6 +1789,8 @@ mod building_key;
 mod building_search;
 #[path = "ws/building_settings.rs"]
 mod building_settings;
+#[path = "ws/caller_holds_no_invite.rs"]
+mod caller_holds_no_invite;
 #[path = "ws/care_answer.rs"]
 mod care_answer;
 #[path = "ws/care_arrivals.rs"]
@@ -1742,10 +1799,14 @@ mod care_arrivals;
 mod claims;
 #[path = "ws/content.rs"]
 mod content;
+#[path = "ws/coworkers.rs"]
+mod coworkers;
 #[path = "ws/delivery.rs"]
 mod delivery;
 #[path = "ws/dm.rs"]
 mod dm;
+#[path = "ws/dm_notes.rs"]
+mod dm_notes;
 #[path = "ws/downloads.rs"]
 mod downloads;
 #[path = "ws/email_anchor.rs"]
@@ -1810,12 +1871,18 @@ mod notifications;
 mod operator_handover;
 #[path = "ws/person_keys.rs"]
 mod person_keys;
+#[path = "ws/picture_bytes.rs"]
+mod picture_bytes;
 #[path = "ws/principles.rs"]
 mod principles;
 #[path = "ws/profile_card.rs"]
 mod profile_card;
+#[path = "ws/profile_picture.rs"]
+mod profile_picture;
 #[path = "ws/profile_rename.rs"]
 mod profile_rename;
+#[path = "ws/profile_seats.rs"]
+mod profile_seats;
 #[path = "ws/rank_attribution.rs"]
 mod rank_attribution;
 #[path = "ws/rank_restrictions.rs"]

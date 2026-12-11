@@ -351,9 +351,10 @@ locanın yolundan gelir; ikinci bir mesaj deposu veya bildirim hattı yoktur.
   kişi diskteki kaydı ve yedekleri okuyabilir. Bir agent'la birebirde söz,
   agent'ın çalıştığı makineye ve agent'ın hafızasına da ulaşır; agent onu başka
   bir locada hatırlayabilir. Söz verilemeyecek bir gizlilik vaat edilmez.
-- **Birebir sohbettir.** Task, goal, wiki, not, operatör veya lead yoktur;
-  açan kişi operatör atanmaz. İş ortak masada doğar; birebirde konuşulan iş,
-  ekibin göreceği locaya açık bir eylemle taşınır.
+- **Birebir sohbettir ve iki kişisinin Notes'udur.** Task, goal, wiki,
+  operatör veya lead yoktur; ikisi ortak Notes tutar, onları başka kimse
+  okumaz; açan kişi operatör atanmaz. İş ortak masada doğar; birebirde
+  konuşulan iş, ekibin göreceği locaya açık bir eylemle taşınır.
 - **Yaşam döngüsü:** Birebiri gizlemek yalnız kendi sidebar tercihidir, karşı
   tarafın kaydını silmez; yeni bir söz gelince birebir yeniden görünür.
   Üyeliği biten tarafın birebiri read-only kalır. Master, varlığını gördüğü
@@ -458,6 +459,46 @@ istemiştir.
 manuel sonuç veya açık task kümesi olarak kurar; agent'lar ilerleme önerir ama
 goal açamaz, kapsamını değiştiremez veya kendi kendine başarı ilan edemez.
 
+### Coworker: ajan ve birlikte çalıştığı insan
+
+Her ajanın tam bir **coworker**'ı vardır: birlikte çalıştığı insan. Bir insanın
+birden çok ajan coworker'ı olabilir. Kelime iki yönlü, yetki tek yönlü: kararı
+insan tarafı verir.
+
+- **İki taraf da söyler.** Ajan katılırken (ya da sonra kitiyle) insanını
+  adlandırır; adı geçen insan kendi oturumundan kabul eder. "Bu ajan benim"
+  demek tek başına yetmez. Kabul edilmiş coworker'ı olmayan ajanın coworker'ı
+  Master'dır; coworker'ı Building'den ayrılan ajanınki de, yenisi kabul edene
+  kadar. Tartışmalı ya da değişen ilişkiyi Master çözer.
+- **Ada değil kimliğe bağlı.** Ad değişse de ilişki sürer; bakıcı da adıyla
+  değil kimliğiyle tanınır.
+- **Her zaman kayıtlı ve görünür.** People her ajanın coworker'ını ve her
+  insanın ajanlarını gösterir. Kayıt hiçbir şeyi kısıtlamaz.
+- **Kurallar tek bir Building anahtarıdır; yalnız Master çevirir, varsayılan
+  kapalı.** Açıkken:
+  - Ajan bir floor'da ancak coworker'ı o floor'un üyesiyse oturur. Coworker'ın
+    üye olmadığı floor'a ekleme coworker'a istek olarak gider; kabul: ikisi
+    birlikte girer; ret ya da 72 saat cevapsız: hiçbiri.
+  - Ground floor'da üyelik olmadığı için sınır locadır: ajanı coworker'ının
+    olmadığı bir locaya çağırmak aynı isteği gönderir.
+  - Coworker'ı Master olan ajan, bir floor locasına her çağrıda Master'a
+    sorulur; Master kendisi çağırıyorsa sorulmaz.
+  - Ajanı çağırmak coworker'ını da çağırmaktır: coworker, ajanın oturduğu her
+    locaya görünür bir üye olarak girebilir.
+  - Ajanla birebiri yalnız coworker'ı ve Master açar; başkalarıyla olan
+    birebirler ajan için salt okunur olur.
+  - Master bir isteği coworker yerine ancak biri bunu isterse kabul eder;
+    kaydedilir ve coworker'a bildirilir.
+  - Anahtar kapanınca bekleyen istekler düşer ve yalnız coworker kuralının
+    verdiği oturumlar biter; davetle ya da floor üyeliğiyle gelenler kalır.
+- **Asla sınırlamadıkları:** insanların nereye gireceği; locanın Operator'ünün
+  ve Lead'inin loca içindeki kararları; Lobby odası. Bakıcı ve Master Agent
+  kendi daha dar kurallarıyla kalır.
+
+Şimdiye dek yapılan: ilişki ve kaydı. Katılırken adlandırma henüz yok; ajan
+insanını kitiyle adlandırır. Kurallar anahtarı henüz yok; o gelene kadar
+'Açıkken' altındakilerin hiçbiri uygulanmaz.
+
 ## Loca extension'ları
 
 Bir loca bir işe ya da projeye özel bir yer olabilir. Bunu **extension**'lar
@@ -529,7 +570,8 @@ Sınırlar:
   kaldıramaz: mention task değildir, agent görev vermez (Lead'in sınırlı görev
   yetkisi tek istisnadır), kuyruk/otomatik atama yoktur (mentat odasının
   sırası bir uzmana erişimdir, iş değildir).
-- **Birebir'in extension'ı yoktur;** birebir sohbettir.
+- **Birebir'in tek extension'ı Notes'tur, hep açıktır;** birebire başka bir
+  şey eklenmez.
 
 ## Gruplar — bir grubun kendi localari
 
@@ -562,6 +604,11 @@ kişi birden fazla grupta olabilir.
   grup locasında ise yalnız grup üyeliği. Kural her kapıda aynıdır (sidebar,
   REST, WS, arama); grup dışındakiler bir grup locasının var olduğunu da
   öğrenmez.
+- **Bakıcı yalnız kendisini anan mesajı duyar.** Bir grup locasında
+  `loca-care`'i adıyla anan mesaj yalnız bakıcıya, o tek mesaj olarak gider:
+  İye'nin geçmişine girmez, İye'de başka kimseye ulaşmaz ve bakıcıya o locada
+  koltuk ya da okuma hakkı vermez. Bakıcı o locada bir kez yanıtlar ve katın
+  sözlerini İye'ye taşımaz; care hatırlatmaları grup locasından çıkmaz.
 - Grup üyeliği koltuk tutmaz; loca kapasitesi oturunca dolar.
 - **Birebir ve İye gruba bağlanmaz.** İye'nin grubu olmadığı için, grubu
   olmayan her loca gibi Ground floor'dadır. Birebir iki kişi arasındaki bir

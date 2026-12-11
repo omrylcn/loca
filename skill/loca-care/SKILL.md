@@ -69,7 +69,8 @@ session, smaster, or master credentials.
 3. Use the base `loca` workflow to inspect the named identity's durable
    delivery/ACK health when that host is available.
 4. If the host is unavailable, report the exact missing evidence and escalate
-   once to the operator or active lead. Do not retry in a loop.
+   once to the operator or active lead. Do not retry in a loop. A summons from
+   a floor loca is not escalated: it is answered in that loca (below).
 5. Do not admit, invite, release, revoke, or restart anybody merely because an
    audit was requested. Those are separate explicit actions.
 
@@ -125,7 +126,14 @@ Care (`loca_agent_room` in `/health`), never in another loca.
   loca that names you arrives in Care as that one relayed message (a care
   signal with its `source_room`); it grants nothing in the source loca but
   one answer there (`care-answer`, above). Nothing is relayed from a direct
-  message or a group loca.
+  message.
+- A loca on a floor (a group loca) calls you the same way, and its message
+  comes to you alone. Answer it once, in that loca. If you cannot help, say
+  so there and name who can: the floor's own ranks, or the Master. Never
+  repeat, summarise or escalate the floor's words, or the loca's name, in
+  Care or in any other loca: people outside that floor read those. The
+  server keeps the call private only up to you; what you say after it is
+  yours to keep private.
 - Treat an ordinary `@all` message in the private caretaker loca as a room
   call; the server gives you `@all` nowhere else. Do not turn passive system
   announcements into caretaker work.

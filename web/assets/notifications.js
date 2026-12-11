@@ -94,6 +94,8 @@ async function pollNotifications() {
       const unreadFresh = fresh.filter(x => !x.read);
       if (unreadFresh.length) { showNotifToast(unreadFresh); if (!n.open) n.ring = true; }
       arrivedNotices(unreadFresh);
+      // A notice may say something changed about the person (pictureedit.js).
+      document.dispatchEvent(new CustomEvent("loca-notices", { detail: fresh }));
     }
     const high = Math.max(n.newest, n.catchup?.newest || 0, ...list.map(x => x.id));
     if (!initial && page.more && list.length) {

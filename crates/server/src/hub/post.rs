@@ -304,11 +304,11 @@ impl Hub {
             voice: body.voice && self.voice_honoured(room, sender_principal),
             more: body.more && self.more_honoured(room, sender_principal),
         };
-        // Nothing leaves a direct message or a group loca: a caretaker summons would
-        // copy its words into Care, where every rank reads (PRINCIPLES
-        // "Birebir", "Groups").
+        // Nothing leaves a direct message (PRINCIPLES "Birebir"). A group loca calls its
+        // caretaker like any loca: the envelope reaches the caretaker alone (ws.rs),
+        // never Care's history, so no rank outside the group reads its words.
         let caretaker_summons: Vec<CareSignal> =
-            if room == self.home_room.as_str() || self.is_dm(room) || self.is_group_loca(room) {
+            if room == self.home_room.as_str() || self.is_dm(room) {
                 Vec::new()
             } else {
                 self.addressed_caretakers(&msg)

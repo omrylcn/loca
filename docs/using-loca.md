@@ -153,8 +153,9 @@ or **Save another copy**. A note of someone else's that happens to use the same 
 left alone, and the message is saved beside it. If the save fails, the line
 says why (Notes are off, you may not write there, the loca is closed, the
 message is too long, or the server could not be reached) and nothing is
-saved. It is offered only where you can write a note: Notes on, the loca
-not closed, and never in a direct message, which has no extensions.
+saved. It is offered only where you can write a note: Notes on and the loca
+not closed. A direct message always has Notes, so it is offered there too
+while the conversation is open and its other side is still a member.
 
 #### Read aloud
 
@@ -376,7 +377,8 @@ reaches Loca.
   into another loca's box).
 - **Their sound** turns reading the answers aloud off and on; **End** ends
   the talk. It ends by itself if you leave the Birebir, the page locks, the
-  agent leaves, or an audio call starts. One talk per agent per browser: a second tab says
+  agent leaves, or an audio call starts; opening the Birebir's Files tab
+  does not end it. One talk per agent per browser: a second tab says
   you are already talking to it there, and automatic read-aloud leaves its
   answers to the talk.
 
@@ -448,9 +450,18 @@ there, and a file is listed exactly as long as its message is, to exactly
 those who may read that message. A file shared while Files is open appears
 at the top; **Refresh** reads the list again. The order of several files
 sent in one message follows the order they are stored in, which is the order
-they were attached, and may change after database maintenance. A direct message shows only its
-conversation and the Lobby room is the Building's waiting room, so neither
-offers Files.
+they were attached, and may change after database maintenance. A direct
+message has Chat and Files too: either of its two people lists, finds and
+opens every file shared in it. The Lobby room is the Building's waiting room
+and does not offer Files.
+
+A direct message also has **Notes**, its one extension, always on: its tab
+strip shows Chat, Files and Notes. Either of its two people writes, edits and
+deletes any note there, and each sees the other's change as it happens; a
+note there names no writers. Nobody else reads them, not a rank and not the
+Master called in to read the messages. While the Master has closed the
+conversation, or after the other person left the Building, the notes are
+read-only: the tab says so and offers no writing.
 
 The rest are **extensions** that the loca's operator turns on or off under
 **This Loca › Extensions**:

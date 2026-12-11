@@ -24,8 +24,8 @@ async function rankSession(request, name) {
   return (await request.post("/sessions", { headers: { "x-admin-token": token }, data: { name, kind: "user" } })).json();
 }
 
-async function openAs(browser, info, name, viewport = { width: 1280, height: 860 }) {
-  const page = await browser.newPage({ viewport });
+async function openAs(browser, info, name, viewport = { width: 1280, height: 860 }, options = {}) {
+  const page = await browser.newPage({ viewport, ...options });
   await page.addInitScript(({ token, expiresAt, name }) => {
     localStorage.setItem("loca-gs-seen", "1");
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
@@ -58,7 +58,13 @@ async function openLoca(page, room) {
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
 }
 
+// A name no earlier run on the same server has used.
+const tagOf = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
 const rowNames = page => page.locator("#filesList .filename");
+// The visible tabs other than Chat and Files: the loca's extensions.
+const extensionTabs = async page => (await page.locator(".tabs [role=tab]:visible").allTextContents())
+  .filter(name => name !== "Chat" && name !== "Files");
 const rowOf = (page, name) => page.locator("#filesList .filerow", { has: page.locator(".filename", { hasText: name }) });
 
 async function theme(page, name) {
@@ -321,7 +327,7 @@ test("a sparse search reads on past the server's scan window until it finds the 
   await page.close();
 });
 
-test("the files door is the history's door; a direct message and the Lobby keep their Chat alone", async ({ browser, request }) => {
+test("the files door is the history's door; the Lobby keeps its Chat alone", async ({ browser, request }) => {
   await provisionRooms(request, ["files-door", "files-other"]);
   const master = await rankSession(request, "MASTER");
   const s = master.session_token;
@@ -342,29 +348,177 @@ test("the files door is the history's door; a direct message and the Lobby keep 
   const own = await request.get("/rooms/files-other/attachments", { headers: { "x-session-token": guest.session_token } });
   expect(own.status()).toBe(200);
 
-  // A direct message draws no tab strip; the Lobby room offers no Files.
-  const sa = await openAs(browser, await rankSession(request, "files-sa"), "files-sa");
-  await rankSession(request, "files-sb");
-  for (const leave of ["dm", "lobby"]) {
-    await openLoca(sa, "files-door");
-    await expect(sa.locator("#tabFiles")).toBeVisible();
-    await sa.locator("#tabFiles").click();
-    await expect(sa.locator("#filesPanel")).toBeVisible();
-    if (leave === "dm") {
-      await sa.evaluate(() => openDm("files-sb"));
-      await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
-      await expect(sa.locator(".tabs")).toBeHidden();
-    } else {
-      await sa.evaluate(() => joinRoom(LOBBY_ROOM));
-      await expect.poll(() => sa.evaluate(() => isLobbyRoom(state.room))).toBe(true);
-      await expect(sa.locator("#tabChat")).toBeVisible();
-    }
-    await expect(sa.locator("#tabFiles")).toBeHidden();
-    await expect.poll(() => sa.evaluate(() => state.tab)).toBe("chat");
-    await expect(sa.locator("#filesPanel")).toBeHidden();
-    await expect(sa.locator("#feed")).toBeVisible();
-  }
+  // The Lobby room offers no Files: from a loca's open Files, it lands on Chat.
+  const name = `files-lobby-${tagOf()}`;
+  const sa = await openAs(browser, await rankSession(request, name), name);
+  await openLoca(sa, "files-door");
+  await expect(sa.locator("#tabFiles")).toBeVisible();
+  await sa.locator("#tabFiles").click();
+  await expect(sa.locator("#filesPanel")).toBeVisible();
+  await sa.evaluate(() => joinRoom(LOBBY_ROOM));
+  await expect.poll(() => sa.evaluate(() => isLobbyRoom(state.room))).toBe(true);
+  await expect(sa.locator("#tabChat")).toBeVisible();
+  await expect(sa.locator("#tabFiles")).toBeHidden();
+  await expect.poll(() => sa.evaluate(() => state.tab)).toBe("chat");
+  await expect(sa.locator("#filesPanel")).toBeHidden();
+  await expect(sa.locator("#feed")).toBeVisible();
   await sa.close();
+});
+
+test("a direct message offers Files beside Chat and Notes: its two people list, find and open what either shared", async ({ browser, request }) => {
+  const tag = tagOf();
+  const a = `files-dm-a-${tag}`, b = `files-dm-b-${tag}`, loca = `files-dm-loca-${tag}`;
+  await provisionRooms(request, [loca]);
+  const aInfo = await rankSession(request, a);
+  const bInfo = await rankSession(request, b);
+  const as = aInfo.session_token, bs = bInfo.session_token;
+  const master = await rankSession(request, "MASTER");
+  const lone = await upload(request, master.session_token, loca, "loca-only.txt", "text/plain", Buffer.from("loca\n"));
+  await say(request, master.session_token, loca, "a loca file", [lone]);
+
+  // The same person on a phone (390 px), in a page of its own: the strip
+  // holds Chat, Files and Notes, the list fits without sideways scroll.
+  const phoneShows = async (count, name) => {
+    const phone = await openAs(browser, aInfo, a, { width: 390, height: 844 }, { hasTouch: true });
+    await openLoca(phone, loca);
+    await expect.poll(() => extensionTabs(phone)).not.toEqual([]);
+    await phone.evaluate((peer) => openDm(peer), b);
+    await expect.poll(() => phone.evaluate(() => isDm(state.room))).toBe(true);
+    await phone.locator("#tabFiles").tap();
+    await expect.poll(() => phone.locator(".tabs [role=tab]:visible").allTextContents()).toEqual(["Chat", "Files", "Notes"]);
+    await expect(phone.locator("#tabFiles")).toBeInViewport();
+    if (count) await expect(rowNames(phone)).toHaveCount(count);
+    else await expect(phone.locator("#filesStatus")).toHaveText("No files have been shared here yet. A file attached to a message in Chat appears here.");
+    await expect(phone.locator("#dmBar")).toBeHidden();
+    expect(await phone.evaluate(() => document.querySelector("#filesPanel").scrollWidth <= document.querySelector("#filesPanel").clientWidth)).toBe(true);
+    await phone.screenshot({ path: shot(name), animations: "disabled" });
+    await phone.close();
+  };
+
+  const page = await openAs(browser, aInfo, a);
+  const asked = [];
+  page.on("request", r => { if (/\/rooms\/[^/]+\/attachments(\?|$)/.test(r.url()) && r.method() === "GET") asked.push(r.url()); });
+  await openLoca(page, loca);
+  // The loca shows extension tabs, so Notes alone beside Chat and Files
+  // below is the direct message's strip, not an empty catalog.
+  await expect.poll(() => extensionTabs(page)).not.toEqual([]);
+  await page.locator("#tabFiles").click();
+  await expect(rowNames(page)).toHaveText(["loca-only.txt"]);
+
+  // From a loca's open Files into the conversation: the strip holds Chat,
+  // Files and Notes only, Files stays open, and nothing of the loca's list
+  // stays.
+  await page.evaluate((peer) => openDm(peer), b);
+  await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
+  const room = await page.evaluate(() => state.room);
+  await expect.poll(() => page.locator(".tabs [role=tab]:visible").allTextContents()).toEqual(["Chat", "Files", "Notes"]);
+  await expect(page.locator("#tabFiles")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#filesPanel")).toBeVisible();
+  await expect(page.locator("#filesStatus")).toHaveText("No files have been shared here yet. A file attached to a message in Chat appears here.");
+  await expect(page.locator("#filesPanel .pageintro")).toContainText("Every file shared in this conversation's messages");
+  await expect(page.locator("#filesList")).toHaveAttribute("aria-label", "Files shared in this conversation");
+  expect(await page.locator("#filesPanel").textContent()).not.toContain("loca-only");
+  // The privacy bar is the conversation's: with Chat, not over Files.
+  await expect(page.locator("#dmBar")).toBeHidden();
+  await expect(page.locator("#feed")).toBeHidden();
+  await page.locator("#filesQuery").blur();
+  await page.screenshot({ path: shot("dm-files-empty-desktop.png") });
+  await phoneShows(0, "dm-files-empty-phone.png");
+
+  // Loading and a failed read are said; Refresh recovers.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const listUrl = new RegExp(`/rooms/${room}/attachments\\?`);
+  await page.route(listUrl, async route => { await held; await route.fulfill({ status: 503, body: "busy" }); });
+  await page.locator("#filesRefresh").click();
+  await expect(page.locator("#filesStatus")).toHaveText("Loading files…");
+  release();
+  await expect(page.locator("#filesStatus")).toHaveText("The files could not be read. Refresh to try again.");
+  await page.unroute(listUrl);
+  await page.route(listUrl, route => route.fulfill({ status: 404, body: "no such loca" }));
+  await page.locator("#filesRefresh").click();
+  await expect(page.locator("#filesStatus")).toHaveText("You cannot read this conversation's files.");
+  await page.unroute(listUrl);
+  await page.locator("#filesRefresh").click();
+  await expect(page.locator("#filesStatus")).toHaveText("No files have been shared here yet. A file attached to a message in Chat appears here.");
+
+  // Files either side shares while the tab is open arrive at the top, read
+  // from the frames; a hostile name stays text.
+  const before = asked.length;
+  const sketch = await upload(request, as, room, "sketch.txt", "text/plain", Buffer.from(TURKISH));
+  const first = await say(request, as, room, "my sketch", [sketch]);
+  await expect(rowNames(page)).toHaveText(["sketch.txt"]);
+  const photo = await upload(request, bs, room, "photo.png", "image/png", PNG);
+  const bad = await upload(request, bs, room, HOSTILE, "text/plain", Buffer.from("hostile\n"));
+  await say(request, bs, room, "two back", [photo, bad]);
+  await expect(rowNames(page)).toHaveText(["photo.png", HOSTILE, "sketch.txt"]);
+  expect(asked.length).toBe(before);
+  await expect(rowOf(page, "photo.png").locator(".filewho")).toHaveText(b);
+  await expect(rowOf(page, "sketch.txt").locator(".filewho")).toHaveText(a);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  await expect(page.locator("#filesList .filetile img")).toHaveAttribute("src", /^blob:/);
+
+  // The other side closes the conversation in their own Messages: this side's
+  // Files is untouched, and what they share afterwards still arrives.
+  const peer = await openAs(browser, bInfo, b);
+  await expect.poll(() => peer.evaluate((room) => !!dmOf(room), room)).toBe(true);
+  peer.on("dialog", dialog => dialog.accept());
+  await peer.evaluate(({ room, a }) => deleteDm(room, a), { room, a });
+  await expect.poll(() => peer.evaluate((room) => loadRoomPreferences().hidden.includes(room), room)).toBe(true);
+  await peer.close();
+  const later = await upload(request, bs, room, "later.md", "text/markdown", Buffer.from("# later\n"));
+  await say(request, bs, room, "one more", [later]);
+  await expect(rowNames(page)).toHaveText(["later.md", "photo.png", HOSTILE, "sketch.txt"]);
+
+  // Find: none, then one; Escape brings the whole list back.
+  await page.locator("#filesQuery").fill("nothing-here");
+  await expect(page.locator("#filesStatus")).toHaveText("No file name here contains “nothing-here”.");
+  await expect(rowNames(page)).toHaveCount(0);
+  await page.locator("#filesQuery").fill("SKETCH");
+  await expect(rowNames(page)).toHaveText(["sketch.txt"]);
+  await page.locator("#filesQuery").press("Escape");
+  await expect(rowNames(page)).toHaveCount(4);
+
+  // Open: text in a new tab, read as UTF-8.
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Open sketch.txt" }).click();
+  const tab = await popup;
+  await tab.waitForURL(/^blob:/);
+  await expect(tab.locator("body")).toHaveText(TURKISH.trim());
+  await tab.close();
+
+  await page.locator("#filesQuery").blur();
+  await page.screenshot({ path: shot("dm-files-desktop.png") });
+  await phoneShows(4, "dm-files-phone.png");
+
+  // Show in chat: the conversation's Chat, its privacy bar back above the box.
+  await rowOf(page, "sketch.txt").getByRole("button", { name: /Show the message with sketch\.txt/ }).click();
+  await expect(page.locator("#tabChat")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(`#feed .row[data-id="${first}"]`)).toHaveClass(/searchfound/);
+  await expect(page.locator("#dmBar")).toBeVisible();
+  await page.locator("#tabFiles").click();
+  await expect(page.locator("#dmBar")).toBeHidden();
+  await expect(rowNames(page)).toHaveCount(4);
+
+  // Back to the loca and into the conversation again: each its own list.
+  await openLoca(page, loca);
+  await expect(rowNames(page)).toHaveText(["loca-only.txt"]);
+  await expect(page.locator("#filesPanel .pageintro")).toContainText("Every file shared in this loca's messages");
+  expect(await page.locator("#filesPanel").textContent()).not.toContain("sketch.txt");
+  await page.evaluate((room) => joinRoom(room), room);
+  await expect(rowNames(page)).toHaveText(["later.md", "photo.png", HOSTILE, "sketch.txt"]);
+
+  // Leaving the conversation (closing it here) with Files open: the loca it
+  // returns to shows its own files; no name or preview of the conversation stays.
+  page.on("dialog", dialog => dialog.accept());
+  await page.evaluate(({ room, b }) => deleteDm(room, b), { room, b });
+  await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(false);
+  await expect(page.locator("#dmBar")).toBeHidden();
+  const text = await page.locator("#filesPanel").textContent();
+  for (const gone of ["sketch.txt", "photo.png", "later.md"]) expect(text).not.toContain(gone);
+  await expect(page.locator("#filesList .filetile img")).toHaveCount(0);
+  expect(await page.evaluate(() => filesPreviewUrls.size)).toBe(0);
+  await page.close();
 });
 
 test("signing out leaves no file name or preview, and the next person on the tab sees none", async ({ browser, request }) => {

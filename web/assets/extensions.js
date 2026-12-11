@@ -30,10 +30,12 @@ async function extensionCatalog() {
   return extensionCatalogCache;
 }
 
-/// The enabled set of the current loca, or null while its settings load.
+/// The enabled set of the current loca, or null while its settings load. A
+/// direct message's settings carry its fixed set (Notes; the server decides
+/// it by the room's kind), read like a loca's.
 function currentExtensions() {
   if (!state.room) return [];
-  if (isDm(state.room) || isLobbyRoom(state.room)) return [];
+  if (isLobbyRoom(state.room)) return [];
   if (!isLocaContextReady("settings")) return null;
   const list = state.settings?.extensions;
   return Array.isArray(list) ? list : LEGACY_EXTENSIONS;
@@ -151,7 +153,8 @@ async function fetchLocaExtensions(attempt = 0) {
   clearTimeout(extensionCatalogRetry.timer);
   extensionCatalogRetry = { timer: null, exhausted: false };
   state.locaExtensions = null;
-  if (!room || isDm(room) || isLobbyRoom(room)) return;
+  // A direct message reads it too: the catalog names its Notes tab.
+  if (!room || isLobbyRoom(room)) return;
   try {
     const [catalog, response] = await Promise.all([
       extensionCatalog().catch(() => null),

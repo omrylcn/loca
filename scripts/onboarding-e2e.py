@@ -16,6 +16,7 @@ tests the installed skill and real server, not model inference/native wake.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -62,6 +63,32 @@ def http(base, method, path, body=None, admin=False, headers=None):
     except urllib.error.HTTPError as error:
         # Path has only fixture names/request IDs; never log headers or response bodies.
         raise RuntimeError(method + " " + path + ": HTTP " + str(error.code)) from None
+
+
+def lobby_invite(base, membership, room, timeout=10):
+    """The invite for `room` as the agent holding `membership` receives it:
+    over its own Lobby socket (the kit's client), where a server gives an
+    agent's invite. A call's answer carries none."""
+    skill = str(ROOT / "skill/agent-room")
+    if skill not in sys.path:
+        sys.path.insert(0, skill)
+    import listen_ws
+    sock, leftover = listen_ws.connect(base.replace("http://", "ws://", 1) + "/lobby/ws",
+                                       ["loca.v1", "loca.membership." + membership])
+    sock.settimeout(timeout)
+    try:
+        for text in listen_ws.frames(sock, leftover):
+            frame = json.loads(text)
+            if frame.get("t") == "called" and frame.get("room") == room:
+                return frame["token"]
+    finally:
+        sock.close()
+    raise RuntimeError("no invite for " + room + " reached the Lobby")
+
+
+def invite_id(invite):
+    """The management id (`ivid_`) a server gives an invite."""
+    return "ivid_" + hashlib.sha256(("invite:" + invite).encode()).hexdigest()[:32]
 
 
 def eventually(probe, label, timeout=15):
@@ -180,10 +207,12 @@ def check_runtime(base, kit, work, runtime, operator_session):
             old_invite = identity_values(identity)[invite_key]
             fresh = http(base, "POST", "/rooms/" + room + "/call",
                          {"name": name, "reissue": True}, admin=True)
-            fresh_invite = fresh.get("token") or ""
-            require(fresh_invite.startswith("dv_") and fresh_invite != old_invite,
-                    runtime + ": re-send did not issue a fresh invite")
-            eventually(lambda: identity_values(identity).get(invite_key) == fresh_invite,
+            # The answer names the fresh invite; only the agent's Lobby carries it.
+            require("token" not in fresh and fresh.get("invite_id", "").startswith("ivid_")
+                    and fresh["invite_id"] != invite_id(old_invite),
+                    runtime + ": re-send answer carried the agent's invite or no fresh one")
+            eventually(lambda: invite_id(identity_values(identity).get(invite_key, ""))
+                       == fresh["invite_id"],
                        runtime + ": listener did not keep the re-sent invite")
             require(sum(row["name"] == name for row in
                         http(base, "GET", "/rooms/" + room + "/invites", admin=True)) == 1,
@@ -234,10 +263,13 @@ def check_invite_setup(base, kit, work, runtime):
     room = "invite-" + runtime
     http(base, "POST", "/rooms", {"name": room}, admin=True)
     invite = http(base, "POST", "/rooms/" + room + "/invites", {"name": name}, admin=True)
-    require(invite.get("member_id", "").startswith("mbid_") and "member" not in invite,
-            runtime + ": invite answer handed out the member's key")
+    require(invite.get("member_id", "").startswith("mbid_") and "member" not in invite
+            and "token" not in invite,
+            runtime + ": invite answer handed out the member's key or invite")
+    # The invite as the agent receives it, over its Lobby.
+    invite_key = lobby_invite(base, original, room)
     for attempt in ("first", "re-run"):
-        result = subprocess.run(connect + ["setup", base, name], env=env, input=invite["token"] + "\n",
+        result = subprocess.run(connect + ["setup", base, name], env=env, input=invite_key + "\n",
                                 capture_output=True, text=True, timeout=60)
         require(result.returncode == 0, runtime + ": invite setup failed (" + attempt + ")")
         require(not re.search(r"(?:mb_|dv_|st_)[0-9a-f]{20,}|cl_[A-Za-z0-9_-]{20,}",
@@ -249,7 +281,7 @@ def check_invite_setup(base, kit, work, runtime):
         require(values["LOCA_MEMBERSHIP"] == claimed, runtime + ": re-run changed the key")
         require(claimed.startswith("mb_") and claimed != original,
                 runtime + ": setup stored the member's own key")
-        require(values["DAVET_" + room.replace("-", "_")] == invite["token"],
+        require(values["DAVET_" + room.replace("-", "_")] == invite_key,
                 runtime + ": invite not filed")
         require(not (home / ".loca" / (name + ".claim")).exists(),
                 runtime + ": claim state left behind")
@@ -361,8 +393,8 @@ def check_legacy_kit(base, kit, work, runtime, operator_session, restart):
         secret = member["token"]
         if door == "davet":
             http(base, "POST", "/rooms", {"name": who}, admin=True)
-            secret = http(base, "POST", "/rooms/" + who + "/invites", {"name": who},
-                          admin=True)["token"]
+            http(base, "POST", "/rooms/" + who + "/invites", {"name": who}, admin=True)
+            secret = lobby_invite(base, member["token"], who)
         result = subprocess.run(
             ["bash", str(setup_home / ("." + runtime) / "skills/loca/connect.sh"),
              "setup", base, who],

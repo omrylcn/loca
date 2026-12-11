@@ -13,6 +13,7 @@
 
 mod audio_ws;
 mod hub;
+mod picture_format;
 mod relay;
 mod router;
 mod routes;

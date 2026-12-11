@@ -387,6 +387,7 @@ function switchTab(tab) {
   $("hint").classList.toggle("hidden", !chat);
   // Who a message reaches is a line of the composer: only where it is.
   $("addressLine")?.classList.toggle("hidden", !chat);
+  $("dmBar").classList.toggle("hidden", !dmBarShown());
   // The Building view is not a loca's: This Loca steps aside (locainfo.js).
   if (typeof placeLocaInfo === "function") placeLocaInfo();
   renderPinned(); // the pinned bar shows only on the chat tab

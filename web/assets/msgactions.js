@@ -28,13 +28,12 @@ function msgMenuEl() {
 }
 
 // Why a note cannot be written from `m` here now, or "" when it can: Notes
-// on in this loca (a direct message has no extensions), the loca not
-// closed, and words to save. The menu offers Save to Notes only then; a
-// press that comes after the answer changed says why.
+// on in this loca (a direct message always has them), its notes not
+// read-only (notes.js), and words to save. The menu offers Save to Notes
+// only then; a press that comes after the answer changed says why.
 function messageNoteRefusal(m) {
-  if (isDm(state.room)) return "A direct message has no Notes, so the message was not saved.";
   if (!extensionOn("notes")) return "Notes are off in this loca, so the message was not saved.";
-  if (state.settings?.archived) return "This loca is closed and its notes are read-only, so the message was not saved.";
+  if (notesReadOnly()) return messageNotesReadOnly();
   if (!String(m.text || "").trim()) return "This message has no words to save.";
   return "";
 }
@@ -185,12 +184,19 @@ function messageNoteMadeHere(note) {
   return MESSAGE_NOTE_FIRST_LINE.test(String(note?.body || "").split("\n")[0]);
 }
 
+// A closed loca, or a read-only conversation: its notes are read-only too.
+function messageNotesReadOnly() {
+  return isDm(state.room)
+    ? "This conversation is read-only and so are its notes, so the message was not saved."
+    : "This loca is closed and its notes are read-only, so the message was not saved.";
+}
+
 // The sentence a refused or failed save shows, by the server's answer. The
 // server's own words are not shown: they are for programs.
 function messageNoteFailure(status, text) {
   if (status === 403 && /extension is off/.test(text)) return "Notes are off in this loca, so the message was not saved.";
-  if (status === 401 || status === 403) return "You may not write notes in this loca, so the message was not saved.";
-  if (status === 409) return "This loca is closed and its notes are read-only, so the message was not saved.";
+  if (status === 401 || status === 403) return `You may not write notes in ${notesPlace()}, so the message was not saved.`;
+  if (status === 409) return messageNotesReadOnly();
   if (status === 413) return "This message is too long for a note, so it was not saved.";
   if (status >= 500) return "The server could not save the note. Nothing was saved; try again.";
   return "The server did not accept this note, so nothing was saved.";

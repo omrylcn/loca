@@ -13,6 +13,7 @@ mod authority;
 mod build;
 mod building_settings;
 mod claims;
+pub(crate) mod coworkers;
 mod credentials;
 mod dm;
 mod door;
@@ -40,7 +41,7 @@ pub(crate) mod moderation;
 mod notes;
 mod notifications;
 mod post;
-mod profile_card;
+pub(crate) mod profile_card;
 mod ranks;
 mod room;
 mod search;
@@ -261,7 +262,7 @@ impl Room {
     }
 
     /// The roster. `cards` (`Hub::profile_cards`, by principal) adds a
-    /// person's full name and icon to a seat whose principal the door
+    /// person's card to a seat whose principal the door
     /// verified; every other seat is listed exactly as before.
     fn member_list(&self, cards: &HashMap<String, crate::store::ProfileCard>) -> Vec<Member> {
         let mut list: Vec<Member> = self
@@ -275,10 +276,7 @@ impl Room {
                     kind: *kind,
                     role: seat_rank(identity).map(str::to_string),
                     principal_id: principal.cloned(),
-                    full_name: card.and_then(|c| c.full_name.clone()),
-                    icon: card.and_then(|c| c.icon.clone()),
-                    avatar_color: card.and_then(|c| c.avatar_color.clone()),
-                    avatar_shape: card.and_then(|c| c.avatar_shape.clone()),
+                    card: card.cloned().unwrap_or_default(),
                     kit_version: self.seat_kit_version(identity).map(|v| v.to_string()),
                 }
             })
@@ -439,7 +437,7 @@ pub struct Hub {
     /// Makes "nobody wears this name in any letter case" and "now someone
     /// does" one step. Held from the clash check until the name is written,
     /// in the store and in memory, by every path that brings a name into
-    /// being: `admit_member` (direct admission and the master desk),
+    /// being: `admit_member_once` (direct admission and the master desk),
     /// `approve_join_request`, `create_join_request` (a pending request
     /// holds its name), `add_smaster` (both Smaster doors) and
     /// `rename_profile` (a rank's own rename and the Master's rename of a
@@ -788,7 +786,7 @@ pub(crate) const ADDRESS_WORD_RULE: &str = "\"all\" is an address that calls eve
 
 /// Why a name being admitted now is refused, said the same way at every
 /// admission door: the character rule first, then the reserved words. The
-/// join-request door applies it to the name it files; `Hub::admit_member`
+/// join-request door applies it to the name it files; `Hub::admit_member_once`
 /// and `Hub::approve_join_request` apply it under `name_claims`, where the
 /// name is written.
 pub(crate) fn admission_name_refusal(name: &str) -> Option<&'static str> {
@@ -1282,7 +1280,7 @@ pub enum Approve {
     Failed,
 }
 
-/// Why `admit_member` admitted nobody.
+/// Why `admit_member_once` admitted nobody.
 #[derive(Debug)]
 pub enum AdmitError {
     /// The new name breaks the doors' rule (`admission_name_refusal`, whose

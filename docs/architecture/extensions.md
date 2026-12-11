@@ -56,7 +56,7 @@ turned on.
 | Off means off | A switched-off extension is refused by the server (403), reads and writes alike, not just hidden. Its records stay and come back when it is switched on again. |
 | Who changes it | The loca's appointed Operator (always a person), the Master and Smasters. Everyone who may enter the loca can read the set. |
 | Changes are recorded | Every change writes a Journal line with who made it, e.g. `extensions: added Focus; removed Loca Wiki`. |
-| A direct message has none | A private two-person loca is conversation only. Its set is always empty and nobody can add one. |
+| A direct message has Notes only | A private two-person loca is conversation and its two people's Notes. Its set is always Notes, decided by the room's kind (`DM_EXTENSIONS`), and nobody adds or removes one. Its notes are the two's alone: they write them alike and nobody else reads them. |
 | Core rules win | No extension lets an agent ask for or write a secret, open a queue or assign work. The one exception to "agents do not assign work" is the Lead's bounded task authority, which is a core rule and not an extension. |
 
 ## How it is built
@@ -102,7 +102,7 @@ Details that follow from the rules:
 - A loca opened with a chosen set starts with a Journal line such as
   `extensions: opened with Notes, Journal, Loca Wiki`, or `opened with chat
   only`.
-- Care has the normal set; only a direct message is excluded.
+- Care has the normal set; only a direct message's is fixed (Notes).
 - Tests hold every `/rooms/:id/...` route of the router to being owned by
   an extension or listed as core, and the table in `docs/concepts.md` to
   matching the catalog.
@@ -127,7 +127,7 @@ cannot change it) under This Loca › Extensions.
 |---|---|---|
 | 400 | `unknown extension: <id>` | An id not in the catalog. |
 | 403 | `only this loca's operator, the Master or a Smaster changes its extensions` | Anyone else. |
-| 403 | `a birebir has no extensions` | A direct message. |
+| 403 | `a birebir has one extension, Notes, always on; nothing else is added` | A direct message: its set is always Notes. |
 | 409 | `this loca is closed — read-only` | A closed or sealed loca. |
 | 409 | `the Loca Board needs a Lead: select a Lead first` | The Loca Board turned on with no Lead. |
 | 409 | `{error, unfinished, choices}` | The Loca Board turned off while tasks are not done, with no `?open_tasks=`. |

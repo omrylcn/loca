@@ -222,7 +222,6 @@
   .callbtn { width: calc(100% - 24px); margin: 8px 12px 4px; background: transparent; color: var(--muted);
     border: 1px dashed var(--line); border-radius: 6px; padding: 6px; font-size: 12px; cursor: pointer; }
   .callbtn:hover { color: var(--accent); border-color: var(--accent); }
-  .calllist { margin: 0 12px 8px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .callrow { padding: 6px 10px; font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; }
   button.callrow { width: 100%; border: 0; background: transparent; color: inherit;
     text-align: left; font-family: var(--mono); }

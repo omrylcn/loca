@@ -33,6 +33,7 @@
 /* ── Notes: one line of explanation, the notes as a grid of cards, and the
    "New note" card below them (always open, so it is filled straight away). */
 #notesPanel .notegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; align-items: start; }
+#notesPanel #notesReadOnly { margin: 0 0 14px; font-size: 14px; color: var(--muted); text-align: left; }
 #notesPanel .notegrid > .notesempty { grid-column: 1 / -1; text-align: left; padding: 4px 0; font-size: 14px; color: var(--muted); }
 #notesPanel .note { margin: 0; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
 #notesPanel .note.editing { grid-column: 1 / -1; }

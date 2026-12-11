@@ -11,6 +11,7 @@ SHELL_SCRIPTS := \
 	skill/agent-room/connect.d/mentat.sh \
 	skill/agent-room/connect.d/onboarding.sh \
 	skill/agent-room/connect.d/say.sh \
+	skill/agent-room/connect.d/self.sh \
 	skill/agent-room/connect.d/wiki.sh \
 	skill/agent-room/connect.d/work.sh \
 	skill/agent-room/runtime.sh \

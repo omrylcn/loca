@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // "At the table" in the 320px sidebar: one line per person. The row used to
 // fold in two, with the lead diamond, release and three emoji buttons
@@ -139,8 +140,9 @@ test("beside the chat, every seat shows its actions and state without hover, on 
   expect([200, 201]).toContain(admitted.status());
   const invited = await request.post(`/rooms/${ROOM}/invites`, { headers: MASTER, data: { name: agent } });
   expect(invited.ok(), await invited.text()).toBeTruthy();
+  const invite = await agentInvite(test.info().project.use.baseURL, (await admitted.json()).token, ROOM);
   const session = await (await request.post("/sessions", {
-    headers: { "x-room-token": (await invited.json()).token }, data: { name: agent, kind: "agent", loca: ROOM },
+    headers: { "x-room-token": invite }, data: { name: agent, kind: "agent", loca: ROOM },
   })).json();
   const host = new URL(test.info().project.use.baseURL).host;
   const socket = new WebSocket(`ws://${host}/ws?room=${ROOM}&name=${agent}&type=agent&kit_version=0.1.0`,

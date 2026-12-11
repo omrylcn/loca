@@ -65,6 +65,24 @@ const AVATAR_COLORS = {
 };
 const AVATAR_SHAPES = ["circle", "rounded", "square", "hexagon"];
 
+// Every card field and how a client reads it: the one list of them on the
+// web (the server's is protocol::ProfileCard). `clean` keeps a value this
+// client can draw, else ""; `shows` says the field alone makes a card worth
+// drawing (a shape alone does not).
+const CARD_FIELDS = {
+  full_name: { clean: v => typeof v === "string" ? v : "", shows: true },
+  icon: { clean: v => v === "initials" || Object.hasOwn(PROFILE_ICONS, v) ? v : "", shows: true },
+  avatar_color: { clean: v => Object.hasOwn(AVATAR_COLORS, v) ? v : "", shows: true },
+  avatar_shape: { clean: v => AVATAR_SHAPES.includes(v) ? v : "", shows: false },
+  picture: { clean: v => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v) ? v : "", shows: true },
+};
+
+// The card fields an object carries, each read from `prefix` + its name (a
+// direct message names the other side's `peer_full_name`, ...).
+function cardFields(source, prefix = "") {
+  return Object.fromEntries(Object.keys(CARD_FIELDS).map(key => [key, source?.[prefix + key]]));
+}
+
 function profileIconSvg(icon) {
   if (!Object.hasOwn(PROFILE_ICONS, icon)) return "";
   return `<svg class="picon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${PROFILE_ICONS[icon]}</svg>`;
@@ -80,23 +98,27 @@ function avatarInitials(fullName, name) {
   return letters.slice(0, 2).join("").toLocaleUpperCase() || "?";
 }
 
-// Whether a card draws an avatar at all: an icon, or a colour (which then
-// carries the initials).
+// Whether a card draws an avatar at all: a picture, an icon, or a colour
+// (which then carries the initials).
 function cardHasAvatar(card) {
-  return !!(card && (card.icon || card.avatar_color));
+  return !!(card && (card.picture || card.icon || card.avatar_color));
 }
 
 // The avatar of a card. `size` is a class: "xs" sits in a line of text, "lg"
-// heads the profile. A card with neither icon nor colour draws nothing at
-// "xs" and a neutral initials avatar elsewhere.
+// heads the profile. A card with no picture, icon or colour draws nothing at
+// "xs" and a neutral initials avatar elsewhere. A card's picture is marked
+// on the avatar (`data-picture`) and drawn over it once fetched (picture.js);
+// until then, and if it cannot be drawn, the avatar is what it was.
 function avatarHtml(card, name, size = "xs") {
   const icon = card?.icon || "";
   const color = Object.hasOwn(AVATAR_COLORS, card?.avatar_color) ? card.avatar_color : "";
-  if (size === "xs" && !icon && !color) return "";
+  const picture = CARD_FIELDS.picture.clean(card?.picture);
+  if (size === "xs" && !icon && !color && !picture) return "";
   const shape = AVATAR_SHAPES.includes(card?.avatar_shape) ? card.avatar_shape : "circle";
   const face = icon && icon !== "initials" && Object.hasOwn(PROFILE_ICONS, icon)
     ? profileIconSvg(icon)
     : `<span class="avinitials">${esc(avatarInitials(card?.full_name, name))}</span>`;
   const style = color ? ` style="--av-bg:${AVATAR_COLORS[color][0]};--av-ink:${AVATAR_COLORS[color][1]}"` : "";
-  return `<span class="avatar av-${size} av-${shape}${color ? " av-filled" : ""}"${style} aria-hidden="true">${face}</span>`;
+  const mark = picture ? ` data-picture="${picture}"` : "";
+  return `<span class="avatar av-${size} av-${shape}${color || picture ? " av-filled" : ""}"${style}${mark} aria-hidden="true">${face}</span>`;
 }

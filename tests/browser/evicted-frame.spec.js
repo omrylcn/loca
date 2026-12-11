@@ -2,6 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { MASTER, settle, openSignInForm, signOut } = require("./support/switch");
 const { provisionRooms } = require("./support/building");
+const { agentInvite } = require("./support/lobby");
 
 // One identity, one seat (PRINCIPLES: a new connection with the same identity
 // takes over the old seat, last writer wins). Two browser connections of one
@@ -36,11 +37,17 @@ async function signIn(page, name, key, room) {
   await expect.poll(() => page.evaluate(r => state.room === r && !!state.session && state.ws && state.ws.readyState, room), { timeout: 15_000 }).toBe(1);
 }
 
+// The invite a member signs in with: a person's comes back to the Master who
+// issued it; an agent's reaches only the agent, over its Lobby line.
 async function invite(request, name, kind, room) {
-  expect((await request.post("/members", { headers: MASTER, data: { name, kind } })).ok()).toBeTruthy();
+  const admitted = await request.post("/members", { headers: MASTER, data: { name, kind } });
+  expect(admitted.ok()).toBeTruthy();
   const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name, kind } });
   expect(invited.ok()).toBeTruthy();
-  return (await invited.json()).token;
+  if (kind !== "agent") return (await invited.json()).token;
+  const { token: membership } = await admitted.json();
+  expect(membership, `${name} is admitted fresh, so its key comes back once`).toBeTruthy();
+  return agentInvite(test.info().project.use.baseURL, membership, room);
 }
 
 const open = page => page.evaluate(() => !!state.ws && state.ws.readyState === 1);
@@ -259,7 +266,7 @@ test("a session that ends while the tab is stepped out is renewed without taking
 for (const after of ["sign-out", "another sign-in"]) {
 test(`an eviction that lands after ${after} at the tab writes nothing`, async ({ browser, request }) => {
   test.setTimeout(90_000);
-  const tag = after === "sign-out" ? "evict6" : "evict7";
+  const tag = after === "sign-out" ? "evict8" : "evict9";
   const room = `${tag}-room`;
   const name = `${tag}-agent`;
   await provisionRooms(request, [room]);

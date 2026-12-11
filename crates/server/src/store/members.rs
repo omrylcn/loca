@@ -37,8 +37,9 @@ impl Store {
         record.principal_id = Some(principal_id);
         Ok(record)
     }
-    /// Revoke a building identity, every invite derived from it and every
-    /// Operator seat its principal holds, atomically.
+    /// Revoke a building identity, every invite derived from it, every
+    /// Operator seat its principal holds, its picture, the seats it kept at
+    /// loca tables and every coworker relation it is a side of, atomically.
     pub fn revoke_member_cascade(&self, member_id: &str, at: u64) -> rusqlite::Result<()> {
         let Some(mut c) = self.conn() else {
             return Ok(());
@@ -51,6 +52,19 @@ impl Store {
                  (SELECT principal_id FROM members WHERE id = ?1)",
             params![member_id, at],
         )?;
+        let principal: Option<String> = tx
+            .query_row(
+                "SELECT principal_id FROM members WHERE id = ?1",
+                params![member_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        if let Some(principal) = principal {
+            super::profile_picture::clear_picture_in(&tx, &principal)?;
+            super::coworkers::forget_coworkers_in(&tx, &principal, at)?;
+            super::rank_seats::forget_seats_in(&tx, &principal)?;
+        }
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, "revoke_member_cascade failed"))
     }

@@ -229,8 +229,17 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
 /* The controls on the right: Live as a pill, the rest 36px buttons. */
 .top .roomactions { gap: 8px; }
 .top .livebtn { height: 28px; padding: 0 12px; border-radius: 14px; font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
-.top .leadselect { height: 36px; max-width: 200px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 500; }
+.top .leadselect { height: 36px; max-width: 200px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  /* As wide as the name it shows, not the longest name in the list, so the
+     arrow sits beside the text (browsers without it keep the old width). */
+  field-sizing: content; }
 .top .leadkey { font-size: 13px; }
+/* No lead yet: an ordinary control like its neighbours; gold once someone leads. */
+.top #leadSelect:not(.set) { background-color: var(--panel); border-color: var(--line); color: var(--muted); }
+.top #leadSelect:not(.set):hover:not(:disabled), .top #leadSelect:not(.set):focus-visible { border-color: var(--muted); color: var(--txt); }
+.top #leadSelect:not(.set):focus { outline: none; }
+.top #leadSelect:not(.set):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.top .leadkey:not(.set) { color: var(--muted); }
 .top .iconbtn { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--txt); }
 .top .iconbtn:hover:not(:disabled), .top .iconbtn:focus-visible { border-color: var(--muted); color: var(--txt); }
 .top .iconbtn.on { border-color: var(--txt); background: var(--panel2); color: var(--txt); }

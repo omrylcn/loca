@@ -50,6 +50,27 @@ def http(method, url, body=None, headers=None, timeout=10):
         return e.code, e.read().decode()[:200]
 
 
+def lobby_invite(listener, base, membership, room, seconds=10):
+    """The invite for `room` as the agent holding `membership` receives it:
+    over its own Lobby socket (the kit's client, beside `listener`). A server
+    gives an agent's invite there and in no answer."""
+    kit_dir = pathlib.Path(listener).resolve().parent
+    if str(kit_dir) not in sys.path:
+        sys.path.insert(0, str(kit_dir))
+    import listen_ws
+    sock, leftover = listen_ws.connect(base.replace("http://", "ws://", 1) + "/lobby/ws",
+                                       ["loca.v1", f"loca.membership.{membership}"])
+    sock.settimeout(seconds)
+    try:
+        for text in listen_ws.frames(sock, leftover):
+            frame = json.loads(text)
+            if frame.get("t") == "called" and frame.get("room") == room:
+                return frame["token"]
+    finally:
+        sock.close()
+    raise SystemExit(f"no invite for {room} reached the Lobby")
+
+
 def wait_health(base, tries=60):
     for _ in range(tries):
         try:
@@ -126,11 +147,11 @@ def main():
         post_h = {**admin_h, "x-session-token": htok}
         envs = {}
         for name in agents:
-            http("POST", f"{base}/members", {"name": name, "kind": "agent"}, admin_h)
+            _, member = http("POST", f"{base}/members", {"name": name, "kind": "agent"}, admin_h)
             code, inv = http("POST", f"{base}/rooms/{args.room}/invites", {"name": name}, admin_h)
             if code not in (200, 201) or not isinstance(inv, dict):
                 raise SystemExit(f"invite failed for {name}: {code} {inv}")
-            invite = inv["token"]
+            invite = lobby_invite(args.listener, base, member["token"], args.room)
             scode, sess = http("POST", f"{base}/sessions",
                                {"name": name, "kind": "agent", "loca": args.room},
                                {"x-room-token": invite})

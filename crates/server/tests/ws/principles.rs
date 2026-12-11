@@ -288,6 +288,9 @@ async fn backfill(
 /// explicit state", "Loca extensions"). Speech must neither create nor change
 /// a row in any of these.
 const WORK_RECORDS: &[&str] = &[
+    // Where each rank sits (a table or the door): written only by the
+    // rank's own PUT /profile/seats, never by speech.
+    "principal_seats",
     // The Building's own settings (its display name): written only by the
     // Master's PUT /building/settings, never by speech.
     "building_settings",
@@ -297,6 +300,11 @@ const WORK_RECORDS: &[&str] = &[
     "building_settings_log",
     // Which locas a Master Agent opened: written only by its POST /rooms.
     "master_agent_locas",
+    // The coworker relation and its log: written only by an agent's ask,
+    // the named human's answer, the Master's word or a departure. Words in
+    // a loca never ask, accept or decline.
+    "coworkers",
+    "coworker_log",
     // A Master Agent's admission claims: written only by its admissions.
     "master_agent_admissions",
     "tasks",
@@ -1310,8 +1318,8 @@ async fn one_operation_is_one_message_across_transports_sessions_and_a_restart()
 // merely hidden; the server refuses it. Removing one does not delete its
 // records." The principle names no status. Today's refusal is 403 with a
 // body naming the extension (`routes::extensions::extension_off`); these
-// tests record that explicitly. "A birebir has no extensions" is pinned in
-// `extensions.rs`.
+// tests record that explicitly. "A birebir has one extension, Notes, always
+// on" is pinned in `extensions.rs` and `dm_notes.rs`.
 
 /// The refusal text of the extension fence.
 fn fenced(status: u16, v: &Value, id: &str) -> bool {

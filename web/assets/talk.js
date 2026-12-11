@@ -202,7 +202,7 @@ const locaTalk = (() => {
     }
     const dm = here();
     if (record.room !== state.room || !agentDm(dm) || !state.session) return;
-    if (state.tab !== "chat" || isBuildingView() || document.body.classList.contains("locked")) return;
+    if (isBuildingView() || document.body.classList.contains("locked")) return;
     if (!(state.members || []).some(p => p.principal_id === dm.peer_principal)) return;
     resumeRecord.drop(); resumeDone = true;
     start({ resumed: true, held: !!record.held, readOut: record.readOut !== false });
@@ -229,8 +229,9 @@ const locaTalk = (() => {
   // Words a refused send kept are the person's own and were never sent: when
   // the talk stops (End, leaving, a lock) they go to this Birebir's message
   // box, unsent, with one line saying so; Esc alone discards them. Away
-  // from the Birebir they wait, in the order they were said, for the view
-  // to be that Birebir's chat again in this sign-in; the line is written
+  // from the Birebir's chat (another loca, or its Files tab) they wait, in
+  // the order they were said, for the view to be that Birebir's chat again
+  // in this sign-in; the line is written
   // once its history has landed, as a return clears the feed.
   const KEPT_LINE = "Talk ended: the words that were not sent are in the message box. Nothing was sent.";
   const kept = new Map();   // room -> { gen, payload, fresh }
@@ -693,12 +694,13 @@ const locaTalk = (() => {
   }
 
   // ---- where the person is ----
-  // Leaving the Birebir or its chat, signing out, or an audio call ends the
-  // talk; a closed Birebir or the agent gone ends it with the reason.
+  // Leaving the Birebir (for another loca, Home or People), signing out, or an
+  // audio call ends the talk; its Files tab does not. A closed Birebir or the
+  // agent gone ends it with the reason.
   function sync() {
     const t = talk;
     if (!t) return;
-    if (state.room !== t.room || state.tab !== "chat" || isBuildingView() || document.body.classList.contains("locked")) { stop(); return; }
+    if (state.room !== t.room || isBuildingView() || document.body.classList.contains("locked")) { stop(); return; }
     if (t.state === "ended") return;
     if (dmOf(t.room)?.read_only || state.settings?.archived) { end(t, "This conversation is read-only now. Talk ended."); return; }
     if (window.locaAudioCall.engaged()) { stop(); return; }

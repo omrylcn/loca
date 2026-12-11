@@ -144,9 +144,14 @@ pub struct NotificationView {
     pub created_at: u64,
     pub read: bool,
     /// What the notice's button does in the page, for a notice an account
-    /// check sent (`profile-email`: open Profile at the e-mail).
+    /// check sent (`profile-email`: open Profile at the e-mail) or a
+    /// coworker request (`coworker-request`: Accept and Decline).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<&'static str>,
+    /// The coworker request the notice asks about, as it stands now
+    /// (`Hub::coworker_notice`): `{id, agent, state}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coworker_request: Option<serde_json::Value>,
 }
 
 /// One notification as its sender reviews it: how many received and read
@@ -628,15 +633,21 @@ impl Hub {
         let list = rows
             .into_iter()
             .take(limit as usize)
-            .map(|row: NotificationRow| NotificationView {
-                action: crate::store::account_check_action(&row.audience),
-                audience: self.audience_for_reader(&row.audience, &visible),
-                id: row.id,
-                title: row.title,
-                body: row.body,
-                from: row.sender_name,
-                created_at: row.created_at,
-                read: row.read_at.is_some(),
+            .map(|row: NotificationRow| {
+                let coworker_request = self.coworker_notice(&row.audience);
+                let action = crate::store::account_check_action(&row.audience)
+                    .or(coworker_request.as_ref().map(|_| "coworker-request"));
+                NotificationView {
+                    coworker_request,
+                    action,
+                    audience: self.audience_for_reader(&row.audience, &visible),
+                    id: row.id,
+                    title: row.title,
+                    body: row.body,
+                    from: row.sender_name,
+                    created_at: row.created_at,
+                    read: row.read_at.is_some(),
+                }
             })
             .collect();
         Ok((list, unread, more))

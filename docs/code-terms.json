@@ -198,8 +198,8 @@
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave", "talk"]},
     {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "calldialog", "page-manage"]},
-    {"feature": "People, seats and Birebir", "stems": ["people", "roster", "personactions", "dm", "ranks", "kitversion", "avatar"]},
+    {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "coworker", "personsections"]},
     {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "keys", "personkeys", "personemail", "groups", "floors", "notifications", "page-people"]},
-    {"feature": "Profile, looks and sounds", "stems": ["profile", "personal", "appearance", "theme", "themes", "sounds"]}
+    {"feature": "Profile, looks and sounds", "stems": ["profile", "pictureedit", "personal", "appearance", "theme", "themes", "sounds"]}
   ]
 }

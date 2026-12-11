@@ -153,7 +153,10 @@
     background: var(--panel2); color: var(--muted); font-size: 12px; }
   .dmbar b { color: var(--txt); font-weight: 600; }
   .dmbar .bbacts { display: flex; gap: 6px; flex-wrap: wrap; }
-  .main.dm .tabs, .main.dm .roomprops, .main.dm #liveToggle,
+  /* A direct message's header has no loca controls. Its tab strip shows Chat,
+     Files (files.js) and Notes, its one extension: applyLocaExtensions
+     (extensions.js) hides every other tab. */
+  .main.dm .roomprops, .main.dm #liveToggle,
   .main.dm #adminToggle, .main.dm #leadKey, .main.dm #leadSelect,
   .main.dm #seatToggle, .main.dm #target, .main.dm #hint,
   .main.dm #stopBtn { display: none !important; }

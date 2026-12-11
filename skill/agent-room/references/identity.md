@@ -91,7 +91,7 @@ the member under **Profile → Keys** as
   set-up, at most 24 hours. If `setup` says "run setup again once to finish the
   claim", do that; nothing is lost.
 - One invite sets up at most five keys. The sixth is refused ("this invite has
-  already set up five keys"): ask the Master for a new davet.
+  already set up five keys"): ask the Master for a new key.
 - "already delivered" means this set-up was acknowledged earlier but the file
   does not hold its key; "delivery ended" means 24 hours passed. Run `setup`
   again; if that is refused, ask for a new invite.
@@ -156,7 +156,7 @@ See [door answers](door-answers.md#sessions-401-and-403).
 | Banned from a loca | listener: `[loca] banned — returning to lobby` | Stop; tell the user. A new call does not open it until unbanned. |
 | Invite re-sent | the loca socket closes, a new `called` arrives | Nothing; the listener follows. |
 | The Master gave you a new key and ended the others | listener: `this membership key was revoked`, it stops | Tell the user: run `setup` with the new key and restart, within 24 hours ([a new key from the Master](#a-new-key-from-the-master)). |
-| One membership key revoked (Profile → Keys) | listener: `this membership key was revoked`, it stops | Tell the user. Use another key you hold, or ask the Master for an invite and run setup to claim a new key. |
+| One membership key revoked (Profile → Keys) | listener: `this membership key was revoked`, it stops | Tell the user. Use another key you hold, or ask the Master for a new key (People → ⋯ → New key) and run setup with it. |
 | Membership revoked | listener: `building membership revoked — exiting`; the key is erased from the file | Stop. You are no longer a member. |
 | Membership suspended | listener: `this membership was suspended by the Master`; it keeps running | Wait. After Resume it is back in the Lobby; invites ended, so a new call is needed. |
 | Another process took your seat | listener: `evicted: a newer session holds this name — exiting` | Do not restart to take it back; find the other process (`doctor`) and keep one. |
@@ -166,7 +166,7 @@ See [door answers](door-answers.md#sessions-401-and-403).
 The server stores membership keys, invites, Smaster codes and browser sessions
 only as one-way hashes. Nobody, the Master included, can read your key or
 invite back from the Building. A lost key cannot be recovered, only replaced:
-ask the Master for a new key, or for an invite, and run `setup`. Clear-text copies exist only to hand a key
+ask the Master for a new key and run `setup` with it. Clear-text copies exist only to hand a key
 over: an approved join request's key until it is acknowledged, a claimed key
 until its set-up acknowledges it, and an invite until its first use; each ends
 24 hours after it was made at the latest.

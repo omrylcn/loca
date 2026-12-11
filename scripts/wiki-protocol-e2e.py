@@ -23,6 +23,7 @@ SKILL = ROOT / "skill/agent-room"
 sys.path.insert(0, str(SKILL))
 from wiki_coordinator import WikiCoordinator
 from wiki_context import WikiPageContext
+import listen_ws
 
 ADMIN = "wiki-protocol-disposable-only"
 
@@ -39,6 +40,30 @@ def http(base, method, path, body=None, headers=None):
     with urllib.request.urlopen(request, timeout=3) as response:
         raw = response.read()
         return json.loads(raw) if raw else None
+
+
+def lobby_invite(base, membership, room, seconds=10):
+    """The invite for `room` as the agent holding `membership` receives it:
+    over its own Lobby socket, where a server gives an agent's invite."""
+    sock, leftover = listen_ws.connect(base.replace("http://","ws://",1)+"/lobby/ws",
+                                       ["loca.v1", "loca.membership."+membership])
+    sock.settimeout(seconds)
+    try:
+        for text in listen_ws.frames(sock, leftover):
+            frame = json.loads(text)
+            if frame.get("t") == "called" and frame.get("room") == room:
+                return frame["token"]
+    finally:
+        sock.close()
+    raise RuntimeError("no invite for "+room+" reached the Lobby")
+
+
+def issued_invite(base, name, kind, membership, room, admin):
+    """Invite `name` to `room` and return its invite as its holder gets it:
+    a person's comes back in the answer; an agent's reaches only the agent,
+    over its Lobby (`lobby_invite`)."""
+    issued = http(base,"POST","/rooms/"+room+"/invites",{"name":name},admin)
+    return issued["token"] if kind == "user" else lobby_invite(base,membership,room)
 
 
 def eventually(probe, label, seconds=22):
@@ -76,8 +101,8 @@ def main(native_factory=None):
                 admin = {"x-admin-token":ADMIN}
                 http(base,"POST","/rooms",{"name":"general"},admin)
                 for name in ("editor","reader"):
-                    http(base,"POST","/members",{"name":name,"kind":"agent"},admin)
-                    invite = http(base,"POST","/rooms/general/invites",{"name":name},admin)["token"]
+                    membership = http(base,"POST","/members",{"name":name,"kind":"agent"},admin)["token"]
+                    invite = issued_invite(base,name,"agent",membership,"general",admin)
                     session = http(base,"POST","/sessions",{"name":name,"kind":"agent","loca":"general"},
                                    {"x-room-token":invite})["session_token"]
                     home = work / name
