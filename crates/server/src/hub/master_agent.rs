@@ -36,6 +36,9 @@ pub enum MasterAgentError {
     LocasPerFloor,
     /// It opened as many locas in the last hour as the Master allows.
     LocasPerHour,
+    /// While the coworker rules are on, an agent joins a floor only with its
+    /// coworker on it, whoever admits it.
+    CoworkerNotOnFloor,
     NotFound,
     /// Only an agent member is made a Master Agent: not a person, not the
     /// caretaker.
@@ -75,6 +78,7 @@ impl MasterAgentError {
             Self::LocasPerHour => {
                 "this Master Agent opened as many locas in the last hour as the Master allows"
             }
+            Self::CoworkerNotOnFloor => "this agent's coworker is not on that floor",
             Self::NotFound => "no such Master Agent, or no live agent member by that name",
             Self::NotAnAgent => {
                 "only an agent member is made a Master Agent: not a person, not the caretaker"

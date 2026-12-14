@@ -20,12 +20,13 @@ impl Hub {
         });
     }
 
+    /// `caretaker_owns`: the reminder fell back to the caretaker.
     pub(in crate::hub) fn reminder_state(
-        owner: Option<&str>,
+        caretaker_owns: bool,
         attempt: u32,
         escalated: bool,
     ) -> ReminderState {
-        if owner == Some("loca-care") {
+        if caretaker_owns {
             ReminderState::Stalled
         } else if escalated || attempt > 1 {
             ReminderState::Overdue
@@ -42,7 +43,17 @@ impl Hub {
     ) -> CareSignal {
         let context_len = room.settings.care_context_messages as usize;
         let start = room.history.len().saturating_sub(context_len);
-        let state = Self::reminder_state(draft.owner.as_deref(), draft.attempt, draft.escalated);
+        // A reminder that fell back to the caretaker, known by its principal
+        // when it has one, else by the label a caretaker wears now.
+        let caretaker = match draft.owner_principal_id.as_deref() {
+            Some(principal) => self.caretaker_by_principal(principal).is_some(),
+            None => self.caretaker_owns(draft.owner.as_deref()),
+        };
+        let state = Self::reminder_state(caretaker, draft.attempt, draft.escalated);
+        let mut subject = draft.subject;
+        if caretaker && draft.reason == CareReason::GoalReminder {
+            Self::goal_caretaker_subject(&mut subject, draft.escalated);
+        }
         let mut signal = CareSignal {
             // One id per delivery attempt. Condition identity belongs to
             // attention_id; timestamps/reasons are not unique enough for an
@@ -86,7 +97,7 @@ impl Hub {
             owner: draft.owner,
             target: draft.target,
             participants: draft.participants,
-            subject: draft.subject,
+            subject,
             created_by: "care".to_string(),
             context: room.history[start..].to_vec(),
             attempt: draft.attempt,
@@ -94,6 +105,13 @@ impl Hub {
             escalated: draft.escalated,
             state,
         };
+        // A reminder the caretaker owns is its identity's, as its summonses are.
+        if caretaker && signal.owner_principal_id.is_none() {
+            signal.owner_principal_id = signal
+                .owner
+                .as_deref()
+                .and_then(|owner| self.caretaker_principal_named(owner));
+        }
         self.rehome_caretaker_signal(&mut signal, room_name);
         signal
     }
@@ -181,7 +199,7 @@ impl Hub {
                 .insert(attention.id.clone(), attention.clone());
             let _ = source.tx.send(ServerFrame::Attention { attention });
         }
-        if signal.owner.as_deref() == Some("loca-care")
+        if self.caretaker_owns(signal.owner.as_deref())
             && source_room != self.home_room.as_str()
             && !self.is_group_loca(source_room)
         {
@@ -215,7 +233,7 @@ impl Hub {
                 continue;
             }
             let owner = self.care_owner(&rooms, &room_name);
-            if group_locas.contains(&room_name) && owner.as_deref() == Some("loca-care") {
+            if group_locas.contains(&room_name) && self.caretaker_owns(owner.as_deref()) {
                 continue;
             }
             let is_everyone = rooms
@@ -469,7 +487,7 @@ impl Hub {
                     ));
                 }
 
-                for (key, attention_key, reason, target, participants, mut subject) in candidates {
+                for (key, attention_key, reason, target, participants, subject) in candidates {
                     let mark = room.care_marks.get(&key).copied().unwrap_or(CareMark {
                         last_signal_at: 0,
                         signal_count: 0,
@@ -531,10 +549,6 @@ impl Hub {
                             if !self.everyone_recipient_active(&room_name, &principal_id) {
                                 continue;
                             }
-                            let mut member_subject = subject.clone();
-                            if reason == CareReason::GoalReminder && display_name == "loca-care" {
-                                Self::goal_caretaker_subject(&mut member_subject, escalated);
-                            }
                             let signal = self.make_care_signal(
                                 &room_name,
                                 room,
@@ -549,7 +563,7 @@ impl Hub {
                                     reason,
                                     target: target.clone(),
                                     participants: participants.clone(),
-                                    subject: member_subject,
+                                    subject: subject.clone(),
                                     attempt,
                                     at: now,
                                     escalated,
@@ -590,9 +604,6 @@ impl Hub {
                         break;
                     }
 
-                    if reason == CareReason::GoalReminder && owner.as_deref() == Some("loca-care") {
-                        Self::goal_caretaker_subject(&mut subject, escalated);
-                    }
                     let signal = self.make_care_signal(
                         &room_name,
                         room,

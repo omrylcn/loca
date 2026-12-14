@@ -702,6 +702,8 @@ function personLabelHtml(name, card) {
 // The Building header counts what the directory actually shows.
 function renderBuildingSummary() {
   if (state.tab !== "people") return;
+  // Someone who is no rank sees only their Coworker tab here: no directory.
+  if (!isAdmin()) { $("subStatus").textContent = ""; return; }
   const people = state.people || [];
   const ranks = Array.isArray(state.ranks) ? state.ranks.length : 0;
   const online = people.filter(p => p.online).length;

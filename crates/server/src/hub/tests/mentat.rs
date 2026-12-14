@@ -375,7 +375,7 @@ fn a_reply_under_way_is_not_silence() {
     );
 
     // The mentat thinks for four minutes, saying it is replying.
-    hub.typing(ROOM, "sage", true);
+    hub.typing(ROOM, "sage", None, true);
     at(4 * 60_000);
     hub.expire_mentat();
     assert_eq!(
@@ -428,7 +428,7 @@ fn time_running_out_lets_the_mentat_give_its_last_answer() {
     let start = 10 * 60_000 + 1_000;
     at(start + 1_000);
     assert_eq!(say(&hub, "bob", "anyone?"), Ok(()));
-    hub.typing(ROOM, "sage", true);
+    hub.typing(ROOM, "sage", None, true);
     at(start + 1_000 + 10 * 60_000 + 1_000);
     hub.expire_mentat();
     assert!(current(&hub).closing);

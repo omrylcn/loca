@@ -48,19 +48,23 @@ pub struct OpenSummons {
 }
 
 impl Hub {
-    /// The direct summons `signal_id` delivered to `caretaker`, if it can
-    /// still be answered in its source loca.
+    /// The direct summons `signal_id` delivered to `caretaker` (whose
+    /// principal is `principal_id`), if it can still be answered in its
+    /// source loca.
     pub fn open_summons(
         &self,
         caretaker: &str,
+        principal_id: Option<&str>,
         signal_id: &str,
     ) -> Result<OpenSummons, SummonsAnswerError> {
-        if !self.is_caretaker(caretaker) {
+        // The route proved the caretaker's identity; this name is the one
+        // that identity wears now, so the summons was addressed to it.
+        if !self.is_caretaker_name(caretaker) {
             return Err(SummonsAnswerError::NotFound);
         }
         let signal = self
             .store
-            .care_delivery(signal_id, caretaker)
+            .care_delivery(signal_id, caretaker, principal_id)
             .map_err(|_| SummonsAnswerError::Storage)?
             .ok_or(SummonsAnswerError::NotFound)?;
         let source_room = signal.source_room.clone();
@@ -100,7 +104,7 @@ impl Hub {
         scope: &OperationScope,
     ) -> Result<Message, SummonsAnswerError> {
         let _one_at_a_time = ANSWERING.lock_or_recover();
-        let summons = self.open_summons(caretaker, signal_id)?;
+        let summons = self.open_summons(caretaker, principal_id, signal_id)?;
         if self
             .store
             .has_reply_from(&summons.source_room, summons.message_id, caretaker)

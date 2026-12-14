@@ -21,7 +21,7 @@ async function pollHealth() {
       $("adminToggle").classList.toggle("hidden", !isAdmin());
       $("liveToggle").classList.toggle("hidden", !isAdmin() || !extensionOn("live"));
       $("stopBtn").classList.toggle("hidden", !isAdmin());
-      $("tabPeople").classList.toggle("hidden", !isAdmin());
+      syncPeopleButton();
       fetchSeated();   // admin just appeared: seats we could not see before
       fetchLobby();
       renderMembers();
@@ -532,7 +532,7 @@ async function doConnect(room, door = null) {
   $("adminbar").classList.toggle("on", isAdmin());
   $("adminToggle").classList.toggle("hidden", !isAdmin());
   $("liveToggle").classList.toggle("hidden", !isAdmin() || !extensionOn("live"));
-  $("tabPeople").classList.toggle("hidden", !isAdmin());
+  syncPeopleButton();
   $("adminNote").textContent = isAdmin() ? "Admin access · changes apply only to this loca." : "";
   refreshRooms();
   await land(gen, room || state.room || state.homeRoom);

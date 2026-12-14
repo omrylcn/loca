@@ -11,7 +11,8 @@ use super::{CreateNote, Hub, Note, NoteError, RecoverMutex, ServerFrame, UpdateN
 impl Hub {
     /// Why no note in `room` may be written now, or `None` when one may: a
     /// sealed or closed loca or direct message, or a direct message whose
-    /// other side left the Building.
+    /// other side left the Building. (The coworker rules hold an agent's
+    /// writes at `the write fence in `routes::ban_fence``.)
     pub fn notes_read_only(&self, room: &str) -> Option<&'static str> {
         let dm = self.dm(room);
         if !self.is_writable(room) {

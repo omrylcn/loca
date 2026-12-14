@@ -14,8 +14,15 @@
 //! - only the Master sets or clears an agent's coworker directly; the
 //!   humans concerned and the agent are told.
 //!
-//! The relation restricts nothing: no door, call or direct message reads it.
-//! It is shown on the person card and in the kit.
+//! The relation alone restricts nothing; the rules the Master's switch
+//! turns on read it (`rules.rs`, `pass.rs`). It is shown on the person card
+//! and in the kit.
+
+pub(crate) mod answers;
+pub(crate) mod door;
+pub(crate) mod floors;
+pub(crate) mod pass;
+pub(crate) mod rules;
 
 use protocol::SenderType;
 use serde_json::{json, Value};
@@ -139,13 +146,17 @@ fn person(id: &str, name: &str) -> Value {
     json!({ "principal_id": id, "name": name })
 }
 
-fn notice(to: &str, title: String, body: String) -> CoworkerNotice {
+pub(super) fn notice(to: &str, title: String, body: String) -> CoworkerNotice {
     CoworkerNotice {
         to: to.to_string(),
         title,
         body,
     }
 }
+
+/// Why an agent with a new coworker left a floor (PRINCIPLES "Coworker").
+const NEW_COWORKER_FLOORS: &str = "Its coworker changed, and while the coworker rules are on an \
+                                   agent stays on a floor only with its coworker.";
 
 impl Hub {
     /// The principal behind a request, or `Unauthenticated`. A loca's
@@ -350,16 +361,90 @@ impl Hub {
 
     /// `POST /coworker-requests/:id/accept|decline`: the human a waiting
     /// request names answers it. For anyone else, and for an id that is
-    /// not a number, there is no such request.
+    /// not a number, there is no such request. While the coworker rules
+    /// are on, the human's accept waits for the Master (`awaiting_master`):
+    /// an agent and a human do not pair up alone (review 3, decision 2); the
+    /// Master then accepts or declines it here.
     pub fn answer_coworker_request(
         &self,
         viewer: &RequestAuthority,
         id: &str,
         accept: bool,
     ) -> Result<Value, CoworkerError> {
+        // Who asks comes first: a caller with no identity learns nothing of
+        // any id, real or not.
+        if !viewer.is_master() {
+            Self::coworker_caller(viewer)?;
+        }
+        let request: i64 = id.parse().map_err(|_| CoworkerError::NoSuchRequest)?;
+        let waiting = self.store.awaiting_master(request).map_err(storage)?;
+        if viewer.is_master() {
+            let Some(human) = waiting else {
+                return Err(CoworkerError::NoSuchRequest);
+            };
+            let name = self
+                .store
+                .active_principal(&human)
+                .map(|p| p.display_name)
+                .unwrap_or_default();
+            let answered = self.settle_coworker_request(request, &human, &name, accept);
+            self.store
+                .forget_awaiting_master(request)
+                .map_err(storage)?;
+            return answered;
+        }
         let me = Self::coworker_caller(viewer)?.to_string();
-        let id: i64 = id.parse().map_err(|_| CoworkerError::NoSuchRequest)?;
         let human = viewer.display_name.clone().unwrap_or_default();
+        if accept && (waiting.is_some() || self.coworker_rules_on()) {
+            return self.await_master(request, &me, &human);
+        }
+        let answered = self.settle_coworker_request(request, &me, &human, accept);
+        if answered.is_ok() {
+            self.store
+                .forget_awaiting_master(request)
+                .map_err(storage)?;
+        }
+        answered
+    }
+
+    /// The human accepted while the rules are on: the Master is asked.
+    fn await_master(&self, request: i64, me: &str, human: &str) -> Result<Value, CoworkerError> {
+        let agent = self
+            .store
+            .coworker_request_state(request)
+            .map_err(storage)?
+            .map(|(_, _, name)| name)
+            .unwrap_or_default();
+        let to_master = self.master_principal_id().map(|master| {
+            notice(
+                &master,
+                format!("@{human} and @{agent} ask to work together"),
+                "The coworker rules are on: a new coworker takes effect when you accept it.".into(),
+            )
+        });
+        let told = self
+            .store
+            .await_master_for_coworker(request, me, self.now(), to_master.as_ref())
+            .map_err(storage)?
+            .ok_or(CoworkerError::NoSuchRequest)?;
+        if let (Some(row), Some(master)) = (told, self.master_principal_id()) {
+            self.announce_notification(std::slice::from_ref(&master), &row);
+        }
+        Ok(json!({ "id": request, "state": "awaiting_master" }))
+    }
+
+    /// The request answered for `me` (the human it names; the Master in its
+    /// place passes that human): the relation is written, its people told,
+    /// and, while the rules are on, the door follows the new coworker.
+    fn settle_coworker_request(
+        &self,
+        id: i64,
+        me: &str,
+        human: &str,
+        accept: bool,
+    ) -> Result<Value, CoworkerError> {
+        let me = me.to_string();
+        let human = human.to_string();
         let answered = self
             .store
             .answer_coworker_request(
@@ -403,6 +488,10 @@ impl Hub {
         };
         for (to, row) in &notices {
             self.announce_notification(std::slice::from_ref(to), row);
+        }
+        if accept {
+            self.floors_follow_coworker(&agent_principal, NEW_COWORKER_FLOORS);
+            self.coworker_state_changed();
         }
         Ok(json!({
             "id": id,
@@ -475,6 +564,8 @@ impl Hub {
         for (to, row) in &told {
             self.announce_notification(std::slice::from_ref(to), row);
         }
+        self.floors_follow_coworker(agent, NEW_COWORKER_FLOORS);
+        self.coworker_state_changed();
         self.coworker_view(viewer, agent)
     }
 
@@ -485,10 +576,12 @@ impl Hub {
         let stored: Value = serde_json::from_str(audience).ok()?;
         let id = stored.get("coworker_request")?.as_i64()?;
         let (state, agent, name) = self.store.coworker_request_state(id).ok()??;
+        let awaiting =
+            state == "pending" && self.store.awaiting_master(id).ok().flatten().is_some();
         Some(json!({
             "id": id,
             "agent": person(&agent, &name),
-            "state": notice_state(&state),
+            "state": if awaiting { "awaiting_master" } else { notice_state(&state) },
         }))
     }
 }

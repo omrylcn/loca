@@ -258,6 +258,32 @@ impl Store {
         tx.commit()
     }
 
+    /// Add several people to a group in one transaction: all of them, or
+    /// none (a coworker entry puts an agent and its coworker on a floor
+    /// together). Each `(principal, added_by)`.
+    pub fn add_group_members(
+        &self,
+        group: &str,
+        members: &[(&str, &str)],
+        at: u64,
+    ) -> rusqlite::Result<()> {
+        let Some(mut c) = self.conn() else {
+            return Ok(());
+        };
+        let tx = c.transaction()?;
+        for (principal, by) in members {
+            let added = tx.execute(
+                "INSERT OR IGNORE INTO group_members (group_id, principal_id, added_by, added_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![group, principal, by, at as i64],
+            )?;
+            if added > 0 {
+                log(&tx, group, "member_added", Some(principal), Some(by), at)?;
+            }
+        }
+        tx.commit()
+    }
+
     pub fn remove_group_member(
         &self,
         group: &str,

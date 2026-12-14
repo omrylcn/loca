@@ -73,12 +73,14 @@ impl Hub {
         if session.is_some_and(|s| s.admin) {
             return EnterDecision::Allowed;
         }
-        if let Some(name) = self.door_name(invite_tok, session, credential_authority, name_hint) {
-            // A caretaker tends loca itself and is not a member of the group:
-            // the Lobby is not its room (PRINCIPLES "Lobby").
-            if self.is_caretaker(&name) {
-                return EnterDecision::Denied;
-            }
+        // A caretaker tends loca itself and is not a member of the group:
+        // the Lobby is not its room (PRINCIPLES "Lobby"). Known by the
+        // identity it proves, never by a name it wears.
+        let caretaker = self
+            .caretaker_at(session, invite_tok)
+            .or_else(|| self.caretaker_for_authority(credential_authority));
+        if caretaker.is_some() {
+            return EnterDecision::Denied;
         }
         let building_session = session.is_some_and(|s| s.loca.is_none());
         if building_session {
@@ -120,16 +122,6 @@ impl Hub {
         } else if body.target.as_deref() == Some("all") {
             body.target = None;
         }
-    }
-
-    pub fn is_caretaker(&self, name: &str) -> bool {
-        self.caretakers.contains(name)
-    }
-
-    pub fn caretaker_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.caretakers.iter().cloned().collect();
-        names.sort();
-        names
     }
 
     /// Count a Lobby socket of the membership `member_id` (its `mbid_`).

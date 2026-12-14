@@ -61,6 +61,7 @@ impl Hub {
     /// store transaction that ends it (`Store::expire_unused_code`): the list
     /// the sweep read may be stale by then.
     pub(crate) fn expire_unused_code(&self, code: &crate::store::UnusedSmasterCode) {
+        let agents = self.coworker_agents_of(Some(&code.principal_id));
         match self.store.expire_unused_code(code, self.now()) {
             Ok(CodeExpiry::Nothing) => {}
             Ok(CodeExpiry::CodeEnded { sessions }) => {
@@ -80,6 +81,7 @@ impl Hub {
                     .map(|record| record.name.clone())
                     .unwrap_or_default();
                 self.forget_removed_smaster(&code.principal_id, name, &ended);
+                self.coworker_member_left(&agents);
                 tracing::info!("an unused Smaster code expired");
             }
             Err(error) => tracing::error!(%error, "could not expire an unused Smaster code"),

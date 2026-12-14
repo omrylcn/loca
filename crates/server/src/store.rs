@@ -19,6 +19,8 @@ mod attachments;
 mod attention;
 mod building_settings;
 mod care_reply;
+mod caretakers;
+mod coworker_rules;
 mod coworkers;
 mod directory;
 mod dm;
@@ -26,8 +28,13 @@ mod emails;
 mod free_keys;
 pub use account_checks::account_check_action;
 pub(crate) use attachment_index::{AttachError, BlobServe};
+pub use building_settings::SettingsWritten;
 use claims::PAST_CLAIM_DELIVERY_DEADLINE;
 pub use claims::{MemberClaim, CLAIM_DELIVERY_WINDOW_MS, MEMBERSHIP_CLAIMS_PER_INVITE};
+pub use coworker_rules::{
+    AccessRecord, EntryFiled, EntryKind, EntryRequest, EntryState, NewEntryRequest, PassSeat,
+    Place, MASTER_GRANT,
+};
 pub use coworkers::{
     Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow, SetOutcome,
 };
@@ -91,8 +98,11 @@ use migrations::{
     settle_owed_checkpoint_logged, DeliveryCopies,
 };
 pub use preferences::{PreferenceError, Preferences};
-pub use profile_card::{CardJson, CardPatch, ProfileCard, ProfileCardError};
-pub use profile_picture::{PictureNotice, PictureStoreError};
+pub use profile_card::{
+    CardJson, CardNotice, CardPatch, CardTeller, CardTold, CardWritten, ProfileCard,
+    ProfileCardError,
+};
+pub use profile_picture::{PictureSetter, PictureStoreError};
 #[cfg(test)]
 pub(crate) use schema::LEGACY_MEMBER_TABLES;
 use schema::STORAGE_MAINTENANCE_SCHEMA;
@@ -160,6 +170,8 @@ pub struct Store {
     /// are disabled there — the endpoints answer 503, matching how every other
     /// persistence method no-ops without a DB.
     blobs: Option<attachments::BlobStore>,
+    /// Moves whenever the coworker door may narrow (`coworker_rules.rs`).
+    coworker_epoch: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -267,10 +279,7 @@ impl Store {
     /// live invites are still young enough to get one).
     pub fn open_at(path: Option<&str>, now: u64) -> rusqlite::Result<Self> {
         let Some(path) = path else {
-            return Ok(Store {
-                conn: None,
-                blobs: None,
-            });
+            return Ok(Store::of(None, None));
         };
         let mut conn = Connection::open(path)?;
         conn.create_scalar_function(
@@ -605,10 +614,15 @@ impl Store {
                 None
             }
         };
-        Ok(Store {
-            conn: Some(Mutex::new(conn)),
+        Ok(Store::of(Some(Mutex::new(conn)), blobs))
+    }
+
+    fn of(conn: Option<Mutex<Connection>>, blobs: Option<attachments::BlobStore>) -> Self {
+        Store {
+            conn,
             blobs,
-        })
+            coworker_epoch: Default::default(),
+        }
     }
 
     pub fn is_persistent(&self) -> bool {

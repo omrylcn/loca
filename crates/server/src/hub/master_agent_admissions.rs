@@ -12,7 +12,7 @@
 
 use super::master_agent::MasterAgentError;
 use super::{Hub, InviteError, InviteRecord, MemberRecord, RequestAuthority};
-use crate::store::AdmissionClaim;
+use crate::store::{AdmissionClaim, Place, MASTER_GRANT};
 use crate::sync::RecoverMutex;
 
 /// What a Master Agent gets back from an admission.
@@ -180,7 +180,8 @@ impl Hub {
         if let Some(rule) = super::admission_name_refusal(name) {
             return Err(AdmissionError::Name(rule));
         }
-        if self.member_by_name(name).is_some() {
+        // A caretaker is admitted only by a rank (AUTH-26).
+        if self.member_by_name(name).is_some() || self.is_caretaker_name_any_spelling(name) {
             return Err(AdmissionError::Taken);
         }
         let limits = self.master_agent_setting().limits;
@@ -293,8 +294,17 @@ impl Hub {
             .principal_id
             .as_deref()
             .ok_or(AdmissionError::Storage)?;
-        self.put_admitted_agent_on_floor(floor, principal, me)
-            .map_err(|_| AdmissionError::Refused(MasterAgentError::FloorNotDesignated))?;
+        self.put_on_floor(floor, &[(principal, me)])
+            .map_err(|error| {
+                AdmissionError::Refused(match error {
+                    super::GroupError::CoworkerNotOnFloor => MasterAgentError::CoworkerNotOnFloor,
+                    _ => MasterAgentError::FloorNotDesignated,
+                })
+            })?;
+        // A Master Agent acts on the Master's delegation: what it gives, the
+        // coworker rules' door admits as the Master's (`coworker_grants`).
+        self.grant_coworker_access(principal, Place::Floor(floor), MASTER_GRANT);
+        self.grant_coworker_access(principal, Place::Loca(room), MASTER_GRANT);
         match self.invite_member_to_room(&member.id, room, label) {
             Ok((invite, _)) => Ok(Some(invite.id)),
             Err(InviteError::AlreadyInvited) => Ok(self
@@ -360,6 +370,9 @@ impl Hub {
             .is_some_and(|p| self.groups_of_principal(p).iter().any(|g| g.id == floor));
         if !on_floor {
             return Err(AdmissionError::NotItsAgent);
+        }
+        if let Some(principal) = member.principal_id.as_deref() {
+            self.grant_coworker_access(principal, Place::Loca(room), MASTER_GRANT);
         }
         match self.invite_member_to_room(&member.id, room, &label) {
             Ok(minted) => Ok(Some(minted)),

@@ -162,14 +162,11 @@ fn row_at(row: &rusqlite::Row<'_>) -> rusqlite::Result<CoworkerRow> {
 /// what a new ask is compared with. A suspended human's row stays stored
 /// (resuming brings it back) but is not read here.
 fn row_of(tx: &Transaction<'_>, agent: &str, state: &str) -> rusqlite::Result<Option<CoworkerRow>> {
-    tx.query_row(
-        &format!(
-            "SELECT {ROW_COLUMNS} FROM coworkers c JOIN principals p ON p.id = c.human_principal
-              WHERE c.agent_principal = ?1 AND c.state = ?2 AND p.disabled_at IS NULL"
-        ),
-        params![agent, state],
-        row_at,
-    )
+    tx.prepare_cached(&format!(
+        "SELECT {ROW_COLUMNS} FROM coworkers c JOIN principals p ON p.id = c.human_principal
+          WHERE c.agent_principal = ?1 AND c.state = ?2 AND p.disabled_at IS NULL"
+    ))?
+    .query_row(params![agent, state], row_at)
     .optional()
 }
 
@@ -249,7 +246,7 @@ fn log(
 /// Write `notice` from Loca to its one recipient. `request` names the
 /// request it is about in the stored audience, which is how the reader's
 /// list finds the request's state (`coworker_request_state`).
-fn tell(
+pub(super) fn tell(
     tx: &Transaction<'_>,
     notice: &CoworkerNotice,
     request: Option<i64>,

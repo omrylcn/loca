@@ -298,6 +298,9 @@ const WORK_RECORDS: &[&str] = &[
     // written only by the Master's explicit acts, never by speech.
     "master_agents",
     "building_settings_log",
+    // Which principal is the caretaker: written at an admission or at
+    // start-up, never by speech.
+    "caretakers",
     // Which locas a Master Agent opened: written only by its POST /rooms.
     "master_agent_locas",
     // The coworker relation and its log: written only by an agent's ask,
@@ -305,6 +308,17 @@ const WORK_RECORDS: &[&str] = &[
     // a loca never ask, accept or decline.
     "coworkers",
     "coworker_log",
+    // The coworker rules' entry requests and pass seats: written only by a
+    // call, a floor add, an answer, the pass routes, the sweep or the
+    // Master's switch. Words in a loca never ask for or grant an entry.
+    "coworker_entry_requests",
+    "coworker_pass_seats",
+    // What the coworker rules' door admits an agent to, what agents held at
+    // switch-on, and a coworker change waiting for the Master: written only
+    // by the gates, the switch and an explicit answer, never by speech.
+    "coworker_grants",
+    "coworker_prior_access",
+    "coworker_change_approvals",
     // A Master Agent's admission claims: written only by its admissions.
     "master_agent_admissions",
     "tasks",

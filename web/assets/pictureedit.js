@@ -1,6 +1,8 @@
 "use strict";
-// The Profile panel's Picture row: choose an image, crop it square in the panel, upload it as one's own picture, or remove it.
-// The row stands in the avatar studio (profile.js profileCardHtml) and is
+// The card studio's Picture row: choose an image, crop it square in place, upload it as the card's picture, or remove it.
+// The row stands in a card studio (cardstudio.js cardStudioHtml: one's own
+// in the Profile panel, an agent's on its person card) and writes where the
+// studio says; its element ids start with the studio's key. It is
 // hidden where the server keeps no pictures (`GET /profile` says
 // `pictures_available`). A chosen file is read before it is decoded: only a
 // PNG, JPEG or WebP is opened, and one whose header names more than
@@ -135,61 +137,70 @@ function cropStage(image, room) {
 }
 
 // ---- The row ----------------------------------------------------------------
-function pictureRowHtml(principal) {
+function pictureRowHtml(studio, principal) {
   if (state.profile?.pictures_available !== true) return "";
-  return `<div class="pictedit" id="profilePicture">` +
-    `<div class="avrow pictrow"><small id="profilePictureLabel">Picture</small>` +
-    `<div class="pictcontrols" id="profilePictureControls">${pictureControlsHtml(principal)}</div></div>` +
-    `<input type="file" id="profilePictureFile" class="visuallyhidden" tabindex="-1" aria-hidden="true"` +
-    ` accept="image/png,image/jpeg,image/webp" />` +
-    `<div class="profilerenamenote" id="profilePictureNote" role="status"></div></div>`;
+  const k = studio.key;
+  return `<div class="pictedit" id="${k}Picture">` +
+    `<div class="avrow pictrow"><small id="${k}PictureLabel">Picture</small>` +
+    `<div class="pictcontrols" id="${k}PictureControls">${pictureControlsHtml(studio, principal)}</div></div>` +
+    `<input type="file" id="${k}PictureFile" class="visuallyhidden" tabindex="-1" aria-hidden="true"` +
+    ` accept="image/png,image/jpeg,image/webp" data-picture-act="file" />` +
+    `<div class="profilerenamenote" id="${k}PictureNote" role="status"></div></div>`;
 }
 
 // With a picture, Remove asks once in the row: the question is drawn
 // hidden beside the buttons and shown in their place.
-function pictureControlsHtml(principal) {
+function pictureControlsHtml(studio, principal) {
+  const k = studio.key;
+  const whose = esc(studio.whose(principal));
   const card = cardOf(principal);
-  const cropping = !!pictureCrop;
+  const cropping = pictureCrop?.studio === studio;
   if (!card?.picture) {
-    return `<button type="button" class="pbtn small" id="profilePictureChoose" aria-describedby="profilePictureLabel"${cropping ? " hidden" : ""}>Choose picture…</button>`;
+    return `<button type="button" class="pbtn small" id="${k}PictureChoose" data-picture-act="choose" aria-describedby="${k}PictureLabel"${cropping ? " hidden" : ""}>Choose picture…</button>`;
   }
   return `<span class="pictface">${avatarHtml(card, principal.display_name, "md")}</span>` +
-    `<span class="pictbuttons" id="profilePictureButtons"${cropping ? " hidden" : ""}>` +
-      `<button type="button" class="pbtn small" id="profilePictureChoose" aria-label="Change your picture">Change…</button>` +
-      `<button type="button" class="pbtn small ghost" id="profilePictureRemove" aria-label="Remove your picture">Remove</button></span>` +
-    `<span class="pictbuttons" id="profilePictureAsk" hidden><span class="pictask" id="profilePictureAskText">Remove your picture?</span>` +
-      `<button type="button" class="pbtn small danger" id="profilePictureRemoveYes" aria-describedby="profilePictureAskText">Remove</button>` +
-      `<button type="button" class="pbtn small ghost" id="profilePictureRemoveNo">Keep</button></span>`;
+    `<span class="pictbuttons" id="${k}PictureButtons"${cropping ? " hidden" : ""}>` +
+      `<button type="button" class="pbtn small" id="${k}PictureChoose" data-picture-act="choose" aria-label="Change ${whose} picture">Change…</button>` +
+      `<button type="button" class="pbtn small ghost" id="${k}PictureRemove" data-picture-act="remove" aria-label="Remove ${whose} picture">Remove</button></span>` +
+    `<span class="pictbuttons" id="${k}PictureAsk" hidden><span class="pictask" id="${k}PictureAskText">Remove ${whose} picture?</span>` +
+      `<button type="button" class="pbtn small danger" id="${k}PictureRemoveYes" data-picture-act="remove-yes" aria-describedby="${k}PictureAskText">Remove</button>` +
+      `<button type="button" class="pbtn small ghost" id="${k}PictureRemoveNo" data-picture-act="remove-no">Keep</button></span>`;
 }
 
-function pictureNote(text) {
-  const note = $("profilePictureNote");
+function pictureNote(studio, text) {
+  const note = studioEl(studio, "PictureNote");
   if (note) note.textContent = text;
 }
 
 // The row's Choose or Change (and Remove) stand aside while a crop is open.
-function showPictureButtons(shown) {
-  const buttons = $("profilePictureButtons") || $("profilePictureChoose");
+function showPictureButtons(studio, shown) {
+  const buttons = studioEl(studio, "PictureButtons") || studioEl(studio, "PictureChoose");
   if (buttons) buttons.hidden = !shown;
 }
 
-function focusPictureRow() {
-  $("profilePictureChoose")?.focus();
+function focusPictureRow(studio) {
+  studioEl(studio, "PictureChoose")?.focus();
 }
 
 // The card the server answered (a save, a removal, or one's own card read
 // again after a seat or a notice says it changed): the row, the big avatar,
 // the account button and the feed show it, and what is picked in the studio
-// but not saved stays as it is.
-function wearSavedCard(saved) {
-  const principal = state.profile?.principal;
-  if (!principal) return;
-  for (const key of Object.keys(CARD_FIELDS)) principal[key] = saved[key] || undefined;
-  const controls = $("profilePictureControls");
-  if (controls) controls.innerHTML = pictureControlsHtml(principal);
-  previewProfileCard();
-  const glyph = $("whoami").querySelector(".profilemenu > summary .profileglyph");
-  if (glyph) glyph.innerHTML = avatarHtml(cardOf(principal), principal.display_name, "sm");
+// but not saved stays as it is. Worn on the person it was for (`held`,
+// cardstudio.js holdStudio); the studio shows it only while it still edits
+// them. `keys`: the fields the answer speaks for (a removal answered with
+// no card speaks for the picture only).
+function wearSavedCard(held, saved, keys = Object.keys(CARD_FIELDS)) {
+  if (!held) return;
+  const { studio } = held;
+  const principal = held.current() ? studio.principal() : held.principal;
+  const fields = Object.fromEntries(keys.map(key => [key, saved[key] || undefined]));
+  Object.assign(principal, fields);
+  if (held.current()) {
+    const controls = studioEl(studio, "PictureControls");
+    if (controls) controls.innerHTML = pictureControlsHtml(studio, principal);
+    previewProfileCard(studio);
+  }
+  studio.worn?.(principal, fields);
   refreshSenderCards();
 }
 
@@ -230,26 +241,27 @@ function pictureSourceHead(bytes) {
   return { kind: "", size: null };
 }
 
-async function openPictureFile(file) {
+async function openPictureFile(studio, file) {
   const choice = ++pictureChoice;
   closePictureCrop();
-  pictureNote("");
+  const say = text => pictureNote(studio, text);
+  say("");
   if (!file) return;
   const gen = state.buildingGen;
   // Still the latest choice, by the same person, with the row on the page.
-  const current = () => choice === pictureChoice && !buildingStale(gen) && !!$("profilePicture");
+  const current = () => choice === pictureChoice && !buildingStale(gen) && !!studioEl(studio, "Picture");
   let head;
   try {
     head = pictureSourceHead(new Uint8Array(await file.slice(0, PICTURE_EDIT_HEAD_BYTES).arrayBuffer()));
   } catch (error) {
     console.warn("picture not read", error);
-    if (current()) pictureNote(PICTURE_EDIT_SAID.cannotOpen);
+    if (current()) say(PICTURE_EDIT_SAID.cannotOpen);
     return;
   }
   if (!current()) return;
-  if (!head.kind) { pictureNote(PICTURE_EDIT_SAID.notPicture); return; }
-  if (head.size && head.size[0] * head.size[1] > PICTURE_EDIT_MAX_PIXELS) { pictureNote(PICTURE_EDIT_SAID.tooBig); return; }
-  pictureNote(PICTURE_EDIT_SAID.opening);
+  if (!head.kind) { say(PICTURE_EDIT_SAID.notPicture); return; }
+  if (head.size && head.size[0] * head.size[1] > PICTURE_EDIT_MAX_PIXELS) { say(PICTURE_EDIT_SAID.tooBig); return; }
+  say(PICTURE_EDIT_SAID.opening);
   let bitmap;
   try {
     // Upright as the camera meant it (a phone photo's Exif orientation).
@@ -258,59 +270,61 @@ async function openPictureFile(file) {
     // Damaged, or too large for this browser to decode (a size the bytes
     // read did not name): said, nothing sent.
     console.warn("picture not opened", error);
-    if (current()) pictureNote(PICTURE_EDIT_SAID.cannotOpen);
+    if (current()) say(PICTURE_EDIT_SAID.cannotOpen);
     return;
   }
   if (!current()) { bitmap.close(); return; }
   if (bitmap.width * bitmap.height > PICTURE_EDIT_MAX_PIXELS) {
     bitmap.close();
-    pictureNote(PICTURE_EDIT_SAID.tooBig);
+    say(PICTURE_EDIT_SAID.tooBig);
     return;
   }
-  pictureNote("");
-  startPictureCrop(bitmap);
+  say("");
+  startPictureCrop(studio, bitmap);
 }
 
 // ---- The crop step ----------------------------------------------------------
-function pictureCropHtml(name, shape) {
+function pictureCropHtml(studio, name, shape) {
+  const k = studio.key;
   const preview = size => `<span class="avatar av-${size} av-${shape} av-filled"><canvas class="avpicture" width="128" height="128"></canvas></span>`;
-  return `<div class="pictcrop" id="profilePictureCrop" role="group" aria-labelledby="profilePictureCropLabel">` +
-    `<span class="plabel" id="profilePictureCropLabel">Crop your picture</span>` +
-    `<div class="pictstage" id="profilePictureStage" tabindex="0" role="group" aria-roledescription="crop frame"` +
-    ` aria-label="Crop frame: arrow keys move it, plus and minus zoom" aria-describedby="profilePictureCropHint">` +
+  return `<div class="pictcrop" id="${k}PictureCrop" role="group" aria-labelledby="${k}PictureCropLabel">` +
+    `<span class="plabel" id="${k}PictureCropLabel">Crop ${esc(studio.whose({ display_name: name }))} picture</span>` +
+    `<div class="pictstage" id="${k}PictureStage" tabindex="0" role="group" aria-roledescription="crop frame"` +
+    ` aria-label="Crop frame: arrow keys move it, plus and minus zoom" aria-describedby="${k}PictureCropHint">` +
     `<canvas class="pictsource" aria-hidden="true"></canvas><span class="pictframe" aria-hidden="true"></span></div>` +
-    `<div class="pictzoom"><label for="profilePictureZoom">Zoom</label>` +
-    `<input type="range" id="profilePictureZoom" min="1" max="1" step="0.01" value="1" /></div>` +
+    `<div class="pictzoom"><label for="${k}PictureZoom">Zoom</label>` +
+    `<input type="range" id="${k}PictureZoom" min="1" max="1" step="0.01" value="1" /></div>` +
     `<div class="pictpreviews" aria-hidden="true">${preview("xl")}${preview("md")}${preview("sm")}` +
     `<span class="pictline">${preview("xs")}@${esc(name)}</span></div>` +
-    `<p class="profilecardhint" id="profilePictureCropHint">Drag the frame or use the arrow keys; pinch, scroll, + or − to zoom.</p>` +
-    `<div class="profilerenamerow"><button type="button" class="pbtn primary" id="profilePictureSave">Save</button>` +
-    `<button type="button" class="pbtn ghost" id="profilePictureCancel">Cancel</button></div></div>`;
+    `<p class="profilecardhint" id="${k}PictureCropHint">Drag the frame or use the arrow keys; pinch, scroll, + or − to zoom.</p>` +
+    `<div class="profilerenamerow"><button type="button" class="pbtn primary" id="${k}PictureSave" data-picture-act="save">Save</button>` +
+    `<button type="button" class="pbtn ghost" id="${k}PictureCancel" data-picture-act="cancel">Cancel</button></div></div>`;
 }
 
-function startPictureCrop(bitmap) {
+function startPictureCrop(studio, bitmap) {
   closePictureCrop();
-  const principal = state.profile?.principal;
-  const note = $("profilePictureNote");
+  const principal = studio.principal();
+  const note = studioEl(studio, "PictureNote");
   if (!principal || !note) { bitmap.close(); return; }
-  const shape = profileCardDraft().avatar_shape || "circle";
-  note.insertAdjacentHTML("beforebegin", pictureCropHtml(principal.display_name, shape));
+  const shape = profileCardDraft(studio).avatar_shape || "circle";
+  note.insertAdjacentHTML("beforebegin", pictureCropHtml(studio, principal.display_name, shape));
   const image = cropImage(bitmap.width, bitmap.height);
   pictureCrop = {
-    bitmap, image, frame: cropStart(image),
-    element: $("profilePictureCrop"), pointers: new Map(), gesture: null, drawn: "", queued: false, busy: false,
+    // The person the crop is for, held from its start (cardstudio.js holdStudio).
+    studio, held: holdStudio(studio), bitmap, image, frame: cropStart(image),
+    element: studioEl(studio, "PictureCrop"), pointers: new Map(), gesture: null, drawn: "", queued: false, busy: false,
     // The crop's own width changes (the window, the panel's layout): the
     // stage is drawn again.
     resized: new ResizeObserver(schedulePictureCrop),
   };
   pictureCrop.resized.observe(pictureCrop.element);
-  const zoom = $("profilePictureZoom");
+  const zoom = studioEl(studio, "PictureZoom");
   zoom.max = String(image.maxZoom);
   zoom.disabled = image.maxZoom === 1;
-  showPictureButtons(false);
+  showPictureButtons(studio, false);
   listenPictureCrop(pictureCrop);
   paintPictureCrop();
-  $("profilePictureStage").focus();
+  studioEl(studio, "PictureStage").focus();
 }
 
 // The crop leaves: its decoded image is let go, and the row's buttons return.
@@ -321,14 +335,15 @@ function closePictureCrop() {
   crop.resized.disconnect();
   crop.bitmap.close();
   crop.element.remove();
-  showPictureButtons(true);
+  showPictureButtons(crop.studio, true);
 }
 
 function cancelPictureCrop() {
-  if (pictureCrop?.busy) return;
+  if (!pictureCrop || pictureCrop.busy) return;
+  const studio = pictureCrop.studio;
   closePictureCrop();
-  pictureNote("");
-  focusPictureRow();
+  pictureNote(studio, "");
+  focusPictureRow(studio);
 }
 
 function setPictureFrame(crop, frame) {
@@ -348,7 +363,7 @@ function paintPictureCrop() {
   const crop = pictureCrop;
   if (!crop) return;
   crop.queued = false;
-  const stage = $("profilePictureStage");
+  const stage = crop.element.querySelector(".pictstage");
   const box = getComputedStyle(crop.element);
   const inside = crop.element.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
   const room = Math.min(PICTURE_EDIT_STAGE, inside || 0);
@@ -375,7 +390,7 @@ function paintPictureCrop() {
   style.top = `${place.top + (frame.y + frame.side / 2) * place.scale - shown / 2}px`;
   style.width = style.height = `${shown}px`;
   const zoom = cropZoomOf(image, frame);
-  const range = $("profilePictureZoom");
+  const range = crop.element.querySelector(".pictzoom input");
   range.value = String(zoom);
   range.setAttribute("aria-valuetext", `${zoom.toFixed(1)} times`);
   for (const canvas of crop.element.querySelectorAll(".pictpreviews canvas")) {
@@ -389,7 +404,7 @@ function paintPictureCrop() {
 const PICTURE_EDIT_MOVES = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 function listenPictureCrop(crop) {
-  const stage = $("profilePictureStage");
+  const stage = crop.element.querySelector(".pictstage");
   stage.addEventListener("keydown", event => {
     // Ctrl, Cmd or Alt with + or - is the browser's own (page zoom).
     if (crop.busy || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -408,7 +423,7 @@ function listenPictureCrop(crop) {
     }
     event.preventDefault();
   });
-  $("profilePictureZoom").addEventListener("input", event => {
+  crop.element.querySelector(".pictzoom input").addEventListener("input", event => {
     setPictureFrame(crop, cropZoomAbout(crop.image, crop.frame, Number(event.target.value)));
   });
   // The wheel zooms about the point under the pointer.
@@ -487,7 +502,7 @@ function setPictureBusy(crop, busy) {
   crop.busy = busy;
   for (const control of crop.element.querySelectorAll("button, input")) control.disabled = busy;
   // The crop's own slider: the crop may have left the page meanwhile.
-  if (!busy) crop.element.querySelector("#profilePictureZoom").disabled = crop.image.maxZoom === 1;
+  if (!busy) crop.element.querySelector(".pictzoom input").disabled = crop.image.maxZoom === 1;
 }
 
 // Save: a refusal or a failure keeps the crop as it was, to try again; the
@@ -495,9 +510,11 @@ function setPictureBusy(crop, busy) {
 async function savePictureCrop() {
   const crop = pictureCrop;
   if (!crop || crop.busy) return;
+  const { studio, held } = crop;
+  const say = text => pictureNote(studio, text);
   const gen = state.buildingGen;
   setPictureBusy(crop, true);
-  pictureNote(PICTURE_EDIT_SAID.uploading);
+  say(PICTURE_EDIT_SAID.uploading);
   let said = PICTURE_EDIT_SAID.notPrepared;
   let saved = null;
   try {
@@ -507,7 +524,7 @@ async function savePictureCrop() {
     } else {
       said = PICTURE_EDIT_SAID.offline;
       pictureWrites += 1;
-      const response = await sendBytes("PUT", "/profile/picture", blob);
+      const response = await sendBytes("PUT", held.picturePath, blob);
       if (response.ok) saved = await response.json();
       // The server's own sentence, as it comes.
       else said = (await response.text()) || `Not saved (status ${response.status}).`;
@@ -520,43 +537,50 @@ async function savePictureCrop() {
   }
   if (buildingStale(gen)) return;
   // A saved picture is worn even when a redraw took the crop away meanwhile.
-  if (saved) wearSavedCard(saved);
-  if (pictureCrop !== crop) return;
+  if (saved) wearSavedCard(held, saved);
+  if (pictureCrop !== crop || !held.current()) return;
   if (saved) {
     closePictureCrop();
-    pictureNote(PICTURE_EDIT_SAID.saved);
-    focusPictureRow();
+    say(PICTURE_EDIT_SAID.saved);
+    focusPictureRow(studio);
     return;
   }
-  pictureNote(said);
-  $("profilePictureSave").focus();
+  say(said);
+  studioEl(studio, "PictureSave")?.focus();
 }
 
 // Remove asks once, in the row itself; Keep (or Escape) takes it back.
-function askRemovePicture(asking) {
-  const [buttons, ask] = [$("profilePictureButtons"), $("profilePictureAsk")];
+function askRemovePicture(studio, asking) {
+  const [buttons, ask] = [studioEl(studio, "PictureButtons"), studioEl(studio, "PictureAsk")];
   if (!buttons || !ask) return;
   buttons.hidden = asking;
   ask.hidden = !asking;
   for (const button of ask.querySelectorAll("button")) button.disabled = false;
   // The question stands alone: an earlier note (Saved.) is not about it.
   if (asking) {
-    pictureNote("");
-    $("profilePictureRemoveNo").focus();
+    pictureNote(studio, "");
+    studioEl(studio, "PictureRemoveNo").focus();
   } else {
-    focusPictureRow();
+    focusPictureRow(studio);
   }
 }
 
-async function removePicture() {
+async function removePicture(studio) {
+  const held = holdStudio(studio);
+  if (!held) return;
   const gen = state.buildingGen;
-  for (const id of ["profilePictureRemoveYes", "profilePictureRemoveNo"]) if ($(id)) $(id).disabled = true;
+  const say = text => pictureNote(studio, text);
+  for (const part of ["PictureRemoveYes", "PictureRemoveNo"]) if (studioEl(studio, part)) studioEl(studio, part).disabled = true;
   let said = PICTURE_EDIT_SAID.offlineRemove;
   let saved = null;
+  let keys;
   pictureWrites += 1;
   try {
-    const response = await requestJson("DELETE", "/profile/picture");
-    if (response.ok) saved = await response.json();
+    const response = await requestJson("DELETE", held.picturePath);
+    // Someone else's picture cleared answers no card: only the picture is
+    // known gone, and nothing else of the card this studio loaded is worn.
+    if (response.status === 204) [saved, keys] = [{ picture: "" }, ["picture"]];
+    else if (response.ok) saved = await response.json();
     // The server's own sentence, as it comes.
     else said = (await response.text()) || `Not removed (status ${response.status}).`;
   } catch (error) {
@@ -564,15 +588,16 @@ async function removePicture() {
   }
   pictureWrites += 1;
   if (buildingStale(gen)) return;
+  if (saved) wearSavedCard(held, saved, keys);
+  if (!held.current()) return;
   if (saved) {
-    wearSavedCard(saved);
-    pictureNote(PICTURE_EDIT_SAID.removed);
-    focusPictureRow();
+    say(PICTURE_EDIT_SAID.removed);
+    focusPictureRow(studio);
     return;
   }
   // Whatever went wrong, the question gives way and the buttons return.
-  askRemovePicture(false);
-  pictureNote(said);
+  askRemovePicture(studio, false);
+  say(said);
 }
 
 // One's own card read again, worn when its picture changed (a rank cleared
@@ -594,44 +619,52 @@ async function readOwnPicture() {
   const own = state.profile?.principal;
   // A save or removal since this read began: its answer is newer.
   if (buildingStale(gen) || writes !== pictureWrites || principal?.id !== id || !own) return;
-  if ((principal.picture || "") !== (own.picture || "")) wearSavedCard(principal);
+  if ((principal.picture || "") !== (own.picture || "")) wearSavedCard(holdStudio(OWN_CARD_STUDIO), principal);
 }
 
-// ---- Wiring -----------------------------------------------------------------
-$("whoami").addEventListener("click", event => {
-  if (event.target.closest("#profilePictureChoose")) { $("profilePictureFile")?.click(); return; }
-  if (event.target.closest("#profilePictureRemove")) { askRemovePicture(true); return; }
-  if (event.target.closest("#profilePictureRemoveYes")) { removePicture(); return; }
-  if (event.target.closest("#profilePictureRemoveNo")) { askRemovePicture(false); return; }
-  if (event.target.closest("#profilePictureSave")) { savePictureCrop(); return; }
-  if (event.target.closest("#profilePictureCancel")) cancelPictureCrop();
+// ---- Wiring: every studio's row, by its `data-picture-act` -----------------
+// (Never `data-picture`: that marks an avatar whose picture picture.js fetches.)
+document.addEventListener("click", event => {
+  const control = event.target.closest?.("[data-picture-act]");
+  const studio = studioOf(control);
+  if (!control || !studio) return;
+  const act = control.dataset.pictureAct;
+  if (act === "choose") studioEl(studio, "PictureFile")?.click();
+  else if (act === "remove") askRemovePicture(studio, true);
+  else if (act === "remove-yes") removePicture(studio);
+  else if (act === "remove-no") askRemovePicture(studio, false);
+  else if (act === "save") savePictureCrop();
+  else if (act === "cancel") cancelPictureCrop();
 });
 
-$("whoami").addEventListener("change", event => {
-  if (event.target.id !== "profilePictureFile") return;
+document.addEventListener("change", event => {
+  if (event.target.dataset?.pictureAct !== "file") return;
+  const studio = studioOf(event.target);
   const file = event.target.files?.[0];
   // The same file chosen again is a new choice.
   event.target.value = "";
-  openPictureFile(file);
+  if (studio) openPictureFile(studio, file);
 });
 
-// The panel drawn again (a card saved, a redraw that waited for the menu to
-// close, a sign-out) takes the crop off the page: its image is let go.
+// A studio drawn again (a card saved, a redraw that waited for the menu to
+// close, a sign-out, the person card closed) takes the crop off the page:
+// its image is let go.
 new MutationObserver(() => {
   if (pictureCrop && !pictureCrop.element.isConnected) closePictureCrop();
-}).observe($("whoami"), { childList: true, subtree: true });
+}).observe(document.body, { childList: true, subtree: true });
 
 // Escape in the crop step leaves the crop, and in the Remove question keeps
-// the picture; neither closes the panel or the sidebar (their own Escape
-// listeners on the document never hear it).
+// the picture; neither closes the panel, the person card or the sidebar
+// (their own Escape listeners on the document never hear it).
 window.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  const ask = $("profilePictureAsk");
+  const studio = studioOf(event.target);
+  const ask = studioEl(studio, "PictureAsk");
   const asking = ask && !ask.hidden && ask.contains(event.target);
   if (!asking && !pictureCrop?.element.contains(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
-  if (asking) askRemovePicture(false);
+  if (asking) askRemovePicture(studio, false);
   else cancelPictureCrop();
 }, true);
 
@@ -644,6 +677,6 @@ document.addEventListener("loca-members", () => {
   if (!seat) return;
   const picture = CARD_FIELDS.picture.clean(seat.picture);
   if (picture === (principal.picture || "")) return;
-  wearSavedCard({ ...cardFields(principal), picture });
+  wearSavedCard(holdStudio(OWN_CARD_STUDIO), { ...cardFields(principal), picture });
 });
 document.addEventListener("loca-notices", readOwnPicture);

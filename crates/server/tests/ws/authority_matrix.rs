@@ -213,6 +213,11 @@ struct Row {
     /// A second body for a route already in `ROWS` (see `BODY_VARIANTS`):
     /// its name, the key `body_for` answers. `None` for the route's own row.
     body: Option<&'static str>,
+    /// Run in a world with the coworker rules on (`RULES_ON_ROWS`).
+    rules_on: bool,
+    /// Callers this row may tell a loca's identity although they hold no
+    /// seat there, and why (`Row::tells`).
+    tells: &'static [(Who, Kind)],
 }
 
 const fn row(route: &'static str, rule: Rule, cells: &'static [Cell]) -> Row {
@@ -225,6 +230,8 @@ const fn row(route: &'static str, rule: Rule, cells: &'static [Cell]) -> Row {
         absent: false,
         cells,
         body: None,
+        rules_on: false,
+        tells: &[],
     }
 }
 
@@ -248,6 +255,20 @@ impl Row {
     }
     const fn body(mut self, name: &'static str) -> Row {
         self.body = Some(name);
+        self
+    }
+    /// This row may name a loca to a caller who holds no seat there: the
+    /// caller may enter it by the row's own rule. No row needs it at the
+    /// moment (review 4 took the last); it stays for the next one.
+    #[allow(dead_code)]
+    const fn tells(mut self, callers: &'static [(Who, Kind)]) -> Row {
+        self.tells = callers;
+        self
+    }
+    /// The same route in a world with the coworker rules on, under `name`.
+    const fn rules_on(mut self, name: &'static str) -> Row {
+        self.body = Some(name);
+        self.rules_on = true;
         self
     }
     /// The row's name in reports: the route, or its body variant.
@@ -537,6 +558,65 @@ const BODY_VARIANTS: &[Row] = &[
         .iso(PerRow),
 ];
 
+/// The coworker routes with the Master's switch on (PRINCIPLES "Coworker"),
+/// each in a world of its own: `reserve`'s coworker is `idler` (the Lobby
+/// person), it sits in `atelier`, and the Smaster's call into `porch` waits
+/// as entry request 1. Only the coworker answers it or uses the pass; its
+/// asker and its coworker may ask the Master; everyone else is told what an
+/// unknown request or agent tells.
+const RULES_ON_ROWS: &[Row] = &[
+    // The coworker is told the name of a Ground loca its agent sits in only
+    // where it enters, or where it or the Master let the agent in: `reserve`
+    // sits in `atelier` from before the switch, so its seat is unnamed with
+    // a handle (review 4, L2; `ws/coworker_consent`).
+    row(
+        "GET /coworker/agents",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .rules_on("GET /coworker/agents {rules on}"),
+    row(
+        "POST /coworker/entry-requests/:id/accept",
+        Rule::Own(Who::Lobby),
+        &[],
+    )
+    .iso(PerCaller)
+    .rules_on("POST /coworker/entry-requests/:id/accept {rules on}"),
+    row(
+        "POST /coworker/entry-requests/:id/decline",
+        Rule::Own(Who::Lobby),
+        &[],
+    )
+    .iso(PerCaller)
+    .rules_on("POST /coworker/entry-requests/:id/decline {rules on}"),
+    row(
+        "POST /coworker/entry-requests/:id/ask-master",
+        Rule::Only(&[Who::Lobby, Sm]),
+        &[],
+    )
+    .iso(PerCaller)
+    .rules_on("POST /coworker/entry-requests/:id/ask-master {rules on}"),
+    // `reserve` sits in `atelier` from before the switch, unnamed to its
+    // coworker (review 4, L2): by that name the pass answers as for a loca
+    // the agent is not in (404, unlike an agent that is not there).
+    row(
+        "POST /coworker/agents/:agent_id/join",
+        Rule::Own(Who::Lobby),
+        &[],
+    )
+    .iso(PerCaller)
+    .absent()
+    .rules_on("POST /coworker/agents/:agent_id/join {rules on}"),
+    row(
+        "POST /coworker/agents/:agent_id/leave",
+        Rule::Own(Who::Lobby),
+        &[],
+    )
+    .iso(PerCaller)
+    .absent()
+    .rules_on("POST /coworker/agents/:agent_id/leave {rules on}"),
+];
+
 const ROWS: &[Row] = &[
     // --- Public surface -------------------------------------------------
     // current behaviour, not stated in PRINCIPLES: the web shell, its
@@ -632,6 +712,13 @@ const ROWS: &[Row] = &[
     // show, a loca's own included.
     row("PUT /profile/picture", Rule::Profile, &[]),
     row("DELETE /profile/picture", Rule::Profile, &[]),
+    // An agent's card and picture are also its coworker's and the
+    // Master's to write (ARCHITECTURE AUTH-24); the target, the spare
+    // agent, has no accepted coworker, so the Master alone. Whoever asks is
+    // told whether they may; a Smaster keeps only the picture's removal.
+    row("GET /profiles/:principal_id/card", Rule::Profile, &[]),
+    row("PUT /profiles/:principal_id/card", Rule::MasterOnly, &[]),
+    row("PUT /profiles/:principal_id/picture", Rule::MasterOnly, &[]),
     row("DELETE /profiles/:principal_id/picture", Rule::Ranks, &[]),
     row("GET /profile/pictures/:id", Rule::Holder, &[]),
     // PRINCIPLES "Coworker": the relation is always visible, so every
@@ -659,6 +746,42 @@ const ROWS: &[Row] = &[
         &[],
     )
     .iso(PerRow),
+    // PRINCIPLES "Coworker": the rules. A person reads their own agents;
+    // an agent reads none. The switch is off in this matrix, so no entry
+    // request waits (every answer to one is the unknown request's) and the
+    // pass is turned down on its merits (409) for every person.
+    row(
+        "GET /coworker/agents",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    ),
+    row(
+        "POST /coworker/entry-requests/:id/accept",
+        Rule::Nobody,
+        &[],
+    ),
+    row(
+        "POST /coworker/entry-requests/:id/decline",
+        Rule::Nobody,
+        &[],
+    ),
+    row(
+        "POST /coworker/entry-requests/:id/ask-master",
+        Rule::Nobody,
+        &[],
+    ),
+    row(
+        "POST /coworker/agents/:agent_id/join",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .merits(),
+    row(
+        "POST /coworker/agents/:agent_id/leave",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .merits(),
     // PRINCIPLES "Identity, login, and authority": "one principal may have
     // many credentials"; DESIGN "Profile": credential create/list/revoke.
     row("GET /profile/credentials", Rule::Profile, &[]),
@@ -1612,7 +1735,8 @@ impl World {
         json(&r)
     }
 
-    async fn build() -> World {
+    /// `rules_on`: then the coworker rules are on, as `RULES_ON_ROWS` says.
+    async fn build(rules_on: bool) -> World {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("matrix.db");
         let (port, guard) = spawn_server_env(
@@ -2361,7 +2485,82 @@ impl World {
             .or(n["id"].as_u64().map(|v| v.to_string()))
             .or(n["notification"]["id"].as_str().map(str::to_string))
             .unwrap_or_default();
+        if rules_on {
+            w.coworker_rules_on().await;
+        }
         w
+    }
+
+    /// `reserve`'s coworker becomes `idler`; it is seated in `atelier` while
+    /// the switch is off; the switch goes on; the Smaster's call of it into
+    /// `porch` waits as entry request 1 (`concrete_path` names it so).
+    async fn coworker_rules_on(&self) {
+        let idler = ok(
+            self.call(Who::Lobby, "GET", "/profile", Body::None).await,
+            "idler's profile",
+        )["principal"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let spare = self.spare_principal.clone();
+        self.seed(
+            Who::Master,
+            "PUT",
+            &format!("/people/{spare}/coworker"),
+            Body::Json(serde_json::json!({"principal_id": idler})),
+        )
+        .await;
+        self.seed(
+            Who::Master,
+            "POST",
+            "/rooms/atelier/call",
+            Body::Json(serde_json::json!({"name": "reserve"})),
+        )
+        .await;
+        self.seed(
+            Who::Master,
+            "POST",
+            "/rooms",
+            Body::Json(serde_json::json!({"name": "porch"})),
+        )
+        .await;
+        // The switch turns on only with no agent on a floor without its
+        // coworker, nor one whose coworker is the Master put there by anyone
+        // else: `reserve` and `envoy` leave the squad's floor first.
+        let envoy = ok(
+            self.call(Who::Participant, "GET", "/profile", Body::None)
+                .await,
+            "envoy's profile",
+        )["principal"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        for agent in [&spare, &envoy] {
+            self.seed(
+                Who::Smaster,
+                "DELETE",
+                &format!("/groups/{}/members/{agent}", self.group),
+                Body::None,
+            )
+            .await;
+        }
+        self.seed(
+            Who::Master,
+            "PUT",
+            "/building/settings",
+            Body::Json(serde_json::json!({"coworker_rules": true})),
+        )
+        .await;
+        let held = self
+            .call(
+                Who::Smaster,
+                "POST",
+                "/rooms/porch/call",
+                Body::Json(serde_json::json!({"name": "reserve"})),
+            )
+            .await;
+        assert_eq!(held.status, 202, "the call waits: {}", held.body);
+        assert_eq!(json(&held)["request"], "1", "{}", held.body);
     }
 }
 
@@ -2445,6 +2644,8 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":id" if segs[1] == "master-agents" => w.master_agent_ref.clone(),
             ":id" if segs[1] == "profile" => w.picture.clone(),
             ":id" if segs[1] == "coworker-requests" => w.coworker_request.clone(),
+            ":id" if segs[1] == "coworker" => "1".into(),
+            ":agent_id" => w.spare_principal.clone(),
             ":principal_id" => w.spare_principal.clone(),
             ":credential_id" => w.credential_id.clone(),
             ":token" if segs[1] == "members" => w.quarry_ref.clone(),
@@ -2502,10 +2703,18 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         })),
         "PUT /profile/preferences" => j(serde_json::json!({"theme": "dark"})),
         "PUT /profile/seats" => j(serde_json::json!({"seats": []})),
-        "PUT /profile/card" => j(serde_json::json!({"icon": "leaf"})),
+        "PUT /profile/card" | "PUT /profiles/:principal_id/card" => {
+            j(serde_json::json!({"icon": "leaf"}))
+        }
         "PUT /profile/coworker" => j(serde_json::json!({"name": "opal"})),
         "PUT /people/:principal_id/coworker" => j(serde_json::json!({"principal_id": null})),
-        "PUT /profile/picture" => Body::Bytes(
+        "POST /coworker/agents/:agent_id/join"
+        | "POST /coworker/agents/:agent_id/leave"
+        | "POST /coworker/agents/:agent_id/join {rules on}"
+        | "POST /coworker/agents/:agent_id/leave {rules on}" => {
+            j(serde_json::json!({"loca": "atelier"}))
+        }
+        "PUT /profile/picture" | "PUT /profiles/:principal_id/picture" => Body::Bytes(
             Box::leak(super::picture_bytes::png(64, 64).into_boxed_slice()),
             "image/png",
         ),
@@ -2747,10 +2956,11 @@ const IDENTITY_MARKS: &[(Kind, &[&str])] = &[
     ),
 ];
 
-/// A mark of a loca `who` may not enter, found in an answer it was given.
-fn identity_leak(who: Who, seen: &Resp) -> Option<String> {
+/// A mark of a loca `who` may not enter, found in an answer it was given
+/// (a row may tell a caller what its own rule lets it enter: `Row::tells`).
+fn identity_leak(row: &Row, who: Who, seen: &Resp) -> Option<String> {
     IDENTITY_MARKS.iter().find_map(|(kind, marks)| {
-        if door(who, *kind) == Door::In {
+        if door(who, *kind) == Door::In || row.tells.contains(&(who, *kind)) {
             return None;
         }
         marks
@@ -2866,7 +3076,7 @@ async fn run_row(w: &World, row: &Row, callers: &[Who]) -> (Vec<String>, String)
                     cell_label(who, kind)
                 ));
             }
-            if let Some(leak) = identity_leak(who, &seen) {
+            if let Some(leak) = identity_leak(row, who, &seen) {
                 failures.push(format!(
                     "{} {}: {leak} reached a caller who may not enter that loca",
                     row.name(),
@@ -2906,7 +3116,7 @@ async fn run_row(w: &World, row: &Row, callers: &[Who]) -> (Vec<String>, String)
 /// refused with the same status and the same bytes where the history is.
 #[tokio::test]
 async fn the_files_list_is_the_historys_attachments_for_every_caller() {
-    let w = World::build().await;
+    let w = World::build(false).await;
     let pairs = |messages: &Value| -> std::collections::BTreeSet<(u64, String)> {
         messages
             .as_array()
@@ -3071,6 +3281,7 @@ async fn authority_matrix() {
     let rows: Vec<&'static Row> = ROWS
         .iter()
         .chain(BODY_VARIANTS)
+        .chain(RULES_ON_ROWS)
         .filter(|r| filter.as_deref().is_none_or(|f| r.name().contains(f)))
         .collect();
 
@@ -3081,13 +3292,13 @@ async fn authority_matrix() {
     let shared: Vec<&'static Row> = rows
         .iter()
         .copied()
-        .filter(|r| r.iso == Iso::Shared)
+        .filter(|r| r.iso == Iso::Shared && !r.rules_on)
         .collect();
     {
         let permits = permits.clone();
         jobs.push(tokio::spawn(async move {
             let _permit = permits.acquire().await.unwrap();
-            let w = World::build().await;
+            let w = World::build(false).await;
             let mut out = Vec::new();
             for row in shared {
                 let (fails, line) = run_row(&w, row, &CALLERS).await;
@@ -3096,7 +3307,11 @@ async fn authority_matrix() {
             out
         }));
     }
-    for row in rows.iter().copied().filter(|r| r.iso != Iso::Shared) {
+    for row in rows
+        .iter()
+        .copied()
+        .filter(|r| r.iso != Iso::Shared || r.rules_on)
+    {
         // A row that consumes its target gives each caller who may act a
         // world of its own; the callers it refuses share one.
         let groups: Vec<Vec<Who>> = match row.iso {
@@ -3122,7 +3337,7 @@ async fn authority_matrix() {
             let permits = permits.clone();
             jobs.push(tokio::spawn(async move {
                 let _permit = permits.acquire().await.unwrap();
-                let w = World::build().await;
+                let w = World::build(row.rules_on).await;
                 let (fails, line) = run_row(&w, row, &callers).await;
                 vec![(row.name(), fails, line)]
             }));

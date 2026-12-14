@@ -1181,12 +1181,17 @@ fn a_rename_leaves_no_row_behind_in_any_loca_table() {
             let names: Vec<&str> = own.iter().map(|(_, c, _)| c.as_str()).collect();
             let values: Vec<String> = own
                 .iter()
-                .map(|(_, column, kind)| match column.as_str() {
-                    "room" => "'old'".to_string(),
-                    "appointed_by_role" => "'master'".to_string(),
-                    _ if kind.to_ascii_uppercase().contains("INT") => "1".to_string(),
-                    _ => "'x'".to_string(),
-                })
+                .map(
+                    |(_, column, kind)| match (table.as_str(), column.as_str()) {
+                        (_, "room") => "'old'".to_string(),
+                        (_, "appointed_by_role") => "'master'".to_string(),
+                        // Checked columns take one of their own values.
+                        ("coworker_entry_requests", "kind") => "'loca'".to_string(),
+                        ("coworker_entry_requests", "state") => "'pending'".to_string(),
+                        _ if kind.to_ascii_uppercase().contains("INT") => "1".to_string(),
+                        _ => "'x'".to_string(),
+                    },
+                )
                 .collect();
             let sql = format!(
                 "INSERT INTO {table} ({}) VALUES ({})",

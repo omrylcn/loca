@@ -5,6 +5,7 @@ use crate::{
     hub, pairing_ttl_ms, routes, HashMap, HeaderMap, Html, Hub, IntoResponse, Json, Query, State,
     StatusCode, NAME_WORN_RULE,
 };
+use hub::invites::{CallRefusal, Called};
 
 pub(crate) const ADMIN_INDEX: &str = include_str!("../../../../web/admin.html");
 pub(crate) const ADMIN_CONSOLE_HEADER: &str = "x-loca-console";
@@ -128,7 +129,16 @@ pub(crate) async fn admin_console_invite(
         )
             .into_response();
     };
-    match hub.invite_member_to_room(&member.id, loca, "master") {
+    // The desk calls the Master's way: the one call path, the invite's own
+    // refusals and then the coworker rules (a held call answers 202).
+    let called = match hub.call_member_to_room(&member.id, loca, &hub.master_authority()) {
+        Ok(Called::Pending(request)) => return routes::pending(request).into_response(),
+        Err(CallRefusal::Rules(error)) => return routes::rules_refused(error).into_response(),
+        Ok(Called::Seated(invite, key)) => Ok((invite, key)),
+        Ok(Called::Already) => Err(hub::InviteError::AlreadyInvited),
+        Err(CallRefusal::Invite(error)) => Err(error),
+    };
+    match called {
         // A person's invite comes back for the desk to show; an agent's goes
         // only to the agent, over its Lobby line (`issued_invite_answer`).
         Ok((invite, invite_key)) => (

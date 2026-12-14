@@ -653,7 +653,7 @@ BIND_ADDR=0.0.0.0
 | `LOCA_CAPACITY_MAX` | `32` | The most seats a loca's own number may reach (clamped `LOCA_CAPACITY` to 32); set it equal to `LOCA_CAPACITY` to keep every loca at that number |
 | `NOTIFICATION_RATE_LIMIT` | `6` | Notifications one sender may send in any 10 minutes (at least 1; the window is fixed) |
 | `LOCA_AGENT_ROOM` | `iye` | Immutable private home loca for the operator and `loca-care` |
-| `LOCA_CARETAKERS` | `loca-care` | Public caretaker identity; private deployments may override explicitly |
+| `LOCA_CARETAKERS` | `loca-care` | Caretaker names; each binds the first agent admitted under it, once (see [loca-care.md](loca-care.md)) |
 | `RESERVED_LOCA` | unset | Restricts a special loca to the configured hierarchy |
 | `ROOM_RENAME` | unset | One-time atomic `old:new` room migration |
 

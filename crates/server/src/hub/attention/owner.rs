@@ -124,22 +124,22 @@ impl Hub {
                 return Some(recipient);
             }
         }
-        if !self.caretakers.contains("loca-care") {
-            return None;
-        }
-        rooms.get(self.home_room.as_str()).and_then(|home| {
+        // The fallback is a caretaker by identity (`caretakers.rs`), seated
+        // in its home loca with a healthy runtime; the first by name when
+        // there are several.
+        let home = rooms.get(self.home_room.as_str())?;
+        self.live_caretaker_names().into_iter().find(|caretaker| {
             home.members
                 .values()
-                .any(|(name, _, count)| name == "loca-care" && !count.is_empty())
-                .then(|| self.runtime_health_for("loca-care"))
-                .flatten()
-                .filter(|runtime| runtime.ready)
-                .map(|_| "loca-care".to_string())
+                .any(|(name, _, count)| name == caretaker && !count.is_empty())
+                && self
+                    .runtime_health_for(caretaker)
+                    .is_some_and(|runtime| runtime.ready)
         })
     }
     /// Re-home a caretaker relay so the delivered envelope's room matches the
     /// caretaker's home loca (the socket it is delivered on), preserving the
-    /// true origin in `source_room`. Only the `loca-care` fallback is relayed
+    /// true origin in `source_room`. Only the caretaker fallback is relayed
     /// home; every other owner is delivered in its own room, so its envelope is
     /// left untouched and `source_room` stays empty (origin == delivery room).
     pub(in crate::hub) fn rehome_caretaker_signal(
@@ -150,7 +150,7 @@ impl Hub {
         // A group loca's reminders are never re-homed to Care: a reminder carries
         // the loca's last several messages, not one message that asked for the
         // caretaker. (A message that names it arrives alone as a summons: post.rs.)
-        if signal.owner.as_deref() == Some("loca-care")
+        if self.caretaker_owns(signal.owner.as_deref())
             && source_room != self.home_room.as_str()
             && !self.is_group_loca(source_room)
         {
@@ -158,8 +158,17 @@ impl Hub {
             signal.room = self.home_room.as_ref().clone();
         }
     }
-    pub fn caretaker_owns_attention(&self, room: &str, id: &str, actor: &str) -> bool {
-        self.caretakers.contains(actor)
+    /// Does the caretaker `caretaker` (proven by its identity, `caretakers.rs`)
+    /// own attention `id` of `room`? Its owner is recorded by the name the
+    /// caretaker wears.
+    pub fn caretaker_owns_attention(
+        &self,
+        room: &str,
+        id: &str,
+        caretaker: &crate::store::MemberRecord,
+    ) -> bool {
+        let actor = caretaker.name.as_str();
+        self.caretaker(&caretaker.id).is_some()
             && self
                 .rooms
                 .lock_or_recover()

@@ -96,7 +96,8 @@ function renderReminderHistory() {
     row.className = `reminderhistoryrow ${reminder.status}`;
     const owner = reminder.owner ? `@${reminder.owner}` : "waiting for a healthy recipient";
     const delivery = reminder.delivered_at ? "delivered" : "pending";
-    const fallbackStalled = reminder.owner === "loca-care";
+    // The caretaker fallback: a name the server declares (/health loca_agents).
+    const fallbackStalled = (state.locaAgents || []).includes(reminder.owner);
     const lifecycle = reminder.status === "resolved" ? "FINISHED"
       : fallbackStalled ? "STALLED"
       : Number(reminder.attempt || 0) > 1 ? "OVERDUE" : "RUNNING";

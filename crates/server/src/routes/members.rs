@@ -207,28 +207,68 @@ pub(crate) async fn list_residents(
 /// A configured caretaker must be able to answer "who is connected?".
 /// Giving it the master key would also let it admit/revoke members and change every loca, which is
 /// far broader than the job. Its own membership, invite, or live session is
-/// therefore enough for this read-only endpoint, and the configured caretaker
-/// name remains the authority boundary.
+/// therefore enough for this read-only endpoint, and the identity bound as
+/// the caretaker (`hub::caretakers`) is the authority boundary.
 pub(crate) async fn caretaker_residents(
     State(hub): State<Hub>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let actor = session_of(&headers)
-        .and_then(|token| hub.session_identity(Some(token)))
-        .map(|identity| identity.name)
-        .or_else(|| {
-            let token = member_token_of(&headers)?;
-            hub.member_for_credential(Some(token))
-                .map(|member| member.name)
-                .or_else(|| hub.invite_by_token(token).map(|invite| invite.name))
-        });
-    let Some(actor) = actor else {
-        return (StatusCode::UNAUTHORIZED, "caretaker identity required").into_response();
-    };
-    if !hub.is_caretaker(&actor) {
-        return (StatusCode::FORBIDDEN, "configured caretaker only").into_response();
+    match caretaker_of_request(&hub, &headers, true) {
+        Err(status) => (status, caretaker_refusal(status)).into_response(),
+        Ok(_) => Json(hub.residents_for(&caretaker_viewer(&hub, &headers))).into_response(),
     }
-    Json(hub.residents_for(&caretaker_viewer(&hub, &headers))).into_response()
+}
+
+/// The caretaker a `/care/*` request proves: its session, else the
+/// membership its key or invite belongs to. 401 when it proves nobody, 403
+/// when whoever it proves is not the caretaker, whatever name it wears.
+/// `invite_counts`: may its Care invite prove it, alone or through a session
+/// minted from it? An invite never writes a message into another loca, so
+/// not for a summons answer: that takes its membership key, or a session
+/// taken with it (AUTH-26).
+pub(crate) fn caretaker_of_request(
+    hub: &Hub,
+    headers: &HeaderMap,
+    invite_counts: bool,
+) -> Result<crate::store::MemberRecord, StatusCode> {
+    // A session header that names no live session proves nobody, whatever
+    // key comes beside it.
+    let session = match session_of(headers) {
+        Some(token) => Some(
+            hub.session_identity(Some(token))
+                .ok_or(StatusCode::UNAUTHORIZED)?,
+        ),
+        None => None,
+    };
+    let token = member_token_of(headers);
+    let proves_someone = session.is_some()
+        || token.is_some_and(|token| {
+            hub.member_for_credential(Some(token)).is_some() || hub.invite_by_token(token).is_some()
+        });
+    if !proves_someone {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    // An invite never writes a message into another loca: not alone, and
+    // not through a session minted from it.
+    let own_key = || hub.member_for_credential(token).is_some();
+    let by_invite = match &session {
+        Some(session) => session.invite.is_some(),
+        None => !own_key(),
+    };
+    if !invite_counts && by_invite {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    hub.caretaker_at(session.as_ref(), token)
+        .ok_or(StatusCode::FORBIDDEN)
+}
+
+/// What a refused `/care/*` request is told.
+pub(crate) fn caretaker_refusal(status: StatusCode) -> &'static str {
+    if status == StatusCode::UNAUTHORIZED {
+        "caretaker identity required"
+    } else {
+        "configured caretaker only"
+    }
 }
 
 /// Whose view a caretaker request reads with: its session's principal, or

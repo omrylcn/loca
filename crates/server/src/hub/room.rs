@@ -447,7 +447,15 @@ impl Hub {
     }
 
     /// Rebroadcast an ephemeral typing signal (not persisted).
-    pub fn typing(&self, room: &str, name: &str, on: bool) {
+    /// `writer`: the socket's principal; an agent the coworker rules hold
+    /// from writing here says nothing, typing included.
+    pub fn typing(&self, room: &str, name: &str, writer: Option<&str>, on: bool) {
+        if writer.is_some_and(|w| {
+            self.coworker_door(room, w, super::coworkers::door::Access::Write)
+                != super::coworkers::door::CoworkerDoor::Open
+        }) {
+            return;
+        }
         let mut rooms = self.rooms.lock_or_recover();
         if let Some(r) = rooms.get_mut(room) {
             let _ = r.tx.send(ServerFrame::Typing {

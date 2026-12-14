@@ -7,6 +7,7 @@ use crate::{
     Path, Query, RecvError, State, StatusCode, WebSocket, WebSocketUpgrade, WsMessage,
     WS_PING_SECS, WS_PROTOCOL,
 };
+use hub::invites::{CallRefusal, Called};
 
 /// Call somebody who is already in the building into this loca.
 ///
@@ -110,8 +111,8 @@ pub(crate) async fn call_into_loca(
             Err(hub::ReissueError::Invite(error)) => call_refused(error),
         };
     }
-    match hub.invite_member_to_room(&member.id, &id, &authority.invitation_issuer()) {
-        Ok((invite, key)) => (
+    match hub.call_member_to_room(&member.id, &id, &authority) {
+        Ok(Called::Seated(invite, key)) => (
             StatusCode::CREATED,
             Json(issued_invite_answer(
                 &hub,
@@ -123,12 +124,14 @@ pub(crate) async fn call_into_loca(
             .into_response(),
         // Already seated here — say so plainly rather than minting a second
         // invite for the same person and loca.
-        Err(hub::InviteError::AlreadyInvited) => (
+        Ok(Called::Already) => (
             StatusCode::OK,
             Json(serde_json::json!({ "already": true, "name": name })),
         )
             .into_response(),
-        Err(error) => call_refused(error),
+        Ok(Called::Pending(request)) => super::pending(request),
+        Err(CallRefusal::Rules(error)) => super::rules_refused(error),
+        Err(CallRefusal::Invite(error)) => call_refused(error),
     }
 }
 

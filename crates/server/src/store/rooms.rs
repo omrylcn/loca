@@ -62,6 +62,14 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     "master_agent_admissions",
     // Who sits at its table follows the loca's name.
     "principal_seats",
+    // A coworker pass seat stays the pass's under the new name, so the
+    // switch going off still ends it.
+    "coworker_pass_seats",
+    // A waiting entry request for a loca asks for it under its new name.
+    "coworker_entry_requests",
+    // What the door admits an agent to follows the loca's name.
+    "coworker_grants",
+    "coworker_prior_access",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id

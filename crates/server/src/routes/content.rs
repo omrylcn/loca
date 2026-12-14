@@ -3,10 +3,10 @@
 
 use super::access::mutation_actor;
 use crate::{
-    actor_of, admin_token_of, caretaker_viewer, hub, is_admin_req, is_master_req, member_token_of,
-    session_of, CreateNote, HashMap, HeaderMap, Hub, IntoResponse, Json, NoteError, Path,
-    PostMessage, Query, RoomAccess, SenderType, ServerFrame, State, StatusCode, UpdateNote,
-    SESSION_HEADER,
+    actor_of, admin_token_of, caretaker_of_request, caretaker_viewer, hub, is_admin_req,
+    is_master_req, member_token_of, CreateNote, HashMap, HeaderMap, Hub, IntoResponse, Json,
+    NoteError, Path, PostMessage, Query, RoomAccess, SenderType, ServerFrame, State, StatusCode,
+    UpdateNote, SESSION_HEADER,
 };
 
 /// PRINCIPLES "Wiki editor": "there is no separate Memory role or second owner
@@ -20,17 +20,8 @@ pub(crate) async fn caretaker_memory(
     State(hub): State<Hub>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let actor = session_of(&headers)
-        .and_then(|token| hub.session_identity(Some(token)))
-        .map(|identity| identity.name)
-        .or_else(|| {
-            let token = member_token_of(&headers)?;
-            hub.member_for_credential(Some(token))
-                .map(|member| member.name)
-                .or_else(|| hub.invite_by_token(token).map(|invite| invite.name))
-        });
-    if actor.as_deref().is_none_or(|name| !hub.is_caretaker(name)) {
-        return (StatusCode::FORBIDDEN, "configured caretaker only").into_response();
+    if let Err(status) = caretaker_of_request(&hub, &headers, true) {
+        return (status, crate::caretaker_refusal(status)).into_response();
     }
     // A group loca the caretaker is not a member of is never named to it.
     let hidden = hub.group_locas_hidden_from(&caretaker_viewer(&hub, &headers));

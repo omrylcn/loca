@@ -112,6 +112,33 @@ test("a room reminder is visible before any healthy owner can receive Care", asy
   );
 });
 
+// A reminder the caretaker holds reads STALLED: the caretaker is whoever the
+// server declares (/health loca_agents), not the name `loca-care`.
+test("a reminder reads stalled when the declared caretaker holds it, by no fixed name", async ({ page }) => {
+  await handDrawnPage(page);
+  const stateOf = (owner) => page.evaluate((owner) => {
+    state.room = "e2e";
+    state.attentions = {
+      held: {
+        id: "attention:e2e:silence:held",
+        room: "e2e",
+        reason: "room_silence",
+        subject: "room has been quiet",
+        owner,
+        created_at: 1,
+        delivered_at: 2,
+        attempt: 1,
+        status: "open",
+      },
+    };
+    renderReminderHistory();
+    return document.querySelector("#reminderHistoryList .rhstate").textContent;
+  }, owner);
+  await page.evaluate(() => { state.locaAgents = ["house-keeper"]; });
+  expect(await stateOf("house-keeper")).toContain("STALLED");
+  expect(await stateOf("loca-care")).toContain("RUNNING");
+});
+
 test("a reminder owner can resolve no-action-needed without operator UI", async ({ page }) => {
   await handDrawnPage(page);
   await page.evaluate(() => {
@@ -702,6 +729,9 @@ test("goal command, focus, optional tasks, and reminders share one human surface
   await expect(page.locator("#tasksPanel")).toContainText("Reminders");
   await expect(page.locator("#reminderSettings")).toContainText("Goal stops moving");
   await expect(page.locator("#reminderRecipient")).toContainText("@operator");
+  // The fallback named is the caretaker the server declares, by no fixed name.
+  await page.evaluate(() => { state.locaAgents = ["house-keeper"]; renderReminderSettings(); });
+  await expect(page.locator("#reminderRecipientDetail")).toContainText("fallback @house-keeper");
   await expect(page.locator("#reminderActiveSummary")).toContainText("Declared wait after 2 min");
   await expect(page.locator("#reminderStatus")).toHaveClass(/on/);
   await expect(page.locator("#reminderState")).toHaveText("ON");

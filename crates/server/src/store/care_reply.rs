@@ -5,19 +5,24 @@ use super::{params, OptionalExtension, Store};
 
 impl Store {
     /// The Care delivery `id` addressed to caretaker `owner`, acknowledged or
-    /// not. `None` when there is none, or no persistent store to ask.
+    /// not: by its principal (`owner_principal`) when the row records one,
+    /// by its name only when it records none. `None` when there is none, or
+    /// no persistent store to ask.
     pub fn care_delivery(
         &self,
         id: &str,
         owner: &str,
+        owner_principal: Option<&str>,
     ) -> rusqlite::Result<Option<protocol::CareSignal>> {
         let Some(c) = self.conn() else {
             return Ok(None);
         };
         let json: Option<String> = c
             .query_row(
-                "SELECT signal FROM care_outbox WHERE id = ?1 AND owner = ?2",
-                params![id, owner],
+                "SELECT signal FROM care_outbox WHERE id = ?1
+                   AND ((owner_principal_id IS NULL AND owner = ?2)
+                     OR owner_principal_id = ?3)",
+                params![id, owner, owner_principal],
                 |row| row.get(0),
             )
             .optional()?;

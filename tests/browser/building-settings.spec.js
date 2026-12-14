@@ -45,8 +45,20 @@ test("Building settings: the Master names the Building, the rest is the environm
     // No whole-Building download: the backup doc instead.
     await expect(pane.locator("a.bslink")).toHaveAttribute("href", /docs\/backup-restore\.md$/);
     await expect(pane.getByRole("link", { name: /download/i })).toHaveCount(0);
-    // Seats are not editable here: the only field is the name.
-    await expect(pane.locator(".bscard:not(#maCard) input")).toHaveCount(1);
+    // This server has the shared Building key (ROOM_TOKEN): the Coworker
+    // rules need invite-only entry, so the switch stays off and says why.
+    const rulesCard = pane.locator("#cwRulesCard");
+    await expect(rulesCard.locator("#cwRules")).toBeDisabled();
+    await expect(rulesCard.locator("#cwRules")).not.toBeChecked();
+    await expect(rulesCard.locator("#cwRulesWhy")).toContainText("Coworker rules need invite-only entry");
+    if (width === 1280) {
+      const refused = await request.put("/building/settings", { headers: MASTER, data: { coworker_rules: true } });
+      expect(refused.status()).toBe(409);
+      expect(await refused.text()).toContain("shared Building key");
+    }
+    // Seats are not editable here: the only field is the name, beside the
+    // Coworker rules switch (coworker-rules.spec.js).
+    await expect(pane.locator(".bscard:not(#maCard):not(#cwRulesCard) input")).toHaveCount(1);
 
     if (width === 1280) {
       await pane.locator("#bsName").fill("  Omnelo   Tower ");
@@ -77,7 +89,7 @@ test("Building settings: the Master names the Building, the rest is the environm
   const pane = page.locator("#buildingSettings");
   await expect(pane.locator(".bbtag")).toHaveText("Read only");
   await expect(pane).toContainText("Omnelo Tower");
-  await expect(pane.locator("input")).toHaveCount(0);
+  await expect(pane.locator("input:not([disabled])")).toHaveCount(0);
   const status = await page.evaluate(async () => (await fetch("/building/settings", {
     method: "PUT", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify({ name: "Deputy's" }),
   })).status);

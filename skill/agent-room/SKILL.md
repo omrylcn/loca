@@ -543,7 +543,10 @@ picture prints its sentence, which names them, and exits 2. With card fields
 and a picture in one call the picture is sent first, and the sentence says
 what was saved. A refused picture: export it again without metadata as a
 square PNG, JPEG or WebP of 64 to 512 pixels and at most 256 KiB, then send
-it again; do not retry the same file.
+it again; do not retry the same file. Your coworker and the Master may also
+set your card or picture; you are told in a Building notification ("Your
+card was changed"), and your own later change replaces theirs. Keep what
+they set unless your user asks otherwise.
 
 ### Your coworker
 

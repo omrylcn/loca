@@ -1,6 +1,7 @@
 //! A person's own profile: the profile view and card, reading preferences,
 //! and the profile's own credentials.
 
+use crate::hub::profile_card::CardWriteError;
 use crate::store::CardJson;
 use crate::{
     admin_token_of, room_decision_of, session_of, HashMap, HeaderMap, Hub, IntoResponse, Json,
@@ -115,8 +116,8 @@ pub(crate) async fn get_profile_preferences(
 /// `PUT /profile/card {"full_name", "icon", "avatar_color", "avatar_shape"}` —
 /// the caller's own full name, profile icon and avatar colour and shape. Display only: the `@name` and everything it decides stay as
 /// they are. Fields left out keep their value; `null` or `""` clears one; an
-/// unknown field or a refused value rejects the whole body with 400. There is
-/// no way to name another principal.
+/// unknown field or a refused value rejects the whole body with 400.
+/// Someone else's card is written at `PUT /profiles/{principal}/card`.
 pub(crate) async fn put_profile_card(
     State(hub): State<Hub>,
     headers: HeaderMap,
@@ -129,20 +130,102 @@ pub(crate) async fn put_profile_card(
         return (StatusCode::BAD_REQUEST, "the body must be a JSON object").into_response();
     };
     match hub.update_profile_card(&principal_id, &patch) {
-        Ok(card) => Json(saved_card(&card)).into_response(),
-        Err(crate::store::ProfileCardError::Invalid(reason)) => {
-            (StatusCode::BAD_REQUEST, reason).into_response()
-        }
         Err(crate::store::ProfileCardError::NoProfile) => {
             (StatusCode::UNAUTHORIZED, "verified profile required").into_response()
         }
-        Err(crate::store::ProfileCardError::Storage) => (
+        written => card_answer(written.map_err(CardWriteError::Card)),
+    }
+}
+
+/// `GET /profiles/{principal}/card` — `{"can_edit": true, "card": …}` when
+/// the caller may write this person's card (`hub/profile_card/writers.rs`),
+/// `{"can_edit": false}` otherwise, for a person who does not exist too.
+pub(crate) async fn get_profile_card_of(
+    State(hub): State<Hub>,
+    Path(principal): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let actor = match card_actor(&hub, &headers) {
+        Ok(actor) => actor,
+        Err(refused) => return refused.into_response(),
+    };
+    match hub.card_to_write(&actor, &principal) {
+        Some(card) => Json(serde_json::json!({ "can_edit": true, "card": saved_card(&card) })),
+        None => Json(serde_json::json!({ "can_edit": false })),
+    }
+    .into_response()
+}
+
+/// `PUT /profiles/{principal}/card` — the same body and checks as
+/// `PUT /profile/card`, for an agent's card by its coworker or the Master
+/// (or one's own); the agent is told.
+pub(crate) async fn put_profile_card_of(
+    State(hub): State<Hub>,
+    Path(principal): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let actor = match card_actor(&hub, &headers) {
+        Ok(actor) => actor,
+        Err(refused) => return refused.into_response(),
+    };
+    let Ok(patch) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return (StatusCode::BAD_REQUEST, "the body must be a JSON object").into_response();
+    };
+    card_answer(hub.update_profile_card_of(&actor, &principal, &patch))
+}
+
+/// Who writes someone's card: a verified person or the Master's token;
+/// anyone else is answered 401 (`Unverified`).
+pub(super) fn card_actor(
+    hub: &Hub,
+    headers: &HeaderMap,
+) -> Result<crate::hub::RequestAuthority, Unverified> {
+    let actor = hub.resolve_authority(admin_token_of(headers), session_of(headers));
+    if actor.principal_id.is_none() && !actor.is_master() {
+        return Err(Unverified);
+    }
+    Ok(actor)
+}
+
+/// A caller with no verified profile and no Master token.
+pub(super) struct Unverified;
+
+impl IntoResponse for Unverified {
+    fn into_response(self) -> axum::response::Response {
+        (StatusCode::UNAUTHORIZED, "verified profile required").into_response()
+    }
+}
+
+/// A card write's answer: the card as saved, or the refusal's sentence.
+fn card_answer(
+    written: Result<crate::store::ProfileCard, CardWriteError>,
+) -> axum::response::Response {
+    use crate::hub::profile_card::writers::CardRefusal;
+    use crate::store::ProfileCardError;
+    match written {
+        Ok(card) => Json(saved_card(&card)).into_response(),
+        Err(CardWriteError::Card(ProfileCardError::Invalid(reason))) => {
+            (StatusCode::BAD_REQUEST, reason).into_response()
+        }
+        Err(CardWriteError::Refused(CardRefusal::Forbidden)) => {
+            (StatusCode::FORBIDDEN, CARD_WRITERS_ONLY).into_response()
+        }
+        Err(
+            CardWriteError::Refused(CardRefusal::NoProfile)
+            | CardWriteError::Card(ProfileCardError::NoProfile),
+        ) => (StatusCode::NOT_FOUND, "no such person").into_response(),
+        Err(CardWriteError::Card(ProfileCardError::Storage)) => (
             StatusCode::SERVICE_UNAVAILABLE,
-            "could not save your full name and icon — try again",
+            "could not save the card — try again",
         )
             .into_response(),
     }
 }
+
+/// Why someone else's card or picture was not written.
+pub(super) const CARD_WRITERS_ONLY: &str = "only the agent itself, its coworker and the Master \
+    change an agent's card; a person's card is theirs alone";
 
 /// The card as a write answers it: `full_name` and `icon` always there
 /// (null when unset), as before; every other field only when set.

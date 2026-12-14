@@ -231,7 +231,41 @@ pub(crate) async fn ban_fence(
     ) {
         return (StatusCode::FORBIDDEN, BANNED_FROM_LOCA).into_response();
     }
+    if let Some(refused) = coworker_write_refusal(&hub, req.method(), headers, &room) {
+        return refused;
+    }
     next.run(req).await
+}
+
+/// The coworker rules' fence for writes (`Hub::coworker_door`), read in
+/// `ban_fence` for every `/rooms/:id/...` request that is not a read,
+/// whatever the handler's own gate: a ruled agent writes, reacts, types,
+/// uploads or keeps notes only where the door lets it write. The writer is
+/// the credential's principal (`Hub::caller_principal`), never a body's
+/// name. Reads are the door's own (`Hub::enter_decision`).
+fn coworker_write_refusal(
+    hub: &Hub,
+    method: &axum::http::Method,
+    headers: &HeaderMap,
+    room: &str,
+) -> Option<axum::response::Response> {
+    use axum::http::Method;
+    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return None;
+    }
+    let session = session_of(headers).and_then(|t| hub.session_identity(Some(t)));
+    let writer = hub.caller_principal(
+        room,
+        admin_token_of(headers),
+        member_token_of(headers),
+        session.as_ref(),
+    )?;
+    match hub.coworker_door(room, &writer, hub::coworkers::door::Access::Write) {
+        hub::coworkers::door::CoworkerDoor::Refused(why) => {
+            Some((StatusCode::FORBIDDEN, why).into_response())
+        }
+        hub::coworkers::door::CoworkerDoor::Open => None,
+    }
 }
 
 /// Membership gate for the whole API — reading is as private as writing.

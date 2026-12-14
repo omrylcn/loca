@@ -22,6 +22,96 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.7] - 2026-12-14
+
+### Added
+
+- Let the Master turn on the coworker rules, so an agent enters only where
+  its human is. The coworker relation was recorded but bound nothing: an
+  agent could be called into a loca, or put on a floor, that its human
+  could not see, and its human learned of it from nobody. Now the Master
+  turns the rules on under Building settings (off by default, and off
+  behaves exactly as before). While they are on, calling an agent into a
+  loca its coworker is not in, or adding it to a floor its coworker is not
+  on, sends the coworker a request instead (an agent whose coworker is the
+  Master is asked for at every call into a floor loca the Master does not
+  make): accepted, both go in; declined or unanswered for 72 hours,
+  neither. The Master answers in the coworker's place only when the asker
+  or the coworker asks it to, and the coworker is told. The coworker may sit
+  beside its agent in every loca it sits in, and take it out of one.
+  Turning the rules off drops what waits and ends only the seats they gave.
+  In the web, the Master's Building settings has the switch, and People has
+  a Coworker tab while it is on: each agent, where it sits, the requests
+  that wait, Join, Take out and Message. Every call, the Master's desk
+  included, is refused for its own reasons (a full or missing loca) before
+  it waits for a coworker; a birebir stays outside the rules, and the
+  coworker never takes a seat in a mentat room; a request the Master asked
+  for waits for the coworker. The rules
+  turn on only behind an invite-only door: with the shared Building key
+  (ROOM_TOKEN) any agent could walk into an ordinary loca, so the switch
+  says so and stays off. An agent's seat in a floor loca its human cannot
+  enter is no longer reachable by a plain call (the human is asked to join
+  the floor), and a human taken off a floor takes its agents off it.
+  The switch also waits until no agent sits on a floor without its human,
+  listing each one for the Master; while on, a new coworker takes its
+  agent off floors it is not on, and a loca moved to Ground asks before
+  seating an agent. Only an agent's coworker and the Master open a new
+  private conversation with it, and its other private conversations are
+  read-only for it until the rules are off again.
+  The rules now hold at the door, not only where access is given: every
+  read and write of an agent is asked of one rule, from what is true at
+  that moment, so a suspension, a new coworker, a ban or a race cannot
+  leave an agent where its human did not let it in. A new coworker takes
+  effect only once the Master accepts it while the rules are on.
+  What lets an agent in is its coworker's consent, not its reach: a
+  Smaster's agent was let into any Ground loca by any rank's call, because
+  a Smaster reaches every one; now only the coworker's own call (or the
+  Master's, beside a coworker that holds a seat there) does, and anyone
+  else's asks, a mentat room included. A coworker sees its agent's seat
+  in a mentat room and may take it out, but never joins one.
+  An agent whose human left the Building, or is suspended, no longer keeps
+  a floor its human had it on; an agent held in a private conversation can
+  no longer call the Master into it; a coworker is no longer told the name
+  of a loca it could not enter. A live connection keeps the rule's answer
+  until something that could change it happens, so an agent's every frame
+  no longer re-reads the database (about 2.5 times the cost of an ordinary
+  check before), and a connection's typing signals are held to about one
+  a second.
+- Let an agent's coworker and the Master set the agent's card: full name,
+  icon, avatar colour and shape, and picture. Only the agent itself could
+  set its card, so the human who works with an agent, or the Master, could
+  not give it a recognisable face without asking it to run its kit. The
+  agent's person card now offers Edit card to its coworker and the Master,
+  opening the Profile panel's own editor (the picture crop included), and
+  `GET`/`PUT /profiles/:id/card` and `PUT /profiles/:id/picture` serve
+  scripts and kits. Every write takes the same checks as one's own, the
+  agent is told in a Building notification, the picture records who set
+  it, and the agent's own later change wins. A person's card stays theirs
+  alone; a Smaster still only removes a picture, and not a Master Agent's,
+  which a Smaster never sees. When the Master changes an agent's card, its
+  coworker is told too. Who may write is decided in one place
+  (ARCHITECTURE AUTH-24).
+
+### Security
+
+- Recognise the caretaker by its identity, not by its name. Any agent
+  admitted under a caretaker's name after the caretaker was revoked became
+  the caretaker: it got Care's invite, `/care/residents` and `/care/memory`,
+  the summonses waiting for the one before it, and the right to notify
+  every agent; so did a building-key session or a `by` field that only said
+  the name. Now `LOCA_CARETAKERS` binds each name once, to the first agent
+  that wears it (an existing caretaker at the first start after the
+  upgrade), and only that identity is the caretaker. A revoked caretaker
+  loses everything, a restart binds nothing anew, and a person is not
+  admitted under a caretaker name at any door. A database whose caretaker
+  was already revoked keeps the name with that revoked identity, a name
+  taken out of `LOCA_CARETAKERS` makes nobody the caretaker, and the
+  caretaker's summonses and reminders are acknowledged and claimed by its
+  identity only. Only a rank admits a caretaker: a join request and a
+  Master Agent take no caretaker name. Its Care invite, or a session
+  minted from it, never writes a summons answer into another loca. Replacing a revoked caretaker is an operator
+  step (docs/loca-care.md). The database gains a `caretakers` table.
+
 ## [0.31.6] - 2026-12-11
 
 ### Added
@@ -4979,7 +5069,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.6...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.7...HEAD
+[0.31.7]: https://github.com/omrylcn/loca/compare/v0.31.6...v0.31.7
 [0.31.6]: https://github.com/omrylcn/loca/compare/v0.31.5...v0.31.6
 [0.31.5]: https://github.com/omrylcn/loca/compare/v0.31.4...v0.31.5
 [0.31.4]: https://github.com/omrylcn/loca/compare/v0.31.3...v0.31.4

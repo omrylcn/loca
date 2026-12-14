@@ -1304,7 +1304,8 @@ async fn every_admission_door_refuses_the_address_word_all() {
 /// that change who a message reaches or read as the server (`all`, `loca`:
 /// `reserved_names.rs`) are refused. Titles and other reserved words that a
 /// rename refuses (`operator`, `master`, `lead`, `goal`, ...) and the
-/// caretaker names stay ordinary names at every admission door: `operator` is a real member name in running Buildings. Nobody here
+/// caretaker names stay ordinary names at every admission door (an agent's,
+/// for a configured one): `operator` is a real member name in running Buildings. Nobody here
 /// wears these names yet (the Master is called `founder`): a name someone
 /// already wears in some letter case is refused, see
 /// `every_admission_door_refuses_a_name_worn_in_another_letter_case`.
@@ -1350,14 +1351,17 @@ async fn titles_and_caretaker_names_are_still_admitted_at_every_door() {
     let mut refused = Vec::new();
     for name in names {
         // A join request only files a request; it creates no member, so the
-        // desk below still meets a new name.
+        // desk below still meets a new name. A configured caretaker name
+        // (`loca-care` by default) is a rank's to admit: a join request for
+        // it is refused (AUTH-26).
         let request = client
             .post(format!("{base}/join-requests"))
             .json(&serde_json::json!({ "name": name, "kind": "agent" }))
             .send()
             .await
             .unwrap();
-        if request.status() != 201 {
+        let caretaker_name = name == "loca-care";
+        if (request.status() == 201) == caretaker_name {
             refused.push(format!(
                 "POST /join-requests {name} -> {}",
                 request.status()
@@ -1373,10 +1377,13 @@ async fn titles_and_caretaker_names_are_still_admitted_at_every_door() {
         if desk.status() != 201 {
             refused.push(format!("master desk {name} -> {}", desk.status()));
         }
+        // The caretaker is an agent: a person is not admitted under its
+        // configured name (`loca-care` by default, AUTH-26).
+        let kind = if name == "loca-care" { "agent" } else { "user" };
         let direct = client
             .post(format!("{direct_base}/members"))
             .header("x-admin-token", "MASTER")
-            .json(&serde_json::json!({ "name": name, "kind": "user" }))
+            .json(&serde_json::json!({ "name": name, "kind": kind }))
             .send()
             .await
             .unwrap();
@@ -1526,8 +1533,9 @@ async fn every_admission_door_refuses_a_name_worn_in_another_letter_case() {
 }
 
 /// Guard (passes before and after the letter-case refusal): the caretaker's
-/// own exact name is admitted at every door, and asking again for an existing
-/// member's exact name finds that member instead of refusing it.
+/// own exact name is admitted by a rank (the desk), never by a join request
+/// (AUTH-26), and asking again for an existing member's exact name finds
+/// that member instead of refusing it.
 #[tokio::test]
 async fn the_exact_caretaker_name_and_exact_readmission_still_work() {
     let dir = tempfile::tempdir().unwrap();
@@ -1543,7 +1551,11 @@ async fn the_exact_caretaker_name_and_exact_readmission_still_work() {
         .send()
         .await
         .unwrap();
-    assert_eq!(request.status(), 201, "a join request for the caretaker");
+    assert_eq!(
+        request.status(),
+        409,
+        "a join request never takes the caretaker's name"
+    );
     let desk = client
         .post(format!("{console}/api/members"))
         .header("x-loca-console", "1")

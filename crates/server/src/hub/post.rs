@@ -114,17 +114,14 @@ impl Hub {
         if self.is_deleted(room) {
             return Err(PostReject::Deleted);
         }
+        self.post_check(room, sender_principal)?;
         // An unanswered call's line is the server's record
         // (`hub::audio::missed`), never something a client says.
         if body.kind == protocol::MessageKind::Call {
             return Err(PostReject::ServerKind);
         }
         let mut body = body;
-        if let Some(b) = self.dm(room) {
-            // A side that left the building leaves the direct message read-only.
-            if self.dm_read_only(&b) {
-                return Err(PostReject::Archived);
-            }
+        if self.dm(room).is_some() {
             // Every word in a direct message is said to the other person: it wakes
             // an agent listening for mentions without an `@`, and an `@all`
             // left over from another loca cannot widen it.
@@ -326,8 +323,8 @@ impl Hub {
                         audience: AttentionAudience::Person {
                             name: owner.clone(),
                         },
+                        owner_principal_id: self.caretaker_principal_named(&owner),
                         owner: Some(owner.clone()),
-                        owner_principal_id: None,
                         group: None,
                         target: Some(owner.clone()),
                         participants: vec![msg.sender.clone(), owner],

@@ -257,36 +257,27 @@ impl Store {
 
     pub fn active_master_principal(&self) -> Option<PrincipalIdentity> {
         let c = self.conn()?;
-        c.query_row(
-            "SELECT id, display_name, kind, building_role FROM principals
-             WHERE building_role = 'master' AND disabled_at IS NULL LIMIT 1",
-            [],
-            |row| {
-                let kind: String = row.get(2)?;
-                Ok(PrincipalIdentity {
-                    id: row.get(0)?,
-                    display_name: row.get(1)?,
-                    kind: parse_sender_type(&kind),
-                    role: BuildingRole::Master,
-                })
-            },
-        )
-        .optional()
-        .ok()
-        .flatten()
+        // Cached, as `active_principal`: the coworker door reads both.
+        let mut statement = c
+            .prepare_cached(
+                "SELECT id, display_name, kind, building_role FROM principals
+                 WHERE building_role = 'master' AND disabled_at IS NULL LIMIT 1",
+            )
+            .ok()?;
+        let master = statement.query_row([], principal_from_row).optional();
+        master.ok().flatten()
     }
 
     pub fn active_principal(&self, principal_id: &str) -> Option<PrincipalIdentity> {
         let c = self.conn()?;
-        c.query_row(
-            "SELECT id, display_name, kind, building_role FROM principals
-             WHERE id = ?1 AND disabled_at IS NULL",
-            params![principal_id],
-            principal_from_row,
-        )
-        .optional()
-        .ok()
-        .flatten()
+        let mut statement = c
+            .prepare_cached(
+                "SELECT id, display_name, kind, building_role FROM principals
+                 WHERE id = ?1 AND disabled_at IS NULL",
+            )
+            .ok()?;
+        let principal = statement.query_row(params![principal_id], principal_from_row);
+        principal.optional().ok().flatten()
     }
 
     pub fn active_principals(&self) -> Vec<PrincipalIdentity> {
@@ -1040,7 +1031,7 @@ pub(super) fn insert_principal_credential(
 }
 
 /// A `principals` row selected as `id, display_name, kind, building_role`.
-fn principal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrincipalIdentity> {
+pub(super) fn principal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrincipalIdentity> {
     let kind: String = row.get(2)?;
     let role: String = row.get(3)?;
     Ok(PrincipalIdentity {

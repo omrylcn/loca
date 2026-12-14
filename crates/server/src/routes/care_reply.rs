@@ -19,30 +19,20 @@ pub(crate) struct SummonsAnswer {
     text: String,
 }
 
-/// The caretaker this request proves: its session, or its membership key.
-fn caretaker_of(hub: &Hub, headers: &HeaderMap) -> Option<(String, Option<String>)> {
-    let (name, principal_id) = match session_of(headers) {
-        Some(token) => {
-            let identity = hub.session_identity(Some(token))?;
-            (identity.name, identity.principal_id)
-        }
-        None => {
-            let member = hub.member_for_credential(member_token_of(headers))?;
-            (member.name, member.principal_id)
-        }
-    };
-    hub.is_caretaker(&name).then_some((name, principal_id))
-}
-
 pub(crate) async fn answer_summons(
     State(hub): State<Hub>,
     Path(signal_id): Path<String>,
     headers: HeaderMap,
     Json(body): Json<SummonsAnswer>,
 ) -> impl IntoResponse {
-    let Some((caretaker, principal_id)) = caretaker_of(&hub, &headers) else {
-        return (StatusCode::FORBIDDEN, "configured caretaker only").into_response();
+    // The caretaker this request proves, read as every caretaker route
+    // reads it (`caretaker_of_request`). An answer writes into another loca,
+    // so its own session or key, never its Care invite alone (AUTH-26).
+    let member = match crate::caretaker_of_request(&hub, &headers, false) {
+        Ok(member) => member,
+        Err(status) => return (status, crate::caretaker_refusal(status)).into_response(),
     };
+    let (caretaker, principal_id) = (member.name, member.principal_id);
     let text = body.text.trim().to_string();
     if text.is_empty() {
         return (StatusCode::BAD_REQUEST, "empty text").into_response();
@@ -54,7 +44,7 @@ pub(crate) async fn answer_summons(
         )
             .into_response();
     }
-    let summons = match hub.open_summons(&caretaker, &signal_id) {
+    let summons = match hub.open_summons(&caretaker, principal_id.as_deref(), &signal_id) {
         Ok(summons) => summons,
         Err(error) => return refusal(error),
     };

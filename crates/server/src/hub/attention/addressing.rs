@@ -1,4 +1,7 @@
 //! Caretaker addressing parsed from explicit message targets and mentions.
+//! A name summons only while a caretaker wears it, or while it waits for its
+//! first agent (`Hub::summons_caretaker`); a revoked caretaker's name summons
+//! nobody, whoever wears it next.
 
 use protocol::Message;
 
@@ -9,7 +12,7 @@ impl Hub {
         let mut addressed = Vec::new();
         if let Some(target) = message.target.as_deref() {
             let target = target.to_lowercase();
-            if self.caretakers.contains(&target) {
+            if self.summons_caretaker(&target) {
                 addressed.push(target);
             }
         }
@@ -19,14 +22,14 @@ impl Hub {
         // also targeted or mentioned, keeping exactly one summon.
         if let Some(author) = message.reply_to_sender.as_deref() {
             let author = author.to_lowercase();
-            if self.caretakers.contains(&author) {
+            if self.summons_caretaker(&author) {
                 addressed.push(author);
             }
         }
         addressed.extend(
             crate::hub::mentioned_names(&message.text)
                 .into_iter()
-                .filter(|name| self.caretakers.contains(name)),
+                .filter(|name| self.summons_caretaker(name)),
         );
         addressed.sort();
         addressed.dedup();

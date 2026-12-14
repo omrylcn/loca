@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 
 use protocol::SenderType;
 
+use super::coworkers::rules::{FloorAdd, Gate};
 use super::{BuildingRole, Hub, InviteRecord, LobbyEvent, MemberRecord, RequestAuthority};
 use crate::store::{GroupLogEntry, GroupRecord};
 use crate::sync::RecoverMutex;
@@ -30,10 +31,10 @@ pub(super) struct GroupBook {
 }
 
 impl GroupBook {
-    fn live(&self, id: &str) -> Option<&GroupRecord> {
+    pub(super) fn live(&self, id: &str) -> Option<&GroupRecord> {
         self.groups.get(id).filter(|g| g.deleted_at.is_none())
     }
-    fn has_member(&self, group: &str, principal: &str) -> bool {
+    pub(super) fn has_member(&self, group: &str, principal: &str) -> bool {
         self.members
             .get(group)
             .is_some_and(|members| members.contains(principal))
@@ -91,6 +92,8 @@ pub enum GroupError {
     FounderStays,
     /// An archived group takes no new loca.
     Archived,
+    /// The coworker rules: an agent joins a floor only with its coworker on it.
+    CoworkerNotOnFloor,
     /// A group with open locas cannot be deleted; archive it first.
     OpenLocas,
     /// Direct messages and Care are never tied to a group.
@@ -117,6 +120,7 @@ impl GroupError {
             Self::MasterNeverMember => "the Master sees every group and is never a member",
             Self::FounderStays => "the founder stays in its own group",
             Self::Archived => "this group is archived",
+            Self::CoworkerNotOnFloor => "this agent's coworker is not on that floor",
             Self::OpenLocas => "close the group's locas first (archive the group)",
             Self::Excluded => "a birebir or İye never belongs to a group",
             Self::NoSuchLoca => "no such loca",
@@ -665,13 +669,14 @@ impl Hub {
     }
 
     /// The founder (or the Master) adds a person. Nobody adds themselves, and
-    /// the Master is never a member.
+    /// the Master is never a member. Its own refusals come first, then the
+    /// coworker rules, which may make an agent's add wait for its coworker.
     pub fn add_group_member(
         &self,
         id: &str,
         principal: &str,
         viewer: &RequestAuthority,
-    ) -> Result<GroupView, GroupError> {
+    ) -> Result<FloorAdd, GroupError> {
         if viewer.principal_id.as_deref() == Some(principal) {
             return Err(GroupError::SelfAdd);
         }
@@ -682,10 +687,15 @@ impl Hub {
         if person.role == BuildingRole::Master {
             return Err(GroupError::MasterNeverMember);
         }
+        self.group_view(id, viewer)
+            .and_then(|g| g.can_manage.then_some(()).ok_or(GroupError::NotOwner))?;
         {
-            // A membership change and a loca move decide who holds a seat
+            // A membership change, a loca move and the coworker gate decide
             // from the same facts, so they take turns (see `set_loca_group`).
             let _lifecycle = self.member_lifecycle.lock_or_recover();
+            if let Gate::Pending(request) = self.coworker_floor_gate(id, principal, viewer)? {
+                return Ok(FloorAdd::Pending(request));
+            }
             let mut book = self.groups.lock_or_recover();
             let g = book.groups.get(id).ok_or(GroupError::NotFound)?;
             if !book.visible_to(g, viewer) {
@@ -704,7 +714,7 @@ impl Hub {
                     .insert(principal.to_string());
             }
         }
-        self.group_view(id, viewer)
+        self.group_view(id, viewer).map(FloorAdd::Added)
     }
 
     /// The founder (or the Master) removes a person. Access to the group's
@@ -747,6 +757,7 @@ impl Hub {
         if removed {
             self.cut_group_access(id, principal);
             self.end_titles_outside_group(id, principal);
+            self.coworker_left_floor(id, principal, viewer);
         }
         self.group_view(id, viewer)
     }
@@ -831,6 +842,7 @@ impl Hub {
             .filter(|member_id| !self.has_active_invite(room, member_id))
             // A suspended member holds no invite (`member_by_id` answers `None`).
             .filter_map(|member_id| self.member_by_id(&member_id))
+            .filter(|member| !self.carry_waits_for_coworker(room, old, member))
             .collect();
         needs.sort_by(|a, b| a.name.cmp(&b.name));
         GroupMoveCarry { needs, free }
@@ -942,7 +954,7 @@ impl Hub {
         // no longer admits — is decided under the invite lock and written in
         // one transaction, so no invite is minted or ended half-way through
         // and a failed write leaves the loca exactly where it was.
-        let target_name = {
+        let (target_name, previous) = {
             let _lifecycle = self.member_lifecycle.lock_or_recover();
             let previous = self.group_of(room);
             let target_name = {
@@ -1044,9 +1056,10 @@ impl Hub {
                     token: invite_key.clone(),
                 });
             }
-            target_name
+            (target_name, previous)
         };
         self.close_non_member_seats(room);
+        self.coworker_loca_moved(room, previous.as_deref(), group, viewer);
         // A title must not hang on someone the loca no longer admits.
         if group.is_some() {
             let lead = self.settings(room).lead;
@@ -1259,30 +1272,28 @@ impl Hub {
         }
     }
 
-    /// Put the agent a Master Agent just admitted on the floor of the loca
-    /// it was admitted into, recorded as the Master Agent's change. The
-    /// caller has already decided that the Master Agent may (its own loca, a
-    /// floor still designated); nobody else reaches this.
-    pub(super) fn put_admitted_agent_on_floor(
+    /// Put people on a floor, each `(principal, by)`, all or none, past the
+    /// founder's check: the caller decided already (a Master Agent's own
+    /// admission, an accepted coworker entry). An archived or deleted floor
+    /// takes nobody.
+    pub(super) fn put_on_floor(
         &self,
         group: &str,
-        principal: &str,
-        by: &str,
+        people: &[(&str, &str)],
     ) -> Result<(), GroupError> {
         let _lifecycle = self.member_lifecycle.lock_or_recover();
+        if self.floor_write_refused(group, people) {
+            return Err(GroupError::CoworkerNotOnFloor);
+        }
         let mut book = self.groups.lock_or_recover();
         if book.live(group).is_none_or(|g| g.archived_at.is_some()) {
             return Err(GroupError::Archived);
         }
-        if !book.has_member(group, principal) {
-            self.store
-                .add_group_member(group, principal, Some(by), self.now())
-                .map_err(|_| GroupError::Storage)?;
-            book.members
-                .entry(group.to_string())
-                .or_default()
-                .insert(principal.to_string());
-        }
+        self.store
+            .add_group_members(group, people, self.now())
+            .map_err(|_| GroupError::Storage)?;
+        let members = book.members.entry(group.to_string()).or_default();
+        members.extend(people.iter().map(|(principal, _)| principal.to_string()));
         Ok(())
     }
 

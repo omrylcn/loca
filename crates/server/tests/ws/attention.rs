@@ -17,14 +17,14 @@ async fn exact_cross_loca_caretaker_call_reaches_care_loca_without_opening_sourc
     )
     .await;
     let base = format!("http://127.0.0.1:{port}");
+    let care_two = admit_caretaker(&base, "", "care-two").await;
+    let loca_care = admit_caretaker(&base, "", "loca-care").await;
     let url = format!(
         "ws://127.0.0.1:{port}/ws?room=iye&name=care-two&type=agent&filter=mentions&turn_max=1"
     );
-    let (mut caretaker, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let mut caretaker = connect_caretaker(url, &care_two).await;
     let observer_url = format!("ws://127.0.0.1:{port}/ws?room=iye&name=loca-care&type=agent");
-    let (mut observer, _) = tokio_tungstenite::connect_async(observer_url)
-        .await
-        .unwrap();
+    let mut observer = connect_caretaker(observer_url, &loca_care).await;
     let _ = wait_for(&mut observer, |value| value["t"] == "history").await;
     let client = reqwest::Client::new();
 
@@ -99,8 +99,12 @@ async fn exact_cross_loca_caretaker_call_reaches_care_loca_without_opening_sourc
         .json()
         .await
         .unwrap();
+    // Care says who was admitted (the two caretakers above), and nothing
+    // of the summon.
     assert!(
-        care_loca_history.is_empty(),
+        care_loca_history
+            .iter()
+            .all(|m| !m["text"].as_str().unwrap_or("").contains("monitoring line")),
         "a summon belongs in the durable outbox, not Care chat history"
     );
 
@@ -109,7 +113,7 @@ async fn exact_cross_loca_caretaker_call_reaches_care_loca_without_opening_sourc
     let replay_url = format!(
         "ws://127.0.0.1:{port}/ws?room=iye&name=care-two&type=agent&filter=mentions&turn_max=1"
     );
-    let (mut caretaker, _) = tokio_tungstenite::connect_async(replay_url).await.unwrap();
+    let mut caretaker = connect_caretaker(replay_url, &care_two).await;
     let replay = wait_for(&mut caretaker, |v| {
         v["t"] == "care" && v["signal"]["id"] == summon_id
     })
@@ -225,11 +229,12 @@ async fn care_for_one_room_is_not_delivered_to_a_socket_in_another_room() {
     )
     .await;
     let base = format!("http://127.0.0.1:{port}");
+    let care_two = admit_caretaker(&base, "", "care-two").await;
     // A socket bound to the home loca (iye).
     let url = format!(
         "ws://127.0.0.1:{port}/ws?room=iye&name=care-two&type=agent&filter=mentions&turn_max=1"
     );
-    let (mut caretaker, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let mut caretaker = connect_caretaker(url, &care_two).await;
     let client = reqwest::Client::new();
 
     // Summon care-two from a DIFFERENT loca ("reviewer").
@@ -738,14 +743,12 @@ async fn loca_care_owns_the_signal_in_care_loca_when_no_live_lead_exists() {
     create_test_room(port, "bigmaster", "proj").await;
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::Client::new();
-    report_ready_runtime(&client, &base, "bigmaster", "loca-care").await;
+    let care_key = report_ready_runtime(&client, &base, "bigmaster", "loca-care").await;
     let care_url = format!(
         "ws://127.0.0.1:{port}/ws?room=iye&name=loca-care&type=agent\
          &filter=mentions&turn_max=1&admin=bigmaster"
     );
-    let (mut care_ws, _) = tokio_tungstenite::connect_async(care_url.clone())
-        .await
-        .unwrap();
+    let mut care_ws = connect_caretaker(care_url.clone(), &care_key).await;
 
     for (waiter, waiting_for) in [("worker", "reviewer"), ("reviewer", "worker")] {
         let response = client
@@ -774,21 +777,21 @@ async fn loca_care_owns_the_signal_in_care_loca_when_no_live_lead_exists() {
 
     // No ACK yet: reconnect replays the same durable outbox id exactly.
     drop(care_ws);
-    let (mut replay_ws, _) = tokio_tungstenite::connect_async(care_url.clone())
-        .await
-        .unwrap();
+    let mut replay_ws = connect_caretaker(care_url.clone(), &care_key).await;
     let replay = wait_for(&mut replay_ws, |value| value["t"] == "care").await;
     assert_eq!(replay["signal"]["id"], signal_id);
+    // The caretaker's own key acknowledges it (AUTH-26): its signal records
+    // its principal, so the Master saying its name does not.
     let ack = client
         .post(format!("{base}/rooms/iye/care/{signal_id}/ack"))
-        .header("x-admin-token", "bigmaster")
+        .header("x-room-token", &care_key)
         .json(&serde_json::json!({ "by": "loca-care" }))
         .send()
         .await
         .unwrap();
     assert_eq!(ack.status(), 204);
     drop(replay_ws);
-    let (mut clean_ws, _) = tokio_tungstenite::connect_async(care_url).await.unwrap();
+    let mut clean_ws = connect_caretaker(care_url, &care_key).await;
     let memory = wait_for(&mut clean_ws, |value| value["t"] == "memory").await;
     assert_eq!(memory["status"], "absent");
     assert!(
@@ -813,7 +816,7 @@ async fn failed_lead_runtime_is_not_treated_as_healthy_presence() {
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::Client::new();
     let lead_token = report_ready_runtime(&client, &base, "bigmaster", "lead").await;
-    report_ready_runtime(&client, &base, "bigmaster", "loca-care").await;
+    let care_key = report_ready_runtime(&client, &base, "bigmaster", "loca-care").await;
     client
         .post(format!("{base}/runtime/health"))
         .header("x-room-token", lead_token)
@@ -844,7 +847,7 @@ async fn failed_lead_runtime_is_not_treated_as_healthy_presence() {
     let care_url = format!(
         "ws://127.0.0.1:{port}/ws?room=iye&name=loca-care&type=agent&filter=mentions&admin=bigmaster"
     );
-    let (mut care_ws, _) = tokio_tungstenite::connect_async(care_url).await.unwrap();
+    let mut care_ws = connect_caretaker(care_url, &care_key).await;
     for (waiter, waiting_for) in [("a", "b"), ("b", "a")] {
         client
             .post(format!("{base}/rooms/proj/waits"))
@@ -1581,11 +1584,14 @@ async fn a_reply_to_a_caretaker_summons_them_cross_loca() {
     )
     .await;
     let base = format!("http://127.0.0.1:{port}");
-    let (mut caretaker, _) = tokio_tungstenite::connect_async(format!(
-        "ws://127.0.0.1:{port}/ws?room=iye&name=care-two&type=agent&filter=mentions&turn_max=1"
-    ))
-    .await
-    .unwrap();
+    let care_two = admit_caretaker(&base, "", "care-two").await;
+    let mut caretaker = connect_caretaker(
+        format!(
+            "ws://127.0.0.1:{port}/ws?room=iye&name=care-two&type=agent&filter=mentions&turn_max=1"
+        ),
+        &care_two,
+    )
+    .await;
     let client = reqwest::Client::new();
 
     // care-two authored a message in the source loca `reviewer`.

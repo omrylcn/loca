@@ -1,5 +1,10 @@
 const { defineConfig } = require("@playwright/test");
 const port = process.env.PLAYWRIGHT_PORT || "18787";
+// A second server, invite-only (no shared Building key), for the specs of
+// what only an invite-only door allows: the coworker rules
+// (tests/browser/coworker-rules.spec.js reads INVITE_ONLY_URL).
+const inviteOnlyPort = String(Number(port) + 1);
+process.env.INVITE_ONLY_URL = `http://127.0.0.1:${inviteOnlyPort}`;
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -23,7 +28,7 @@ module.exports = defineConfig({
       : {},
     trace: "retain-on-failure",
   },
-  webServer: {
+  webServer: [{
     command: [
       "env",
       `PORT=${port}`,
@@ -41,5 +46,20 @@ module.exports = defineConfig({
     url: `http://127.0.0.1:${port}/health`,
     reuseExistingServer: false,
     timeout: 120_000,
-  },
+  }, {
+    command: [
+      "env",
+      `PORT=${inviteOnlyPort}`,
+      "BIND_ADDR=127.0.0.1",
+      "ADMIN_TOKEN=MASTER",
+      `DB_PATH=${path.join(dataDir, "invite-only.sqlite3")}`,
+      "REQUIRE_INVITE=1",
+      "REQUIRE_SESSIONS=1",
+      "NOTIFICATION_RATE_LIMIT=1000",
+      "cargo run --quiet -p server",
+    ].join(" "),
+    url: `http://127.0.0.1:${inviteOnlyPort}/health`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+  }],
 });

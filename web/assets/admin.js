@@ -278,17 +278,20 @@ function renderReminderSettings() {
   $("saveReminders").classList.toggle("hidden", !isAdmin());
 
   const lead = s.lead;
+  // The caretaker the server declares (/health loca_agents), never a fixed name.
+  const caretaker = (state.locaAgents || [])[0];
+  const fallback = caretaker ? `@${caretaker}` : "the caretaker";
   // "all" does NOT broadcast: it lets any healthy runtime own the follow-up
   // (vs a fixed lead/person). Say that, not "everyone", so the summary matches
   // the one-owner delivery (a care signal wakes a single owner, never the room).
   $("reminderRecipient").textContent = recipientKind === "all" ? "any healthy coordinator"
     : recipientKind === "person" && selectedPerson ? `@${selectedPerson}`
-    : lead ? `@${lead}` : "@loca-care";
+    : lead ? `@${lead}` : fallback;
   $("reminderRecipientDetail").textContent = recipientKind === "all"
     ? "Visible to the whole room · one healthy runtime owns follow-up"
-    : recipientKind === "person" && selectedPerson ? "Specific person · fallback @loca-care if unavailable"
+    : recipientKind === "person" && selectedPerson ? `Specific person · fallback ${fallback} if unavailable`
     : lead
-      ? "Room lead · fallback @loca-care if unavailable"
+      ? `Room lead · fallback ${fallback} if unavailable`
       : "No room lead is selected";
   const enabled = REMINDER_RULES.flatMap(([, , key, , label]) => {
     const seconds = Number(s[key] || 0);

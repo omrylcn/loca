@@ -86,6 +86,7 @@ impl Hub {
             None if !sealed => return Err(LocaRemovalError::NotFound),
             _ => {}
         }
+        self.end_coworker_entries_for(room);
         let deleted = self
             .store
             .delete_loca_records(room, (self.now_ms)())

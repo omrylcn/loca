@@ -345,6 +345,9 @@ function syncBuildingTabs() {
   const master = state.profile?.building_role === "master";
   const rank = master || state.profile?.building_role === "smaster";
   const requests = joinRequestsKnown();
+  const coworker = coworkerTabShown();
+  $("btabPeople").classList.toggle("hidden", !isAdmin());
+  $("btabCoworker").classList.toggle("hidden", !coworker);
   $("btabGroups").classList.toggle("hidden", !rank);
   $("btabKeys").classList.toggle("hidden", !master);
   $("btabPrivate").classList.toggle("hidden", !master);
@@ -355,7 +358,10 @@ function syncBuildingTabs() {
   if (!master && (state.buildingTab === "keys" || state.buildingTab === "private")) state.buildingTab = "people";
   if (!rank && (state.buildingTab === "groups" || state.buildingTab === "settings")) state.buildingTab = "people";
   if (!requests && state.buildingTab === "requests") state.buildingTab = "people";
-  const panes = { people: "peopleList", requests: "peopleList", groups: "groupsPane", keys: "keyLedger", private: "dmOverview", settings: "buildingSettings" };
+  if (!coworker && state.buildingTab === "coworker") state.buildingTab = "people";
+  // Someone who is no rank opens People for their Coworker tab alone.
+  if (coworker && !isAdmin()) state.buildingTab = "coworker";
+  const panes = { people: "peopleList", requests: "peopleList", groups: "groupsPane", keys: "keyLedger", private: "dmOverview", settings: "buildingSettings", coworker: "coworkerPane" };
   const members = state.buildingTab === "people" || state.buildingTab === "requests";
   for (const [tab, pane] of Object.entries(panes)) {
     const on = state.buildingTab === tab;
@@ -386,6 +392,7 @@ function setBuildingTab(tab) {
   if (tab === "people" || tab === "requests") renderPeople();
   if (tab === "private") fetchDmOverview();
   if (tab === "settings") fetchBuildingSettings();
+  if (tab === "coworker") { renderCoworkerDesk(); fetchCoworkerDesk(); }
 }
 
 document.querySelector(".buildingtabs").addEventListener("click", (event) => {

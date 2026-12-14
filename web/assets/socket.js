@@ -454,6 +454,7 @@ const WEB_FRAME_HANDLING = {
   credential_revoked: NO_LOBBY_SOCKET + "; a revoked key's sessions end with it",
   seats: NO_LOBBY_SOCKET + "; seats appear through GET /rooms",
   notification: NO_LOBBY_SOCKET + "; notifications.js polls GET /notifications",
+  coworker_changed: NO_LOBBY_SOCKET + "; coworkerrules.js reads GET /coworker/agents at sign-in, when its tab opens, after each action there and on each new notice",
 };
 
 // `live-expired:<s>`: nobody wrote for <s> seconds. `live-expired:<s>:people`:

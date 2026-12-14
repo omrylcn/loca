@@ -426,6 +426,21 @@ impl Store {
         }
         out
     }
+    /// The owner principal one delivery's own outbox row records, if any.
+    /// Each delivery of an attention keeps the principal it was written
+    /// with; the attention's row follows its latest retry.
+    pub fn delivery_owner_principal(&self, delivery_id: &str) -> rusqlite::Result<Option<String>> {
+        let Some(c) = self.conn() else {
+            return Ok(None);
+        };
+        c.query_row(
+            "SELECT owner_principal_id FROM care_outbox WHERE id = ?1",
+            params![delivery_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map(Option::flatten)
+    }
     pub fn attention_id_for_delivery(&self, delivery_id: &str) -> Option<String> {
         let c = self.conn()?;
         c.query_row(

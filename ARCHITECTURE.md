@@ -253,14 +253,15 @@ reviewed by whoever gave it or by an operator.**
 **AUTH-12. A reserved Care takes invites only for the caretaker.**
 - Rule: when `RESERVED_LOCA` names the Building's own loca (Care in the
   interface, İye in PRINCIPLES, id `LOCA_AGENT_ROOM`, default `iye`), no
-  invite into it is issued to anyone but a configured caretaker
-  (`LOCA_CARETAKERS`), and at start-up any other invite into it is removed;
+  invite into it is issued to anyone but a caretaker (AUTH-26: the
+  identity bound to a `LOCA_CARETAKERS` name), and at start-up any other
+  invite into it is removed;
   the Master and Smasters enter by rank. Without `RESERVED_LOCA` nothing
   restricts Care ([V-7](#known-violations)); with it, two other doors into
   Care remain ([V-8](#known-violations)).
 - Why: care signals carry message context there.
 - Where: `hub/invites.rs` (the `InviteError::Reserved` refusals),
-  `hub/build.rs` (the start-up clean-up), `hub/lobby.rs`
+  `hub/caretakers.rs` (the start-up clean-up), `hub/lobby.rs`
   (`is_reserved_room`); `main.rs` reads `RESERVED_LOCA` (default empty).
 - Enforced by: `ws/authority_matrix::authority_matrix` (its Care loca kind,
   with `RESERVED_LOCA=iye` set by the test itself).
@@ -861,8 +862,9 @@ exist.**
   from asking that human for 24 hours and at most six asks an hour leave
   one agent or reach one human. An agent's coworker is visible to every
   Building identity; a person's agent coworkers to the ranks and that
-  person. The relation restricts nothing: no door, call, direct message or
-  floor reads it.
+  person. The relation alone restricts nothing; while the Master's rules
+  switch is on, a call and a floor add read it (AUTH-22, AUTH-23), and no
+  door or direct message reads it.
 - Why: a relation either side could claim alone, or one keyed by a name
   someone else may wear later, would let a person pass as an agent's human.
 - Where: `store/coworkers.rs` (`forget_coworkers_in`, called from
@@ -896,6 +898,254 @@ exist.**
   `ws/dm_notes::a_direct_messages_notes_follow_its_read_only_state`,
   `ws/extensions::a_dms_one_extension_is_notes_and_nobody_changes_it`,
   `ws/authority_matrix` (the Notes rows), `tests/browser/dm-notes.spec.js`.
+
+**AUTH-22. With the coworker rules on, an agent enters only where its coworker is, or by an entry request its coworker answers.**
+- Rule: the switch is one `building_settings` row, turned by the Master
+  alone, refused in a memory-only Building, off by default; off, every gate
+  answers `Open` and the server behaves as without it. The rules bind entry
+  by invitation, so they are on only behind an invite-only door: while the
+  shared Building key (`ROOM_TOKEN`) is set, without `REQUIRE_INVITE`, or
+  without an `ADMIN_TOKEN`, the switch refuses to turn on (`409` with the
+  reason, which `GET /building/settings` also gives) and a switch turned on
+  before counts as off (`coworker_rules_unavailable`). Nor does it turn on
+  while any ruled agent sits on a floor its coworker is not on: the `409`
+  lists each (agent, floor) for the Master to settle (`floor_conflicts`).
+  While on, that cannot arise again: every floor path reads one test
+  (`floor_lacks_coworker`): a person's floor add (the gate), the internal
+  floor write a Master Agent's admission and an accepted entry use
+  (`put_on_floor`, refused), a coworker taken off a floor (its agents
+  leave with it), a new coworker (its agent leaves the floors that
+  coworker is not on), and the switch turning on (a change that raced the
+  check is undone at once). An agent is never a loca's Operator (the store
+  refuses any non-person), so the Operator's door is no agent's way in. A
+  loca moved from a floor to Ground carries no ruled agent past the gate:
+  one whose coworker will not be at that table is called through the one
+  call path after the move instead (a loca request). While on, only an
+  agent's coworker and the Master open a new birebir with it (anyone else:
+  `403`, one plain sentence); every other birebir with it stays and is
+  read-only for the agent (posts, reactions, notes, a call of the Master:
+  `birebir_held`); off,
+  it writes as before. An agent never opens a birebir (PRINCIPLES "A human
+  opens it"). Every call goes
+  through `Hub::call_member_to_room` (the call and invite routes and the
+  Master's desk) and every person's floor add through
+  `Hub::add_group_member`: the act's own refusals come first (a full,
+  sealed or missing loca, a floor that is not there), then the gate. On, a
+  call that would seat an agent in a Ground loca or a mentat room by anyone
+  but its coworker (or the Master into a mentat room, or beside a coworker
+  holding a seat in that loca or its Operator role, never by rank: the
+  Master's own grant): its coworker's consent, never its reach, so a rank
+  coworker is asked like any other (review 4); a floor add of an agent whose
+  coworker is not on that floor (an archived floor refuses it as the add
+  would), a call into a floor loca whose floor the coworker is not on (a
+  floor request naming the loca: accepted, the coworker joins the floor and
+  the agent is seated), and a call into a floor loca of an agent whose
+  coworker is the Master, made by anyone but the Master, answer `202` with
+  one entry request instead (one waiting per agent, kind and place). While
+  on, a coworker taken off a floor takes its agents off it too, their seats
+  there ending, and both it and whoever took it off are told
+  (`coworker_left_floor`).
+  A birebir's seating, the Lobby room and İye are outside the rules; the
+  pass never seats anyone in a mentat room (its founder or the Master seats
+  people), though it lists the agent's seat there and may end it.
+  Only the coworker answers a request; the Master only for its own agents
+  or after the asker or the coworker asked it to, never for a request the
+  Master asked for itself (`entry_access` is the one rule for who sees,
+  answers and asks); for anyone else it does not exist. Accepted, both
+  enter (floor: both members in one write, or neither; loca: both seated,
+  the coworker by the pass); declined, unanswered for 72 hours, or left
+  without its agent, coworker or target, it ends and nobody enters; so does
+  one whose asker could no longer make that call or floor add (a Smaster
+  removed ends its requests at once), whose loca closed or moved on or off
+  a floor, or whose loca's records are deleted (ended first, both told);
+  what cannot be read keeps it. Each request is one row whose state changes once
+  (`UPDATE … WHERE state = 'pending'`); filing and the accept's claim read
+  the switch in the same store transaction, so nothing is filed or accepted
+  while it is off. An accept that finds the loca full waits again, unless
+  another request for the same entry waits already. People, the caretaker
+  and Master Agents are never asked for, and a Master Agent's own calls
+  and floor adds pass no gate: its own, narrower rules hold
+  (`master_agent_admissions.rs`).
+- Why: an agent seated where its human cannot see it is the case the rules
+  exist for; a request answered by someone else, twice, or after it ended
+  would be a way around them, and so would a door that skipped the gate.
+- Where: `hub/coworkers/rules.rs` (gates, `entry_access`),
+  `hub/coworkers/answers.rs`, `hub/invites.rs` (`call_member_to_room`),
+  `hub/groups.rs` (`add_group_member`), `store/coworker_rules.rs`,
+  `routes/coworker_rules.rs`, `routes/lobby.rs`, `routes/rooms.rs`,
+  `routes/admin_console.rs`, `routes/groups.rs`, `hub/sweep.rs`.
+- Enforced by: `ws/coworker_rules` (each kind, who answers, ask-master and
+  the Master as asker, a full loca, the order of refusals and the desk,
+  birebirs and mentat rooms, the switch and its notices),
+  `ws/authority_matrix` (`RULES_ON_ROWS`),
+  `ws/coworker_rules::the_switch_waits_until_no_agent_sits_on_a_floor_without_its_coworker`,
+  `ws/coworker_rules::a_new_coworker_takes_its_agent_off_floors_it_is_not_on`,
+  `ws/coworker_rules::only_its_coworker_and_the_master_open_a_birebir_with_an_agent`,
+  `ws/coworker_rules::an_agent_writes_only_in_its_coworkers_and_the_masters_birebirs_while_on`,
+  `crates/server/src/hub/tests/coworker_entry.rs` (72 hours, a changed
+  coworker, an accept overtaken by the switch, an unreadable relation, a
+  floor accept, the internal floor write, a loca moved to Ground, a floor
+  loca's request and a hidden seat's handle in a state no public path
+  reaches), `crates/server/src/hub/tests/coworker_switch.rs` (Master
+  only, memory-only, a restart, one waiting request, a lost race, a reopen,
+  a rename, the name and the switch together).
+
+**AUTH-23. The coworker pass seats only the coworker, only beside its agent, and the switch going off ends exactly those seats.**
+- Rule: while the switch is on, an agent's coworker may take a seat in a
+  loca where the agent holds one (`POST /coworker/agents/:id/join`) and end
+  the agent's seat there (`…/leave`); nobody else may, for anyone, and
+  never in a birebir, never a seat in a mentat room (its seat there may
+  only be ended), and never for a coworker banned from that loca (it is
+  told what a loca the agent is not in tells). A loca the coworker may not
+  enter and did not let the agent into, nor the Master since it became the
+  coworker (with the switch on, a floor loca off its floors, or a Ground
+  loca or mentat room held from before) is shown to it unnamed, with a handle keyed by the admin key that names
+  no loca: `leave {"seat": handle}` takes the agent out of it, and the pass
+  answers for anything else as for a loca the agent is not in, so the list
+  and the pass tell no loca's name or existence beyond what its door would.
+  A pass seat is an invite in the
+  coworker's own name (issued as `operator:<id>`, so an Operator or rank
+  still moves it), counted against the loca's seats and recorded by loca,
+  coworker and that issuer in `coworker_pass_seats` (which follows a loca
+  rename); it is recorded only while the switch is on, and a seat minted as
+  it went off ends at once. The record goes when the seat ends another way
+  (`revoke_invite_by_hash`), and a call that finds the coworker on a pass
+  seat makes it the call's (the record goes, the seat stays at off). In a floor loca the coworker enters by the floor and takes
+  no seat; one not on that floor is refused. Turning the switch off, in
+  one store transaction with the switch row, drops every waiting entry
+  request (both sides told) and takes the pass seats; each is then ended
+  where the coworker still holds an invite with the recorded issuer,
+  whatever re-issued it or became of the coworker's role since; seats from a call, an invite or a floor stay. Turning it on
+  removes nobody. The name and the switch change together or not at all.
+- Why: the pass is a seat the rules gave; when the rules go, only what they
+  gave may go with them.
+- Where: `hub/coworkers/pass.rs`, `hub/coworkers/answers.rs`
+  (`give_pass_seat`, `coworker_rules_turned`), `hub/building_settings.rs`
+  (`apply_building_settings`), `store/coworker_rules.rs`,
+  `store/building_settings.rs`.
+- Enforced by: `ws/coworker_rules::a_ground_loca_call_waits_for_the_coworker_who_then_sits_beside_its_agent`,
+  `ws/coworker_rules::a_reissued_pass_seat_still_ends_when_the_switch_goes_off`,
+  `ws/coworker_rules::a_loca_the_coworker_cannot_enter_stays_unnamed`,
+  `ws/authority_matrix` (`RULES_ON_ROWS`),
+  `crates/server/src/hub/tests/coworker_entry.rs`.
+
+**AUTH-24. Who may write a card is decided in one place: an agent's by itself, its coworker and the Master; a person's by that person.**
+- Rule: every write to someone's card or picture (`PUT /profiles/:id/card`,
+  `PUT` and `DELETE /profiles/:id/picture`, and `can_edit`) asks
+  `Hub::card_hand` and nothing else: the principal itself; for an agent,
+  also the Master (always, whoever its coworker is) and its accepted
+  coworker. A Smaster writes no one else's card and keeps only the
+  picture's removal (a member's or an agent's). A write needs the person
+  active; a picture's removal reaches a suspended one too. A Master Agent
+  is the Master's and its own only. Another's write takes the same checks
+  as one's own (`checked_patch`, `picture_format`), writes only the fields
+  that differ from the stored card, records its setter for the picture
+  (`picture_set_by`), tells the agent (and, for a rank's write, its
+  coworker) in a Building notification in the same transaction, and is
+  replaced by the agent's own later write; a write that changes nothing
+  tells no one. A caller who may not write is told so alike whether or not
+  the person exists. The relation is read just before the write's
+  transaction, not inside it: a coworker replaced in that microsecond
+  window may land one last write (accepted).
+- Why: the agent's coworker and the Master answer for how it is shown, and
+  a second, scattered check would drift from the coworker relation.
+- Where: `hub/profile_card/writers.rs`, `hub/profile_card.rs`
+  (`update_profile_card_of`), `hub/profile_card/picture.rs`.
+- Enforced by: `ws/card_writers` (every allowed and refused writer, a
+  replaced or only asked-for coworker, a suspended agent, a Master Agent,
+  the caretaker, writes that change nothing), `ws/authority_matrix` (the routes' rows),
+  `tests/browser/agent-card-edit.spec.js` (Edit only for the writers).
+
+**AUTH-25. While the coworker rules are on, one door decides every access of a ruled agent, from current state, each time.**
+- Rule: `Hub::coworker_door(room, agent, Read | Write)` is computed from
+  current state on every call. A live socket keeps its answer (`DoorMemo`)
+  only while the coworker epoch stands; every event that can narrow the
+  door, and the sweep, moves the epoch. What cannot be read (the switch, a
+  principal, a coworker) shuts it. Open: a birebir with the agent's coworker or the
+  Master (any other birebir: read only); a floor loca while its current
+  coworker (the accepted human, active and not suspended; else the Master)
+  is on that floor, or, for an agent whose coworker is the Master, while the
+  Master let it onto that floor (its own or accepted add) or into that loca;
+  a Ground loca or a mentat room its current coworker or the Master let it
+  into (`coworker_grants`, written only by the gates and accepted entries
+  while the switch is on); a seat it held when the switch turned on, and a
+  floor the Master had put it on (`coworker_prior_access`, never passable). Its
+  callers: `Hub::enter_decision` for every read (REST, the WebSocket
+  handshake and every frame a socket is sent), the write fence in `routes::ban_fence` for
+  every REST write under `/rooms/`, `post_ranked` and `typing` for a socket's
+  writes, `update_dm` for a birebir's Master call. The principal is always the credential's (`caller_principal`),
+  never a body's. Events that can change its answer (the switch, a coworker
+  change or its approval, a floor removal, a suspension or resumption, a
+  coworker leaving the Building, a take-out, a loca move) reconcile the
+  records, move the epoch and end the sockets it now refuses; the 15 s
+  sweep does all three again. A call lets an agent into a Ground loca only
+  with its coworker's consent (its own call, or the Master's beside it),
+  never by the coworker's reach. A gate and its write share the
+  invite lock, with the switch read inside it. The switch turns on only with
+  `REQUIRE_SESSIONS`, and not while an agent whose coworker is the Master
+  sits on a floor someone else put it on. While on, a new coworker takes
+  effect only once the Master accepts it (`coworker_change_approvals`); the
+  old coworker's grants stop counting and its pass seats end at once.
+- Why: the gates guard the moments access is given; three reviews found
+  every gap in what happens after (a drift in state, a door that did not
+  ask). One door that asks every time leaves no after.
+- Where: `hub/coworkers/door.rs`, `hub/door.rs` (`enter_decision`,
+  `enter_decision_kept`), `ws.rs` (`WsCredentials::allowed`, after `ws/wanted.rs`),
+  `routes/access.rs` (`coworker_write_refusal`, read in `ban_fence`), `hub/dm.rs` (`post_check`, `update_dm`),
+  `hub/room.rs` (`typing`), `hub/coworkers.rs` (`awaiting_master`),
+  `store/coworker_rules.rs`.
+- Enforced by: `ws/coworker_door` (the attacker review's A1-A10, a live
+  socket ended at each event, the sweep's backstop), `ws/coworker_consent`
+  (review 4), `ws/coworker_rules`, `hub/tests/coworker_door_memo` (the
+  epoch moves at every event; a kept answer reads no SQLite).
+
+**AUTH-26. The caretaker is an identity, bound once; a name carries nothing.**
+- Rule: `LOCA_CARETAKERS` names the caretakers, and each name is bound
+  once, to the first agent member that wears it: at its admission, or at
+  the first start of a database from before bindings, where the agent
+  wearing it is bound suspended or not, and when nobody wears it the agent
+  principal that wore it last, revoked or not, is bound as its holder. The
+  binding is a row of `caretakers` keyed by principal, kept after that
+  principal is revoked and while its name is out of `LOCA_CARETAKERS`, so
+  the name is never bound again by whoever wears it next and a restart
+  binds nothing anew; a name no longer configured makes nobody the
+  caretaker. Only that membership, live, unsuspended and with its name
+  configured, is the caretaker: it holds Care's invite, reads
+  `/care/residents` and `/care/memory`, answers its summons, notifies the
+  agents, owns its attentions past a source loca's door and stays out of
+  the Lobby room and the coworker rules. Suspended, it is none of this,
+  and the suspension ends its Care seat as it ends every invitation
+  (AUTH-14); after Resume the Master calls it into Care again. Every
+  `/care/*` route reads it with one resolver (`caretaker_of_request`),
+  where a session header that names no live session proves nobody. An
+  invite never writes a message into another loca: the Care invite, alone
+  or through a session minted from it, proves the caretaker for its acks
+  and its claims and resolves of what was delivered to it in Care, and for
+  the `/care/*` reads, never for a summons answer, which takes its
+  membership key or a session taken with it. Its summonses, reminders and
+  attentions record its principal (`owner_principal_id`), and are
+  acknowledged, claimed and resolved by that principal; each delivery is
+  decided by its own outbox row, and one that records no principal under a
+  caretaker name only by the identity bound to the name.
+  A session, a query `?name=` or a `by` field that only says the name
+  proves nothing, a person is never bound and is not admitted under a
+  caretaker name at any door, a join request and a Master Agent take no
+  caretaker name at all (only a rank admits the caretaker), and a call to
+  a revoked caretaker's name summons nobody. A rename never moves it: the
+  ranks cannot rename into a caretaker name, members do not rename.
+- Why: a power keyed by a label passes to the next holder of the label.
+- Where: `hub/caretakers.rs` (`Hub::caretaker`, the one check every site
+  asks), `store/caretakers.rs`, `routes/members.rs`
+  (`caretaker_of_request`).
+- Enforced by: `ws/caretaker_identity` (a newcomer under a revoked
+  caretaker's name, a building-key session under it, a restart, a person,
+  a forged session header, the Master acking and claiming by the name,
+  `/health`), `crates/server/src/hub/tests/caretakers.rs` (three older
+  databases: an active caretaker, a revoked one, a person wearing the name;
+  a suspended caretaker and its Care seat; a name taken out of the
+  configuration; join requests; an agent under a revoked caretaker's name
+  acking its own reminder; a summons row read by its principal),
+  `ws/caretaker_identity::a_care_invite_acts_in_care_but_never_answers_into_another_loca`.
 
 **SEC-10. A person's e-mail is seen by them and the ranks only.**
 - Rule: an e-mail lives in `principal_emails`, never in `PrincipalIdentity`,
@@ -1234,8 +1484,7 @@ in the same pull request.
   (AUTH-19, "Known and accepted").
 - **V-3. Some records are keyed by display name** (narrows AUTH-1 and
   AUTH-5). Bans and mutes (`Room.banned`, `Room.muted`), moderation ranks
-  (`moderation_ranks`), the caretaker's reach (`Hub::is_caretaker`), the
-  Lead's delivery filter (`Hub::is_lead`), a note's `can_write` and waits are
+  (`moderation_ranks`), the Lead's delivery filter (`Hub::is_lead`), a note's `can_write` and waits are
   keyed by the name a credential resolved to; a name reused by a new
   principal inherits them.
 - **V-4. A Master Agent's admission copy keeps a clear-text key** (breaks

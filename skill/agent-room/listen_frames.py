@@ -51,6 +51,7 @@ LOBBY_FRAMES = {
     "lobby_ready": "handled",
     "called": "handled",
     "notification": "handled",
+    "coworker_changed": "ignored: sent to a person about their agents; an agent never gets it",
     "membership_revoked": "handled",
     "seats": "handled",
     "credential_revoked": "handled",
