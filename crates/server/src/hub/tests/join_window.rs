@@ -50,7 +50,7 @@ fn approved(path: &std::path::Path, name: &str) -> (Hub, Arc<Store>, String, Str
         panic!("created");
     };
     assert!(matches!(
-        hub.approve_join_request(&request_id, "operator"),
+        hub.approve_join_request(&request_id, "operator", None),
         Approve::Approved
     ));
     (hub, store, request_id, request_secret)

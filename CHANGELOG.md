@@ -22,6 +22,46 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.8] - 2026-12-14
+
+### Fixed
+
+- Delete only the deleted loca's attachments. Deleting a loca also swept
+  every pending upload in the whole Building, a file someone had attached
+  in another loca but not yet sent: the sweep was asked for "no age limit",
+  the number wrapped to a negative one, and every upload counted as
+  expired. That person's Send then failed as if the file had never been
+  uploaded. Now deleting a loca removes its own uploads and the files
+  nothing cites any more, and nothing of another loca's.
+
+- Let a Master's or a Smaster's Approve admit the person who asked to join,
+  even when no admission rights are left. Rights expire after a day, and
+  Approve answered 409 "no admission stock" until someone pressed Mint 5
+  first, so the rank saw its approval not go through. A rank may mint rights
+  whenever it likes, so the stock was never a limit, only a record: Approve
+  now records the one right it uses, under the rank that approved, when none
+  is left. Approving a request that was already decided also told the truth
+  only half the time: it answered 200, and the People tab said "approved"
+  even for a request that had been denied. Now a request approved before
+  answers "approved", a denied one answers 409 saying it was denied and the
+  person must send a new request, and an unknown one answers 404.
+
+- Break a file card's name between words on a phone. The card's name was
+  allowed to break anywhere, and beside the Download label it had a column a
+  few letters wide, so a phone showed "releas / e-checkli / st.md". Now the
+  name breaks only between words and, on a phone, takes the card's whole
+  width, with Download under it beside the size.
+- Show a writer's picture once in the chat. Since profile pictures, a message
+  showed the picture twice: large on the face at its left and small beside
+  the name. The design's row is the face and then the name, so the small one
+  is gone in the themes that draw the face; the classic layout, which has no
+  face, keeps it.
+- Make the header follow the view after a Birebir. Opening People from a
+  Birebir showed "Building" only until the page refreshed its Birebirs in the
+  background, which put the Birebir's name back over People; its avatar and
+  "Private · only you and … read this" stayed throughout. People now keeps
+  "Building" and leaves the Birebir's avatar and line behind.
+
 ## [0.31.7] - 2026-12-14
 
 ### Added
@@ -5069,7 +5109,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.7...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.8...HEAD
+[0.31.8]: https://github.com/omrylcn/loca/compare/v0.31.7...v0.31.8
 [0.31.7]: https://github.com/omrylcn/loca/compare/v0.31.6...v0.31.7
 [0.31.6]: https://github.com/omrylcn/loca/compare/v0.31.5...v0.31.6
 [0.31.5]: https://github.com/omrylcn/loca/compare/v0.31.4...v0.31.5

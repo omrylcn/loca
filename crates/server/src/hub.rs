@@ -1260,9 +1260,13 @@ fn default_now_ms() -> u64 {
 pub enum Approve {
     /// A fresh approval: stock consumed, Lobby membership issued.
     Approved,
-    /// The request was already approved/denied/being-decided — a no-op that
-    /// consumes no additional stock (idempotent re-approve).
-    AlreadyDecided,
+    /// The request was already approved (by this call's twin or another
+    /// rank) — a no-op that consumes no additional stock (idempotent re-approve).
+    AlreadyApproved,
+    /// The request was denied; it cannot be approved any more.
+    AlreadyDenied,
+    /// No join request has this id.
+    NotFound,
     /// The requested name now belongs to an existing member; approving would
     /// leak that member's credential, so it is refused (no stock consumed).
     NameTaken,
@@ -1274,10 +1278,6 @@ pub enum Approve {
     /// refuses (`admission_name_refusal`, whose sentence this carries).
     /// Nothing is written, as for `NameWorn`.
     NameRule(&'static str),
-    /// No admission stock is available; the transaction rolled back, so the
-    /// request stays pending and no right is consumed — the Master can retry
-    /// after replenishing.
-    NoStock,
     /// A DB error rolled the whole approval back (rare); nothing was persisted —
     /// no member, no consumed right — and the request stays pending for retry.
     Failed,

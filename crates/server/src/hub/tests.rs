@@ -3799,7 +3799,7 @@ fn approve_issued_membership_authenticates_on_a_persistent_store() {
 
     // Master approves; the agent bootstraps its mb_ exactly once.
     assert!(matches!(
-        hub.approve_join_request(&request_id, "operator"),
+        hub.approve_join_request(&request_id, "operator", None),
         Approve::Approved
     ));
     let mb = hub

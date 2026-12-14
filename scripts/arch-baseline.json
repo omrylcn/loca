@@ -44,7 +44,6 @@
     "crates/server/src/routes/content.rs::post_message": 123,
     "crates/server/src/routes/lobby.rs::lobby_ws_session": 168,
     "crates/server/src/store.rs::open_at": 339,
-    "crates/server/src/store/admission.rs::approve_join_request_atomic": 138,
     "crates/server/src/store/keys.rs::key_ledger": 259,
     "crates/server/src/store/migrations.rs::rebuild_member_tables": 136,
     "crates/server/src/store/rooms.rs::rename_room": 140,

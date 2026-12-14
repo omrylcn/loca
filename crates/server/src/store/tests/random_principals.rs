@@ -68,10 +68,11 @@ fn a_new_principal_id_cannot_be_computed_from_its_key() {
     store
         .create_join_request("jr-1", "jr-secret", "asker", "agent", AT)
         .unwrap();
-    let approved = match store.approve_join_request_atomic("jr-1", keys[4], "master", AT + 1) {
-        ApproveTxn::Committed(member) => member,
-        other => panic!("approval did not commit: {other:?}"),
-    };
+    let approved =
+        match store.approve_join_request_atomic("jr-1", keys[4], "master", "pr_master", AT + 1) {
+            ApproveTxn::Committed(member) => member,
+            other => panic!("approval did not commit: {other:?}"),
+        };
     store
         .ensure_master_principal(keys[5], "Master", AT)
         .unwrap();
