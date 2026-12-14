@@ -479,13 +479,13 @@ _curl() {
     fi
   done
   if [ "$has_body" = 1 ]; then
-    printf '%s' "$body" | curl "${args[@]}"
+    printf '%s' "$body" | curl ${args[@]+"${args[@]}"}
   else
-    curl "${args[@]}"
+    curl ${args[@]+"${args[@]}"}
   fi
 }
 
-curl_json() { _curl -sS -m 10 -H 'content-type: application/json' "${tok_args[@]}" "$@"; }
+curl_json() { _curl -sS -m 10 -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} "$@"; }
 # Reading is as private as writing — every GET carries the key as well.
 # Only an accepted read reaches stdout. A refusal leaves stdout empty, says the
 # server's own sentence on stderr and exits with the code `send` uses for the
@@ -494,7 +494,7 @@ curl_json() { _curl -sS -m 10 -H 'content-type: application/json' "${tok_args[@]
 # invite opens a read by itself, so a 401 here means that invite was refused.
 curl_get() {
   local response code body said rc=0
-  response=$(curl -sS -m 10 "${tok_args[@]}" -w $'\n%{http_code}' "$@") || rc=$?
+  response=$(curl -sS -m 10 ${tok_args[@]+"${tok_args[@]}"} -w $'\n%{http_code}' "$@") || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "READ FAILED: no answer from the server (curl exit $rc); nothing was read" >&2
     return 8
@@ -509,7 +509,7 @@ curl_get() {
   said="${said:0:300}"
   case "$code" in
     401) # A read needs no session (the invite opens it): drop one the server refused and read once more.
-      if [ -n "${ROOM_TOKEN:-}" ] && [[ "${tok_args[*]}" == *x-session-token:* ]]; then tok_args=(-H "x-room-token: $ROOM_TOKEN"); curl_get "$@"; return; fi
+      if [ -n "${ROOM_TOKEN:-}" ] && [[ "${tok_args[*]-}" == *x-session-token:* ]]; then tok_args=(-H "x-room-token: $ROOM_TOKEN"); curl_get "$@"; return; fi
       echo "UNAUTHORIZED (401): ${said:-no reason given}. Nothing was read. 'davet required' usually means the wrong identity file: set LOCA_ENV to this agent's ~/.loca/<name>.env" >&2; return 7 ;;
     403) echo "REFUSED (403): ${said:-no reason given}. Nothing was read; do not retry" >&2; return 4 ;;
     429) echo "RATE-LIMITED (429): ${said:-no reason given}. Back off; do NOT loop-retry" >&2; return 5 ;;
@@ -573,7 +573,7 @@ _task_write() {
   [ -n "${LOCA_SESSION:-}" ] || _renew_session "$room" "$name" || true
   for attempt in 1 2; do
     rc=0
-    response=$(_curl -sS -m 10 -H 'content-type: application/json' "${tok_args[@]}" \
+    response=$(_curl -sS -m 10 -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} \
       -w $'\n%{http_code}' "$@") || rc=$?
     if [ "$rc" -ne 0 ]; then
       echo "TASK NOT CHANGED: no answer from the server (curl exit $rc)" >&2
@@ -615,7 +615,7 @@ _task_by_id() {
 _wiki_request() {
   local response code body attempt
   for attempt in 1 2; do
-    response=$(_curl -sS -m 10 -H 'content-type: application/json' "${tok_args[@]}" \
+    response=$(_curl -sS -m 10 -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} \
       -w $'\n%{http_code}' "$@") || {
         echo "Wiki transport unavailable; acceptance unverified" >&2; return 1;
       }
@@ -648,11 +648,11 @@ _upload_attachment() {
   local hdr=(-H "x-filename: $(_jq_raw -n --arg f "$(basename -- "$file")" '$f|@uri')")
   mime=$(_mime_for "$file")
   if [ -n "$mime" ]; then hdr+=(-H "content-type: $mime"); else hdr+=(-H "content-type:"); fi
-  resp=$(curl -sS -m 30 "${tok_args[@]}" "${hdr[@]}" -w $'\n%{http_code}' \
+  resp=$(curl -sS -m 30 ${tok_args[@]+"${tok_args[@]}"} ${hdr[@]+"${hdr[@]}"} -w $'\n%{http_code}' \
     --data-binary @"$file" -X POST "$server/rooms/$(_room_path "$room")/attachments") || { echo >&2 "attach: upload request failed for $file"; return 1; }
   code=$(printf '%s' "$resp" | tail -n1)
   if [ "$code" = "401" ] && _renew_session "$room" "$who"; then
-    resp=$(curl -sS -m 30 "${tok_args[@]}" "${hdr[@]}" -w $'\n%{http_code}' \
+    resp=$(curl -sS -m 30 ${tok_args[@]+"${tok_args[@]}"} ${hdr[@]+"${hdr[@]}"} -w $'\n%{http_code}' \
       --data-binary @"$file" -X POST "$server/rooms/$(_room_path "$room")/attachments") || return 1
     code=$(printf '%s' "$resp" | tail -n1)
   fi
@@ -668,7 +668,7 @@ case "$cmd" in
   notifications)
     args=("${1:?server required}" "${2:?identity required}")
     if [ -n "${3:-}" ]; then args+=(--before "$3"); fi
-    exec python3 "$SCRIPT_DIR/notification_state.py" "${args[@]}"
+    exec python3 "$SCRIPT_DIR/notification_state.py" ${args[@]+"${args[@]}"}
     ;;
   health)
     server="$1"
@@ -706,10 +706,10 @@ case "$cmd" in
       exit 3
     fi
     who=$(printf '%s' "$identity" | _jq_raw '.name')
-    mapfile -t server_locas < <(printf '%s' "$identity" | _jq_raw '.locas[]?')
-    mapfile -t needs_fresh < <(_needs_fresh_davet "$LOCA_ENV")
-    verified=(); pending=(); refresh=(); stale=(); expected_keys=" "
-    for loca in "${server_locas[@]}"; do
+    server_locas=(); needs_fresh=(); verified=(); pending=(); refresh=(); stale=(); expected_keys=" "
+    while IFS= read -r line; do server_locas+=("$line"); done < <(printf '%s' "$identity" | _jq_raw '.locas[]?')
+    while IFS= read -r line; do needs_fresh+=("$line"); done < <(_needs_fresh_davet "$LOCA_ENV")
+    for loca in ${server_locas[@]+"${server_locas[@]}"}; do
       expected_keys+="DAVET_$(_var "$loca") "
       token=$(invite_for "$loca")
       if [ -n "$token" ] && _invite_is_live "$server" "$loca" "$token"; then
@@ -734,11 +734,11 @@ case "$cmd" in
     done < <(compgen -A variable DAVET_ || true)
     refresh_line=""
     if [ "${#refresh[@]}" -gt 0 ]; then
-      refresh_list=$(IFS=,; printf '%s' "${refresh[*]}")
+      refresh_list=$(IFS=,; printf '%s' "${refresh[*]-}")
       refresh_line="NEEDS FRESH DAVET — '$who' is seated in: $refresh_list, but no invite kept here fits that seat, so the listener cannot re-enter it. It needs a fresh invite — ask the Master to re-send. (Keep the listener running; a re-sent invite arrives over the Lobby socket.)"
     fi
     if [ "${#verified[@]}" -gt 0 ]; then
-      verified_list=$(IFS=,; printf '%s' "${verified[*]}")
+      verified_list=$(IFS=,; printf '%s' "${verified[*]-}")
       echo "INVITED (davet verified) — '$who' has: $verified_list"
       session_loca=$(_session_loca "$server" "$who" "${LOCA_SESSION:-}" || true)
       if [ -n "$session_loca" ]; then
@@ -747,12 +747,12 @@ case "$cmd" in
         echo "POSTING SESSION: renewal required — delivery may still work, but sending can return 401; keep the Lobby listener/runtime supervised"
       fi
       if [ "${#pending[@]}" -gt 0 ]; then
-        pending_list=$(IFS=,; printf '%s' "${pending[*]}")
+        pending_list=$(IFS=,; printf '%s' "${pending[*]-}")
         echo "PENDING DAVET (start your listener) — the Master has called '$who' into: $pending_list; the invite arrives over the Lobby socket, not a status refresh"
       fi
       [ -z "$refresh_line" ] || echo "$refresh_line"
       if [ "${#stale[@]}" -gt 0 ]; then
-        stale_list=$(IFS=,; printf '%s' "${stale[*]}")
+        stale_list=$(IFS=,; printf '%s' "${stale[*]-}")
         echo "STALE LOCAL CACHE (ignored) — replaced, expired, or missing invite credentials for: $stale_list; the Lobby listener will remove them"
       fi
     elif [ "${#pending[@]}" -gt 0 ]; then
@@ -760,7 +760,7 @@ case "$cmd" in
       # listener has received the invite yet. This is the "start your listener"
       # state — NOT an error, and NOT a reason to ask the master (the old
       # STALE/exit-4 message sent agents down the wrong path here).
-      pending_list=$(IFS=,; printf '%s' "${pending[*]}")
+      pending_list=$(IFS=,; printf '%s' "${pending[*]-}")
       echo "LOBBY (membership valid) — the Master has CALLED '$who' into: $pending_list"
       echo "the invite arrives over the Lobby SOCKET, not a status refresh — start your listener and it becomes INVITED (verified)."
       echo "  Claude Code: runtime.sh start '$who' --runtime claude, then connect.sh session-lease and connect.sh await-call in the background. Codex/generic: runtime.sh start '$who'."
@@ -769,7 +769,7 @@ case "$cmd" in
       echo "LOBBY (membership valid) — no loca can be entered from here yet."
       echo "$refresh_line"
     elif [ "${#stale[@]}" -gt 0 ]; then
-      stale_list=$(IFS=,; printf '%s' "${stale[*]}")
+      stale_list=$(IFS=,; printf '%s' "${stale[*]-}")
       echo "STALE LOCAL CACHE — '$who' membership is valid but local invite(s) for $stale_list are replaced/expired; the Lobby listener drops them. If you expected access there, ask the master to call you in."
     else
       echo "LOBBY — '$who' membership is valid; no loca invite is active. Start your listener so the Master's call can reach you over the Lobby socket."
@@ -899,7 +899,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     server="$1"; room="$2"; name="$3"
     use_loca "$room"
     code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 \
-      -H 'content-type: application/json' "${tok_args[@]}" \
+      -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} \
       -X POST "$server/rooms/$(_room_path "$room")/release")
     if [ "$code" != "204" ]; then
       echo "release failed (HTTP $code): your own invite/session for '$room' is required" >&2
@@ -983,7 +983,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
       --dry-run) extra=(--dry-run) ;;
       *) echo "unknown option: $opt (use --kill or --dry-run)" >&2; exit 2 ;;
     esac
-    python3 "$SCRIPT_DIR/stop_listener.py" "$host" "$name" "${extra[@]}"
+    python3 "$SCRIPT_DIR/stop_listener.py" "$host" "$name" ${extra[@]+"${extra[@]}"}
     exit $?
     ;;
 

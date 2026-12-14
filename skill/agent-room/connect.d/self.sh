@@ -49,7 +49,7 @@ _profile_request() {
   [ -n "${LOCA_LOBBY_SESSION:-}" ] || _renew_session lobby "$name" || true
   for attempt in 1 2; do
     rc=0
-    response=$(_curl -sS -m "${profile_timeout:-10}" "${tok_args[@]}" -w $'\n%{http_code}' "$@") || rc=$?
+    response=$(_curl -sS -m "${profile_timeout:-10}" ${tok_args[@]+"${tok_args[@]}"} -w $'\n%{http_code}' "$@") || rc=$?
     if [ "$rc" -ne 0 ]; then
       echo "$cmd: no answer from the server (curl exit $rc); ${profile_unchanged:-nothing was read or changed}" >&2
       return 8

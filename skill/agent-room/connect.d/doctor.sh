@@ -45,7 +45,7 @@ case "$cmd" in
     else
       identity_files=("$HOME"/.loca/env "$HOME"/.loca/*.env)
     fi
-    for f in "${identity_files[@]}"; do
+    for f in ${identity_files[@]+"${identity_files[@]}"}; do
       [ -f "$f" ] || continue
       # ~/.loca/env matches both the explicit path and the glob; report once.
       case " $seen " in *" $f "*) continue ;; esac
@@ -88,10 +88,12 @@ case "$cmd" in
           # A valid membership needs a live listener whether or not it is
           # seated: the Lobby connection is what a call reaches.
           [ -z "$env_name" ] || printf '%s\n' "$env_name" >> "$invited_names_file"
-          mapfile -t invited_locas < <(printf '%s' "$identity" | _jq_raw '.locas[]?' 2>/dev/null)
-          mapfile -t needs_fresh < <(_needs_fresh_davet "$f")
+          # No mapfile: macOS ships bash 3.2 (see connect.sh status).
+          invited_locas=(); needs_fresh=()
+          while IFS= read -r line; do invited_locas+=("$line"); done < <(printf '%s' "$identity" | _jq_raw '.locas[]?' 2>/dev/null)
+          while IFS= read -r line; do needs_fresh+=("$line"); done < <(_needs_fresh_davet "$f")
           verified=(); stale=(); refresh=(); unlisted=(); expected_keys=" "
-          for loca in "${invited_locas[@]}"; do
+          for loca in ${invited_locas[@]+"${invited_locas[@]}"}; do
             key="DAVET_$(_var "$loca")"
             expected_keys+="$key "
             token=$(_credential_value "$f" "$key" 2>/dev/null || true)
@@ -111,11 +113,11 @@ case "$cmd" in
             esac
           done < <(sed -n 's/^\(DAVET_[A-Za-z0-9_]*\)=.*/\1/p' "$f")
           if [ "${#refresh[@]}" -gt 0 ]; then
-            refresh_list=$(IFS=,; printf '%s' "${refresh[*]}")
+            refresh_list=$(IFS=,; printf '%s' "${refresh[*]-}")
             echo "  NEEDS FRESH DAVET: '${env_name:-?}' — ${refresh_list}: no kept invite fits the seat; it needs a fresh invite — ask the Master to re-send ($f)"
           fi
           if [ "${#verified[@]}" -gt 0 ]; then
-            verified_list=$(IFS=,; printf '%s' "${verified[*]}")
+            verified_list=$(IFS=,; printf '%s' "${verified[*]-}")
             echo "  INVITED (davet verified): '${env_name:-?}' — ${verified_list} ($f)"
             session_loca=$(_session_loca "$server" "$env_name" "$sess" || true)
             if [ -n "$session_loca" ]; then
@@ -124,11 +126,11 @@ case "$cmd" in
               echo "  POSTING SESSION: renewal required; sends may return 401 ($f)"
             fi
             if [ "${#stale[@]}" -gt 0 ]; then
-              stale_list=$(IFS=,; printf '%s' "${stale[*]}")
+              stale_list=$(IFS=,; printf '%s' "${stale[*]-}")
               echo "  STALE LOCAL CACHE (ignored): '${env_name:-?}' — ${stale_list} ($f)"
             fi
           elif [ "${#stale[@]}" -gt 0 ]; then
-            stale_list=$(IFS=,; printf '%s' "${stale[*]}")
+            stale_list=$(IFS=,; printf '%s' "${stale[*]-}")
             echo "  STALE: '${env_name:-?}' — revoked, expired, missing, or replaced invite credentials: $stale_list ($f)"
           elif [ "${#refresh[@]}" -eq 0 ]; then
             echo "  LOBBY: '${env_name:-?}' — membership valid, no active loca invite ($f)"
@@ -138,7 +140,7 @@ case "$cmd" in
           # a server that keeps only invite hashes cannot send it again.
           if [ "$fix" = "--fix" ] && [ "${#unlisted[@]}" -gt 0 ]; then
             {
-              for loca in "${unlisted[@]}"; do
+              for loca in ${unlisted[@]+"${unlisted[@]}"}; do
                 printf 'DAVET_%s\0\0' "$(_var "$loca")"
               done
               printf 'LOCA_SESSION\0\0'

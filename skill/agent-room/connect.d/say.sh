@@ -19,7 +19,7 @@ case "$cmd" in
     esac
     use_loca "$room" write
     code=$(_curl -sS -m 5 -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
-      "${tok_args[@]}" -X POST "$server/rooms/$(_room_path "$room")/typing" -d "{\"on\":$on}") || code=000
+      ${tok_args[@]+"${tok_args[@]}"} -X POST "$server/rooms/$(_room_path "$room")/typing" -d "{\"on\":$on}") || code=000
     printf '%s\n' "$code"
     [[ "$code" =~ ^2[0-9][0-9]$ ]] || exit 8
     ;;
@@ -65,7 +65,7 @@ case "$cmd" in
         shift
       fi
     done
-    text="${text_parts[*]}"
+    text="${text_parts[*]-}"
     # Validate attachments on the CLIENT before any upload, so a bad request
     # never leaves an orphan pending blob on the server.
     if [ "${#attach_files[@]}" -gt 0 ]; then
@@ -73,7 +73,7 @@ case "$cmd" in
         echo >&2 "send: at most 4 attachments per message (got ${#attach_files[@]})"
         exit 2
       fi
-      for f in "${attach_files[@]}"; do
+      for f in ${attach_files[@]+"${attach_files[@]}"}; do
         # The filename rides in the x-filename header; a CR/LF or other control
         # char is a header-injection vector. Reject at the client boundary (the
         # server also sanitizes the stored name, but we never emit a bad header).
@@ -90,7 +90,7 @@ case "$cmd" in
     # that isn't stored.
     attach_ids=()
     if [ "${#attach_files[@]}" -gt 0 ]; then
-      for f in "${attach_files[@]}"; do
+      for f in ${attach_files[@]+"${attach_files[@]}"}; do
         aid=$(_upload_attachment "$room" "$f" "$name") || exit 6
         attach_ids+=("$aid")
       done
@@ -105,7 +105,7 @@ case "$cmd" in
         '{sender:$s, sender_type:"agent", target:$g, text:$t, op_id:$o}')
     fi
     if [ "${#attach_ids[@]}" -gt 0 ]; then
-      ids_json=$(printf '%s\n' "${attach_ids[@]}" | jq -R . | jq -s .)
+      ids_json=$(printf '%s\n' ${attach_ids[@]+"${attach_ids[@]}"} | jq -R . | jq -s .)
       body=$(printf '%s' "$body" | jq --argjson a "$ids_json" '. + {attachments:$a}')
     fi
     if [[ "$reply_to" =~ ^[0-9]+$ ]]; then
@@ -116,7 +116,7 @@ case "$cmd" in
       body=$(printf '%s' "$body" | jq '. + {more:true}')
     fi
     # Append the HTTP status so the caller sees a 403 (mode-gated) rejection.
-    resp=$(_curl -sS -m 10 -H 'content-type: application/json' "${tok_args[@]}" -w $'\n%{http_code}' \
+    resp=$(_curl -sS -m 10 -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} -w $'\n%{http_code}' \
       -X POST "$server/rooms/$(_room_path "$room")/messages" -d "$body")
     code=$(printf '%s' "$resp" | tail -n1)
     # Sessions live in the server's memory: a restart invalidates them. A lobby
@@ -152,7 +152,7 @@ case "$cmd" in
         # same key, a restart, a first post after a call); do not guess which.
         echo >&2 "session renewed"
         tok_args=(-H "x-room-token: $renew_key" -H "x-session-token: $new")
-        resp=$(_curl -sS -m 10 -H 'content-type: application/json' "${tok_args[@]}" -w $'\n%{http_code}' \
+        resp=$(_curl -sS -m 10 -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} -w $'\n%{http_code}' \
           -X POST "$server/rooms/$(_room_path "$room")/messages" -d "$body")
         code=$(printf '%s' "$resp" | tail -n1)
       fi

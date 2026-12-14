@@ -215,7 +215,7 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
     def test_listeners_in_several_locas_sharing_one_session_renew_and_the_lobby_still_calls(self):
         invite_a = self.call_into("alpha")
         invite_b = self.call_into("beta")
-        # One LOCA_SESSION slot, scoped to alpha: beta must renew at once.
+        # One LOCA_SESSION slot, scoped to alpha: it is presented at alpha only.
         shared = take_session(self.base, invite_a)
         self.write_env(
             [
@@ -225,6 +225,7 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
                 f"DAVET_alpha={invite_a}",
                 f"DAVET_beta={invite_b}",
                 f"LOCA_SESSION={shared}",
+                "LOCA_SESSION_LOCA=alpha",
             ]
         )
         history = self.root / "history.jsonl"
@@ -299,7 +300,9 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
         self.end_by_cap(invite_a)
         self.end_by_cap(invite_b)
         listening("alpha", 2, 60)
-        listening("beta", 2, 60)
+        # beta was never shown alpha's session (it opens alpha alone, and a
+        # floor loca would refuse it as if beta did not exist): its socket
+        # entered by beta's own invite, and no session's end closes it.
         say("alpha", "@worker after-a")
         say("beta", "@worker after-b")
         delivered("after-a", 60)

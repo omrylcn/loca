@@ -189,8 +189,11 @@ class CredentialSelectionTests(unittest.TestCase):
                 self.assertEqual(request.get_header("X-room-token"), f"dv_{loca}")
                 return io.BytesIO(json.dumps({"session_token": f"sess_{loca}"}).encode())
 
-            # Before either has renewed, both present what the file held.
-            self.assertIn("loca.session.sess_from_file", listen.room_protocols("alpha"))
+            # Before either has renewed, neither presents the file's session:
+            # it names no loca, and a session opens only the loca it was taken
+            # for, so each loca's own invite opens the door (#448).
+            self.assertNotIn("loca.session.sess_from_file", listen.room_protocols("alpha"))
+            self.assertNotIn("loca.session.sess_from_file", listen.room_protocols("beta"))
             with mock.patch.object(listen.urllib.request, "urlopen", side_effect=mint), \
                     mock.patch.object(listen.sys, "stderr", io.StringIO()):
                 listen.renew_session("wss://loca.example/ws?room=alpha&name=worker")
@@ -406,6 +409,7 @@ printf '{"kind":"member","name":"worker","locas":[]}\n200'
                 ROOM_SERVER_URL="https://loca.example",
                 LOCA_NAME="sb-feature",
                 LOCA_SESSION="session-feature",
+                LOCA_SESSION_LOCA="sb-mobile",
                 DAVET_sb_mobile="invite-feature",
             )
             clean = (

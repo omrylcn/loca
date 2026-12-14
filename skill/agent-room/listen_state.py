@@ -94,13 +94,22 @@ def session_for_room(room):
     """The session to present for ``room``.
 
     The one this process minted for that loca; before it has minted one, the
-    compatibility slot (what the env file held when the process started).
+    kept slot, but only where LOCA_SESSION_LOCA names this loca. A session
+    opens only the loca it was taken for: a floor loca refuses another
+    loca's session as if it did not exist (404, never 401), so presented
+    there it was never renewed and the door stayed shut. Without a session
+    the invite opens the door and the listener takes this loca's own.
     The Lobby room has none: the listener reads it with the membership key
     alone, and a loca's session presented there would close its door.
     """
     if room == LOBBY_ROOM:
         return None
-    return ROOM_SESSIONS.get(room_env_key(room)) or os.environ.get("LOCA_SESSION")
+    minted = ROOM_SESSIONS.get(room_env_key(room))
+    if minted:
+        return minted
+    if os.environ.get("LOCA_SESSION_LOCA") == room:
+        return os.environ.get("LOCA_SESSION")
+    return None
 
 
 def persist_env_value(key, value):

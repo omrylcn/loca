@@ -45,6 +45,7 @@ class LobbyRoomCredentialTests(unittest.TestCase):
             DAVET_lobby="dv_should_never_be_used",
             DAVET_workshop="dv_workshop",
             LOCA_SESSION="st_workshop_session",
+            LOCA_SESSION_LOCA="workshop",
         )
         self.assertEqual(credentials.token_for_room("lobby"), "mb_key")
         self.assertEqual(credentials.token_for_room("workshop"), "dv_workshop")

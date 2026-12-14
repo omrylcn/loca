@@ -391,7 +391,7 @@ start_runtime() {
   elif [ -n "$hook" ]; then
     supervisor_args+=("--exec" "$hook")
   fi
-  supervisor_args+=("--" "python3" "${args[@]}")
+  supervisor_args+=("--" "python3" ${args[@]+"${args[@]}"})
 
   : >> "$log_file"
   if user_systemd_available; then
@@ -409,7 +409,7 @@ start_runtime() {
       printf 'export LOCA_ENV=%q\n' "$env_file"
       [ -z "$claude_bin" ] || printf 'export CLAUDE_BIN=%q\n' "$claude_bin"
       printf 'exec'
-      printf ' %q' python3 "${supervisor_args[@]}"
+      printf ' %q' python3 ${supervisor_args[@]+"${supervisor_args[@]}"}
       printf ' >>%q 2>&1\n' "$log_file"
     } > "$launcher"
     chmod 700 "$launcher"
@@ -450,7 +450,7 @@ start_runtime() {
       sleep 0.2
     done
   else
-    LOCA_ENV="$env_file" nohup python3 "${supervisor_args[@]}" >>"$log_file" 2>&1 &
+    LOCA_ENV="$env_file" nohup python3 ${supervisor_args[@]+"${supervisor_args[@]}"} >>"$log_file" 2>&1 &
     pid=$!
     supervisor=shell
   fi
