@@ -195,12 +195,13 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/hub/coworkers/`
 
-- `crates/server/src/hub/coworkers.rs` [AUTH-20, AUTH-25] — The coworker relation: an agent names its human, the named human accepts or declines, the Master sets it directly; who reads it. — ~600 lines
+- `crates/server/src/hub/coworkers.rs` [AUTH-20, AUTH-25] — The coworker relation: an agent names its human, the named human accepts or declines, the Master sets it directly; who reads it. — ~800 lines
 - `crates/server/src/hub/coworkers/answers.rs` [AUTH-22, AUTH-23] — Answering coworker entry requests: accept, decline, ask the Master, the 72-hour end, and what a turn of the switch does after it is written. — ~500 lines
 - `crates/server/src/hub/coworkers/door.rs` [AUTH-25] — The coworker rules at the door: one function decides every access of a ruled agent, from current state, each time. — ~300 lines
 - `crates/server/src/hub/coworkers/floors.rs` — The floor side of the coworker rules: an agent sits on a floor only with its coworker, kept at every floor path. — ~300 lines
+- `crates/server/src/hub/coworkers/holds.rs` — Holds: where the coworker rules' door refuses a ruled agent and why, computed each time; told once as one starts and ends. — ~500 lines
 - `crates/server/src/hub/coworkers/pass.rs` [AUTH-23] — The coworker pass and a person's agents: where each sits, whether the coworker is there, and the entry requests that wait. — ~400 lines
-- `crates/server/src/hub/coworkers/rules.rs` [AUTH-22] — The coworker rules while the switch is on: who is asked for, the gates of a call and a floor add, filing, and who may do what. — ~700 lines
+- `crates/server/src/hub/coworkers/rules.rs` [AUTH-22] — The coworker rules while the switch is on: who is asked for, the gates of a call and a floor add, filing, and who may do what. — ~800 lines
 
 ### `crates/server/src/hub/free_keys/`
 
@@ -290,8 +291,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/caretakers.rs` [AUTH-26] — The caretaker binding on disk: which principal is the Building's caretaker, under which configured name. — under 100 lines
 - `crates/server/src/store/claims.rs` — Membership keys claimed with an invite (`POST /membership/claim`). — ~300 lines
 - `crates/server/src/store/content.rs` — Notes, the Journal and message search on disk. — ~200 lines
+- `crates/server/src/store/coworker_holds.rs` — The coworker holds already told, keyed (agent, floor, reason), so each is told once as it starts and once as it ends. — under 100 lines
 - `crates/server/src/store/coworker_rules.rs` [AUTH-22, AUTH-23, AUTH-25] — The coworker rules on disk: entry requests waiting for an agent's coworker, and the seats the coworker pass gave. — ~900 lines
-- `crates/server/src/store/coworkers.rs` [AUTH-20] — The coworker relation on disk: the human an agent works with, a request waiting for that human, and the log of every change. — ~700 lines
+- `crates/server/src/store/coworkers.rs` [AUTH-20] — The coworker relation on disk: the human an agent works with, a request waiting for that human, and the log of every change. — ~800 lines
 - `crates/server/src/store/credentials.rs` — A principal's keys (credentials): listing them, issuing one, revoking one. — ~500 lines
 - `crates/server/src/store/directory.rs` — When each person came into the Building, as People lists them. — under 100 lines
 - `crates/server/src/store/dm.rs` — Direct message: a private loca for exactly two principals (PRINCIPLES "Birebir"). — ~100 lines
@@ -442,8 +444,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### People, seats and Birebir
 
 - `web/assets/avatar.js` — A person's avatar: an icon (or their initials) on a colour, in a shape. — ~100 lines
-- `web/assets/coworker.js` — The coworker relation in the page: the person card's Coworker section, and Accept or Decline on a request's notice. — ~200 lines
-- `web/assets/coworkerrules.js` — The Coworker rules in the page: the Master's switch in Building settings, and the People panel's Coworker tab. — ~400 lines
+- `web/assets/coworker.js` — The coworker relation in the page: the person card's Coworker section, and Accept or Decline on a request's notice. — ~300 lines
+- `web/assets/coworkerrules.js` — The Coworker rules in the page: the Master's switch in Building settings, and the People panel's Coworker tab. — ~500 lines
 - `web/assets/dm.js` — Direct message: a private loca for exactly two people (PRINCIPLES "Birebir"). — ~500 lines
 - `web/assets/kitversion.js` — The agent kit version on a roster seat or a Building list row (`kit_version`): display only, never an authority. — under 100 lines
 - `web/assets/people.js` — Building lobby, room roster, presence, and people runtime health. — ~800 lines

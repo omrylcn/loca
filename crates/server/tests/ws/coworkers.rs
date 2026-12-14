@@ -279,8 +279,14 @@ async fn an_agent_names_its_human_and_only_that_human_accepts() {
     let of_master = view(base, tern.h(), &master_id(base).await).await;
     assert!(of_master.get("agents").is_none(), "{of_master}");
     assert!(view(base, kite.h(), &master_id(base).await).await["agents"].is_array());
-    // A second answer finds nothing; the notice says where it stands.
-    assert_eq!(answer(base, wren.h(), &id, "decline").await.0, 404);
+    // A second answer says how it ended (D14: a stale button gets a
+    // sentence, not 404); the notice says where it stands.
+    let (status, said) = answer(base, wren.h(), &id, "decline").await;
+    assert_eq!(status, 409, "{said}");
+    assert_eq!(
+        said,
+        "This coworker request no longer waits: it was accepted."
+    );
     let notice = request_notice(base, &wren).await;
     assert_eq!(notice["coworker_request"]["state"], "accepted");
     let told = notices(base, &tern).await;

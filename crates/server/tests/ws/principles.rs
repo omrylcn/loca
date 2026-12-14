@@ -319,6 +319,9 @@ const WORK_RECORDS: &[&str] = &[
     "coworker_grants",
     "coworker_prior_access",
     "coworker_change_approvals",
+    // Which coworker holds were told: written only when the door's holds
+    // change (an event or the sweep), never by speech.
+    "coworker_holds",
     // A Master Agent's admission claims: written only by its admissions.
     "master_agent_admissions",
     "tasks",

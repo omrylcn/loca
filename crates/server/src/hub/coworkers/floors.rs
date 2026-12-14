@@ -2,13 +2,13 @@
 //!
 //! PRINCIPLES "Coworker": "An agent sits on a floor only if its coworker is
 //! a member of that floor." One test (`floor_lacks_coworker`) is read by the
-//! internal floor write, the switch turning on (`floor_conflicts`), a
-//! coworker taken off a floor (its agents leave with it), a new or resumed
-//! coworker (`floors_follow_coworker`), and a loca leaving a floor for
-//! Ground (`coworker_loca_moved`). The gates are in `rules.rs`; the door in
-//! `door.rs`.
+//! internal floor write, a coworker taken off a floor (its agents leave with
+//! it), a new or resumed coworker (`floors_follow_coworker`), and a loca
+//! leaving a floor for Ground (`coworker_loca_moved`). An agent already on a
+//! floor without its coworker when the switch turns on is held there, not
+//! removed (`holds.rs`). The gates are in `rules.rs`; the door in `door.rs`.
 
-use super::super::{Hub, MemberRecord, RequestAuthority};
+use super::super::{BuildingRole, Hub, MemberRecord, RequestAuthority};
 use super::{notice, CoworkerNotice};
 use crate::store::MASTER_GRANT;
 use crate::sync::RecoverMutex;
@@ -48,53 +48,38 @@ impl Hub {
                 .any(|p| self.floor_lacks_coworker(floor, p, &joining))
     }
 
-    /// Every (agent, floor) that breaks the floor rule now: what keeps the
-    /// switch from turning on, for the Master to settle.
-    pub(in crate::hub) fn floor_conflicts(&self) -> Vec<(String, String)> {
-        let members: Vec<(String, Vec<String>)> = self
-            .groups
-            .lock_or_recover()
-            .members
-            .iter()
-            .map(|(floor, people)| (floor.clone(), people.iter().cloned().collect()))
-            .collect();
-        let mut conflicts: Vec<(String, String)> = Vec::new();
-        for (floor, people) in members {
-            if self.floor_label(&floor).is_none() {
-                continue;
-            }
-            for person in people {
-                if self.floor_lacks_coworker(&floor, &person, &[])
-                    || self.floor_not_the_masters(&floor, &person)
-                {
-                    conflicts.push((person, floor.clone()));
-                }
-            }
-        }
-        conflicts.sort();
-        conflicts
+    /// Did the Master put `agent` on `floor` (its own add, an add it
+    /// accepted, or a Master Agent's, which acts on its delegation)? The door
+    /// for an agent whose coworker is the Master: it sits there by the
+    /// Master's hand.
+    pub(in crate::hub) fn floor_by_the_master(&self, floor: &str, agent: &str) -> bool {
+        self.on_floor(floor, agent)
+            && matches!(self.store.floor_added_by(floor, agent), Ok(Some(by)) if self.placed_by_master(&by))
     }
 
     /// An agent whose coworker is the Master, put on `floor` by anyone but
     /// the Master: while the rules are on only the Master may (decision 1 of
-    /// review 3), so the switch waits until the Master settles it.
-    /// Did the Master put `agent` on `floor` (its own add, or an add it
-    /// accepted)? What the switch reads above, the door for an agent whose
-    /// coworker is the Master: it sits on that floor by the Master's hand.
-    pub(in crate::hub) fn floor_by_the_master(&self, floor: &str, agent: &str) -> bool {
-        self.on_floor(floor, agent)
-            && matches!(self.store.floor_added_by(floor, agent), Ok(Some(by)) if self.granter(&by) == MASTER_GRANT)
-    }
-
-    fn floor_not_the_masters(&self, floor: &str, agent: &str) -> bool {
+    /// review 3), so it is held there.
+    pub(in crate::hub) fn floor_not_the_masters(&self, floor: &str, agent: &str) -> bool {
         if self.ruled_agent(agent).is_none() || !matches!(self.coworker_of_agent(agent), Ok(None)) {
             return false;
         }
         match self.store.floor_added_by(floor, agent) {
-            Ok(Some(by)) => self.granter(&by) != MASTER_GRANT,
+            Ok(Some(by)) => !self.placed_by_master(&by),
             Ok(None) => false,
             Err(_) => true,
         }
+    }
+
+    /// Is `by`, who put someone on a floor, the Master's hand: the Master,
+    /// or a Master Agent (its admissions grant as the Master,
+    /// `master_agent_admissions.rs`)? D10 of the coverage analysis.
+    fn placed_by_master(&self, by: &str) -> bool {
+        self.granter(by) == MASTER_GRANT
+            || self
+                .store
+                .active_principal(by)
+                .is_some_and(|p| p.role == BuildingRole::MasterAgent)
     }
 
     /// While the rules are on, `agent` leaves every floor its coworker is
@@ -269,7 +254,7 @@ impl Hub {
     }
 
     /// Write `notices` from Loca and announce them.
-    fn tell_now(&self, notices: &[CoworkerNotice]) {
+    pub(in crate::hub) fn tell_now(&self, notices: &[CoworkerNotice]) {
         if notices.is_empty() {
             return;
         }

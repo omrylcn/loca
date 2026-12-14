@@ -216,6 +216,9 @@ $("inviteBtn").onclick = async () => {
     });
     if (!r.ok) throw new Error(await textError(r));
     const d = await r.json();
+    // 202: the coworker rules hold the call; nobody is invited yet. The
+    // same line as the page's (session.js `coworkerWaitText`).
+    if (r.status === 202) return say(`${name} → ${loca}: Asked ${d.waits_for || "its coworker"}, waiting`);
     await load();
     if (!d.token) {
       // An agent's invite: the server gave it to the agent alone.

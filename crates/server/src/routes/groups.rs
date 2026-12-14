@@ -125,7 +125,7 @@ pub(crate) async fn add_group_member_route(
 ) -> axum::response::Response {
     match hub.add_group_member(&id, &principal, &viewer(&hub, &headers)) {
         Ok(FloorAdd::Added(view)) => Json(view).into_response(),
-        Ok(FloorAdd::Pending(request)) => super::pending(request),
+        Ok(FloorAdd::Pending(request)) => super::pending(&hub, request),
         Err(error) => group_error(error),
     }
 }

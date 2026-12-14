@@ -341,34 +341,55 @@ test("an entry request: the coworker accepts one, declines one, and asks the Mas
   }
 });
 
-test("the switch stays off while an agent sits on a floor without its coworker, and lists each", async ({ browser, request }, testInfo) => {
+test("the switch turns on over an agent on a floor without its coworker: it is paused there, and the Master sets its coworker from afar", async ({ browser, request }, testInfo) => {
   const t = tag();
-  const human = `cw-sandpiper-${t}`, name = `cw-knot-${t}`, floorName = `Vault ${t}`;
+  const human = `cw-sandpiper-${t}`, heron = `cw-heron-${t}`, name = `cw-knot-${t}`;
+  const vaultName = `Vault ${t}`, shelfName = `Shelf ${t}`;
   await setRules(request, false);
   const page = await openPerson(browser, request, human);
+  const other = await openPerson(browser, request, heron);
   await agentOf(request, name, human);
-  const floor = (await (await request.post("/groups", { headers: MASTER, data: { name: floorName } })).json()).id;
   const agentId = await principalOf(request, name);
-  expect((await request.put(`/groups/${floor}/members/${agentId}`, { headers: MASTER })).ok()).toBeTruthy();
+  const heronId = await principalOf(request, heron);
+  const vault = (await (await request.post("/groups", { headers: MASTER, data: { name: vaultName } })).json()).id;
+  const shelf = (await (await request.post("/groups", { headers: MASTER, data: { name: shelfName } })).json()).id;
+  for (const [floor, who] of [[vault, heronId], [vault, agentId], [shelf, agentId]]) {
+    expect((await request.put(`/groups/${floor}/members/${who}`, { headers: MASTER })).ok()).toBeTruthy();
+  }
   const master = await masterPage(browser, request);
   try {
     await master.evaluate(() => switchTab("people"));
     await master.locator("#btabSettings").click();
     const card = master.locator("#cwRulesCard");
     await card.locator("#cwRules").click();
-    await expect(card.locator("#cwRulesNote")).toContainText("settle these first");
-    await expect(card.locator("#cwRulesConflicts")).toContainText(`@${name} is on the floor ${floorName}`);
-    await expect(card.locator("#cwRules")).not.toBeChecked();
-    await master.screenshot({ path: testInfo.outputPath("rules-switch-conflicts-1280.png") });
-    // Settled, it turns on.
-    expect((await request.delete(`/groups/${floor}/members/${agentId}`, { headers: MASTER })).ok()).toBeTruthy();
-    await card.locator("#cwRules").click();
     await expect(card.locator("#cwRulesNote")).toHaveText("Coworker rules are on.");
-    await expect(card.locator("#cwRulesConflicts")).toHaveCount(0);
+    await expect(card.locator("#cwRules")).toBeChecked();
+    const rows = card.locator("#cwPaused li");
+    const inVault = rows.filter({ hasText: `@${name} on the floor ${vaultName}` });
+    await expect(inVault).toContainText(`its coworker @${human} is not on this floor`, TICK);
+    await expect(rows.filter({ hasText: `@${name} on the floor ${shelfName}` })).toContainText("Nobody on this floor can be its coworker yet.");
+    // Let it stay is for an agent held for want of the Master's hand only.
+    await expect(inVault.locator("[data-cw-paused-act=stay]")).toHaveCount(0);
+    await expect(inVault.locator("select option")).toHaveText([`@${heron}`]);
+    await master.screenshot({ path: testInfo.outputPath("rules-paused-1280.png") });
+    // Set asks first, in the row: the agent will leave Shelf, where heron is not.
+    await inVault.locator("[data-cw-paused-act=set]").click();
+    await expect(inVault).toContainText(`will leave the floors ${shelfName}, where @${heron} is not.`);
+    await inVault.locator("[data-cw-paused-act=cancel]").click();
+    await expect(inVault.locator("[data-cw-paused-act=confirm]")).toHaveCount(0);
+    await inVault.locator("[data-cw-paused-act=set]").click();
+    await inVault.locator("[data-cw-paused-act=confirm]").click();
+    await expect(card.locator("#cwRulesNote")).toHaveText(`@${heron} is @${name}'s coworker now.`, TICK);
+    await expect(rows.filter({ hasText: `@${name} on the floor` })).toHaveCount(0);
+    const view = await (await request.get(`/people/${agentId}/coworker`, { headers: MASTER })).json();
+    expect(view.coworker.name).toBe(heron);
+    const shelfNow = await (await request.get(`/groups/${shelf}`, { headers: MASTER })).json();
+    expect(shelfNow.members.some(m => m.principal_id === agentId)).toBe(false);
     expect(master.dialogs).toEqual([]);
   } finally {
     await setRules(request, false);
     await master.context().close();
     await page.context().close();
+    await other.context().close();
   }
 });

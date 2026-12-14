@@ -668,9 +668,8 @@ impl Hub {
         Ok(())
     }
 
-    /// The founder (or the Master) adds a person. Nobody adds themselves, and
-    /// the Master is never a member. Its own refusals come first, then the
-    /// coworker rules, which may make an agent's add wait for its coworker.
+    /// The founder (or the Master) adds a person, never themselves nor the Master. Its own
+    /// refusals, then the coworker rules: an agent's add may wait, a human's lift a pause.
     pub fn add_group_member(
         &self,
         id: &str,
@@ -714,6 +713,7 @@ impl Hub {
                     .insert(principal.to_string());
             }
         }
+        self.coworker_floor_added();
         self.group_view(id, viewer).map(FloorAdd::Added)
     }
 

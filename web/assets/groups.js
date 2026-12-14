@@ -201,7 +201,8 @@ function groupNotice(text, gen = state.buildingGen) {
 }
 
 /// One write, then a fresh list everywhere it shows. Returns the error text
-/// on failure ("" on success).
+/// on failure ("" on success), and for a floor add the coworker rules hold
+/// (202) the line saying whom it waits for: nothing changed yet.
 async function groupWrite(method, path, body) {
   const gen = state.buildingGen;
   try {
@@ -211,6 +212,7 @@ async function groupWrite(method, path, body) {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!r.ok) return (await r.text()) || `HTTP ${r.status}`;
+    if (r.status === 202) return coworkerWaitText(r);
   } catch (e) {
     return "could not reach the server — nothing was changed";
   }

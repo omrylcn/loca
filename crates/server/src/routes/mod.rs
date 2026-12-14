@@ -81,7 +81,7 @@ pub(crate) use content::{
 };
 pub(crate) use coworker_rules::{
     accept_entry_request, ask_master_for_entry, coworker_agents, coworker_pass_join,
-    coworker_pass_leave, decline_entry_request, pending, rules_refused,
+    coworker_pass_leave, coworker_stay, decline_entry_request, pending, rules_refused,
 };
 pub(crate) use coworkers::{
     accept_coworker, ask_coworker, coworker_of, decline_coworker, own_coworker, set_coworker_of,

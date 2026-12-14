@@ -134,6 +134,18 @@ pub enum Answered {
     NotFound,
 }
 
+/// A human's accept that waits for the Master (`coworker_change_approvals`),
+/// with both names as they are now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingApproval {
+    pub request: i64,
+    pub agent: String,
+    pub agent_name: String,
+    pub human: String,
+    pub human_name: String,
+    pub at: u64,
+}
+
 /// How many requests one agent may make within a window; the same number
 /// is the most that may reach one human from all agents.
 #[derive(Debug, Clone, Copy)]
@@ -650,6 +662,158 @@ impl Store {
         }
         tx.commit()?;
         Ok(Some(SetOutcome::Done(told)))
+    }
+
+    /// Every accept that waits for the Master, oldest first: its request
+    /// still pending and both sides active.
+    pub fn coworker_approvals(&self) -> rusqlite::Result<Vec<WaitingApproval>> {
+        let Some(c) = self.conn() else {
+            return Ok(Vec::new());
+        };
+        let mut st = c.prepare(
+            "SELECT a.request_id, c.agent_principal, pa.display_name, a.human_principal,
+                    ph.display_name, a.at
+               FROM coworker_change_approvals a
+               JOIN coworkers c ON c.id = a.request_id AND c.state = 'pending'
+               JOIN principals pa ON pa.id = c.agent_principal AND pa.disabled_at IS NULL
+               JOIN principals ph ON ph.id = a.human_principal AND ph.disabled_at IS NULL
+              ORDER BY a.at, a.request_id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(WaitingApproval {
+                request: r.get(0)?,
+                agent: r.get(1)?,
+                agent_name: r.get(2)?,
+                human: r.get(3)?,
+                human_name: r.get(4)?,
+                at: r.get::<_, i64>(5)?.max(0) as u64,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// An accept waited for the Master past its time: request `request`
+    /// (still pending for `human`) ends, logged `expired` (its wait, read
+    /// through the pending request, ends with it); `notices` are written in
+    /// the same transaction. `None` when it no
+    /// longer waits (answered meanwhile): nothing is written.
+    pub fn expire_coworker_approval(
+        &self,
+        request: i64,
+        human: &str,
+        at: u64,
+        notices: &[CoworkerNotice],
+    ) -> rusqlite::Result<Option<Vec<(String, NotificationRow)>>> {
+        let Some(mut c) = self.conn() else {
+            return Ok(None);
+        };
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let agent: Option<String> = tx
+            .query_row(
+                "SELECT agent_principal FROM coworkers
+                  WHERE id = ?1 AND state = 'pending' AND human_principal = ?2",
+                params![request, human],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(agent) = agent else {
+            return Ok(None);
+        };
+        tx.execute("DELETE FROM coworkers WHERE id = ?1", params![request])?;
+        log(
+            &tx,
+            Some(request),
+            &agent,
+            Some(human),
+            "expired",
+            "loca",
+            at,
+        )?;
+        let mut told = Vec::new();
+        for notice in notices {
+            told.push((notice.to.clone(), tell(&tx, notice, None, at)?));
+        }
+        tx.commit()?;
+        Ok(Some(told))
+    }
+
+    /// Forget the waits for the Master whose request ended before `before`:
+    /// kept until then so a late button is told how it ended.
+    pub fn forget_settled_approvals(&self, before: u64) -> rusqlite::Result<usize> {
+        let Some(c) = self.conn() else {
+            return Ok(0);
+        };
+        c.execute(
+            "DELETE FROM coworker_change_approvals
+              WHERE at < ?1 AND NOT EXISTS(SELECT 1 FROM coworkers c
+                                            WHERE c.id = request_id AND c.state = 'pending')",
+            params![before as i64],
+        )
+    }
+
+    /// The human request `id` named, whatever became of it: `None` for an
+    /// id never written.
+    pub fn coworker_request_human(&self, id: i64) -> rusqlite::Result<Option<String>> {
+        let Some(c) = self.conn() else {
+            return Ok(None);
+        };
+        c.query_row(
+            "SELECT human_principal FROM coworkers WHERE id = ?1
+             UNION ALL
+             SELECT human_principal FROM coworker_log
+              WHERE request_id = ?1 AND human_principal IS NOT NULL
+             LIMIT 1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+    }
+
+    /// Tell `notice` about `agent` once while its relation stands as it is:
+    /// nothing is written when its recipient already has a notice about
+    /// this agent (the same audience mark) since the agent's relation last
+    /// changed (accepted, set, cleared, ended or left; never its own ask).
+    /// `None` when nothing was written.
+    pub fn tell_once_about_agent(
+        &self,
+        agent: &str,
+        notice: &CoworkerNotice,
+        at: u64,
+    ) -> rusqlite::Result<Option<NotificationRow>> {
+        let Some(mut c) = self.conn() else {
+            return Ok(None);
+        };
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let audience = serde_json::json!({ "person": true, "unassigned_agent": agent }).to_string();
+        let told: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notifications n
+                             JOIN notification_receipts r ON r.notification_id = n.id
+                            WHERE r.principal_id = ?1 AND n.sender_principal = 'loca'
+                              AND n.audience = ?2
+                              AND n.created_at >= COALESCE(
+                                  (SELECT MAX(at) FROM coworker_log WHERE agent_principal = ?3
+                                      AND event IN ('accepted', 'set', 'cleared', 'ended', 'left')),
+                                  0))",
+            params![notice.to, audience, agent],
+            |r| r.get(0),
+        )?;
+        if told {
+            return Ok(None);
+        }
+        let row = insert_notification(
+            &tx,
+            &NewNotification {
+                sender_principal: "loca",
+                sender_name: "Loca",
+                audience: &audience,
+                title: &notice.title,
+                body: &notice.body,
+                created_at: at,
+            },
+            std::slice::from_ref(&notice.to),
+        )?;
+        tx.commit()?;
+        Ok(Some(row))
     }
 
     /// The log of agent `agent`'s relation, oldest first:

@@ -26,6 +26,9 @@
 
 /* What the environment sets: the value, then its variable. */
 #buildingSettings .bslist { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+/* The coworker rules' paused agents: each its line, then its Set coworker row. */
+#buildingSettings .cwpaused { padding: 0; list-style: none; }
+#buildingSettings .cwpausedrow { display: flex; flex-direction: column; gap: 6px; }
 #buildingSettings .bsrow { display: grid; grid-template-columns: minmax(110px, 40%) minmax(0, 1fr); gap: 4px 12px;
   align-items: baseline; font-size: 14px; }
 #buildingSettings .bsrow dt { color: var(--muted); }

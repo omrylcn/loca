@@ -190,6 +190,7 @@ function renderCallFooter() {
 
 function callResultHtml(r) {
   const what = r.state === "pending" ? "waiting…"
+    : r.state === "asked" ? r.why
     : r.state === "called" ? "called in"
     : r.state === "already" ? (r.reissued || "already has a seat here")
     : `not called: ${r.why}`;
@@ -209,6 +210,8 @@ async function callOneIntoLoca(room, name) {
       headers: adminHeaders({ "content-type": "application/json" }),
       body: JSON.stringify({ name }),
     });
+    // 202: held by the coworker rules; nobody is called yet.
+    if (r.status === 202) return { state: "asked", why: await coworkerWaitText(r) };
     if (r.ok) {
       const v = await r.json().catch(() => ({}));
       return v.already ? { state: "already" } : { state: "called" };
@@ -234,6 +237,7 @@ async function callPicked() {
     // The same lines in the conversation as one call made before.
     if (result.state === "called") addSys(`${result.name} called into this loca`);
     else if (result.state === "already") addSys(`${result.name} already has a seat in this loca`);
+    else if (result.state === "asked") addSys(`${result.name}: ${result.why}`);
     if (callDialog === dlg) renderCallDialog();
   }
   dlg.calling = false;

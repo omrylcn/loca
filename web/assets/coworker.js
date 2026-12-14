@@ -8,7 +8,10 @@
 // sections through personsections.js, which asks this file for the
 // Coworker one: it reads `GET /people/:id/coworker` when the card shows
 // someone new and draws the section above the floors. Every name is put in
-// as text. Recording the relation restricts nothing in the page.
+// as text. Recording the relation restricts nothing in the page. The Master
+// also gets, on an agent's card, the floor card's add row to set its
+// coworker directly (PUT /people/:id/coworker): an agent paused on a floor
+// works there again once it has its coworker there.
 
 // What a request's notice says once it no longer waits.
 const COWORKER_NOTICE_DONE = {
@@ -19,6 +22,11 @@ const COWORKER_NOTICE_DONE = {
   awaiting_master: "You accepted. While the coworker rules are on, the Master approves a new coworker.",
   approved: "You approved: the new coworker takes effect.",
 };
+// The same, to the Master, who approves rather than accepts.
+const COWORKER_NOTICE_DONE_MASTER = {
+  accepted: "The new coworker took effect.",
+  declined: "Declined: its coworker is unchanged.",
+};
 
 // The notice's part under its body: the two answers while it waits, a line
 // after. Nothing in it comes from a name.
@@ -28,7 +36,11 @@ function coworkerNoticeHtml(notice) {
   // The Master answers a change that waits for it (the human accepted).
   const masterAnswers = request.state === "awaiting_master" && state.profile?.building_role === "master";
   if (request.state !== "pending" && !masterAnswers) {
-    return `<p class="notifcoworker done">${COWORKER_NOTICE_DONE[request.state] || COWORKER_NOTICE_DONE.closed}</p>`;
+    // `said`: the server's own sentence for a button that came too late.
+    const master = state.profile?.building_role === "master";
+    const done = request.said || (master && COWORKER_NOTICE_DONE_MASTER[request.state])
+      || COWORKER_NOTICE_DONE[request.state] || COWORKER_NOTICE_DONE.closed;
+    return `<p class="notifcoworker done">${esc(done)}</p>`;
   }
   const id = Number(request.id);
   return `<div class="notifcoworker"><button type="button" class="btn primary" data-coworker-answer="accept" data-coworker-request="${id}">Accept</button>` +
@@ -62,6 +74,14 @@ async function answerCoworkerRequest(button) {
       if (notice) notice.coworker_request.state = response.ok ? answered : "closed";
       renderNotifPanel();
       if (coworkerCardId) renderPersonCardCoworker(coworkerCardId, true);
+      return;
+    }
+    // 409: it no longer waits (answered, ended, or the switch went off and
+    // the accept was recorded); the server says how, and the notice keeps it.
+    if (response.status === 409 && notice) {
+      notice.coworker_request.state = "closed";
+      notice.coworker_request.said = await response.text();
+      renderNotifPanel();
       return;
     }
     if (said) said.textContent = (await response.text()) || "Could not answer. Try again.";
@@ -139,7 +159,9 @@ function coworkerCardParts(view) {
       ? coworkerRow("the Master", "no other coworker has accepted")
       : coworkerRow(`@${c.name || ""}`)];
     if (view.pending) rows.push(coworkerRow(`@${view.pending.name || ""}`, "asked, not answered yet"));
-    return coworkerSection("Coworker", rows, "");
+    const parts = coworkerSection("Coworker", rows, "");
+    if (state.profile?.building_role === "master") parts.push(...coworkerSetParts(view));
+    return parts;
   }
   if (!Array.isArray(view.agents) && !Array.isArray(view.requests)) return [];
   const own = view.principal_id === state.principalId;
@@ -158,6 +180,131 @@ function coworkerCardParts(view) {
   }
   return parts;
 }
+
+// The Master's Set coworker row on an agent's card: a select of the
+// Building's people (its coworker first, the one its request names next)
+// and the button; "the Master" clears a recorded coworker. Then a line for
+// what the server said.
+function coworkerSetParts(view) {
+  const current = view.coworker?.master ? "" : String(view.coworker?.principal_id || "");
+  const pending = String(view.pending?.principal_id || "");
+  const people = [...(state.ranks || []), ...(state.people || [])]
+    .filter(p => p.principal_id && p.kind !== "agent" && p.role !== "master" && !p.suspended)
+    .filter((p, i, all) => all.findIndex(q => q.principal_id === p.principal_id) === i)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const first = id => people.findIndex(p => p.principal_id === id);
+  for (const id of [pending, current]) {
+    const at = first(id);
+    if (at > 0) people.unshift(...people.splice(at, 1));
+  }
+  if (!people.length) return [];
+  const row = document.createElement("div");
+  row.className = "grpadd";
+  const select = document.createElement("select");
+  select.id = "personCardCoworkerPick";
+  select.setAttribute("aria-label", `Coworker for @${view.name || ""}`);
+  select.addEventListener("change", () => $("personCardCoworkerAsk")?.remove());
+  for (const p of people) {
+    const option = document.createElement("option");
+    option.value = p.principal_id;
+    option.textContent = `@${p.name}`;
+    select.append(option);
+  }
+  if (current) {
+    const master = document.createElement("option");
+    master.value = "";
+    master.textContent = "the Master";
+    select.append(master);
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn primary";
+  button.id = "personCardCoworkerSet";
+  button.dataset.coworkerSet = view.principal_id || "";
+  button.textContent = "Set coworker";
+  row.append(select, button);
+  const said = document.createElement("p");
+  said.className = "extnote";
+  said.id = "personCardCoworkerSaid";
+  said.setAttribute("role", "status");
+  return [row, said];
+}
+
+// While the rules are on, a new coworker takes its agent off every floor
+// the coworker is not on (the server's floors_follow_coworker): the floors
+// this viewer sees that it would leave.
+function coworkerFloorsLeft(agent, human) {
+  const on = state.buildingSettings?.coworker_rules === true || cwView?.rules_on === true;
+  if (!on || !human) return [];
+  const has = (g, id) => (g.members || []).some(m => m.principal_id === id);
+  return (state.groups || []).filter(g => has(g, agent) && !has(g, human)).map(g => g.name);
+}
+
+// Before a Set that takes the agent off floors: the floors, and two buttons.
+function coworkerAskLeave(agent, leaves) {
+  const ask = document.createElement("div");
+  ask.id = "personCardCoworkerAsk";
+  const text = document.createElement("p");
+  text.className = "extnote";
+  text.setAttribute("role", "alert");
+  text.textContent = `It will leave the floors ${leaves.join(", ")}, where that person is not.`;
+  const row = document.createElement("div");
+  row.className = "grpadd";
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "btn primary";
+  go.dataset.coworkerSet = agent;
+  go.dataset.coworkerConfirmed = "1";
+  go.textContent = "Set and leave them";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "btn";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => ask.remove());
+  row.append(go, cancel);
+  ask.append(text, row);
+  return ask;
+}
+
+let coworkerSetting = false;
+async function setCoworkerFromCard(button) {
+  if (coworkerSetting) return;
+  const agent = button.dataset.coworkerSet;
+  const select = $("personCardCoworkerPick");
+  if (!agent || !select) return;
+  const leaves = coworkerFloorsLeft(agent, select.value);
+  if (leaves.length && !button.dataset.coworkerConfirmed) {
+    $("personCardCoworkerAsk")?.remove();
+    $("personCardCoworkerSaid")?.after(coworkerAskLeave(agent, leaves));
+    return;
+  }
+  const gen = state.buildingGen;
+  coworkerSetting = true;
+  button.disabled = true;
+  let said = "";
+  try {
+    const response = await requestJson("PUT", `/people/${encodeURIComponent(agent)}/coworker`,
+      { principal_id: select.value || null });
+    if (buildingStale(gen)) return;
+    said = response.ok ? "" : (await response.text()) || "Could not set the coworker. Try again.";
+  } catch (error) {
+    if (buildingStale(gen)) return;
+    said = "Could not reach the Building. Nothing was changed.";
+  } finally {
+    coworkerSetting = false;
+  }
+  if (said) {
+    button.disabled = false;
+    const line = $("personCardCoworkerSaid");
+    if (line) line.textContent = said;
+    return;
+  }
+  if (coworkerCardId) await renderPersonCardCoworker(coworkerCardId, true);
+}
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-coworker-set]");
+  if (button) setCoworkerFromCard(button);
+});
 
 // The Coworker section of the card that shows `id` now (personsections.js
 // calls it, as registered below, each time the card is drawn): read again only when the card

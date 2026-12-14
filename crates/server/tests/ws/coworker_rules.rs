@@ -928,11 +928,12 @@ async fn a_loca_the_coworker_cannot_enter_stays_unnamed() {
     );
     assert_eq!(view["agents"][0]["seats"][0]["hidden"], true, "{view}");
 
-    // On is refused while the agent sits on a floor its coworker is not on.
+    // On turns even while the agent sits on a floor its coworker is not on:
+    // it is held there (`coworker_pause.rs`).
     let (status, said) = switch(base, true).await;
-    assert_eq!(status, 409, "{said}");
-    // Settled (the agent leaves that floor, so its seat there ends), on: the
-    // Ground loca is the pass's to open, so it is named.
+    assert_eq!(status, 200, "{said}");
+    // The agent leaves that floor, so its seat there ends: the Ground loca
+    // is the pass's to open, so it is named.
     let (status, said) = call(
         "DELETE",
         format!("{base}/groups/{floor}/members/{}", agent.id),
@@ -1291,39 +1292,6 @@ async fn the_switch_stays_off_while_the_building_key_opens_locas() {
     // Off may still be asked for: it changes nothing.
     let (status, said) = switch(base, false).await;
     assert_eq!(status, 200, "{said}");
-}
-
-/// Round 4, item 1: the switch does not turn on while an agent sits on a
-/// floor its coworker is not on; the answer lists each (agent, floor) for
-/// the Master to settle.
-#[tokio::test]
-async fn the_switch_waits_until_no_agent_sits_on_a_floor_without_its_coworker() {
-    let b = building(&[]).await;
-    let base = b.base.as_str();
-    let agent = member(base, "tern-cr20", "agent").await;
-    let human = member(base, "wren-cr20", "user").await;
-    make_coworker(base, &agent, &human).await;
-    let vault = floor(base, MASTER, "Vault cr20").await;
-    assert_eq!(on_floor(base, MASTER, &vault, &agent).await.0, 200);
-
-    let (status, said) = switch(base, true).await;
-    assert_eq!(status, 409, "{said}");
-    let conflicts = said["conflicts"].as_array().cloned().unwrap_or_default();
-    assert_eq!(conflicts.len(), 1, "{said}");
-    assert_eq!(conflicts[0]["agent"]["id"], agent.id.as_str(), "{said}");
-    assert_eq!(conflicts[0]["agent"]["name"], "tern-cr20", "{said}");
-    assert_eq!(conflicts[0]["floor"]["id"], vault.as_str(), "{said}");
-    assert_eq!(conflicts[0]["floor"]["name"], "Vault cr20", "{said}");
-    assert!(
-        said["error"].as_str().unwrap_or_default().contains("floor"),
-        "{said}"
-    );
-    let (_, view) = call("GET", format!("{base}/building/settings"), MASTER, None).await;
-    assert_eq!(view["coworker_rules"], false);
-
-    // The Master settles it (here: the coworker joins the floor); then on.
-    assert_eq!(on_floor(base, MASTER, &vault, &human).await.0, 200);
-    assert_eq!(switch(base, true).await.0, 200);
 }
 
 /// Round 4, item 1: while on, no such conflict can arise again: an agent

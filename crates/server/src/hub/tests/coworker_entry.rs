@@ -507,3 +507,133 @@ fn a_hidden_seat_is_taken_out_by_its_handle() {
         Err(RulesError::FloorSeat)
     );
 }
+
+/// D14: a human's accept that waits for the Master ends after the same 72
+/// hours as an entry request, the relation unchanged; the Master's stale
+/// button then answers how it ended, not 404.
+#[test]
+fn d14_an_accept_waiting_for_the_master_ends_after_72_hours() {
+    use crate::hub::coworkers::CoworkerError;
+    let _clock = TEST_CLOCK_LOCK.lock().expect("clock test lock");
+    let f = fixture();
+    let hub = &f.hub;
+    let master = hub.resolve_authority(Some(ROOT), None);
+    let plover = hub.admit_member("plover-entry", "user", "master").unwrap();
+    let plover = hub.member_principal(&plover.id).unwrap();
+    let plover = authority_from_principal(hub.store.active_principal(&plover)).unwrap();
+    let agent = authority_from_principal(hub.store.active_principal(&f.agent)).unwrap();
+    let (asked, _) = hub.ask_coworker(&agent, "plover-entry").unwrap();
+    let id = asked["pending"]["id"].to_string();
+    assert!(turn(hub, &master, true).unwrap());
+    let said = hub.answer_coworker_request(&plover, &id, true).unwrap();
+    assert_eq!(said["state"], "awaiting_master");
+
+    TEST_NOW.fetch_add(72 * HOUR_MS - 1, Ordering::Relaxed);
+    hub.expire_coworker_entry_requests();
+    assert_eq!(
+        hub.coworker_agents(&master).unwrap()["approvals"][0]["id"],
+        id.as_str()
+    );
+    TEST_NOW.fetch_add(1, Ordering::Relaxed);
+    hub.expire_coworker_entry_requests();
+    assert_eq!(
+        hub.coworker_agents(&master).unwrap()["approvals"],
+        serde_json::json!([])
+    );
+    let record = hub.store.coworker_record(&f.agent).unwrap();
+    assert!(record.pending.is_none(), "the request ended");
+    assert_eq!(
+        record.accepted.unwrap().human_principal,
+        f.human,
+        "unchanged"
+    );
+    assert_eq!(
+        hub.answer_coworker_request(&master, &id, true),
+        Err(CoworkerError::Settled(
+            "the Master did not answer it within 72 hours"
+        ))
+    );
+    let (told, _) = hub
+        .store
+        .notifications_for(
+            plover.principal_id.as_deref().unwrap(),
+            crate::store::NotificationPage {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(told
+        .iter()
+        .any(|n| n.title == "Your accept for @rover-entry ended"));
+}
+
+/// Review of D14, item 3: past its 72 hours an accept is never approved,
+/// by the Master or by the switch going off, even before the sweep ran.
+#[test]
+fn d14_an_expired_accept_is_never_approved_between_sweeps() {
+    use crate::hub::coworkers::CoworkerError;
+    let _clock = TEST_CLOCK_LOCK.lock().expect("clock test lock");
+    let f = fixture();
+    let hub = &f.hub;
+    let master = hub.resolve_authority(Some(ROOT), None);
+    let (id, _) = waiting_accept(&f, "plover-late");
+    TEST_NOW.fetch_add(72 * HOUR_MS, Ordering::Relaxed);
+    assert_eq!(
+        hub.answer_coworker_request(&master, &id, true),
+        Err(CoworkerError::Settled(
+            "the Master did not answer it within 72 hours"
+        ))
+    );
+    let accepted = hub.store.coworker_record(&f.agent).unwrap().accepted;
+    assert_eq!(accepted.unwrap().human_principal, f.human, "unchanged");
+
+    // A second accept, expired when the switch goes off: not recorded.
+    let (id, _) = waiting_accept(&f, "heron-late");
+    TEST_NOW.fetch_add(72 * HOUR_MS, Ordering::Relaxed);
+    assert!(turn(hub, &master, false).unwrap());
+    let record = hub.store.coworker_record(&f.agent).unwrap();
+    assert_eq!(
+        record.accepted.unwrap().human_principal,
+        f.human,
+        "not recorded"
+    );
+    assert!(record.pending.is_none(), "request {id} ended");
+}
+
+/// Review of D14, item 5: a settled accept's row is kept 30 days for a late
+/// button, then the sweep forgets it.
+#[test]
+fn d14_settled_approvals_are_forgotten_after_30_days() {
+    let _clock = TEST_CLOCK_LOCK.lock().expect("clock test lock");
+    let f = fixture();
+    let hub = &f.hub;
+    let master = hub.resolve_authority(Some(ROOT), None);
+    let (id, _) = waiting_accept(&f, "plover-old");
+    hub.answer_coworker_request(&master, &id, true).unwrap();
+    let request: i64 = id.parse().unwrap();
+    hub.expire_coworker_entry_requests();
+    assert!(hub.store.waited_for_master(request).unwrap());
+    TEST_NOW.fetch_add(30 * 24 * HOUR_MS + 1, Ordering::Relaxed);
+    hub.expire_coworker_entry_requests();
+    assert!(!hub.store.waited_for_master(request).unwrap());
+}
+
+/// The agent asks a new human `name`, the switch turns on, and that human
+/// accepts: the accept waits for the Master. Its request id and the human.
+fn waiting_accept(f: &Fixture, name: &str) -> (String, crate::hub::RequestAuthority) {
+    let hub = &f.hub;
+    let master = hub.resolve_authority(Some(ROOT), None);
+    let person = hub.admit_member(name, "user", "master").unwrap();
+    let person = hub.member_principal(&person.id).unwrap();
+    let person = authority_from_principal(hub.store.active_principal(&person)).unwrap();
+    let agent = authority_from_principal(hub.store.active_principal(&f.agent)).unwrap();
+    let (asked, _) = hub.ask_coworker(&agent, name).unwrap();
+    let id = asked["pending"]["id"].to_string();
+    if !hub.coworker_rules_on() {
+        assert!(turn(hub, &master, true).unwrap());
+    }
+    let said = hub.answer_coworker_request(&person, &id, true).unwrap();
+    assert_eq!(said["state"], "awaiting_master");
+    (id, person)
+}

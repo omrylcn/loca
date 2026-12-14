@@ -21,6 +21,7 @@
 pub(crate) mod answers;
 pub(crate) mod door;
 pub(crate) mod floors;
+pub(crate) mod holds;
 pub(crate) mod pass;
 pub(crate) mod rules;
 
@@ -30,7 +31,7 @@ use serde_json::{json, Value};
 use super::{BuildingRole, Hub, RequestAuthority};
 use crate::store::{
     Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow, PrincipalIdentity,
-    SetOutcome,
+    SetOutcome, WaitingApproval, ENTRY_REQUEST_TTL_MS,
 };
 
 /// How many requests one agent may make in [`ASK_WINDOW_MS`], and how many
@@ -38,6 +39,10 @@ use crate::store::{
 /// person's list, so a runaway kit, or many agents, are stopped here.
 const ASK_LIMIT: u32 = 6;
 const ASK_WINDOW_MS: u64 = 60 * 60 * 1000;
+
+/// How long a wait for the Master is kept once its request ended, so a late
+/// button on the Master's notice is told how it ended.
+const SETTLED_APPROVAL_KEPT_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Why a coworker read or change was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +69,9 @@ pub enum CoworkerError {
     NotAnAgent,
     /// No request waits under this id for this caller.
     NoSuchRequest,
+    /// The request this caller was asked about no longer waits: how it
+    /// ended, in words (a stale notice's button).
+    Settled(&'static str),
     /// The Master's body does not say whom.
     BadBody,
     RateLimited {
@@ -87,7 +95,7 @@ impl CoworkerError {
             Self::AgentsOnly | Self::MasterOnly => 403,
             Self::NoName | Self::NotAHuman(_) | Self::BadBody => 400,
             Self::NoSuchPerson(_) | Self::NoSuchPrincipal | Self::NoSuchRequest => 404,
-            Self::IsTheMaster | Self::Already(_) | Self::NotAnAgent => 409,
+            Self::IsTheMaster | Self::Already(_) | Self::NotAnAgent | Self::Settled(_) => 409,
             Self::RateLimited { .. } | Self::DeclinedRecently { .. } => 429,
             Self::Unavailable | Self::Storage => 503,
         }
@@ -112,6 +120,7 @@ impl CoworkerError {
             Self::NoSuchPrincipal => "nobody in this Building has that principal id".into(),
             Self::NotAnAgent => "only an agent has a coworker; a person has agent coworkers".into(),
             Self::NoSuchRequest => "no such coworker request".into(),
+            Self::Settled(how) => format!("This coworker request no longer waits: {how}."),
             Self::BadBody => "say the human: {\"principal_id\": \"...\"}, or null to make the \
                               Master its coworker again"
                 .into(),
@@ -377,34 +386,190 @@ impl Hub {
             Self::coworker_caller(viewer)?;
         }
         let request: i64 = id.parse().map_err(|_| CoworkerError::NoSuchRequest)?;
-        let waiting = self.store.awaiting_master(request).map_err(storage)?;
+        // An accept past its 72 hours ends first, swept or not (D14).
+        self.settle_coworker_approvals();
+        let waiting = self
+            .store
+            .awaiting_master(request, self.now())
+            .map_err(storage)?;
         if viewer.is_master() {
             let Some(human) = waiting else {
-                return Err(CoworkerError::NoSuchRequest);
+                return Err(self.no_longer_waiting(request, None));
             };
             let name = self
                 .store
                 .active_principal(&human)
                 .map(|p| p.display_name)
                 .unwrap_or_default();
-            let answered = self.settle_coworker_request(request, &human, &name, accept);
-            self.store
-                .forget_awaiting_master(request)
-                .map_err(storage)?;
-            return answered;
+            return self.settle_coworker_request(request, &human, &name, accept);
         }
         let me = Self::coworker_caller(viewer)?.to_string();
         let human = viewer.display_name.clone().unwrap_or_default();
-        if accept && (waiting.is_some() || self.coworker_rules_on()) {
+        // Off, nothing waits for the Master: an accept that waited is
+        // recorded now (D14).
+        if accept && self.coworker_rules_on() {
             return self.await_master(request, &me, &human);
         }
-        let answered = self.settle_coworker_request(request, &me, &human, accept);
-        if answered.is_ok() {
-            self.store
-                .forget_awaiting_master(request)
-                .map_err(storage)?;
+        match self.settle_coworker_request(request, &me, &human, accept) {
+            Err(CoworkerError::NoSuchRequest) => Err(self.no_longer_waiting(request, Some(&me))),
+            answered => answered,
         }
-        answered
+    }
+
+    /// The answer to a button on a notice whose request no longer waits:
+    /// how it ended, to the human it named, or to the Master (`human`
+    /// `None`) for one that waited for it; for anyone else, and for an id
+    /// that names nothing, there is no such request.
+    fn no_longer_waiting(&self, request: i64, human: Option<&str>) -> CoworkerError {
+        let concerns = match human {
+            Some(me) => {
+                self.store
+                    .coworker_request_human(request)
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    == Some(me)
+            }
+            None => self.store.waited_for_master(request).unwrap_or(false),
+        };
+        if !concerns {
+            return CoworkerError::NoSuchRequest;
+        }
+        match self.store.coworker_request_state(request) {
+            // Still waiting, but not for this caller (its human's while
+            // its agent is suspended, the Master's while it waits for its
+            // human): as before, there is no such request.
+            Ok(Some((state, _, _))) if state == "pending" => CoworkerError::NoSuchRequest,
+            Ok(Some((state, _, _))) => CoworkerError::Settled(match state.as_str() {
+                "accepted" | "ended" => "it was accepted",
+                "declined" => "it was declined",
+                "expired" => "the Master did not answer it within 72 hours",
+                _ => "it was closed",
+            }),
+            _ => CoworkerError::NoSuchRequest,
+        }
+    }
+
+    /// The accepts that wait for the Master (`coworker_change_approvals`),
+    /// called when the switch turns off, before any answer, and by the
+    /// sweep (D14). One past its 72 hours ends, its human and agent told,
+    /// and is never recorded. Off, nothing waits for approval: each other
+    /// one is recorded as accepted and its human told. A switch that cannot
+    /// be read leaves them. A wait whose request ended is forgotten after
+    /// 30 days.
+    pub(in crate::hub) fn settle_coworker_approvals(&self) {
+        let now = self.now();
+        // A settled wait is kept 30 days for a late button, then forgotten.
+        if let Err(error) = self
+            .store
+            .forget_settled_approvals(now.saturating_sub(SETTLED_APPROVAL_KEPT_MS))
+        {
+            tracing::warn!(%error, "settled coworker approvals stayed");
+        }
+        let Ok(waiting) = self.store.coworker_approvals() else {
+            return;
+        };
+        if waiting.is_empty() {
+            return;
+        }
+        let Ok(on) = self.store.coworker_rules_on() else {
+            return;
+        };
+        for approval in waiting {
+            // Past its 72 hours an accept ends, and is never recorded.
+            if now >= approval.at.saturating_add(ENTRY_REQUEST_TTL_MS) {
+                self.expire_approval(&approval);
+            } else if !on {
+                self.approve_after_switch_off(&approval);
+            }
+        }
+    }
+
+    /// The switch went off while `approval` waited: the relation is recorded
+    /// as its human accepted it, and the human is told why.
+    fn approve_after_switch_off(&self, approval: &WaitingApproval) {
+        let settled = self.settle_coworker_request(
+            approval.request,
+            &approval.human,
+            &approval.human_name,
+            true,
+        );
+        if settled.is_err() {
+            return;
+        }
+        let told = notice(
+            &approval.human,
+            format!("You are @{}'s coworker now", approval.agent_name),
+            "The Master turned the coworker rules off, so your accept no longer waits for \
+             approval."
+                .into(),
+        );
+        match self.store.tell_from_loca(&[told], self.now()) {
+            Ok(told) => {
+                for (to, row) in &told {
+                    self.announce_notification(std::slice::from_ref(to), row);
+                }
+            }
+            Err(error) => tracing::warn!(%error, "a settled approval's human was not told"),
+        }
+    }
+
+    /// `approval` waited 72 hours for the Master: it ends, nothing changes.
+    fn expire_approval(&self, approval: &WaitingApproval) {
+        let body = format!(
+            "The Master did not answer within 72 hours. @{}'s coworker is unchanged.",
+            approval.agent_name
+        );
+        let notices = [
+            notice(
+                &approval.human,
+                format!("Your accept for @{} ended", approval.agent_name),
+                body.clone(),
+            ),
+            notice(
+                &approval.agent,
+                format!("@{}'s accept of your request ended", approval.human_name),
+                body,
+            ),
+        ];
+        match self.store.expire_coworker_approval(
+            approval.request,
+            &approval.human,
+            self.now(),
+            &notices,
+        ) {
+            Ok(Some(told)) => {
+                for (to, row) in &told {
+                    self.announce_notification(std::slice::from_ref(to), row);
+                }
+                let mut humans = vec![approval.human.clone()];
+                humans.extend(self.master_principal_id());
+                self.coworker_changed(&humans);
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, "an expired coworker approval stayed"),
+        }
+    }
+
+    /// The accepts that wait for the Master, as its Coworker tab lists them
+    /// (one past its 72 hours is not, swept or not).
+    pub(in crate::hub) fn coworker_approvals_view(&self) -> Vec<Value> {
+        let now = self.now();
+        self.store
+            .coworker_approvals()
+            .unwrap_or_default()
+            .iter()
+            .filter(|a| a.at.saturating_add(ENTRY_REQUEST_TTL_MS) > now)
+            .map(|a| {
+                json!({
+                    "id": a.request.to_string(),
+                    "agent": { "id": a.agent, "name": a.agent_name },
+                    "human": { "id": a.human, "name": a.human_name },
+                    "accepted_at": a.at,
+                    "expires_at": a.at.saturating_add(ENTRY_REQUEST_TTL_MS),
+                })
+            })
+            .collect()
     }
 
     /// The human accepted while the rules are on: the Master is asked.
@@ -576,8 +741,13 @@ impl Hub {
         let stored: Value = serde_json::from_str(audience).ok()?;
         let id = stored.get("coworker_request")?.as_i64()?;
         let (state, agent, name) = self.store.coworker_request_state(id).ok()??;
-        let awaiting =
-            state == "pending" && self.store.awaiting_master(id).ok().flatten().is_some();
+        let awaiting = state == "pending"
+            && self
+                .store
+                .awaiting_master(id, self.now())
+                .ok()
+                .flatten()
+                .is_some();
         Some(json!({
             "id": id,
             "agent": person(&agent, &name),

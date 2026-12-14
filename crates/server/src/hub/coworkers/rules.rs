@@ -40,6 +40,7 @@ use super::door::{Access, CoworkerDoor};
 use super::{notice, CoworkerNotice};
 use crate::store::{
     EntryFiled, EntryKind, EntryRequest, NewEntryRequest, Place, PrincipalIdentity, MASTER_GRANT,
+    UNASSIGNED_GRANT,
 };
 
 /// Why an entry request, or a coworker pass, was refused.
@@ -75,6 +76,10 @@ pub enum RulesError {
     FloorSeat,
     /// The body does not say which loca.
     BadBody,
+    /// Only the Master lets an agent stay on a floor.
+    MasterOnly,
+    /// That agent is not held on that floor for want of the Master's hand.
+    NotHeld,
     Storage,
 }
 
@@ -82,7 +87,7 @@ impl RulesError {
     pub fn status(&self) -> u16 {
         match self {
             Self::Unauthenticated => 401,
-            Self::HumansOnly => 403,
+            Self::HumansOnly | Self::MasterOnly => 403,
             Self::NoSuchRequest | Self::NotYourAgent | Self::NotSeated => 404,
             Self::BadBody => 400,
             Self::RulesOff
@@ -93,6 +98,7 @@ impl RulesError {
             | Self::FloorArchived
             | Self::NotPassable
             | Self::FloorSeat
+            | Self::NotHeld
             | Self::Full => 409,
             Self::Storage => 503,
         }
@@ -126,6 +132,11 @@ impl RulesError {
                  founder or the Master takes it off the floor"
             }
             Self::BadBody => "say the loca: {\"loca\": \"<id>\"}",
+            Self::MasterOnly => "only the Master lets an agent stay on a floor",
+            Self::NotHeld => {
+                "that agent is not paused on that floor for want of the Master's hand: it has a \
+                 coworker, or it may already be there"
+            }
             Self::Storage => "could not save; try again",
         }
     }
@@ -187,9 +198,10 @@ pub const BIREBIR_HELD: &str =
     "while the coworker rules are on, an agent writes only in a private \
                                 conversation with its coworker or the Master";
 
-/// The 202 answer a call or floor add gives when its request waits.
-pub fn pending_answer(id: i64) -> Value {
-    json!({ "pending": "coworker", "request": id.to_string() })
+/// The 202 answer a call or floor add gives when its request waits, with
+/// whom it waits for (`waits_for`, as a page says it: D4).
+pub fn pending_answer(id: i64, waits_for: &str) -> Value {
+    json!({ "pending": "coworker", "request": id.to_string(), "waits_for": waits_for })
 }
 
 impl Hub {
@@ -438,6 +450,14 @@ impl Hub {
             // the Master. An agent off the floor is refused by the call.
             (_, None) if actor.is_master() => Ok(Gate::Granted(MASTER_GRANT.into())),
             (Some(floor), None) if !self.on_floor(&floor, &agent.id) => Ok(Gate::Open),
+            // An unassigned agent (no coworker now): a rank's call into a
+            // Ground loca goes ahead as with the switch off, by a grant the
+            // door honours only while it has none; the Master is told once
+            // it is seated (D3, `call_member_to_room`). A floor loca and a
+            // mentat room still ask the Master.
+            (None, None) if !self.is_mentat_room(room) && self.unassigned_agent(&agent.id) => {
+                Ok(Gate::Granted(UNASSIGNED_GRANT.into()))
+            }
             (_, None) => file(EntryKind::MasterCoworkerCall, room, &name, None),
             // A floor loca: the agent enters it only with its coworker on
             // that floor; otherwise the coworker is asked to join the floor
@@ -466,10 +486,68 @@ impl Hub {
     }
 
     /// May `person` open, or be written to in, a birebir with `agent` while
-    /// the rules are on: its coworker or the Master. Anyone with anyone who
-    /// is not a ruled agent.
+    /// the rules are on (`birebir_open`). Anyone with anyone who is not a
+    /// ruled agent.
     pub(in crate::hub) fn may_birebir_with(&self, agent: &str, person: &str) -> bool {
-        !self.ruled_or_unread(agent) || self.coworker_side(agent, person)
+        !self.ruled_or_unread(agent) || self.birebir_open(agent, person)
+    }
+
+    /// The birebir rule for ruled `agent` and `person`: an unassigned
+    /// agent's birebirs are as with the switch off, open to anyone (D2);
+    /// one with a recorded coworker opens only with it and the Master.
+    pub(in crate::hub) fn birebir_open(&self, agent: &str, person: &str) -> bool {
+        self.unassigned_agent(agent) || self.coworker_side(agent, person)
+    }
+
+    /// Is `agent` unassigned: it has no accepted coworker now (never had
+    /// one, or its human left or was cleared), so the Master is its
+    /// coworker by default? One whose human is suspended is not (its
+    /// relation stands). What cannot be read is not: the rules hold.
+    pub(in crate::hub) fn unassigned_agent(&self, agent: &str) -> bool {
+        self.store
+            .coworker_record(agent)
+            .is_ok_and(|record| record.accepted.is_none())
+    }
+
+    /// A rank's call seated unassigned `agent` in Ground loca `room`: the
+    /// Master hears it once per agent until its relation changes (D3).
+    pub(in crate::hub) fn tell_master_of_unassigned_call(
+        &self,
+        agent: &str,
+        room: &str,
+        actor: &RequestAuthority,
+    ) {
+        let Some(agent) = self.store.active_principal(agent) else {
+            return;
+        };
+        let loca = self.loca_label(room);
+        let rank = actor
+            .display_name
+            .as_deref()
+            .map_or_else(|| "a rank".to_string(), |name| format!("@{name}"));
+        let told = self.master_principal_id().into_iter().filter_map(|master| {
+            let said = notice(
+                &master,
+                format!(
+                    "@{} has no coworker; it was called into {loca} by {rank}",
+                    agent.display_name
+                ),
+                "Set its coworker under People or Building settings.".into(),
+            );
+            match self
+                .store
+                .tell_once_about_agent(&agent.id, &said, self.now())
+            {
+                Ok(told) => told.map(|row| (master, row)),
+                Err(error) => {
+                    tracing::warn!(%error, "the Master was not told of an unassigned agent's call");
+                    None
+                }
+            }
+        });
+        for (to, row) in told.collect::<Vec<_>>() {
+            self.announce_notification(std::slice::from_ref(&to), &row);
+        }
     }
 
     /// Is `person` the ruled agent's coworker, or the Master?
@@ -595,6 +673,20 @@ impl Hub {
             // The switch went off since the gate read it: an ordinary call.
             EntryFiled::RulesOff => Ok(Gate::Open),
         }
+    }
+
+    /// Whom waiting request `id` waits for, as a page says it: its
+    /// coworker's @name, or the Master (its agent has no other, or someone
+    /// asked the Master to answer).
+    pub fn entry_waits_for(&self, id: i64) -> String {
+        let req = self.store.entry_request(id).ok().flatten();
+        req.filter(|req| req.master_asked_by.is_none())
+            .and_then(|req| req.coworker)
+            .and_then(|human| self.store.active_principal(&human))
+            .map_or_else(
+                || "the Master".into(),
+                |human| format!("@{}", human.display_name),
+            )
     }
 
     /// The humans a request concerns: its asker and its coworker (the

@@ -28,6 +28,15 @@ function requestJson(method, path, body) {
   });
 }
 
+// What a page says when a call, an invite or a floor add answers 202: the
+// coworker rules hold it, an entry request waits for the agent's coworker
+// or the Master (`waits_for`), and nothing was done yet. Every place that
+// sends one says this, never "called", "added" or "invited".
+async function coworkerWaitText(response) {
+  const said = await response.json().catch(() => ({}));
+  return `Asked ${said.waits_for || "its coworker"}, waiting`;
+}
+
 // A GET of bytes from this server (a profile picture), signed in as whoever
 // holds the page: the Response, as `fetch` gives it.
 function requestBytes(path) {

@@ -132,14 +132,6 @@ fn rules_refused(error: hub::CoworkerRulesError) -> axum::response::Response {
         )
             .into_response(),
         hub::CoworkerRulesError::Unavailable(why) => (StatusCode::CONFLICT, why).into_response(),
-        hub::CoworkerRulesError::FloorConflicts(conflicts) => (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({
-                "error": "Coworker rules need every agent on a floor to have its coworker on that floor: settle these first",
-                "conflicts": conflicts,
-            })),
-        )
-            .into_response(),
         hub::CoworkerRulesError::Storage => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not save the coworker rules switch — try again",

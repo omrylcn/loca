@@ -29,13 +29,6 @@ pub enum BuildingNameError {
     Storage,
 }
 
-/// An agent on a floor its coworker is not on (`CoworkerRulesError::FloorConflicts`).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct FloorConflict {
-    pub agent: serde_json::Value,
-    pub floor: serde_json::Value,
-}
-
 /// Why the coworker rules switch did not turn.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CoworkerRulesError {
@@ -45,9 +38,6 @@ pub enum CoworkerRulesError {
     MemoryOnly,
     /// The door is not invite-only, so the rules could not hold: why.
     Unavailable(&'static str),
-    /// Agents sit on floors their coworkers are not on: the Master settles
-    /// each before the rules can hold.
-    FloorConflicts(Vec<FloorConflict>),
     /// The write failed.
     Storage,
 }
@@ -140,29 +130,13 @@ impl Hub {
         if let (Some(true), Some(why)) = (rules, self.coworker_rules_unavailable()) {
             return Err(SettingsRefusal::Rules(CoworkerRulesError::Unavailable(why)));
         }
-        // The check, the snapshot and the write take turns with every seat
+        // The snapshot and the write take turns with every seat
         // and floor change (the invite lock): nothing slips in between.
         let lifecycle = rules.map(|_| self.member_lifecycle.lock_or_recover());
+        // An agent on a floor without its coworker does not keep the switch
+        // off: it is held there (`holds.rs`), so the Master never has to
+        // enter a floor to turn the rules on (owner, 2026-12-14).
         let turning_on = rules == Some(true) && !self.coworker_rules_on();
-        if turning_on {
-            let conflicts = self.floor_conflicts();
-            if !conflicts.is_empty() {
-                let named = |id: &str, name: Option<String>| serde_json::json!({ "id": id, "name": name.unwrap_or_else(|| id.to_string()) });
-                let listed = conflicts
-                    .iter()
-                    .map(|(agent, floor)| FloorConflict {
-                        agent: named(
-                            agent,
-                            self.store.active_principal(agent).map(|p| p.display_name),
-                        ),
-                        floor: named(floor, self.floor_label(floor)),
-                    })
-                    .collect();
-                return Err(SettingsRefusal::Rules(CoworkerRulesError::FloorConflicts(
-                    listed,
-                )));
-            }
-        }
         let prior = if turning_on {
             self.coworker_prior_snapshot()
         } else {
@@ -250,6 +224,14 @@ impl Hub {
             "name_max_chars": BUILDING_NAME_MAX_CHARS,
             "coworker_rules": self.coworker_rules_on(),
             "coworker_rules_unavailable": self.coworker_rules_unavailable(),
+            // The agents paused on a floor, for the Master to give each a
+            // coworker from that floor's humans; names only, nothing more of
+            // the floor. Nobody else, and nothing while the switch is off.
+            "coworker_paused": if master && self.coworker_rules_on() {
+                self.held_agents_view()
+            } else {
+                Vec::new()
+            },
             // What this viewer may change here: the Master the name and
             // the coworker rules, a Smaster nothing.
             "editable": match (master, self.coworker_rules_unavailable()) {

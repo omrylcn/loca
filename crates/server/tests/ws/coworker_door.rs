@@ -400,7 +400,8 @@ async fn a8_a_floor_add_racing_the_coworkers_removal_leaves_no_conflict() {
 }
 
 /// A9. A floor add racing the switch turning on never leaves the rules on
-/// with the agent on a floor without its coworker.
+/// with the agent working on a floor without its coworker: on the floor,
+/// it is held there (the switch no longer waits, owner 2026-12-14).
 #[tokio::test]
 async fn a9_a_floor_add_racing_the_switch_leaves_no_conflict() {
     let b = building(&[]).await;
@@ -409,6 +410,7 @@ async fn a9_a_floor_add_racing_the_switch_leaves_no_conflict() {
     let human = member(base, "wren-cd9", "user").await;
     make_coworker(base, &agent, &human).await;
     let loft = floor(base, MASTER, "Loft cd9").await;
+    loca(base, "attic-cd9", Some(&loft)).await;
     let mut broken = 0;
     for _ in 0..60 {
         let add = on_floor(base, MASTER, &loft, &agent);
@@ -417,6 +419,7 @@ async fn a9_a_floor_add_racing_the_switch_leaves_no_conflict() {
         let (_, settings) = call("GET", format!("{base}/building/settings"), MASTER, None).await;
         if settings["coworker_rules"] == true
             && floor_members(base, &loft).await.contains(&agent.id)
+            && read(base, "attic-cd9", agent.h()).await == 200
         {
             broken += 1;
         }

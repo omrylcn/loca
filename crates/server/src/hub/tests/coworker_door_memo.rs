@@ -294,10 +294,10 @@ fn a_memo_kept_for_one_principal_is_not_read_for_another() {
     assert!(hub.coworker_door_memo("attic", &w.agent, &memo));
     let stranger = hub.admit_member("gull-memo", "agent", "master").unwrap();
     let stranger = hub.member_principal(&stranger.id).unwrap();
-    assert_eq!(
+    assert!(matches!(
         hub.coworker_door("attic", &stranger, Access::Read),
-        CoworkerDoor::Refused(crate::hub::coworkers::door::DOOR_REFUSED)
-    );
+        CoworkerDoor::Refused(_)
+    ));
     assert!(!hub.coworker_door_memo("attic", &stranger, &memo));
 }
 

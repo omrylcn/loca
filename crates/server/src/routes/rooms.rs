@@ -499,7 +499,7 @@ pub(crate) async fn create_invite(
     let authority = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
     // The one call path: the invite's own refusals, then the coworker rules.
     let called = match hub.call_member_to_room(&member.id, &id, &authority) {
-        Ok(Called::Pending(request)) => return super::pending(request).into_response(),
+        Ok(Called::Pending(request)) => return super::pending(&hub, request).into_response(),
         Err(CallRefusal::Rules(error)) => return super::rules_refused(error).into_response(),
         Ok(Called::Seated(inv, invite)) => Ok((inv, invite)),
         Ok(Called::Already) => Err(hub::InviteError::AlreadyInvited),
