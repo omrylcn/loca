@@ -498,7 +498,7 @@ function memberRowHtml(name, p, barred, isMaster) {
     ? `<span class="prowmenu"><button type="button" class="prowmore" data-row-menu="${esc(name)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(name)}" title="More">⋯</button></span>` : "";
   return `<div class="prow${p?.suspended ? " suspended" : ""}${p?.online ? "" : " poff"}">` +
     `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p), p?.principal_id, kind)}${stage}</span>` +
-    `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span></span>` +
+    `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span>${coworkerPeopleHtml(p)}</span>` +
     `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
     `<span class="pkit${kit ? "" : " pkitnone"}">${kit || `<span class="pnokit">—</span>`}</span>` +
     `<span class="pdate">${peopleJoinedHtml(p?.joined_at)}</span>` +

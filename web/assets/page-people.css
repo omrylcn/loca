@@ -97,6 +97,7 @@
   color: var(--master); font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 #peoplePanel .prank .rankbadge.rank-smaster { color: var(--smaster); }
 #peoplePanel .prank .pgroups > .pnowhere:only-child { display: none; }
+#peoplePanel .prank .pcoworker { color: var(--muted); font-size: 13px; }
 #peoplePanel .pwhere { gap: 4px 6px; font-size: 14px; color: inherit; }
 #peoplePanel .pwhere .pnowhere { font-size: 14px; color: inherit; }
 #peoplePanel .pwhere .locachip { padding: 0; border: 0; background: none; color: inherit; font-size: 14px; }

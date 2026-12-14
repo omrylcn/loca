@@ -15,8 +15,9 @@
 
 use rusqlite::{params, OptionalExtension, Transaction};
 
+use super::identity::parse_building_role;
 use super::notifications::{insert_notification, NewNotification, NotificationRow};
-use super::Store;
+use super::{BuildingRole, Store};
 
 /// New tables only.
 pub(super) const SCHEMA: &str = r#"
@@ -168,6 +169,15 @@ fn row_at(row: &rusqlite::Row<'_>) -> rusqlite::Result<CoworkerRow> {
         decided_by: row.get(6)?,
         decided_at: row.get::<_, Option<i64>>(7)?.map(|t| t.max(0) as u64),
     })
+}
+
+/// An agent in a list of agents: `(id, name, Building role)`.
+pub type AgentRow = (String, String, BuildingRole);
+
+/// An [`AgentRow`] from `SELECT p.id, p.display_name, p.building_role`.
+fn agent_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRow> {
+    let role: String = r.get(2)?;
+    Ok((r.get(0)?, r.get(1)?, parse_building_role(&role)))
 }
 
 /// The agent's row in `state` whose human is active: what is shown, and
@@ -328,10 +338,7 @@ impl Store {
 
     /// The active agents whose accepted human is `human`: `(id, name, role)`,
     /// by name.
-    pub fn agents_of_coworker(
-        &self,
-        human: &str,
-    ) -> rusqlite::Result<Vec<(String, String, String)>> {
+    pub fn agents_of_coworker(&self, human: &str) -> rusqlite::Result<Vec<AgentRow>> {
         let Some(c) = self.conn() else {
             return Ok(Vec::new());
         };
@@ -341,14 +348,14 @@ impl Store {
               WHERE c.human_principal = ?1 AND c.state = 'accepted' AND p.disabled_at IS NULL
               ORDER BY p.display_name, p.id",
         )?;
-        let rows = st.query_map(params![human], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let rows = st.query_map(params![human], agent_row)?;
         rows.collect()
     }
 
     /// The active agents with no accepted human who is active: the Master
     /// is their coworker (an agent whose human is suspended shows the
     /// Master too). `(id, name, role)`, by name.
-    pub fn agents_with_no_coworker(&self) -> rusqlite::Result<Vec<(String, String, String)>> {
+    pub fn agents_with_no_coworker(&self) -> rusqlite::Result<Vec<AgentRow>> {
         let Some(c) = self.conn() else {
             return Ok(Vec::new());
         };
@@ -361,7 +368,7 @@ impl Store {
                                   AND h.disabled_at IS NULL)
               ORDER BY p.display_name, p.id",
         )?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let rows = st.query_map([], agent_row)?;
         rows.collect()
     }
 
@@ -599,7 +606,8 @@ impl Store {
     /// directly: a waiting request is dropped (`dropped`), the current
     /// relation ends (`ended`), and the new one is written as accepted by
     /// `actor` (`set`), or nothing is (`cleared`: the Master again). Clearing
-    /// an agent with no stored relation and no request writes nothing.
+    /// an agent with no stored relation writes nothing: the Master already
+    /// is its coworker, and a waiting request stays for its human to answer.
     /// `notices(previous relation)` says what to tell whom, written here; it
     /// must not use the store.
     pub fn set_coworker(
@@ -614,6 +622,10 @@ impl Store {
             return Ok(None);
         };
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let previous = stored_row_of(&tx, agent, "accepted")?;
+        if human.is_none() && previous.is_none() {
+            return Ok(Some(SetOutcome::Done(Vec::new())));
+        }
         if let Some(row) = stored_row_of(&tx, agent, "pending")? {
             tx.execute("DELETE FROM coworkers WHERE id = ?1", params![row.id])?;
             log(
@@ -626,7 +638,6 @@ impl Store {
                 at,
             )?;
         }
-        let previous = stored_row_of(&tx, agent, "accepted")?;
         if let Some(old) = &previous {
             tx.execute("DELETE FROM coworkers WHERE id = ?1", params![old.id])?;
             let event = if human.is_some() { "ended" } else { "cleared" };

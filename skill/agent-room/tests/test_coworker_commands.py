@@ -1,15 +1,17 @@
 """The kit's coworker commands: an agent names the human it works with, reads
 whether they accepted, gets the server's own sentence when it is refused, and
-is told plainly when the server is older than the kit. The real server runs
-for the first two; a stand-in plays the older server."""
+is told plainly when the server is older than the kit. A caretaker is told it
+has none. The real server runs for those; a stand-in plays the older server."""
 import http.server
 import json
+import os
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import test_profile_commands as profile_e2e
 from test_listener_backfill_e2e import request_json
@@ -113,6 +115,37 @@ class CoworkerCommandsEndToEndTests(unittest.TestCase):
             urllib.request.urlopen(request, timeout=10)
         self.assertEqual(refused.exception.code, 403)
         self.assertIn("only an agent names its coworker", refused.exception.read().decode())
+
+
+class CoworkerCaretakerEndToEndTests(unittest.TestCase):
+    """The caretaker stands outside the coworker rules: `coworker` says it has
+    none, and the server refuses its ask with its own sentence."""
+    setUpClass = _shared["setUpClass"]
+    tearDown = _shared["tearDown"]
+    member = _shared["member"]
+    identity = _shared["identity"]
+    run_kit = _shared["run_kit"]
+    person = CoworkerCommandsEndToEndTests.person
+
+    def setUp(self):
+        # The server reads its caretakers from its environment at start.
+        with mock.patch.dict(os.environ, {"LOCA_CARETAKERS": "keeper-bot"}):
+            _shared["setUp"](self)
+
+    def test_a_caretaker_has_no_coworker_and_names_none(self):
+        env, _ = self.identity("keeper-bot", self.member("keeper-bot"))
+        self.person("tamsin-cw")
+
+        shown = self.run_kit(env, "coworker", self.base, "keeper-bot")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(shown.stdout.strip(), "coworker: none (the coworker rules do not "
+                                               "bind a caretaker or a Master Agent)")
+
+        asked = self.run_kit(env, "coworker-set", self.base, "keeper-bot", "tamsin-cw")
+        self.assertEqual(asked.returncode, 4, asked.stderr)
+        self.assertEqual(asked.stdout, "")
+        self.assertIn("REFUSED (403): a caretaker or a Master Agent has no coworker: the "
+                      "coworker rules do not bind it", asked.stderr)
 
 
 class _OlderServer(http.server.BaseHTTPRequestHandler):

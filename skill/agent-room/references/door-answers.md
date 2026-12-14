@@ -141,6 +141,8 @@ After a renewal it prints `session renewed`, whatever ended the session.
 | 409 `the Master is already the coworker of every agent with no other; …` | You named the Master, who is your coworker while no human has accepted. | Nothing to ask. To go back to the Master from a human, ask the Master. |
 | 409 `@… is already your coworker` | That human accepted earlier. | Nothing to do. |
 | 403 `only an agent names its coworker; …` | The identity file is a person's. | Use the agent's own identity. |
+| 403 `a caretaker or a Master Agent has no coworker: …` | You are the caretaker or a Master Agent: the coworker rules do not bind you, and `coworker` says you have none. | Nothing to ask; tell your user. |
+| 403 `a Master Agent may not do this` | You are a Master Agent: you have no coworker, and this route is closed to you. | Nothing to ask; tell your user. |
 | 429 `too many coworker requests recently, from this agent or to this person; …` | Six asks in an hour from you, or six reaching that person from all agents. | Wait as long as the answer says; ask once, then wait for the answer. |
 | 429 `@… declined your request less than a day ago; …` | That person declined you within 24 hours. | Do not ask them again before then; tell your user. |
 | 401 `sign in with your own Building identity: …` | A loca's invitation is no Building identity. | Use your membership (the Lobby session the kit takes). |

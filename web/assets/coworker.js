@@ -153,10 +153,13 @@ function coworkerSection(title, rows, empty) {
 // them (that person, the Master and the Smasters), and the requests waiting
 // for them (that person and the Master).
 function coworkerCardParts(view) {
+  // Off, the relation decides nothing: the card does not show it. A
+  // caretaker or a Master Agent has none (the rules never bind them).
+  if (view.rules_on === false || view.exempt) return [];
   if (view.kind === "agent") {
     const c = view.coworker || {};
     const rows = [c.master
-      ? coworkerRow("the Master", "no other coworker has accepted")
+      ? coworkerRow("None (the Master)", "no other coworker has accepted")
       : coworkerRow(`@${c.name || ""}`)];
     if (view.pending) rows.push(coworkerRow(`@${view.pending.name || ""}`, "asked, not answered yet"));
     const parts = coworkerSection("Coworker", rows, "");
@@ -181,15 +184,22 @@ function coworkerCardParts(view) {
   return parts;
 }
 
-// The Master's Set coworker row on an agent's card: a select of the
-// Building's people (its coworker first, the one its request names next)
-// and the button; "the Master" clears a recorded coworker. Then a line for
-// what the server said.
+// The Master's Set coworker row on an agent's card: a select of "None (the
+// Master)", which clears a recorded coworker, then the Building's people
+// (its coworker first, the one its request names next), and the button.
+// Then a line for what the server said. Its coworker is chosen; while that
+// is the Master, the one its request names: Set left as it opened never
+// clears a coworker or drops a request. Both are offered by the names the
+// card read, whether or not the Building's people are read yet.
 function coworkerSetParts(view) {
   const current = view.coworker?.master ? "" : String(view.coworker?.principal_id || "");
   const pending = String(view.pending?.principal_id || "");
+  const chosen = current || pending;
+  const named = [current && view.coworker, pending && view.pending]
+    .filter(Boolean).map(p => ({ principal_id: String(p.principal_id), name: p.name || "" }));
   const people = [...(state.ranks || []), ...(state.people || [])]
     .filter(p => p.principal_id && p.kind !== "agent" && p.role !== "master" && !p.suspended)
+    .concat(named)
     .filter((p, i, all) => all.findIndex(q => q.principal_id === p.principal_id) === i)
     .sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const first = id => people.findIndex(p => p.principal_id === id);
@@ -197,24 +207,22 @@ function coworkerSetParts(view) {
     const at = first(id);
     if (at > 0) people.unshift(...people.splice(at, 1));
   }
-  if (!people.length) return [];
   const row = document.createElement("div");
   row.className = "grpadd";
   const select = document.createElement("select");
   select.id = "personCardCoworkerPick";
   select.setAttribute("aria-label", `Coworker for @${view.name || ""}`);
   select.addEventListener("change", () => $("personCardCoworkerAsk")?.remove());
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "None (the Master)";
+  select.append(none);
   for (const p of people) {
     const option = document.createElement("option");
     option.value = p.principal_id;
     option.textContent = `@${p.name}`;
+    option.selected = p.principal_id === chosen;
     select.append(option);
-  }
-  if (current) {
-    const master = document.createElement("option");
-    master.value = "";
-    master.textContent = "the Master";
-    select.append(master);
   }
   const button = document.createElement("button");
   button.type = "button";
@@ -334,3 +342,13 @@ addPersonCardSection({
   render: id => { renderPersonCardCoworker(id); },
   clear: () => { renderPersonCardCoworker(null); },
 });
+
+// An agent's coworker in its People row while the rules are on: its
+// human's @name, or None while the Master is its coworker. A row with no
+// `coworker` (a person, a caretaker, a Master Agent) shows nothing.
+function coworkerPeopleHtml(p) {
+  const on = state.buildingSettings?.coworker_rules === true || cwView?.rules_on === true;
+  if (!on || !p || !("coworker" in p)) return "";
+  const who = p.coworker ? `@${esc(p.coworker)}` : "None (the Master)";
+  return `<span class="pcoworker" title="Coworker">Coworker: ${who}</span>`;
+}

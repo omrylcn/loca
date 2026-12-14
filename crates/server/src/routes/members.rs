@@ -194,12 +194,8 @@ pub(crate) async fn list_residents(
     // A Smaster sees every person, but never a group loca it cannot enter
     // named as where someone sits.
     let viewer = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    Json(with_people(
-        &hub.residents_for(&viewer),
-        "name",
-        &hub.people_by_name(),
-    ))
-    .into_response()
+    let rows = with_people(&hub.residents_for(&viewer), "name", &hub.people_by_name());
+    Json(hub.with_coworkers(rows)).into_response()
 }
 
 /// The caretaker's least-privilege Building presence view.

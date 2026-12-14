@@ -22,6 +22,41 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.11] - 2026-12-14
+
+### Changed
+
+- Show each agent's coworker where the Master looks for it, and let the
+  Master clear one by name. The People list named nobody's coworker, so
+  the Master opened every agent's card to see who works with whom; the Set
+  coworker list on an agent's card had no entry for "nobody" unless the
+  agent already had a human, and then only "the Master" at its end. Now,
+  while the coworker rules are on, each agent row in People says
+  "Coworker: @name" or "Coworker: None (the Master)" (`GET /residents`
+  gives agent rows `coworker`), and the Set coworker list starts with
+  "None (the Master)". It chooses the agent's human, or the human its
+  waiting request names, and None only when it has neither; choosing None
+  for an agent with no human leaves its waiting request as it is. With the
+  rules off the card shows no coworker section (`GET /people/:id/coworker`
+  gives `rules_on`), since the relation then decides nothing. A caretaker
+  and a Master Agent, which the rules never bind, show no coworker: not on
+  their card (`exempt: true`), not in People, not among the Master's
+  agents, and the kit's `coworker` says so. They also get none: their own
+  ask and the Master's set are refused (`403`).
+
+### Fixed
+
+- Open a person's card from their name in the sidebar's Here now list in
+  the Lobby, and in At the table in a loca. Clicking a name there did
+  nothing, so the only way to see someone's profile was to find a message
+  they had written and click their name in the chat. Now the name, or its
+  line outside its own buttons, opens the same card a chat name opens, by
+  mouse or with Enter or Space, with a pointer cursor.
+- Say here, not at the table, in the Lobby room. The Lobby has no table (its
+  list is titled Here now), but its header said "2 at the table" and a
+  person's card opened there said "At the table in this loca". They now say
+  "2 here" and "Here now in the Lobby"; a loca keeps its wording.
+
 ## [0.31.10] - 2026-12-14
 
 ### Fixed
@@ -5206,7 +5241,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.10...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.11...HEAD
+[0.31.11]: https://github.com/omrylcn/loca/compare/v0.31.10...v0.31.11
 [0.31.10]: https://github.com/omrylcn/loca/compare/v0.31.9...v0.31.10
 [0.31.9]: https://github.com/omrylcn/loca/compare/v0.31.8...v0.31.9
 [0.31.8]: https://github.com/omrylcn/loca/compare/v0.31.7...v0.31.8

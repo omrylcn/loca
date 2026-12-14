@@ -22,6 +22,7 @@ pub(crate) mod answers;
 pub(crate) mod door;
 pub(crate) mod floors;
 pub(crate) mod holds;
+pub(crate) mod listing;
 pub(crate) mod pass;
 pub(crate) mod rules;
 
@@ -67,6 +68,9 @@ pub enum CoworkerError {
     NoSuchPrincipal,
     /// A person has agent coworkers; only an agent has a coworker.
     NotAnAgent,
+    /// A caretaker or a Master Agent: the rules do not bind it, so it has
+    /// no coworker (`rules_bind_agent`).
+    Exempt,
     /// No request waits under this id for this caller.
     NoSuchRequest,
     /// The request this caller was asked about no longer waits: how it
@@ -92,7 +96,7 @@ impl CoworkerError {
     pub fn status(&self) -> u16 {
         match self {
             Self::Unauthenticated => 401,
-            Self::AgentsOnly | Self::MasterOnly => 403,
+            Self::AgentsOnly | Self::MasterOnly | Self::Exempt => 403,
             Self::NoName | Self::NotAHuman(_) | Self::BadBody => 400,
             Self::NoSuchPerson(_) | Self::NoSuchPrincipal | Self::NoSuchRequest => 404,
             Self::IsTheMaster | Self::Already(_) | Self::NotAnAgent | Self::Settled(_) => 409,
@@ -119,6 +123,9 @@ impl CoworkerError {
             Self::Already(name) => format!("@{name} is already your coworker"),
             Self::NoSuchPrincipal => "nobody in this Building has that principal id".into(),
             Self::NotAnAgent => "only an agent has a coworker; a person has agent coworkers".into(),
+            Self::Exempt => "a caretaker or a Master Agent has no coworker: the coworker rules \
+                             do not bind it"
+                .into(),
             Self::NoSuchRequest => "no such coworker request".into(),
             Self::Settled(how) => format!("This coworker request no longer waits: {how}."),
             Self::BadBody => "say the human: {\"principal_id\": \"...\"}, or null to make the \
@@ -228,7 +235,11 @@ impl Hub {
         let me = viewer.principal_id.as_deref();
         if subject.kind == SenderType::Agent {
             let record = self.store.coworker_record(id).map_err(storage)?;
+            // A caretaker or a Master Agent: the rules never bind it, so it
+            // has no coworker to show (`exempt`).
+            let bound = self.rules_bind(&subject);
             let coworker = match &record.accepted {
+                _ if !bound => Value::Null,
                 Some(row) => json!({
                     "principal_id": row.human_principal,
                     "name": row.human_name,
@@ -243,6 +254,9 @@ impl Hub {
                 "kind": "agent",
                 "coworker": coworker,
             });
+            if !bound {
+                view["exempt"] = true.into();
+            }
             if let Some(row) = record.pending.as_ref().filter(|row| {
                 viewer.is_master() || me == Some(id) || me == Some(row.human_principal.as_str())
             }) {
@@ -266,7 +280,7 @@ impl Hub {
         .map_err(storage)?;
         let agents: Vec<Value> = agents
             .iter()
-            .filter(|(_, _, role)| role != "master_agent" || viewer.is_master())
+            .filter(|(agent, _, role)| self.rules_bind_agent(agent, *role))
             .map(|(agent, name, _)| person(agent, name))
             .collect();
         let mut view = json!({
@@ -307,6 +321,15 @@ impl Hub {
         let me = Self::coworker_caller(viewer)?.to_string();
         if viewer.kind != Some(SenderType::Agent) {
             return Err(CoworkerError::AgentsOnly);
+        }
+        // A caretaker or a Master Agent has no coworker to show: its ask
+        // is refused before a request is made.
+        if self
+            .store
+            .active_principal(&me)
+            .is_some_and(|agent| !self.rules_bind(&agent))
+        {
+            return Err(CoworkerError::Exempt);
         }
         let name = name.trim().trim_start_matches('@').trim();
         if name.is_empty() {
@@ -668,7 +691,9 @@ impl Hub {
     /// `PUT /people/:principal_id/coworker {"principal_id": … | null}`: the
     /// Master sets agent `agent`'s coworker to a human, or clears it so the
     /// Master is its coworker again. Recorded with the Master as actor; the
-    /// new human, the previous one and the agent are told.
+    /// new human, the previous one and the agent are told. Clearing an agent
+    /// with no human recorded changes nothing: a waiting request stays for
+    /// its human to answer.
     pub fn set_coworker(
         &self,
         viewer: &RequestAuthority,
@@ -701,12 +726,15 @@ impl Hub {
                 (person.role != BuildingRole::Master).then_some(person)
             }
         };
+        // An exempt agent gets no human; clearing one it holds still works.
+        if human.is_some() && !self.rules_bind(&subject) {
+            return Err(CoworkerError::Exempt);
+        }
         let record: CoworkerRecord = self.store.coworker_record(agent).map_err(storage)?;
         let current = record.accepted.as_ref().map(|r| r.human_principal.as_str());
-        if human.is_some()
-            && record.pending.is_none()
-            && current == human.as_ref().map(|h| h.id.as_str())
-        {
+        // The human it already has: nothing changes, and a waiting request
+        // stays for its own answer (Set pressed with the list as it opened).
+        if human.is_some() && current == human.as_ref().map(|h| h.id.as_str()) {
             return self.coworker_view(viewer, agent);
         }
         let agent_name = subject.display_name.clone();
