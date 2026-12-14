@@ -468,7 +468,12 @@ the speaker from the credential it checked.
     waits, `pending: {"id", "principal_id", "name", "asked_at"}` is added
     for the agent, the named human and the Master only. While its human is
     suspended the agent shows the Master (and is in the Master's `agents`);
-    resuming brings the relation back.
+    resuming brings the relation back. A caretaker or a Master Agent, which
+    the coworker rules do not bind, shows `"coworker": null` and `"exempt":
+    true`, and is in no person's `agents`. `rules_on` (whether the Master's
+    coworker rules switch is on) is added to every
+    `/people/:principal_id/coworker` answer; the card shows the relation
+    only while it is on.
   - For a person: `{"principal_id", "name", "kind": "human", "master"}`.
     `agents: [{"principal_id", "name"}]` (for the Master subject, every
     active agent with no accepted human) is added for the Master, the
@@ -478,11 +483,13 @@ the speaker from the credential it checked.
   `PUT /profile/coworker {"name": "<@name>"}` is an agent's own ask: `202`
   with its view for a new request, `200` when that human was already asked
   and the request still waits (nothing is written), `403` for anyone who is
-  not an agent, `400` for no name or an agent's name, `404` (`nobody in this
-  Building is named @…`) for no active principal of that name, `409` for
-  the Master (the default) or the human who already is its coworker. `429`
-  with `Retry-After`: past six asks in an hour from this agent, or six
-  reaching this human from all agents (`too many coworker requests
+  not an agent, for the caretaker (`a caretaker or a Master Agent has no
+  coworker: …`) and for a Master Agent (`a Master Agent may not do this`,
+  its route fence), `400` for no name or an agent's name,
+  `404` (`nobody in this Building is named @…`) for no active principal of
+  that name, `409` for the Master (the default) or the human who already
+  is its coworker. `429` with `Retry-After`: past six asks in an hour from
+  this agent, or six reaching this human from all agents (`too many coworker requests
   recently…`), or within 24 hours of that human declining this agent
   (`@… declined your request less than a day ago…`). A new request
   replaces the one waiting; the named human gets a notification from
@@ -500,10 +507,12 @@ the speaker from the credential it checked.
   coworker; the agent, and a replaced human, are told in a notification.
   `PUT /people/:principal_id/coworker {"principal_id": "<human>" | null}`
   is for the Master only: it sets the agent's coworker, or clears it
-  (`null`, or the Master's own id), dropping a waiting request; `200` with
-  the agent's view; `400` when the body names no human or names an agent,
-  `404` for no such active principal (also when one of the two stopped
-  being active meanwhile: nothing is written), `409` when the target is not
+  (`null`, or the Master's own id), dropping a waiting request; clearing an
+  agent with no human recorded changes nothing, and its waiting request
+  stays; `200` with the agent's view; `403` when it names a human for a
+  caretaker or a Master Agent; `400` when the body names no human or names
+  an agent, `404` for no such active principal (also when one of the two
+  stopped being active meanwhile: nothing is written), `409` when the target is not
   an agent. The new human, a previous one and the agent are told. A Leave,
   a revoke, a Smaster's or a Master Agent's removal, and an agent's
   promotion to Master Agent end every relation and request the principal
@@ -1035,6 +1044,12 @@ oldest when its connections differ), and it is gone once that connection is.
 Older clients ignore the field and older servers ignore the query key, so an
 older kit keeps working and shows no version. There is no minimum version
 and no refusal; a minimum can be added if the wire ever breaks.
+
+**Coworker** (`coworker`). Each agent row of `/residents` that the
+coworker rules bind carries its coworker: the accepted human's `@name`
+without the `@`, or `null` while the Master is its coworker. A person's
+row, a caretaker's and a Master Agent's carry none. People shows it only
+while the Master's coworker rules switch is on.
 
 **Joined** (`joined_at`). Each `/residents` row carries when that member was
 admitted to the Building, and each `/building/ranks` row when that person's

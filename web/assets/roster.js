@@ -41,6 +41,14 @@ function seatMayModerate(m) {
   return isAdmin() && seatMayMute(m);
 }
 
+// Where a seated person is in the room open now, in words (the person
+// card says it). The Lobby room has no table and no seats to be away from
+// (sidebar.js): there they are just here.
+function seatPresenceText(seat) {
+  if (isLobbyRoom(state.room)) return "Here now in the Lobby";
+  return seat.away ? "Away from this loca" : "At the table in this loca";
+}
+
 // One seat's line. `muted` and `isLead` come from renderMembers.
 function seatRowHtml(m, { isMe, isLead, muted }) {
   const glyph = isLead ? "◆" : (m.type === "agent" ? "*" : ".");
@@ -89,7 +97,7 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
     acts = release + mute + dm + more;
   }
   return `<span class="glyph ${m.type}${isLead ? " lead" : ""}" title="${isLead ? "loca lead" : m.type}">${glyph}</span>`
-    + `<span class="oname"${nameTitle}>${personLabelHtml(m.name, card)}${isMe ? " (you)" : ""}</span>`
+    + `<span class="oname"${nameTitle} ${chatProfileAttrs(m.principal_id, m.name)}>${personLabelHtml(m.name, card)}${isMe ? " (you)" : ""}</span>`
     + (badges ? `<span class="obadges">${badges}</span>` : "")
     + `<span class="seatacts">${acts}</span>`;
 }
@@ -221,6 +229,21 @@ $("onlineList").addEventListener("click", (event) => {
   // Yes: the button carries data-mod, which app.js sends through moderate().
   if (event.target.closest("[data-seat-yes]")) seatAsk = null;
 });
+
+// A seat's name, or its line outside its own buttons, opens the person card
+// a chat line's writer opens (chatprofiles.js), for a seat the server verified.
+function openSeatProfile(event) {
+  // Its own controls (buttons, links, a task badge) keep their own click.
+  if (event.target.closest("button, a, [data-task-ref], .seatask")) return;
+  const control = event.target.closest(".omem")?.querySelector("[data-profile-writer][role=button]");
+  if (!control) return;
+  if (event.type === "keydown" && (event.target !== control || !["Enter", " "].includes(event.key))) return;
+  event.preventDefault();
+  control.focus();
+  openPersonCardById(control.dataset.profileWriter);
+}
+$("onlineList").addEventListener("click", openSeatProfile);
+$("onlineList").addEventListener("keydown", openSeatProfile);
 
 seatMenuEl().addEventListener("click", (event) => {
   const item = event.target.closest("[role='menuitem']");

@@ -45,7 +45,9 @@ function renderTopStatus() {
   const split = users && agents
     ? ` · <span style="color:var(--human)">${users} ${users === 1 ? "person" : "people"}</span>, <span style="color:var(--agent)">${agents} ${agents === 1 ? "agent" : "agents"}</span>`
     : "";
-  el.innerHTML = `<span class="live">${state.members.length} at the table</span>${split}${modeTxt}`;
+  // The Lobby room has no table (sidebar.js): whoever is in it is here.
+  const where = isLobbyRoom(state.room) ? "here" : "at the table";
+  el.innerHTML = `<span class="live">${state.members.length} ${where}</span>${split}${modeTxt}`;
 }
 
 function reminderTiming(attention) {

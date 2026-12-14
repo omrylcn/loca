@@ -21,6 +21,7 @@ mod building_settings;
 mod care_reply;
 mod caretakers;
 mod coworker_holds;
+mod coworker_list;
 mod coworker_rules;
 mod coworkers;
 mod directory;

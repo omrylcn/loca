@@ -84,7 +84,12 @@ pub(crate) async fn coworker_of(
     headers: HeaderMap,
 ) -> Response {
     let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    answer(hub.coworker_view(&actor, &principal_id))
+    // Whether the rules are on, so the card shows the relation only then.
+    let view = hub.coworker_view(&actor, &principal_id).map(|mut view| {
+        view["rules_on"] = hub.coworker_rules_on().into();
+        view
+    });
+    answer(view)
 }
 
 /// `PUT /people/:principal_id/coworker {"principal_id": "<human>" | null}`:

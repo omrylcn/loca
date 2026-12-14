@@ -11,6 +11,17 @@ const MASTER = { "x-admin-token": "MASTER" };
 const TICK = { timeout: 15_000 };
 const tag = () => Math.random().toString(36).slice(2, 7);
 
+// The card shows the relation only while the coworker rules are on, and the
+// rules need an invite-only door: these run on the suite's invite-only
+// server (playwright.config.js), turn the switch on before a card is read
+// (an accept made while it is on waits for the Master), and leave it off.
+test.use({ baseURL: process.env.INVITE_ONLY_URL });
+async function setRules(request, on) {
+  const r = await request.put("/building/settings", { headers: MASTER, data: { coworker_rules: on } });
+  expect(r.ok()).toBeTruthy();
+}
+test.afterEach(async ({ request }) => { await setRules(request, false); });
+
 async function masterPage(browser, request) {
   const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
   const info = await (await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } })).json();
@@ -112,6 +123,7 @@ test("the named person accepts or declines from the notification, and the card s
   await expect(asked.locator(".notifcoworker")).toHaveText("You accepted: you are its coworker.");
   await expect(secondAsked.locator(".notifcoworker")).toHaveText("You declined.");
 
+  await setRules(request, true);
   const master = await masterPage(browser, request);
   const ternId = await principalOf(request, first);
   const humanId = await principalOf(request, human);
@@ -163,6 +175,7 @@ test("on a phone the answers and the card section fit the screen", async ({ brow
   await expect(asked.locator(".notifcoworker")).toHaveText("You accepted: you are its coworker.");
   await page.context().close();
 
+  await setRules(request, true);
   const master = await masterPage(browser, request);
   await master.setViewportSize(phone);
   const section = await openCard(master, await principalOf(request, name));
@@ -182,6 +195,7 @@ test("a member's own card lists a request waiting for them; the Master sees it f
   const auk = await agent(request, name);
   await agent(request, other);
   const humanId = await principalOf(request, human);
+  await setRules(request, true);
   await ask(request, auk, human);
   const set = await request.put(`/people/${await principalOf(request, other)}/coworker`, { headers: MASTER, data: { principal_id: humanId } });
   expect(set.ok()).toBeTruthy();
@@ -201,7 +215,17 @@ test("a member's own card lists a request waiting for them; the Master sees it f
   await master.evaluate(id => openPersonCardById(id), aukId);
   await expect(master.locator("#personCardHero")).toContainText(`@${name}`);
   await expect(section.locator(".extsectionhead")).toHaveText("Coworker");
-  await expect(section.locator(".grpmember")).toHaveText(["the Masterno other coworker has accepted", `@${human}asked, not answered yet`]);
+  await expect(section.locator(".grpmember")).toHaveText(["None (the Master)no other coworker has accepted", `@${human}asked, not answered yet`]);
+  // The Set list chooses the human its request names (offered from the
+  // card's own names, whether or not the People list was read), so Set left
+  // as it opened records them; None changes nothing and the request waits.
+  const pick = master.locator("#personCardCoworkerPick");
+  await expect(pick).toHaveValue(humanId);
+  await expect(pick.locator("option:checked")).toHaveText(`@${human}`);
+  await pick.selectOption("");
+  await master.locator("#personCardCoworkerSet").click();
+  await expect(pick).toHaveValue(humanId);
+  await expect(section.locator(".grpmember")).toHaveText(["None (the Master)no other coworker has accepted", `@${human}asked, not answered yet`]);
   await master.context().close();
 });
 
@@ -209,6 +233,7 @@ test("a signed-in page reloads into its seat without a page error, and the card 
   const t = tag();
   const name = `cw-teal-${t}`;
   await agent(request, name);
+  await setRules(request, true);
   const master = await masterPage(browser, request);
   const errors = [];
   master.on("pageerror", error => errors.push(String(error)));
@@ -225,5 +250,57 @@ test("a signed-in page reloads into its seat without a page error, and the card 
   await master.locator("#personCardClose").click();
   await expect(section).toBeEmpty();
   expect(errors).toEqual([]);
+  await master.context().close();
+});
+
+test("the Set coworker list starts with None, the People list names each agent's coworker, and with the rules off the card shows none", async ({ browser, request }, testInfo) => {
+  const t = tag();
+  const human = `cw-coot-${t}`, paired = `cw-rail-${t}`, lone = `cw-smew-${t}`;
+  const admitted = await request.post("/members", { headers: MASTER, data: { name: human, kind: "user" } });
+  expect(admitted.ok()).toBeTruthy();
+  await agent(request, paired);
+  await agent(request, lone);
+  const humanId = await principalOf(request, human);
+  const pairedId = await principalOf(request, paired);
+  const set = await request.put(`/people/${pairedId}/coworker`, { headers: MASTER, data: { principal_id: humanId } });
+  expect(set.ok()).toBeTruthy();
+  await setRules(request, true);
+
+  const master = await masterPage(browser, request);
+  // The Set list offers the Building's people: read them first.
+  await master.evaluate(async () => { await fetchBuildingSettings(); await fetchPeople(); });
+  // An agent with no human: None is chosen, and first.
+  let section = await openCard(master, await principalOf(request, lone));
+  await expect(section.locator(".grpmember")).toHaveText("None (the Master)no other coworker has accepted");
+  const pick = master.locator("#personCardCoworkerPick");
+  await expect(pick.locator("option").first()).toHaveText("None (the Master)");
+  await expect(pick).toHaveValue("");
+  await master.locator("#personCardClose").click();
+  // An agent with a human: that human is chosen, None still first.
+  section = await openCard(master, pairedId);
+  await expect(pick.locator("option").first()).toHaveText("None (the Master)");
+  await expect(pick).toHaveValue(humanId);
+  // None clears it: the Master is its coworker again.
+  await pick.selectOption("");
+  await master.locator("#personCardCoworkerSet").click();
+  await expect(section.locator(".grpmember")).toHaveText("None (the Master)no other coworker has accepted");
+  await master.locator("#personCardClose").click();
+  const again = await request.put(`/people/${pairedId}/coworker`, { headers: MASTER, data: { principal_id: humanId } });
+  expect(again.ok()).toBeTruthy();
+
+  // The People list: each agent row says its coworker.
+  await master.evaluate(async () => { await fetchBuildingSettings(); await fetchPeople(); });
+  await master.evaluate(() => switchTab("people"));
+  const row = name => master.locator("#peoplePanel .prow")
+    .filter({ has: master.getByRole("button", { name, exact: true }) }).first();
+  await expect(row(paired).locator(".pcoworker")).toHaveText(`Coworker: @${human}`, TICK);
+  await expect(row(lone).locator(".pcoworker")).toHaveText("Coworker: None (the Master)");
+  await master.screenshot({ path: testInfo.outputPath("people-coworker-1280.png") });
+
+  // Off: the card shows no coworker section.
+  await setRules(request, false);
+  section = await openCard(master, pairedId);
+  await expect(master.locator("#personCardBody .extsectionhead").first()).toBeVisible();
+  await expect(section).toBeEmpty();
   await master.context().close();
 });

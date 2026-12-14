@@ -1829,6 +1829,8 @@ mod content;
 mod coworker_consent;
 #[path = "ws/coworker_door.rs"]
 mod coworker_door;
+#[path = "ws/coworker_listing.rs"]
+mod coworker_listing;
 #[path = "ws/coworker_pause.rs"]
 mod coworker_pause;
 #[path = "ws/coworker_rules.rs"]

@@ -722,16 +722,13 @@ const ROWS: &[Row] = &[
     row("DELETE /profiles/:principal_id/picture", Rule::Ranks, &[]),
     row("GET /profile/pictures/:id", Rule::Holder, &[]),
     // PRINCIPLES "Coworker": the relation is always visible, so every
-    // Building identity reads it; an agent names its own human (the target
-    // here is the spare agent, and the body clears it, which only the
-    // Master may); only the human a request names answers it, and anyone
-    // else is told what an unknown request tells; the Master settles it.
+    // Building identity reads it; an agent names its own human, but not
+    // the caretaker, which the rules do not bind (the target here is the
+    // spare agent, and the body clears it, which only the Master may);
+    // only the human a request names answers it, and anyone else is told
+    // what an unknown request tells; the Master settles it.
     row("GET /profile/coworker", Rule::Profile, &[]),
-    row(
-        "PUT /profile/coworker",
-        Rule::Only(&[Who::Caretaker, Pt]),
-        &[],
-    ),
+    row("PUT /profile/coworker", Rule::Only(&[Pt]), &[]),
     row("GET /people/:principal_id/coworker", Rule::Profile, &[]),
     row("PUT /people/:principal_id/coworker", Rule::MasterOnly, &[]),
     // Let it stay: the Master's grant on a floor for an agent held there.

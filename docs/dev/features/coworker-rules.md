@@ -65,6 +65,6 @@ The coworker pass lets the coworker sit beside its agent in every loca the agent
 - A request is one row whose state changes once; never delete it, and never act before claiming it.
 - The Master is never on a floor: its agents are asked for per call into a floor loca, not at the floor add.
 - `coworker_humans` and the agents list skip the caretaker and Master Agents: the rules do not bind them, and a
-  Master Agent's own calls and floor adds pass no gate. A birebir's seating is its own; the pass never joins a mentat room.
+  Master Agent's own calls and floor adds pass no gate. Who is exempt is one test: `rules_bind_agent` (`rules.rs`). A birebir's seating is its own; the pass never joins a mentat room.
 - An event that can narrow the door must end in `coworker_state_changed`: it moves the epoch sockets keep.
 - Never call `invite_member_to_room` for a person's call: it is the raw mint; the gate is in `call_member_to_room`.

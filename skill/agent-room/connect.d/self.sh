@@ -137,10 +137,12 @@ _profile_picture_file() {
 # What an older server, which has no coworker route, means.
 _coworker_missing="this Building's server does not know coworkers yet (it is older than this kit): nothing was read or asked; ask the Master to update the server"
 
-# The coworker lines, from a `GET /profile/coworker` view.
+# The coworker lines, from a `GET /profile/coworker` view. A caretaker or
+# a Master Agent (`exempt`) has none: the coworker rules do not bind it.
 _coworker_lines() {
   _jq_raw '
-    (if .coworker.master then "coworker: the Master (no human has accepted; name yours with coworker-set)"
+    (if .exempt then "coworker: none (the coworker rules do not bind a caretaker or a Master Agent)"
+     elif .coworker.master then "coworker: the Master (no human has accepted; name yours with coworker-set)"
      else "coworker: @\(.coworker.name)" end),
     (if .pending then "waiting: @\(.pending.name) has not answered your request yet" else empty end)'
 }

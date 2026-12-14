@@ -226,10 +226,18 @@ impl Hub {
         }
     }
 
-    fn rules_bind(&self, agent: &PrincipalIdentity) -> bool {
-        agent.kind == SenderType::Agent
-            && agent.role != BuildingRole::MasterAgent
-            && self.caretaker_by_principal(&agent.id).is_none()
+    /// Do the rules bind `agent`: an agent that is neither the caretaker
+    /// nor a Master Agent?
+    pub(in crate::hub) fn rules_bind(&self, agent: &PrincipalIdentity) -> bool {
+        agent.kind == SenderType::Agent && self.rules_bind_agent(&agent.id, agent.role)
+    }
+
+    /// Do the rules bind the agent `id` of Building role `role`? The one
+    /// test of who stands outside them (a Master Agent, the caretaker):
+    /// the gates, the door, the agents lists, the coworker shown on a card
+    /// and in People, and who may have a coworker at all read it.
+    pub(in crate::hub) fn rules_bind_agent(&self, id: &str, role: BuildingRole) -> bool {
+        role != BuildingRole::MasterAgent && self.caretaker_by_principal(id).is_none()
     }
 
     /// Is `room` a loca the gates and the door reach: not a birebir, not
