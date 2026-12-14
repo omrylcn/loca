@@ -725,15 +725,15 @@ pub enum ApproveTxn {
     /// membership's record (never its key) so the caller can mirror it into
     /// the in-memory roster.
     Committed(MemberRecord),
-    /// The request was no longer pending (already approved/denied, or a racing
-    /// approve won) — nothing changed and no stock was consumed.
-    AlreadyDecided,
+    /// The request was no longer pending (already approved or denied, or a
+    /// racing approve won) — nothing changed and no stock was consumed.
+    /// `approved` says which way it was decided.
+    AlreadyDecided { approved: bool },
+    /// No join request has this id.
+    NotFound,
     /// The requested name already belongs to a live member — refused, and the
     /// request is left pending. No stock consumed.
     NameTaken,
-    /// No available (unexpired) admission right — request left pending so the
-    /// Master can retry after minting more. No stock consumed.
-    NoStock,
     /// A DB error rolled the whole transaction back — nothing changed.
     Failed,
 }

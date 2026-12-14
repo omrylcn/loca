@@ -787,7 +787,7 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
         .create_join_request("jr_a", "sa", "agentA", "agent", 100)
         .expect("a");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_a", "mb_a", "master", 100),
+        store.approve_join_request_atomic("jr_a", "mb_a", "master", "pr_master", 100),
         super::ApproveTxn::Committed(_)
     ));
     assert_eq!(store.admission_stock_counts(100), (2, 1));
@@ -796,33 +796,31 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
         .create_join_request("jr_b", "sb", "agentB", "agent", 100)
         .expect("b");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_b", "mb_b", "master", 100),
+        store.approve_join_request_atomic("jr_b", "mb_b", "master", "pr_master", 100),
         super::ApproveTxn::Committed(_)
     ));
     assert_eq!(store.admission_stock_counts(100), (2, 0));
 
-    // Stock drained -> the next approval is refused NoStock, consumes nothing,
-    // and leaves the request PENDING (no stranded `approving`, retryable).
+    // Stock drained -> the approval still goes through (B-23): it mints the
+    // one right it uses, under the approver, in the same transaction.
     store
         .create_join_request("jr_c", "sc", "agentC", "agent", 100)
         .expect("c");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_c", "mb_c", "master", 100),
-        super::ApproveTxn::NoStock
-    ));
-    assert_eq!(store.admission_stock_counts(100), (2, 0));
-    assert!(claimed(&store, "jr_c", "sc", 150).is_none());
-    // After replenishing, the same still-pending request approves cleanly.
-    assert_eq!(
-        store
-            .mint_admission_rights(&["adm_2".into()], "pr_master", 10, 1000)
-            .expect("mint2"),
-        1
-    );
-    assert!(matches!(
-        store.approve_join_request_atomic("jr_c", "mb_c", "master", 120),
+        store.approve_join_request_atomic("jr_c", "mb_c", "master", "pr_deputy", 100),
         super::ApproveTxn::Committed(_)
     ));
+    assert_eq!(store.admission_stock_counts(100), (3, 0));
+    let minted_by: String = store
+        .conn()
+        .unwrap()
+        .query_row(
+            "SELECT minted_by FROM admission_stock WHERE consumed_by_name = 'agentC'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(minted_by, "pr_deputy");
 
     // An already-expired right is stored but is never available or consumable.
     assert_eq!(
@@ -836,9 +834,14 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
         .create_join_request("jr_e", "se", "agentE", "agent", 100)
         .expect("e");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_e", "mb_e", "master", 100),
-        super::ApproveTxn::NoStock
+        store.approve_join_request_atomic("jr_e", "mb_e", "master", "pr_master", 100),
+        super::ApproveTxn::Committed(_)
     ));
+    assert_eq!(
+        store.admission_stock_counts(100),
+        (5, 0),
+        "the expired right stays unused; the approval minted its own"
+    );
 }
 
 #[test]
@@ -869,7 +872,7 @@ fn join_request_approve_is_exactly_once_and_bootstrap_is_crash_safe() {
     // Approve is exactly-once and ATOMIC: the first commits (consumes one right,
     // inserts member `bot`, marks approved, returns the fresh membership); a
     // second approve of the same id is AlreadyDecided and consumes no more stock.
-    let out = store.approve_join_request_atomic("jr_1", "mb_bot", "master", 200);
+    let out = store.approve_join_request_atomic("jr_1", "mb_bot", "master", "pr_master", 200);
     let super::ApproveTxn::Committed(m) = out else {
         panic!("expected Committed, got {out:?}");
     };
@@ -892,8 +895,8 @@ fn join_request_approve_is_exactly_once_and_bootstrap_is_crash_safe() {
         .expect("approve-issued mb_ must resolve as a live credential on a persistent store");
     assert_eq!(cred.role, super::BuildingRole::Member);
     assert!(matches!(
-        store.approve_join_request_atomic("jr_1", "mb_again", "master", 201),
-        super::ApproveTxn::AlreadyDecided
+        store.approve_join_request_atomic("jr_1", "mb_again", "master", "pr_master", 201),
+        super::ApproveTxn::AlreadyDecided { approved: true }
     ));
     assert_eq!(store.admission_stock_counts(200), (2, 1)); // no extra consume
 
@@ -954,7 +957,7 @@ fn join_request_approve_is_exactly_once_and_bootstrap_is_crash_safe() {
         .create_join_request("jr_3", "s3", "bot", "agent", 100)
         .expect("create3");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_3", "mb_impostor", "master", 200),
+        store.approve_join_request_atomic("jr_3", "mb_impostor", "master", "pr_master", 200),
         super::ApproveTxn::NameTaken
     ));
     assert_eq!(store.admission_stock_counts(200), (2, 1)); // unchanged
@@ -984,7 +987,7 @@ fn join_request_bootstrap_ack_survives_restart_and_reopen_migration() {
             .create_join_request("jr_r", "sr", "rbot", "agent", 100)
             .expect("create");
         let super::ApproveTxn::Committed(_) =
-            store.approve_join_request_atomic("jr_r", "mb_r", "master", 200)
+            store.approve_join_request_atomic("jr_r", "mb_r", "master", "pr_master", 200)
         else {
             panic!("approve");
         };
@@ -1018,7 +1021,7 @@ fn join_request_bootstrap_ack_is_atomic_under_concurrency() {
         .create_join_request("jr_c", "sc", "cbot", "agent", 100)
         .expect("create");
     let super::ApproveTxn::Committed(_) =
-        store.approve_join_request_atomic("jr_c", "mb_c", "master", 200)
+        store.approve_join_request_atomic("jr_c", "mb_c", "master", "pr_master", 200)
     else {
         panic!("approve");
     };
@@ -1067,7 +1070,7 @@ fn approve_records_the_deciding_authority_for_audit() {
         .create_join_request("jr_a", "sa", "guest", "agent", 100)
         .expect("create");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_a", "mb_g", "smaster:deputy", 200),
+        store.approve_join_request_atomic("jr_a", "mb_g", "smaster:deputy", "pr_master", 200),
         super::ApproveTxn::Committed(_)
     ));
     let decided_by: String = store

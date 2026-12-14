@@ -117,3 +117,43 @@ test("each message has an edge in its writer's colour and a line between message
   expect(tokens.agent).not.toBe(tokens.human);
   await page.close();
 });
+
+// W-027: on a phone a file card broke its name letter by letter
+// ("releas / e-checkli / st.md"). The name breaks between words, as the
+// desktop card shows it, and the card says the whole name to a reader.
+test("a file card on a phone breaks its name between words, never inside one", async ({ browser, request }) => {
+  await provisionRooms(request, [ROOM]);
+  const page = await masterPage(browser, request);
+  await page.evaluate(() => applyAppearance({ theme: "loca" }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(room => addMsg({
+    id: 93001, room, sender: "deniz", sender_type: "user", text: "the list for Friday", ts: Date.now(),
+    attachments: [{ id: "f".repeat(64), name: "release-checklist.md", mime: "text/markdown", size: 2048 }],
+  }), ROOM);
+  const card = page.locator("#feed .attachchip");
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute("aria-label", "Download release-checklist.md");
+  // The name as it is drawn, line by line.
+  const lines = await card.locator(".aname").evaluate(el => {
+    const text = el.firstChild, range = document.createRange(), out = [];
+    let top = null;
+    for (let i = 0; i < text.length; i++) {
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const y = Math.round(range.getBoundingClientRect().top);
+      if (top === null || y > top + 2) { out.push(""); top = y; }
+      out[out.length - 1] += text.data[i];
+    }
+    return out;
+  });
+  expect(lines.join("")).toBe("release-checklist.md");
+  for (const line of lines.slice(0, -1)) expect(line).toMatch(/[-_. ]$/);
+  // On a phone the name has the card's width: Download sits under it, not
+  // beside it in a column a few letters wide.
+  const name = await card.locator(".aname").boundingBox();
+  const download = await card.locator(":scope > span:last-child").boundingBox();
+  expect(download.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+  expect(name.width).toBeGreaterThan(download.width);
+  await page.screenshot({ path: test.info().outputPath("w027-phone-file-card.png") });
+  await page.close();
+});

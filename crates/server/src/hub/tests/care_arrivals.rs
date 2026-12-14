@@ -70,16 +70,16 @@ fn an_approved_join_request_of_a_person_says_who_approved_it() {
     let person = request("ada", "user");
     let agent = request("bot", "agent");
     assert_eq!(
-        hub.approve_join_request(&person, "smaster:deputy"),
+        hub.approve_join_request(&person, "smaster:deputy", None),
         Approve::Approved
     );
     assert_eq!(
-        hub.approve_join_request(&agent, "master"),
+        hub.approve_join_request(&agent, "master", None),
         Approve::Approved
     );
     assert_eq!(
-        hub.approve_join_request(&person, "master"),
-        Approve::AlreadyDecided
+        hub.approve_join_request(&person, "master", None),
+        Approve::AlreadyApproved
     );
     assert_eq!(
         texts(&hub),

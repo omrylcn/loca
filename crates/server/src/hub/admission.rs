@@ -115,12 +115,7 @@ impl Hub {
     ) -> (u64, u64, u64) {
         let now = (self.now_ms)();
         let expires_at = now.saturating_add(ttl_ms);
-        let minted_by = minted_by.map(str::to_string).unwrap_or_else(|| {
-            self.store
-                .active_master_principal()
-                .map(|principal| principal.id)
-                .unwrap_or_else(|| "master".to_string())
-        });
+        let minted_by = self.admission_minter(minted_by);
         let ids: Vec<String> = (0..count).map(|_| Self::secure_token("adm_", 24)).collect();
         let minted = self
             .store
@@ -128,6 +123,17 @@ impl Hub {
             .unwrap_or(0) as u64;
         let (total, available) = self.store.admission_stock_counts(now);
         (minted, total, available)
+    }
+
+    /// Who an admission right is recorded as minted by: the given principal,
+    /// or the Master principal when the caller has none.
+    fn admission_minter(&self, minted_by: Option<&str>) -> String {
+        minted_by.map(str::to_string).unwrap_or_else(|| {
+            self.store
+                .active_master_principal()
+                .map(|principal| principal.id)
+                .unwrap_or_else(|| "master".to_string())
+        })
     }
 
     /// `(total_ever, available_now)` admission-stock summary for the Master view.
@@ -321,11 +327,13 @@ impl Hub {
 
     /// Approve a pending join request (Master action). EXACTLY-ONCE: atomically
     /// claims the request first; a repeated or racing approve that finds it
-    /// already decided returns `Approve::AlreadyDecided` and consumes NO stock.
+    /// already decided returns how it was decided and consumes NO stock.
     /// On a fresh claim it consumes one admission-stock right and issues a Lobby
     /// membership (`mb_`, kind `agent` per the model) bound to the requested name;
-    /// if the stock is empty it releases the claim and returns `Approve::NoStock`.
-    pub fn approve_join_request(&self, id: &str, by: &str) -> Approve {
+    /// with the stock empty it mints that one right under `minter` (the
+    /// approving rank's principal; the Master's when `None`) in the same
+    /// transaction. The route has already checked the rank.
+    pub fn approve_join_request(&self, id: &str, by: &str, minter: Option<&str>) -> Approve {
         // The ENTIRE approval — pending-guard, name-free check, stock consume,
         // member insert, request-finalize — happens in ONE store transaction
         // (`approve_join_request_atomic`). This closes the identity-takeover race
@@ -336,6 +344,7 @@ impl Hub {
         // orchestrate here, and no way to strand a request or burn a right.
         // We only mint the fresh `mb_` token up front (needs the Hub's CSPRNG).
         let mb_token = self.new_invite_token().replacen("dv_", "mb_", 1);
+        let minted_by = self.admission_minter(minter);
         // Approving admits a new name, so it meets the doors' rule again: a
         // rank or a caretaker may have come to wear it since the request was
         // filed, or an older server filed it unchecked. Refused here, before
@@ -358,7 +367,7 @@ impl Hub {
         }
         match self
             .store
-            .approve_join_request_atomic(id, &mb_token, by, (self.now_ms)())
+            .approve_join_request_atomic(id, &mb_token, by, &minted_by, (self.now_ms)())
         {
             crate::store::ApproveTxn::Committed(member) => {
                 // Mirror the committed DB row into the in-memory member cache.
@@ -376,9 +385,10 @@ impl Hub {
                 }
                 Approve::Approved
             }
-            crate::store::ApproveTxn::AlreadyDecided => Approve::AlreadyDecided,
+            crate::store::ApproveTxn::AlreadyDecided { approved: true } => Approve::AlreadyApproved,
+            crate::store::ApproveTxn::AlreadyDecided { approved: false } => Approve::AlreadyDenied,
+            crate::store::ApproveTxn::NotFound => Approve::NotFound,
             crate::store::ApproveTxn::NameTaken => Approve::NameTaken,
-            crate::store::ApproveTxn::NoStock => Approve::NoStock,
             crate::store::ApproveTxn::Failed => Approve::Failed,
         }
     }

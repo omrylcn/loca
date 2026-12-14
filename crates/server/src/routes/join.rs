@@ -283,8 +283,14 @@ pub(crate) async fn list_join_requests_route(
         .into_response()
 }
 
-/// POST /join-requests/:id/approve — Master consumes one stock right and issues
-/// the Lobby membership. Exactly-once: a repeat approve is a no-op.
+/// What a denied request answers to Approve, here and on the Master desk.
+pub(crate) const ALREADY_DENIED: &str = "this join request was already denied, so it \
+     cannot be approved. To admit them, ask them to send a new join request and approve that one.";
+
+/// POST /join-requests/:id/approve — a rank (Master or Smaster) issues the
+/// Lobby membership, using one stock right (minted by the approval itself when
+/// none is left). Exactly-once: a repeat approve is a no-op that answers the
+/// request's real outcome (200 approved, or 409 for a denied one).
 pub(crate) async fn approve_join_request_route(
     State(hub): State<Hub>,
     headers: HeaderMap,
@@ -294,17 +300,19 @@ pub(crate) async fn approve_join_request_route(
         return (StatusCode::UNAUTHORIZED, "building admin required").into_response();
     }
     let by = super::actor::rank_actor(&hub, &headers);
-    match hub.approve_join_request(&id, &by) {
-        crate::hub::Approve::Approved => (
+    let minter = request_principal(&hub, &headers);
+    match hub.approve_join_request(&id, &by, minter.as_deref()) {
+        crate::hub::Approve::Approved | crate::hub::Approve::AlreadyApproved => (
             StatusCode::OK,
             Json(serde_json::json!({ "status": "approved" })),
         )
             .into_response(),
-        crate::hub::Approve::AlreadyDecided => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "status": "already_decided" })),
-        )
-            .into_response(),
+        crate::hub::Approve::AlreadyDenied => {
+            (StatusCode::CONFLICT, ALREADY_DENIED).into_response()
+        }
+        crate::hub::Approve::NotFound => {
+            (StatusCode::NOT_FOUND, "no such join request").into_response()
+        }
         crate::hub::Approve::NameTaken => (
             StatusCode::CONFLICT,
             "that name already belongs to a member — request refused",
@@ -312,11 +320,6 @@ pub(crate) async fn approve_join_request_route(
             .into_response(),
         crate::hub::Approve::NameRule(rule) => (StatusCode::CONFLICT, rule).into_response(),
         crate::hub::Approve::NameWorn => (StatusCode::CONFLICT, NAME_WORN_RULE).into_response(),
-        crate::hub::Approve::NoStock => (
-            StatusCode::CONFLICT,
-            "no admission stock — mint more with POST /admission-stock",
-        )
-            .into_response(),
         crate::hub::Approve::Failed => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not issue membership — try again",

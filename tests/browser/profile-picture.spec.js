@@ -170,3 +170,32 @@ test("an evicted picture is fetched again when its avatar is drawn again, and a 
   await context.close();
   for (const who of [ada, bo]) who.socket.close();
 });
+
+// W-032: a message showed its writer's picture twice, a large one on the
+// face at the left and a small one beside the name. The design's row has the
+// face and then the name: the picture shows once, on the face.
+test("a message shows its writer's picture once, on the face at its left", async ({ browser, request }) => {
+  test.setTimeout(60_000);
+  const tag = `w${Date.now().toString(36)}`;
+  const ada = await seatMember(request, `pic-ada-${tag}`);
+  const sha = await dress(request, ada, "owl", png(96, 20));
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await context.addInitScript(() => {
+    try { localStorage.setItem("loca-gs-seen", "1"); } catch (e) {}
+  });
+  const page = await context.newPage();
+  await signInAsMaster(page, request);
+  const said = await request.post(`/rooms/${ROOM}/messages`, {
+    headers: { "x-session-token": ada.session },
+    data: { sender: ada.name, sender_type: "agent", text: "one picture is enough" },
+  });
+  expect(said.status(), await said.text()).toBeLessThan(300);
+  const row = page.locator("#feed .row", { hasText: "one picture is enough" });
+  await expect(row.locator(".face .avatar")).toHaveAttribute("data-picture", sha);
+  await expect(row.locator(".face img.avpicture")).toHaveCount(1);
+  await expect(row.locator(".line .sender")).toBeVisible();
+  await expect(row.locator(".avatar:visible")).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath("w032-one-picture.png") });
+  await context.close();
+  ada.socket.close();
+});

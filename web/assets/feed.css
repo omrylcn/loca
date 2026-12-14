@@ -172,7 +172,7 @@
   .attachchip:hover { border-color: var(--accent); }
   .attachchip .asize { color: var(--dim); }
   .attachchip { max-width: 100%; min-height: 44px; flex-wrap: wrap; }
-  .attachchip .aname { overflow-wrap: anywhere; min-width: 0; }
+  .attachchip .aname { overflow-wrap: break-word; min-width: 0; }
   #feed.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
   #composer.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; }
 

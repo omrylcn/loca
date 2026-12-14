@@ -146,3 +146,131 @@ async fn admission_stock_names_the_rank_that_minted_it() {
         vec!["Master", "Master", "smaster:deputy", "smaster:deputy"]
     );
 }
+
+/// B-23: Approve does the approval. The stock is bookkeeping a rank can
+/// refill at will (`POST /admission-stock` is open to a Smaster), so an empty
+/// or expired stock never stands between a rank's Approve and the admission:
+/// the approval records the one right it needs, minted by the approver. And a
+/// request already decided answers with its real outcome, never "approved"
+/// for one that was denied.
+#[tokio::test]
+async fn approve_with_no_stock_admits_and_a_decided_request_says_its_outcome() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("approve-no-stock.db");
+    let (port, _guard) =
+        spawn_server_env(MASTER, &[("DB_PATH", db.to_str().unwrap().into())]).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (status, sm) = send(
+        reqwest::Method::POST,
+        format!("{base}/smasters"),
+        ("x-admin-token", MASTER),
+        Some(serde_json::json!({ "name": "deputy" })),
+    )
+    .await;
+    assert_eq!(status, 201, "{sm}");
+    let smaster = sm["token"].as_str().unwrap().to_string();
+    let file = |name: &'static str| {
+        let base = base.clone();
+        async move {
+            let (status, v) = send(
+                reqwest::Method::POST,
+                format!("{base}/join-requests"),
+                ("x-unused", "-"),
+                Some(serde_json::json!({ "name": name, "kind": "agent" })),
+            )
+            .await;
+            assert_eq!(status, 201, "{v}");
+            v["request_id"].as_str().unwrap().to_string()
+        }
+    };
+    let approve = |id: String, key: String| {
+        let base = base.clone();
+        async move {
+            send(
+                reqwest::Method::POST,
+                format!("{base}/join-requests/{id}/approve"),
+                ("x-admin-token", &key),
+                None,
+            )
+            .await
+        }
+    };
+
+    // Nobody minted anything: the Smaster's and the Master's Approve both admit.
+    let first = file("quill-bot").await;
+    let (status, v) = approve(first.clone(), smaster.clone()).await;
+    assert_eq!(
+        (status, v["status"].clone()),
+        (200, "approved".into()),
+        "{v}"
+    );
+    let second = file("sable-bot").await;
+    let (status, v) = approve(second, MASTER.to_string()).await;
+    assert_eq!(
+        (status, v["status"].clone()),
+        (200, "approved".into()),
+        "{v}"
+    );
+    let (_, stock) = send(
+        reqwest::Method::GET,
+        format!("{base}/admission-stock"),
+        ("x-admin-token", MASTER),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (stock["total"].clone(), stock["available"].clone()),
+        (2.into(), 0.into()),
+        "each approval recorded and used exactly one right: {stock}"
+    );
+    let (_, ledger) = send(
+        reqwest::Method::GET,
+        format!("{base}/keys"),
+        ("x-admin-token", MASTER),
+        None,
+    )
+    .await;
+    let mut rows = admission_rows(&ledger);
+    rows.sort();
+    assert_eq!(rows, vec!["Master", "smaster:deputy"], "{ledger}");
+
+    // Approving again reports what happened: approved, nothing more used.
+    let (status, v) = approve(first, MASTER.to_string()).await;
+    assert_eq!(
+        (status, v["status"].clone()),
+        (200, "approved".into()),
+        "{v}"
+    );
+
+    // A denied request is not reported as approved.
+    let denied = file("tarn-bot").await;
+    let (status, _) = send(
+        reqwest::Method::POST,
+        format!("{base}/join-requests/{denied}/deny"),
+        ("x-admin-token", MASTER),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, v) = approve(denied, smaster.clone()).await;
+    assert_eq!(status, 409, "{v}");
+    assert!(
+        v.as_str().unwrap_or("").contains("denied"),
+        "the refusal says the request was denied: {v}"
+    );
+
+    // An id that names no request is not found.
+    let (status, _) = approve("jr_nothing".into(), smaster).await;
+    assert_eq!(status, 404);
+    let (_, stock) = send(
+        reqwest::Method::GET,
+        format!("{base}/admission-stock"),
+        ("x-admin-token", MASTER),
+        None,
+    )
+    .await;
+    assert_eq!(
+        stock["total"], 2,
+        "no decided request used a right: {stock}"
+    );
+}

@@ -269,17 +269,30 @@ impl Store {
     /// principal. Returns how many physical files
     /// were deleted (for telemetry/tests).
     pub(crate) fn sweep_attachments(&self, now: u64, ttl_ms: u64) -> usize {
+        if self.blobs.is_none() {
+            return 0;
+        }
+        if let Some(c) = self.conn() {
+            // A TTL past `i64::MAX` means "never expire", not a negative age.
+            let ttl = i64::try_from(ttl_ms).unwrap_or(i64::MAX);
+            let cutoff = i64::try_from(now).unwrap_or(i64::MAX).saturating_sub(ttl);
+            let _ = c.execute(
+                "DELETE FROM attachment_pending WHERE created_at < ?1",
+                params![cutoff],
+            );
+        }
+        self.sweep_uncited_blobs()
+    }
+
+    /// The second wave alone: delete the file and blob row of every blob
+    /// nothing cites, and no pending upload. Returns how many files went.
+    pub(crate) fn sweep_uncited_blobs(&self) -> usize {
         let Some(blobs) = self.blobs.as_ref() else {
             return 0;
         };
         let Some(c) = self.conn() else {
             return 0;
         };
-        let cutoff = (now as i64).saturating_sub(ttl_ms as i64);
-        let _ = c.execute(
-            "DELETE FROM attachment_pending WHERE created_at < ?1",
-            params![cutoff],
-        );
         let orphans: Vec<String> = {
             let mut stmt = match c.prepare(&format!(
                 "SELECT sha FROM attachment_blobs b WHERE {UNCITED}"
@@ -488,5 +501,26 @@ mod tests {
             "a referenced blob is never swept"
         );
         assert!(store.read_room_attachment("A", &b.id).is_some());
+    }
+
+    /// B-30: deleting one loca touches only its own attachments. A pending
+    /// upload in another loca, however fresh, is still there afterwards; the
+    /// deleted loca's own pending upload and its now-uncited file go.
+    #[test]
+    fn deleting_a_loca_keeps_another_locas_pending_upload() {
+        let (_d, store) = store();
+        let kept = put(&store, "X", b"\x89PNG\r\n\x1a\n draft in X");
+        let gone = put(&store, "Y", b"\x89PNG\r\n\x1a\n draft in Y");
+        store.delete_loca_records("Y", 2000).unwrap();
+        assert!(
+            store.resolve_room_attachment("X", &kept.id).is_some(),
+            "another loca's pending upload survives"
+        );
+        assert!(store.resolve_room_attachment("Y", &gone.id).is_none());
+        assert_eq!(
+            store.sweep_attachments(2000, 1_000_000),
+            0,
+            "the deleted loca's uncited file went with it"
+        );
     }
 }

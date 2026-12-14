@@ -247,8 +247,9 @@ pub(crate) async fn admin_console_join_requests(State(hub): State<Hub>) -> impl 
     .into_response()
 }
 
-/// Master desk: approve a pending join request. Consumes exactly one admission
-/// right and issues the Lobby membership atomically (see `approve_join_request`).
+/// Master desk: approve a pending join request. Uses exactly one admission
+/// right (minted then if none is left) and issues the Lobby membership
+/// atomically (see `approve_join_request`).
 pub(crate) async fn admin_console_approve_join_request(
     State(hub): State<Hub>,
     headers: HeaderMap,
@@ -257,14 +258,17 @@ pub(crate) async fn admin_console_approve_join_request(
     if !admin_console_write_allowed(&headers) {
         return (StatusCode::FORBIDDEN, "master desk request required").into_response();
     }
-    match hub.approve_join_request(&id, "master-console") {
-        crate::hub::Approve::Approved => (
+    match hub.approve_join_request(&id, "master-console", None) {
+        crate::hub::Approve::Approved | crate::hub::Approve::AlreadyApproved => (
             StatusCode::OK,
             Json(serde_json::json!({ "status": "approved" })),
         )
             .into_response(),
-        crate::hub::Approve::AlreadyDecided => {
-            (StatusCode::CONFLICT, "already decided").into_response()
+        crate::hub::Approve::AlreadyDenied => {
+            (StatusCode::CONFLICT, super::join::ALREADY_DENIED).into_response()
+        }
+        crate::hub::Approve::NotFound => {
+            (StatusCode::NOT_FOUND, "no such join request").into_response()
         }
         crate::hub::Approve::NameTaken => (
             StatusCode::CONFLICT,
@@ -273,9 +277,6 @@ pub(crate) async fn admin_console_approve_join_request(
             .into_response(),
         crate::hub::Approve::NameRule(rule) => (StatusCode::CONFLICT, rule).into_response(),
         crate::hub::Approve::NameWorn => (StatusCode::CONFLICT, NAME_WORN_RULE).into_response(),
-        crate::hub::Approve::NoStock => {
-            (StatusCode::CONFLICT, "no admission stock — mint some first").into_response()
-        }
         crate::hub::Approve::Failed => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not approve — try again",

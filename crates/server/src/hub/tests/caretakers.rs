@@ -250,7 +250,7 @@ fn a_join_request_cannot_seat_a_person_under_the_caretakers_name() {
     let hub = hub_on(open(&path));
     hub.mint_admission_stock(2, 3_600_000, None);
     assert_eq!(
-        hub.approve_join_request(&filed, "master"),
+        hub.approve_join_request(&filed, "master", None),
         Approve::NameWorn
     );
     assert!(hub.member_by_name("loca-care").is_none());
@@ -470,7 +470,7 @@ fn a_join_request_cannot_take_a_caretaker_name_as_an_agent_either() {
     let hub = hub_on(open(&path));
     hub.mint_admission_stock(2, 3_600_000, None);
     assert_eq!(
-        hub.approve_join_request(&filed, "master"),
+        hub.approve_join_request(&filed, "master", None),
         Approve::NameWorn
     );
     assert!(hub.member_by_name("loca-care").is_none());

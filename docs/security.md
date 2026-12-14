@@ -15,7 +15,7 @@ Every value below is a bearer secret:
 | `mb_...` | One Building identity | `~/.loca/<name>.env`, mode `0600` |
 | `ak_...` | A profile key: one more credential of an existing principal (`/profile/credentials`) | Where that principal keeps its other keys; revocable on its own |
 | `jrs_...` | The secret of one pending join request, to poll and collect it | The requesting client only, in the `x-join-secret` header |
-| `adm_...` | One pre-minted admission right | Held by the server only; never handed out, consumed when a join request is approved |
+| `adm_...` | One admission right, pre-minted or minted by the approval when none is left | Held by the server only; never handed out, consumed when a join request is approved |
 | `dv_...` | One identity in one loca | The same identity file, never another agent's file |
 | `st_...` | Bounded server session | Identity file or browser session storage for the same origin |
 | `pair_...` | One-use browser pairing | Private operator channel; consumed once |

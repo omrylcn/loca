@@ -167,8 +167,9 @@ impl Store {
 
     /// Approve a pending join request as ONE transaction: guard that it is still
     /// pending, verify the name is free, consume exactly one available admission
-    /// right, insert the new Lobby member, and mark the request approved carrying
-    /// its `mb_`. Because the single `Mutex<Connection>` is held for the whole
+    /// right (`take_admission_right`: minted under `minted_by` when none is
+    /// left), insert the new Lobby member, and mark the request approved
+    /// carrying its `mb_`. Because the single `Mutex<Connection>` is held for the whole
     /// transaction nothing can interleave (no `/members` insert slips between the
     /// name check and the member insert), and because it is one commit there is
     /// NO partial state: a crash or any failed step leaves the request `pending`,
@@ -182,6 +183,7 @@ impl Store {
         request_id: &str,
         mb_token: &str,
         by: &str,
+        minted_by: &str,
         now: u64,
     ) -> ApproveTxn {
         let Some(mut c) = self.conn() else {
@@ -203,8 +205,9 @@ impl Store {
         ) {
             Ok(1) => {}
             Ok(_) => {
+                let outcome = decided_outcome(&tx, request_id);
                 let _ = tx.rollback();
-                return ApproveTxn::AlreadyDecided;
+                return outcome;
             }
             Err(_) => {
                 let _ = tx.rollback();
@@ -242,31 +245,10 @@ impl Store {
             return ApproveTxn::NameTaken;
         }
 
-        // 3) Consume exactly one available, unexpired admission right (oldest
-        //    first). The `consumed_at IS NULL` guard keeps the write single-use.
-        let right_id: String = match tx.query_row(
-            "SELECT id FROM admission_stock \
-             WHERE consumed_at IS NULL AND expires_at > ?1 \
-             ORDER BY created_at, id LIMIT 1",
-            params![now],
-            |r| r.get(0),
-        ) {
-            Ok(id) => id,
-            Err(_) => {
-                let _ = tx.rollback();
-                return ApproveTxn::NoStock;
-            }
-        };
-        match tx.execute(
-            "UPDATE admission_stock SET consumed_at = ?1, consumed_by_name = ?2 \
-             WHERE id = ?3 AND consumed_at IS NULL",
-            params![now, name, right_id],
-        ) {
-            Ok(1) => {}
-            _ => {
-                let _ = tx.rollback();
-                return ApproveTxn::NoStock;
-            }
+        // 3) Use exactly one admission right (`take_admission_right`).
+        if take_admission_right(&tx, &name, minted_by, now).is_err() {
+            let _ = tx.rollback();
+            return ApproveTxn::Failed;
         }
 
         // 4) Insert the fresh Lobby member — into `members` AND the identity-v2
@@ -599,5 +581,67 @@ impl Store {
             |r| r.get::<_, Option<String>>(0),
         )
         .ok()
+    }
+}
+
+/// What became of a join request that is no longer pending: approved,
+/// denied, or no such request.
+fn decided_outcome(tx: &rusqlite::Transaction<'_>, request_id: &str) -> ApproveTxn {
+    let status: Option<String> = tx
+        .query_row(
+            "SELECT status FROM join_requests WHERE id = ?1",
+            params![request_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap_or(None);
+    match status {
+        Some(status) => ApproveTxn::AlreadyDecided {
+            approved: status == "approved",
+        },
+        None => ApproveTxn::NotFound,
+    }
+}
+
+/// Use one admission right for the admission of `name`: the oldest available,
+/// unexpired one; with none left, one minted now under `minted_by`, the
+/// approving rank (B-23). A rank may refill the stock at will, so the stock
+/// is bookkeeping, never a gate in front of its Approve; the ledger still
+/// shows one right per admission. The `consumed_at IS NULL` guard keeps the
+/// write single-use.
+fn take_admission_right(
+    tx: &rusqlite::Transaction<'_>,
+    name: &str,
+    minted_by: &str,
+    now: u64,
+) -> rusqlite::Result<()> {
+    let available: Option<String> = tx
+        .query_row(
+            "SELECT id FROM admission_stock \
+             WHERE consumed_at IS NULL AND expires_at > ?1 \
+             ORDER BY created_at, id LIMIT 1",
+            params![now],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let right_id = match available {
+        Some(id) => id,
+        None => {
+            let id = super::random_token("adm_", 24);
+            tx.execute(
+                "INSERT INTO admission_stock (id, minted_by, created_at, expires_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![id, minted_by, now, now.saturating_add(1)],
+            )?;
+            id
+        }
+    };
+    match tx.execute(
+        "UPDATE admission_stock SET consumed_at = ?1, consumed_by_name = ?2 \
+         WHERE id = ?3 AND consumed_at IS NULL",
+        params![now, name, right_id],
+    )? {
+        1 => Ok(()),
+        _ => Err(rusqlite::Error::QueryReturnedNoRows),
     }
 }

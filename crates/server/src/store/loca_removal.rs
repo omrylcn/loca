@@ -152,9 +152,9 @@ impl Store {
             )?;
             deleted
         };
-        // Pending uploads of other locas are not touched (no age passes the
-        // cutoff); only files nothing cites any more are removed.
-        self.sweep_attachments(at, u64::MAX);
+        // This loca's pending uploads went with its rows above; another
+        // loca's are not touched. Only files nothing cites any more go.
+        self.sweep_uncited_blobs();
         Ok(deleted)
     }
 }

@@ -46,7 +46,7 @@ fn rename_master(hub: &Hub, name: &str) -> bool {
 }
 
 fn approve(hub: &Hub, id: &str) -> bool {
-    match hub.approve_join_request(id, "master") {
+    match hub.approve_join_request(id, "master", None) {
         Approve::Approved => true,
         Approve::NameTaken | Approve::NameWorn => false,
         other => panic!("approve {id}: {other:?}"),

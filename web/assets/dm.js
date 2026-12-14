@@ -54,7 +54,8 @@ async function fetchDms() {
   // A Birebir may have turned read-only (talk.js ends a talk in it).
   document.dispatchEvent(new CustomEvent("loca-dms"));
   if (isDm(state.room)) {
-    $("curRoom").textContent = roomLabel(state.room);
+    // People and Home keep their own word in the header (focus.js switchTab).
+    if (!isBuildingView()) $("curRoom").textContent = roomLabel(state.room);
     renderDmBar();
     // The other side's card is known now, seated here or not.
     if (typeof refreshSenderCards === "function") refreshSenderCards();

@@ -331,3 +331,24 @@ test("an unread count read before the close does not bring a closed conversation
   await sa.close();
   await sb.close();
 });
+
+// W-028: from a Birebir to People, the header kept the Birebir's name over
+// the People view. The header follows the view, also after the page
+// refreshes its locas and Birebirs behind it.
+test("People opened from a Birebir names the Building in the header, not the Birebir", async ({ browser, request }) => {
+  const sa = await openAs(browser, await rankSession(request, "hv-sa"), "hv-sa");
+  await rankSession(request, "hv-sb");
+  await sa.evaluate(() => openDm("hv-sb"));
+  await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
+  await expect(sa.locator("#curRoom")).toHaveText("hv-sb");
+  await sa.locator("#tabPeople").click();
+  await expect(sa.locator("#peoplePanel")).toBeVisible();
+  await expect(sa.locator("#curRoom")).toHaveText("Building");
+  await sa.evaluate(() => fetchDms());
+  expect(await sa.locator("#curRoom").textContent()).toBe("Building");
+  // Its avatar and the line saying who reads it go with its name.
+  await expect(sa.locator("#roomAvatar")).toBeHidden();
+  await expect(sa.locator("#roomNote")).toBeHidden();
+  await sa.screenshot({ path: test.info().outputPath("w028-people-header.png") });
+  await sa.close();
+});

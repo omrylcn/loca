@@ -27,6 +27,8 @@
 :root:not([data-layout="classic"]) .row.mine { justify-content: flex-start; }
 :root:not([data-layout="classic"]) .row > .face { display: block; flex: 0 0 36px; padding-top: 2px; }
 :root:not([data-layout="classic"]) .row > .face .avatar { margin: 0; vertical-align: top; }
+/* The face is the writer's picture; the name beside it is words only. */
+:root:not([data-layout="classic"]) #feed .line .sendercard .avatar { display: none; }
 :root:not([data-layout="classic"]) .face-agent { background: color-mix(in srgb, var(--agent) 12%, var(--panel)); border: 1.5px solid color-mix(in srgb, var(--agent) 38%, transparent); color: var(--agent); font: 700 18px var(--mono); }
 :root:not([data-layout="classic"]) .face-person { background: color-mix(in srgb, var(--human) 10%, var(--panel)); border: 1.5px solid color-mix(in srgb, var(--human) 38%, transparent); color: var(--human); }
 :root:not([data-layout="classic"]) .bubble, :root:not([data-layout="classic"]) .row.mine .bubble { flex: 1 1 auto; width: auto; max-width: 100%; background: transparent; border: 0; border-radius: 0; padding: 0; }
