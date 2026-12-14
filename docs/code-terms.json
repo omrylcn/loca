@@ -12,6 +12,15 @@
       ]
     },
     {
+      "word": "kind of loca",
+      "meaning": "what a loca is (Lobby, Care, ordinary, group, birebir, or a reserved id) and what that kind allows; decided only in the kind layer",
+      "identifiers": ["LocaKind", "loca_kind", "loca_policy", "KindPolicy"],
+      "homes": [
+        {"path": "crates/server/src/hub/loca_kind.rs", "symbol": "pub fn loca_kind("},
+        {"path": "crates/server/src/hub/loca_kind/policy.rs", "symbol": "pub struct KindPolicy"}
+      ]
+    },
+    {
       "word": "invite",
       "meaning": "a bearer invitation for one member into one loca; davet is the older Turkish word, still in errors and kit variables",
       "identifiers": ["invite", "InviteRecord", "davet", "DAVET_"],
@@ -191,7 +200,7 @@
   ],
   "web_features": [
     {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "sendpost", "session", "socket", "clipboard"]},
-    {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
+    {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "myloca", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
     {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
     {"feature": "Chat", "stems": ["chat", "chatsurface", "chatprofiles", "msgactions", "feed", "composer", "addressing", "threads", "caretaker"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},

@@ -147,7 +147,9 @@ pub(crate) async fn list_rooms(State(hub): State<Hub>, headers: HeaderMap) -> im
     // You see the locas you may enter — no more. An invite opens one loca, so it
     // lists one; the master (or building key) reaches the building, so it lists
     // all. This uses the same door decision as every other room-scoped read.
-    Json(hub.room_summaries_for(caller_reach(&hub, &headers)))
+    // A person's own loca is opened from Home alone, never from this list.
+    let reach = caller_reach(&hub, &headers);
+    Json(hub.room_summaries_for(|room| hub.loca_kind(room) != hub::LocaKind::Own && reach(room)))
 }
 /// The caller's door, decided per loca: whether the credentials on this
 /// request may enter `room`. The credentials are resolved once; each loca is
@@ -184,7 +186,9 @@ pub(crate) async fn list_building_bans(
     let rows: Vec<_> = hub
         .bans_by_room()
         .into_iter()
-        .filter(|(room, _)| !hub.is_dm(room) && room_decision_of(&hub, room, &headers).is_allowed())
+        .filter(|(room, _)| {
+            hub.loca_policy(room).listed && room_decision_of(&hub, room, &headers).is_allowed()
+        })
         .map(|(room, banned)| serde_json::json!({ "room": room, "banned": banned }))
         .collect();
     Json(rows).into_response()
@@ -428,7 +432,7 @@ fn set_identity(
         )
             .into_response();
     }
-    if hub.is_dm(room) {
+    if !hub.loca_policy(room).has_identity {
         return (StatusCode::FORBIDDEN, hub::IdentityError::Dm.message()).into_response();
     }
     if !super::extensions::may_manage(hub, room, headers) {

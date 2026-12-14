@@ -31,6 +31,7 @@ pub mod kit_version;
 mod lessons;
 mod live;
 mod lobby;
+pub mod loca_kind;
 pub mod loca_name;
 mod loca_removal;
 mod locas;
@@ -64,6 +65,7 @@ pub use groups::{GroupError, GroupView};
 pub use identity::{IdentityEdit, IdentityError};
 pub use keys::KeyRevokeError;
 pub use lessons::LessonError;
+pub use loca_kind::{ExtensionSet, LocaKind, SeatSource};
 pub use loca_name::LocaNameError;
 pub use loca_removal::LocaRemovalError;
 pub use master_agent::MasterAgentError;
@@ -321,8 +323,9 @@ pub type TestHook = Arc<dyn Fn() + Send + Sync>;
 ///    a rename.
 /// 3. `moderation_ranks`.
 /// 4. `sessions` → `invites`, `members` (`hub/sessions.rs`).
-/// 5. `rooms` → `groups` (`create_loca`, `post`; `hub/groups.rs`). `groups`
-///    is a leaf: nothing else is taken under it but the store's connection.
+/// 5. `rooms` → `dms`, `groups` (`post`, `tick_care`, `hub/groups.rs`): leaves; only
+///    `deleted` (under `dms`) and the store's connection are taken under them. `loca_kind`
+///    takes `dms`, then `groups`, one at a time: never ask it with either or `deleted` held.
 /// 6. The store's connection, last, under any of the above.
 ///
 /// A door decision (`enter_decision`, via `is_banned`) takes `rooms` itself,
@@ -725,9 +728,6 @@ enum LegacyOwner {
     /// built. Neither answering with it nor posting again is safe.
     Unknown,
 }
-
-/// The id of the Lobby room (`Hub::is_lobby_room`).
-pub const LOBBY_ROOM: &str = "lobby";
 
 /// Words that name a rank, a title or an addressing keyword. A person's name
 /// is only a label, so it must never read as a title: "smaster" on the roster

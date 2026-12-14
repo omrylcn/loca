@@ -440,14 +440,16 @@ from a rank.
 
 Chat and **Files** are always on. Files lists every file shared in the
 loca's messages, newest first: its name, kind, size, who shared it and when.
-Type part of a name to find one; select the name to open it (text and images
-open in a new tab, other kinds download, as **Download** does), or **Show in
+Type part of a name to find one; select the name to open it (images preview
+in the same page, text opens in a new tab, other kinds download, as **Download** does), or **Show in
 chat** to see the message it came with (a message older than what Chat has
 loaded is said so, and the file stays openable from Files). Images up to
 1 MB show a small preview, downloaded when their row comes into view. It is a
 view of the messages, not a folder: nothing is uploaded, renamed or removed
 there, and a file is listed exactly as long as its message is, to exactly
-those who may read that message. A file shared while Files is open appears
+those who may read that message. Image previews also open from Chat; close
+with Escape, the close button or a click outside the image. **Download** still
+saves the file. A file shared while Files is open appears
 at the top; **Refresh** reads the list again. The order of several files
 sent in one message follows the order they are stored in, which is the order
 they were attached, and may change after database maintenance. A direct

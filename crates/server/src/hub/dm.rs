@@ -9,7 +9,9 @@
 use protocol::{Message, SenderType, ServerFrame};
 use std::sync::atomic::Ordering;
 
-use super::{Hub, Room, SessionIdentity};
+mod my_loca;
+
+use super::{Hub, LocaKind, Room, SessionIdentity};
 use crate::store::Dm;
 use crate::sync::RecoverMutex;
 
@@ -80,6 +82,9 @@ pub struct DmOverview {
     pub archived: bool,
     pub master_in: bool,
     pub history_open: bool,
+    /// A person's own loca (`hub/my_loca.rs`), named by its person twice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub my_loca: bool,
 }
 
 /// Someone the caller may write to privately, with the card they show
@@ -131,9 +136,6 @@ pub(super) struct WitnessWindow {
 }
 
 impl Hub {
-    /// Every direct message room id starts with this; no ordinary loca may.
-    pub const DM_PREFIX: &'static str = "bb-";
-
     pub fn dm(&self, room: &str) -> Option<Dm> {
         self.dms.lock_or_recover().get(room).cloned()
     }
@@ -158,17 +160,6 @@ impl Hub {
         for b in loaded {
             dms.insert(b.room.clone(), b);
         }
-    }
-
-    pub fn is_dm(&self, room: &str) -> bool {
-        self.dms.lock_or_recover().contains_key(room)
-    }
-
-    /// The pair's room id. It carries no name, so a rename never moves it and
-    /// a URL never reveals who talks to whom.
-    pub fn dm_room_id(a: &str, b: &str) -> String {
-        let (a, b) = if a <= b { (a, b) } else { (b, a) };
-        crate::store::hashed_id(Self::DM_PREFIX, &format!("{a}|{b}"))
     }
 
     fn principal_name(&self, principal: &str) -> Option<(String, SenderType)> {
@@ -380,7 +371,7 @@ impl Hub {
                 self.coworker_door(room, writer, super::coworkers::door::Access::Write)
                     != super::coworkers::door::CoworkerDoor::Open
             }
-            None => self.dm(room).is_some() && self.coworker_rules_on(),
+            None => self.loca_kind(room) == LocaKind::Birebir && self.coworker_rules_on(),
         };
         if refused {
             return Err(super::PostReject::CoworkerRules);
@@ -604,9 +595,12 @@ impl Hub {
                     master_in: b.master_since.is_some()
                         && !master.as_deref().is_some_and(|m| b.has(m)),
                     history_open: b.history_open(),
+                    my_loca: false,
                 }
             })
             .collect();
+        // Every person's loca too: that it exists and whose, never its words.
+        list.extend(self.my_loca_overview());
         list.sort_by_key(|b| std::cmp::Reverse(b.last_at));
         list
     }

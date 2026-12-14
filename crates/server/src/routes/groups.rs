@@ -204,7 +204,9 @@ pub(crate) async fn group_fence(
     let Some(room) = room else {
         return next.run(req).await;
     };
-    if hub.is_group_loca(&room) && !room_decision_of(&hub, &room, req.headers()).is_allowed() {
+    if hub.loca_kind(&room) == hub::LocaKind::Group
+        && !room_decision_of(&hub, &room, req.headers()).is_allowed()
+    {
         return super::access::no_such_loca();
     }
     next.run(req).await

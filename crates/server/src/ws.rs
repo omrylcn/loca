@@ -104,7 +104,7 @@ pub(crate) async fn ws_handler(
             return (StatusCode::FORBIDDEN, "banned from this room").into_response();
         }
         hub::EnterDecision::Denied => {
-            if hub.is_dm(&room) || hub.is_group_loca(&room) || !hub.room_exists(&room) {
+            if hub.loca_policy(&room).existence_private || !hub.room_exists(&room) {
                 return no_such_loca();
             }
             return (StatusCode::UNAUTHORIZED, "davet required for this loca").into_response();
@@ -174,7 +174,7 @@ pub(crate) async fn ws_handler(
     // may only listen — never take a seat — so neither the lobby nor another
     // group's loca becomes its room. Known by identity, never by name.
     let is_caretaker = hub.is_caretaker(session_identity.as_ref(), credentials.invite.as_deref());
-    if is_caretaker && room != hub.home_room() {
+    if is_caretaker && !hub.loca_policy(&room).caretaker_sits {
         watch_only = true;
     }
     // A seat no session, invite or membership names takes the `?name=` hint.
@@ -400,10 +400,10 @@ pub(crate) async fn ws_session(
     // `@all` calls ordinary room members everywhere. A caretaker receives it
     // only at its private home table; a cross-loca watch must never turn a
     // room-wide call into access to that room's discussion.
-    let accepts_all = !is_caretaker || room == hub.home_room();
+    let accepts_all = !is_caretaker || hub.loca_policy(&room).caretaker_sits;
     // In the Lobby room `@all` in the words calls nobody; `target=all` does,
     // and only a rank's message keeps it (`Hub::settle_lobby_call`).
-    let in_lobby = hub.is_lobby_room(&room);
+    let in_lobby = hub.loca_policy(&room).all_call_by_rank;
     let (mut sink, mut stream) = socket.split();
     let (mut rx, history) = hub.subscribe(&room);
     let mut replayed_care_ids = std::collections::HashSet::new();
@@ -752,7 +752,7 @@ pub(crate) fn handle_client_frame(
             // With REQUIRE_SESSIONS, WS sends need a session-bound identity
             // too — otherwise the query-string name would be a spoof hole.
             // The Lobby always does (see `post_message`).
-            if (hub.require_sessions() || hub.is_lobby_room(room)) && !has_session {
+            if (hub.require_sessions() || hub.loca_policy(room).session_to_post) && !has_session {
                 tracing::debug!(%name, "ws send without session dropped (REQUIRE_SESSIONS)");
                 return;
             }

@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::sync::RecoverMutex;
 
-use super::super::{Hub, RequestAuthority, SenderType};
+use super::super::{Hub, RequestAuthority, SeatSource, SenderType};
 use super::rules::{storage, RulesError};
 use crate::store::{EntryRequest, PrincipalIdentity};
 
@@ -346,7 +346,7 @@ impl Hub {
             return Ok(PassJoin::Already);
         };
         // A floor's people enter its locas by the floor: no seat to take.
-        if self.group_of(room).is_some() {
+        if self.loca_policy(room).seats == SeatSource::Group {
             return Ok(PassJoin::Already);
         }
         if self.human_in_loca(room, &human) {

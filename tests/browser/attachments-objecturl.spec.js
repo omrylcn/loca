@@ -99,6 +99,20 @@ test("inline attachment object URLs are revoked — no blob leak on load or repa
     await page.evaluate(() => window.__u.created),
   );
 
+  // The real rendered image is keyboard-operable; its authenticated modal
+  // owns one URL until closed and returns focus to the thumbnail.
+  const image = page.locator("#feed img.attachimg").first();
+  await image.focus();
+  await page.keyboard.press("Enter");
+  const preview = page.getByRole("dialog", { name: "p.png", exact: true });
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.locator("img").evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__u.live.size)).toBe(1);
+  await preview.getByRole("button", { name: "Close image preview" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(image).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.__u.live.size)).toBe(0);
+
   // A repaint re-renders the transcript (new URL) but must again leave zero
   // live URLs — the sweep runs on clear, so nothing accumulates round to round.
   const createdBefore = await page.evaluate(() => window.__u.created);
@@ -106,7 +120,10 @@ test("inline attachment object URLs are revoked — no blob leak on load or repa
   await expect.poll(() => page.evaluate(() => window.__u.created)).toBeGreaterThan(createdBefore);
   await expect.poll(() => page.evaluate(() => window.__u.live.size)).toBe(0);
 
-  // And a room change sweeps too: switch away and assert nothing is left live.
+  // A room change also closes an open preview, not just its inline URLs.
+  await page.locator("#feed img.attachimg").first().click();
+  await expect(preview).toBeVisible();
   await page.evaluate(() => window.joinRoom("general"));
+  await expect(preview).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.__u.live.size)).toBe(0);
 });

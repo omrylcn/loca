@@ -2,7 +2,7 @@
 
 use super::{
     broadcast, identity, ChatMode, GoalStatus, HashMap, Hub, LeadError, Message, Ordering,
-    RecoverMutex, ReminderRecipient, Room, RoomSettings, SenderType, ServerFrame, LOBBY_ROOM,
+    RecoverMutex, ReminderRecipient, Room, RoomSettings, SenderType, ServerFrame,
 };
 
 impl Hub {
@@ -114,12 +114,13 @@ impl Hub {
         if self.is_deleted(room) {
             return false;
         }
+        // The Lobby room holds the whole Building: it has no seat limit.
+        let limited = self.loca_policy(room).seats.limits_capacity();
         let mut rooms = self.rooms.lock_or_recover();
         let r = Self::room_mut(&mut rooms, room, &self.default_settings);
         // Capacity counts identities, not names: an identity rejoining under
         // any name evicts itself, never overflows.
-        // The Lobby room holds the whole Building: it has no seat limit.
-        let seats = if room == LOBBY_ROOM {
+        let seats = if !limited {
             usize::MAX
         } else {
             identity::seats_of(&r.settings, self.seat_numbers())

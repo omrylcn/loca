@@ -195,7 +195,7 @@ pub(crate) async fn post_message(
         // limit are keyed on that name. It always takes a session, except
         // from a rank's own key (the rank is who the key proves).
         None if hub.require_sessions()
-            || (hub.is_lobby_room(&id) && !is_admin_req(&hub, &headers)) =>
+            || (hub.loca_policy(&id).session_to_post && !is_admin_req(&hub, &headers)) =>
         {
             return (
                 StatusCode::UNAUTHORIZED,

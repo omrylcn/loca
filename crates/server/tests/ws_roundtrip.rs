@@ -1903,6 +1903,8 @@ mod membership;
 mod mentat;
 #[path = "ws/moderation_kit.rs"]
 mod moderation_kit;
+#[path = "ws/my_loca.rs"]
+mod my_loca;
 #[path = "ws/notifications.rs"]
 mod notifications;
 #[path = "ws/operator_handover.rs"]

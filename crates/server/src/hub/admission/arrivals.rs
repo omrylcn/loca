@@ -85,10 +85,10 @@ impl Hub {
     /// server lines (addressed to nobody, as an arrival is): they are for the
     /// ranks to read, never a model's turn.
     pub fn overview_hears(&self, room: &str, name: &str, message: &Message) -> bool {
-        let passive = room == self.home_room()
-            && message.sender == "loca"
+        let passive = message.sender == "loca"
             && message.kind == MessageKind::Announce
-            && message.target.is_none();
+            && message.target.is_none()
+            && !self.loca_policy(room).server_lines_wake;
         !passive && (self.is_live(room) || self.is_lead(room, name))
     }
 }

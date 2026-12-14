@@ -1,9 +1,10 @@
 //! Opening, archiving and deleting locas.
 
 use super::{
-    extensions, identity, loca_name, map_loca_operator_error, master_agent::MasterAgentError,
-    ChatMode, CreateLocaError, DeleteReject, GroupError, Hub, IdentityEdit, LocaOperatorAssignment,
-    OperatorAssignmentError, RecoverMutex, RequestAuthority, Room, SenderType, ServerFrame,
+    extensions, identity, loca_kind::Founding, loca_name, map_loca_operator_error,
+    master_agent::MasterAgentError, ChatMode, CreateLocaError, DeleteReject, GroupError, Hub,
+    IdentityEdit, LocaKind, LocaOperatorAssignment, OperatorAssignmentError, RecoverMutex,
+    RequestAuthority, Room, SenderType, ServerFrame,
 };
 
 impl Hub {
@@ -36,9 +37,11 @@ impl Hub {
     }
 
     /// Is this loca deleted (tombstoned)? A subscribe/join to it must not
-    /// re-create it. The configured home loca is never tombstoned.
+    /// re-create it. Care is never tombstoned. Asked with `dms` held
+    /// (`update_dm`), so the kind is the one its id names, with no lock.
     pub fn is_deleted(&self, room: &str) -> bool {
-        room != self.home_room.as_str() && self.deleted.lock_or_recover().contains(room)
+        self.named_kind(room) != Some(LocaKind::Care)
+            && self.deleted.lock_or_recover().contains(room)
     }
 
     /// Is this loca archived (closed, read-only)? Archived is a deliberate
@@ -177,14 +180,14 @@ impl Hub {
         let numbers = self.seat_numbers();
         let identity =
             identity::validated(identity, numbers.ceiling).map_err(CreateLocaError::Identity)?;
-        if self.is_deleted(room) || room.starts_with(Self::DM_PREFIX) {
+        if self.is_deleted(room) || self.loca_policy(room).founding == Founding::Refused {
             return Err(OperatorAssignmentError::Conflict.into());
         }
         // Founding a loca in a group takes turns with archiving or deleting
         // that group: the check below must still hold when the loca is bound.
         let group_turn = group.map(|_| self.member_lifecycle.lock_or_recover());
         if let Some(group) = group {
-            if self.is_reserved_room(room) || room == self.home_room() {
+            if self.loca_policy(room).founding == Founding::Ground {
                 return Err(CreateLocaError::Group(GroupError::Excluded));
             }
             if master_agent {

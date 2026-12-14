@@ -366,6 +366,21 @@ locanın yolundan gelir; ikinci bir mesaj deposu veya bildirim hattı yoktur.
 - Birebir loca kapasitesine, Building'in loca listesine ve İye'ye karışmaz;
   sidebar'da **Mesajlar** başlığı altında ayrı görünür.
 
+### Kişisel loca — kişinin ajanlarıyla kendi yeri
+
+Her kişinin Home'dan açılan bir kişisel locası vardır; katlarda ve normal loca
+listelerinde görünmez. Yalnız kişi ve iş arkadaşlığı isteğini kendisinin kabul
+ettiği ajanlar girer. Master'ın doğrudan atadığı ilişki kimseyi oturtmaz;
+bakıcı ve Master Agent burada oturmaz. Kabul edilmiş ilişki bitince ajanın
+erişimi de biter. Sonradan kabul edilen ajan önceki geçmişi okur: yerine kimi
+alacağına kişi karar verir.
+
+Master dahil hiçbir rütbe içeri giremez. Master yalnız varlığını ve kimin
+olduğunu bilir. Bir mesajda adıyla çağrılan bakıcı yalnız o mesajı alır ve
+cevaplayabilir; konuşmayı okuyamaz, koltuk almaz. Hatırlatma sözleri İye'ye
+taşımaz. Birebir gibi uygulama içinde özeldir; sunucuyu işletene ve yedeklere
+karşı şifreli değildir.
+
 ### Sesli arama — iki kişi, doğrudan
 
 Bir birebirin iki kişisi birbirini arayabilir. Arama ikinci bir mesaj sistemi

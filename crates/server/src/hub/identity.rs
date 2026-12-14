@@ -426,7 +426,7 @@ impl Hub {
         by_type: SenderType,
         sees: impl Fn(&str) -> bool,
     ) -> Result<RoomSettings, IdentityError> {
-        if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
+        if !self.loca_policy(room).has_identity {
             return Err(IdentityError::Dm);
         }
         let numbers = self.seat_numbers();
@@ -441,9 +441,7 @@ impl Hub {
                 let names: Vec<String> = self.rooms.lock_or_recover().keys().cloned().collect();
                 names
                     .into_iter()
-                    .filter(|name| {
-                        name != room && !name.starts_with(Self::DM_PREFIX) && !self.is_dm(name)
-                    })
+                    .filter(|name| name != room && self.loca_policy(name).has_identity)
                     .filter(|name| sees(name))
                     .collect()
             }

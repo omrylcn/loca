@@ -140,6 +140,13 @@ impl Hub {
         // A rank may know a pair exists, but its operational activity is not
         // part of another person's public Building presence.
         hidden.extend(self.dms.lock_or_recover().keys().cloned());
+        hidden.extend(
+            self.store
+                .my_locas()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|l| l.room),
+        );
         let mut residents = self.residents();
         if !hidden.is_empty() {
             for resident in &mut residents {
@@ -190,10 +197,10 @@ impl Hub {
         }
 
         // Invites say where a member currently sits.
-        // A direct message is nobody else's business: it never shows as "where".
-        let dms = self.dms.lock_or_recover().clone();
+        // A direct message, and a person's own loca, are nobody else's
+        // business: neither ever shows as "where" (both live in the `bb-` space).
         for inv in self.invites.lock_or_recover().values() {
-            if dms.contains_key(&inv.room) {
+            if !self.loca_policy(&inv.room).shown_as_where {
                 continue;
             }
             if let Some(e) = by_name.get_mut(&inv.name) {
@@ -209,7 +216,7 @@ impl Hub {
         for (room, r) in rooms.iter() {
             // The Lobby room is where one waits, not a loca one sits in: a
             // member there is online, and "where" stays empty (Lobby).
-            let private = dms.contains_key(room) || room == crate::hub::LOBBY_ROOM;
+            let private = !self.loca_policy(room).shown_as_where;
             for (name, _, _) in r.members.values() {
                 if let Some(e) = by_name.get_mut(name) {
                     e.online = true;

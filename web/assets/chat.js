@@ -585,11 +585,11 @@ function refreshCallLines() {
 // The GET endpoint is membership-gated, so we cannot point <img src> / <a href>
 // straight at it (a browser element sends no auth header). We fetch the blob
 // WITH the session header and hand the element a same-origin object URL instead.
-// Inline-image object URLs currently live in the feed. Tracked so they are
-// revoked on feed repaint / room change / manual clear rather than leaking for
-// the life of the process — which matters most for the long-lived Desktop shell.
+// Inline URLs and the image preview are released when the feed is cleared.
 const inlineAttachmentUrls = new Set();
+let attachmentPreview = null;
 function revokeInlineAttachmentUrls() {
+  closeAttachmentPreview();
   for (const url of inlineAttachmentUrls) URL.revokeObjectURL(url);
   inlineAttachmentUrls.clear();
 }
@@ -629,15 +629,58 @@ async function saveAttachment(room, a) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-// Open an attachment: text and images in a new tab, every other kind saved
-// under its own name (a PDF or a ZIP is a download, as the server serves it).
-// The tab is opened at the click, so the browser lets it through, and shown
-// the file once its bytes are here; a failed fetch closes it, so no blank tab
-// stays behind. Its URL is revoked once the tab has had time to load it. The
-// desktop window opens no second window (main.rs), so there the file is saved
-// instead and the shell says where it went. `report` hears what went wrong,
-// in one sentence; the promise says whether the file was opened or saved.
+// One authenticated image preview, discarded on close or when the feed is cleared.
+function closeAttachmentPreview() {
+  const view = attachmentPreview;
+  if (!view) return;
+  attachmentPreview = null;
+  if (view.url) URL.revokeObjectURL(view.url);
+  view.dialog.close();
+  view.dialog.remove();
+  if (view.focus?.isConnected) view.focus.focus();
+}
+document.addEventListener("loca-locked", closeAttachmentPreview);
+async function previewAttachment(room, a, report) {
+  closeAttachmentPreview();
+  const gen = state.buildingGen, dialog = document.createElement("dialog");
+  dialog.className = "imagepreview";
+  dialog.setAttribute("aria-label", a.name || "Image preview");
+  dialog.innerHTML = '<header><strong></strong><button type="button" aria-label="Close image preview">×</button></header><p role="status">Loading image…</p><img hidden>';
+  dialog.querySelector("strong").textContent = a.name || "Image preview";
+  const image = dialog.querySelector("img"), status = dialog.querySelector("p");
+  image.alt = a.name || "Image preview";
+  const view = { dialog, url: null, focus: document.activeElement };
+  attachmentPreview = view;
+  dialog.querySelector("button").onclick = closeAttachmentPreview;
+  dialog.addEventListener("close", () => { if (attachmentPreview === view) closeAttachmentPreview(); });
+  dialog.addEventListener("keydown", event => { if (event.key === "Escape") event.stopPropagation(); });
+  dialog.addEventListener("click", event => { if (event.target === dialog) closeAttachmentPreview(); });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  try {
+    const url = await fetchAttachmentBlob(room, a.id, a.mime);
+    if (attachmentPreview !== view || buildingStale(gen) || state.room !== room) {
+      URL.revokeObjectURL(url);
+      if (attachmentPreview === view) closeAttachmentPreview();
+      return false;
+    }
+    view.url = url;
+    image.src = url;
+    await image.decode();
+    if (attachmentPreview !== view || buildingStale(gen) || state.room !== room) { if (attachmentPreview === view) closeAttachmentPreview(); return false; }
+    status.hidden = true;
+    image.hidden = false;
+    return true;
+  } catch (_) {
+    if (attachmentPreview === view) { closeAttachmentPreview(); if (!buildingStale(gen) && state.room === room) report(`could not open ${a.name || "image"}`); }
+    return false;
+  }
+}
+// Images open in this page; text opens a tab, other kinds download. The
+// desktop shell saves text too. `report` hears refusals; the promise says
+// whether the file was opened or saved.
 async function openAttachment(room, a, report = addSys) {
+  if (ATTACHMENT_IMAGE_TYPES.includes(attachmentBlobType(a.mime))) return previewAttachment(room, a, report);
   const gen = state.buildingGen;
   const name = a.name || "attachment";
   if (window.__LOCA_DESKTOP__ === true || !attachmentViewable(a.mime)) {
@@ -701,6 +744,10 @@ function renderAttachments(row, m) {
       img.className = "attachimg";
       img.alt = a.name || "image";
       img.loading = "lazy";
+      img.tabIndex = 0;
+      img.setAttribute("role", "button");
+      img.setAttribute("aria-label", `Preview ${a.name || "image"}`);
+      img.setAttribute("aria-haspopup", "dialog");
       wrap.appendChild(img);
       wrap.appendChild(attachmentChip(room, a));
       fetchAttachmentBlob(room, a.id, a.mime)
@@ -725,6 +772,11 @@ function renderAttachments(row, m) {
           // Clicking opens the full image; openAttachment re-fetches so the
           // inline blob is never kept alive for the popup.
           img.addEventListener("click", () => openAttachment(room, a));
+          img.addEventListener("keydown", event => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            openAttachment(room, a);
+          });
         })
         .catch(() => img.replaceWith(attachmentChip(room, a)));
     } else {

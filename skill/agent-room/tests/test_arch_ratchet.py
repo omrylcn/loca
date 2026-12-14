@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "scripts" / "check-arch-ratchet.py"
@@ -137,6 +138,13 @@ class ArchRatchetTests(Fixture):
         self.write("packaging/private-source-paths.txt", "# private\nscripts/private.py\n")
         self.write("scripts/private.py", "y = 1\n" * 1000)
         self.check(HOLDS)
+
+    def test_the_ratchet_measures_itself_except_for_the_markers_it_names(self):
+        self.write("scripts/check-arch-ratchet.py", "# TODO FIXME legacy compat\n" + filler(950))
+        out = self.check(ROSE)
+        self.assertIn("scripts/check-arch-ratchet.py: 951 lines, new over the limit", out)
+        self.assertNotIn("todo_fixme_markers rose", out)
+        self.assertNotIn("legacy_compat_markers rose", out)
 
     def test_outside_a_git_checkout_it_says_so(self):
         with tempfile.TemporaryDirectory() as bare:
@@ -324,6 +332,27 @@ class AgainstTargetTests(Fixture):
         self.record("Shrink big.js")
         self.against(HOLDS)
 
+    def test_a_check_the_target_never_recorded_is_no_raise(self):
+        path = self.root / "scripts/arch-baseline.json"
+        recorded = self.baseline()
+        del recorded["duplicated_8_line_windows"]
+        path.write_text(json.dumps(recorded), encoding="utf-8")
+        self.commit("the target, before the check existed")
+        self.target = self.head()
+        self.record("add the check")
+        self.assertIn("New checks, not recorded at", self.against(HOLDS))
+
+    def test_a_check_the_target_recorded_and_the_branch_dropped_is_a_raise(self):
+        # A renamed check is a dropped one and a new one, not a new one alone.
+        path = self.root / "scripts/arch-baseline.json"
+        recorded = self.baseline()
+        recorded["retired_check"] = {"lib/big.js": 1}
+        path.write_text(json.dumps(recorded), encoding="utf-8")
+        self.commit("the target, with a check this branch no longer has")
+        self.target = self.head()
+        self.record("drop the check")
+        self.assertIn("missing here: retired_check", self.against(ROSE))
+
     def test_no_baseline_at_the_target_is_nothing_to_compare(self):
         subprocess.run(["git", "-C", str(self.root), "rm", "-q", "scripts/arch-baseline.json"], check=True, env=GIT_ENV)
         self.commit("no baseline")
@@ -364,6 +393,296 @@ class HistoryEdgeTests(Fixture):
         self.remove("lib/mid.js")
         self.write("lib/moved.js", "".join(line.replace(" = ", "=") for line in lines))
         self.assertIn("lib/moved.js: 1369 lines, renamed, moved or split out of lib/mid.js", self.check(RE_RECORD))
+
+
+class LocaKindPredicateTests(Fixture):
+    """The kind of a loca decided outside hub/loca_kind: PR #452 added
+    `is_my_loca(` in nine files and the ratchet said it held."""
+
+    files = {
+        "crates/server/src/hub/dm.rs": (
+            'pub const DM_PREFIX: &str = "bb-";\n'
+            "impl Hub {\n"
+            "    pub fn is_dm(&self, room: &str) -> bool { room.starts_with(Self::DM_PREFIX) }\n"
+            "}\n"
+        ),
+        "crates/server/src/routes/rooms.rs": (
+            "use crate::hub::{Hub, LOBBY_ROOM};\n"
+            "// is_dm(room) in a comment decides nothing\n"
+            "fn listed(hub: &Hub, room: &str) -> bool {\n"
+            '    let label = "is_dm(";\n'
+            "    !hub.is_dm(room) && room != hub.home_room()\n"
+            "}\n"
+        ),
+        "crates/server/src/hub/loca_kind.rs": "fn kind(hub: &Hub, room: &str) { hub.is_dm(room); hub.is_lobby_room(room); }\n",
+        "crates/server/tests/ws/rooms.rs": "fn t(hub: &Hub) { assert!(hub.is_dm(\"bb-x\")); }\n",
+    }
+
+    def test_uses_outside_the_layer_are_counted_per_file(self):
+        self.assertEqual(self.baseline()["loca_kind_predicates"],
+                         {"crates/server/src/hub/dm.rs": 3, "crates/server/src/routes/rooms.rs": 2})
+        self.check(HOLDS)
+
+    def test_a_new_kind_predicate_fails_and_names_the_file(self):
+        self.write("crates/server/src/hub/invites.rs",
+                   "fn invite(hub: &Hub, room: &str) -> bool {\n    if hub.is_my_loca(room) { return true; }\n    false\n}\n")
+        out = self.check(ROSE)
+        self.assertIn("loca_kind_predicates rose", out)
+        self.assertIn("crates/server/src/hub/invites.rs: 0 -> 1 (+1)", out)
+
+    def test_a_kind_test_added_to_a_line_that_had_one_still_counts(self):
+        self.write("crates/server/src/routes/rooms.rs",
+                   "fn listed(hub: &Hub, room: &str) -> bool {\n"
+                   "    !hub.is_dm(room) && !hub.my_loca_owner(room).is_some() && room != hub.home_room()\n}\n")
+        self.assertIn("crates/server/src/routes/rooms.rs: 2 -> 3 (+1)", self.check(ROSE))
+
+    def test_only_the_layer_s_own_file_and_folder_are_exempt(self):
+        self.write("crates/server/src/hub/loca_kind_my_loca.rs", "fn f(hub: &Hub, r: &str) -> bool { hub.is_my_loca(r) }\n")
+        self.write("crates/server/src/hub/loca_kinds/own.rs", "fn g(hub: &Hub, r: &str) -> bool { hub.is_dm(r) }\n")
+        out = self.check(ROSE)
+        self.assertIn("crates/server/src/hub/loca_kind_my_loca.rs: 0 -> 1 (+1)", out)
+        self.assertIn("crates/server/src/hub/loca_kinds/own.rs: 0 -> 1 (+1)", out)
+
+    def test_moving_the_decision_into_the_layer_is_an_improvement(self):
+        self.write("crates/server/src/routes/rooms.rs",
+                   "fn listed(hub: &Hub, room: &str) -> bool {\n    hub.loca_kind(room).policy().listed\n}\n")
+        self.write("crates/server/src/hub/loca_kind/policy.rs",
+                   "fn listed(hub: &Hub, room: &str) -> bool { !hub.is_dm(room) && room != hub.home_room() }\n")
+        self.assertIn("Lower than the baseline: loca_kind_predicates", self.check(RE_RECORD))
+
+
+DOOR = (
+    "impl Hub {\n"
+    "    fn door(&self, room: &str) -> Decision {\n"
+    "        // if a comment said so, it would not branch\n"
+    "        if self.is_banned(room) {\n"
+    "            return Decision::Banned;\n"
+    "        } else if room.is_empty() {\n"
+    '            log("if not => here");\n'
+    "            return Decision::Denied;\n"
+    "        }\n"
+    "        let Some(seat) = self.seat(room) else {\n"
+    "            return Decision::Denied;\n"
+    "        };\n"
+    "        match seat {\n"
+    "            Seat::Open => Decision::Allowed,\n"
+    "            Seat::Closed => Decision::Denied,\n"
+    "        }\n"
+    "    }\n"
+    "    fn other(&self) -> bool {\n"
+    "        if self.open { true } else { false }\n"
+    "    }\n"
+    "}\n"
+)
+
+
+SPLIT_DOOR = (
+    "impl Hub {\n"
+    "    fn door(&self, room: &str) -> Decision {\n"
+    "        if self.is_banned(room) {\n"
+    "            return Decision::Banned;\n"
+    "        } else if room.is_empty() {\n"
+    "            return Decision::Denied;\n"
+    "        }\n"
+    "        let Some(seat) = self.seat(room) else {\n"
+    "            return Decision::Denied;\n"
+    "        };\n"
+    "        self.door_seat(seat)\n"
+    "    }\n"
+    "    fn door_seat(&self, seat: Seat) -> Decision {\n"
+    "        match seat {\n"
+    "            Seat::Open => Decision::Allowed,\n"
+    "            Seat::Closed => Decision::Denied,\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+)
+
+
+class CentralBranchTests(Fixture):
+    """A feature that adds its own branch to a central path (the door,
+    posting, the ws session, Hub::build) instead of a type or a table."""
+
+    files = {"crates/server/src/hub/door.rs": DOOR}
+
+    def setUp(self):
+        patcher = mock.patch.object(ratchet, "CENTRAL_FUNCTIONS", (("crates/server/src/hub/door.rs", "Hub::door"),))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.target = self.head()
+
+    def test_if_else_if_let_else_and_match_arms_count(self):
+        # if, else if, let-else, two arms; the comment and the string do not.
+        self.assertEqual(self.baseline()["central_function_branches"], {"crates/server/src/hub/door.rs::Hub::door": 5})
+        self.check(HOLDS)
+
+    def test_a_feature_branch_in_a_central_function_fails_by_name(self):
+        self.write("crates/server/src/hub/door.rs", DOOR.replace(
+            "        let Some(seat)", "        if self.owns(room) {\n            return Decision::Allowed;\n        }\n"
+            "        let Some(seat)"))
+        out = self.check(ROSE)
+        self.assertIn("crates/server/src/hub/door.rs::Hub::door: 5 -> 6 branches, may not grow", out)
+
+    def test_a_new_match_arm_counts(self):
+        self.write("crates/server/src/hub/door.rs", DOOR.replace(
+            "            Seat::Closed", "            Seat::Own => Decision::Allowed,\n            Seat::Closed"))
+        self.assertIn("door.rs::Hub::door: 5 -> 6 branches", self.check(ROSE))
+
+    def test_a_branch_in_a_function_not_listed_does_not_count(self):
+        self.write("crates/server/src/hub/door.rs", DOOR.replace("if self.open", "if self.open && !self.closed"))
+        self.check(HOLDS)
+
+    def test_a_renamed_central_function_stops_the_check(self):
+        self.write("crates/server/src/hub/door.rs", DOOR.replace("fn door(", "fn decide_door("))
+        code, out = self.run_script("--check")
+        self.assertEqual(code, 2, out)
+        self.assertIn("the central function crates/server/src/hub/door.rs::Hub::door is not in the tree", out)
+
+    def listing(self, *names):
+        return mock.patch.object(ratchet, "CENTRAL_FUNCTIONS",
+                                 tuple(("crates/server/src/hub/door.rs", name) for name in names))
+
+    def against_the_baseline_commit(self, expected):
+        code, out = self.run_script("--against", self.target)
+        self.assertEqual(code, expected, out)
+        return out
+
+    def test_a_function_added_to_the_list_is_a_raise(self):
+        with self.listing("Hub::door", "Hub::other"):
+            out = self.check(ROSE)
+        self.assertIn("door.rs::Hub::other: 1 branches, newly listed, and no listed function lost its lines", out)
+
+    def test_an_honest_rename_is_recorded(self):
+        self.write("crates/server/src/hub/door.rs", DOOR.replace("fn door(", "fn admit("))
+        with self.listing("Hub::admit"):
+            self.assertIn("door.rs::Hub::admit: 5 branches, renamed, moved or split out of crates/server/src/hub/door.rs::Hub::door",
+                          self.check(RE_RECORD))
+            self.against_the_baseline_commit(HOLDS)
+
+    def test_a_rename_that_grew_is_a_raise(self):
+        # Rename private_door, add branches, edit the list: not a free pass.
+        self.write("crates/server/src/hub/door.rs", DOOR.replace("fn door(", "fn admit(").replace(
+            "        let Some(seat)", "        if self.owns(room) {\n            return Decision::Allowed;\n        }\n"
+            "        if self.away(room) {\n            return Decision::Denied;\n        }\n        let Some(seat)"))
+        self.commit("rename and grow")
+        with self.listing("Hub::admit"):
+            out = self.check(ROSE)
+            self.assertIn("door.rs::Hub::admit: 7 branches, newly listed", out)
+            self.assertIn("door.rs::Hub::door: 5 branches, no longer listed", out)
+            self.against_the_baseline_commit(ROSE)
+
+    def test_an_honest_split_is_recorded(self):
+        self.write("crates/server/src/hub/door.rs", SPLIT_DOOR)
+        with self.listing("Hub::door", "Hub::door_seat"):
+            self.assertIn("door.rs::Hub::door_seat: 2 branches, renamed, moved or split out of crates/server/src/hub/door.rs::Hub::door",
+                          self.check(RE_RECORD))
+
+    def test_a_split_that_grew_is_a_raise(self):
+        self.write("crates/server/src/hub/door.rs", SPLIT_DOOR.replace(
+            "        match seat", "        if seat.is_own() {\n            return Decision::Allowed;\n        }\n"
+            "        match seat"))
+        with self.listing("Hub::door", "Hub::door_seat"):
+            self.assertIn("door.rs::Hub::door_seat: 3 branches, newly listed", self.check(ROSE))
+
+    def test_a_function_taken_off_the_list_while_its_code_stays_is_a_raise(self):
+        with self.listing("Hub::door", "Hub::other"):
+            self.record("watch other too")
+        self.target = self.head()
+        with self.listing("Hub::door"):
+            out = self.check(ROSE)
+            self.assertIn("door.rs::Hub::other: 1 branches, no longer listed: nothing watches it now", out)
+            self.against_the_baseline_commit(ROSE)
+
+    def test_a_listed_function_that_left_the_code_needs_the_maintainers_word(self):
+        with self.listing("Hub::door", "Hub::other"):
+            self.record("watch other too")
+        self.write("crates/server/src/hub/door.rs", DOOR.split("    fn other(")[0] + "}\n")
+        with self.listing("Hub::door"):
+            self.assertIn("door.rs::Hub::other: 1 branches, no longer listed", self.check(ROSE))
+
+    def test_a_rename_taken_off_the_list_that_grew_is_a_raise(self):
+        # private_door -> admit_private, two more branches, its line deleted:
+        # the old name resolves to nothing, and that is no fall.
+        with self.listing("Hub::door", "Hub::other"):
+            self.record("watch other too")
+        self.target = self.head()
+        self.write("crates/server/src/hub/door.rs", DOOR.replace("fn door(", "fn admit(").replace(
+            "        let Some(seat)", "        if self.owns(room) {\n            return Decision::Allowed;\n        }\n"
+            "        if self.away(room) {\n            return Decision::Denied;\n        }\n        let Some(seat)"))
+        with self.listing("Hub::other"):
+            self.assertIn("door.rs::Hub::door: 5 branches, no longer listed", self.check(ROSE))
+            self.against_the_baseline_commit(ROSE)
+
+    def test_a_module_move_is_a_move_only_while_it_stays_listed(self):
+        door = "crates/server/src/hub/door.rs::Hub::door"
+        self.remove("crates/server/src/hub/door.rs")
+        self.write("crates/server/src/hub/door/mod.rs", DOOR)
+        moved = (("crates/server/src/hub/door/mod.rs", "Hub::door"),)
+        with mock.patch.object(ratchet, "CENTRAL_FUNCTIONS", moved):
+            self.assertIn(f"door/mod.rs::Hub::door: 5 branches, renamed, moved or split out of {door}",
+                          self.check(RE_RECORD))
+            self.against_the_baseline_commit(HOLDS)
+        with mock.patch.object(ratchet, "CENTRAL_FUNCTIONS", ()):
+            self.assertIn(f"{door}: 5 branches, no longer listed", self.check(ROSE))
+            self.against_the_baseline_commit(ROSE)
+
+    def test_a_method_of_another_impl_does_not_hide_the_listed_one(self):
+        other = "impl Seats {\n    fn door(&self) -> bool {\n        if self.open { true } else { false }\n    }\n}\n"
+        self.write("crates/server/src/hub/door.rs", other + DOOR)
+        self.check(HOLDS)
+        with self.listing("door"):
+            code, out = self.run_script("--check")
+        self.assertEqual(code, 2, out)
+        self.assertIn("door.rs::door names 2 functions; qualify it", out)
+
+
+def block(name, lines=10):
+    return "".join(f"{name}_{i} = compute({i}, '{name}')\n" for i in range(lines))
+
+
+class DuplicateWindowTests(Fixture):
+    """Copy-paste: a block of eight or more code lines found in two places."""
+
+    files = {"lib/a.py": block("alpha"), "lib/b.py": block("beta")}
+
+    def test_a_copied_block_fails_and_names_the_pair(self):
+        self.assertEqual(self.baseline()["duplicated_8_line_windows"], {})
+        self.write("lib/c.py", "def run():\n    pass\n" + block("alpha"))
+        out = self.check(ROSE)
+        self.assertIn("duplicated_8_line_windows rose", out)
+        # Ten lines hold three windows of eight, each found in two places.
+        self.assertIn("lib/a.py == lib/c.py: 0 -> 6 (+6)", out)
+
+    def test_a_copy_respaced_or_reindented_is_still_a_copy(self):
+        self.write("lib/c.py", "if True:\n" + "".join("    " + line.replace(" = ", "  =  ") + "\n"
+                                                  for line in block("alpha").splitlines()))
+        self.assertIn("lib/a.py == lib/c.py: 0 -> 6 (+6)", self.check(ROSE))
+
+    def test_seven_lines_are_not_a_window(self):
+        self.write("lib/c.py", block("alpha", 7))
+        self.check(HOLDS)
+
+    def test_blank_comment_and_bracket_lines_make_no_copy(self):
+        filler_js = "".join(f"// note {i}\n\n}}\n" for i in range(12))
+        self.write("lib/x.js", filler_js)
+        self.write("lib/y.js", filler_js)
+        self.check(HOLDS)
+
+    def test_a_copy_in_a_test_file_is_not_counted(self):
+        self.write("lib/tests/test_alpha.py", block("alpha"))
+        self.check(HOLDS)
+
+
+class ExplainTests(Fixture):
+    def test_every_check_is_explained_on_one_line(self):
+        code, out = self.run_script("--explain")
+        self.assertEqual(code, 0, out)
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), 1 + len(ratchet.CHECKS))
+        for check, line in zip(ratchet.CHECKS, lines[1:]):
+            self.assertTrue(line.startswith(f"{check.key} ("), line)
+            self.assertIn(f"Why: {check.why}.", line)
 
 
 class FunctionSpanTests(unittest.TestCase):

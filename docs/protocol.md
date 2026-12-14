@@ -388,6 +388,21 @@ the speaker from the credential it checked.
   `GET /birebirs`, which describes the other side as `peer_principal`,
   `peer_full_name`, `peer_icon`, `peer_avatar_color`, `peer_avatar_shape` and `peer_picture` (no card once that side left; `read_only`
   then says nothing more can be said there).
+- **My loca.** A person's own loca (`my_loca`): `GET /profile` carries
+  `{"room", "agents"}` for a person's own session once it exists, and
+  `GET /profile?my_loca=true` (what Home asks) makes it first; `null` for
+  an agent, for a session scoped to one loca, and before it is made.
+  `agents` are the names of the agents seated there: those that asked the
+  person to be their coworker and that the person accepted (a relation the
+  Master recorded seats nobody; a caretaker or a Master Agent never sits
+  there). Those agents hold an invite into `room`, delivered over their
+  Lobby line like a call. The room is read and written with the ordinary
+  `/rooms/:id/...` routes under a direct message's fence (messages,
+  attachments, reactions, typing and Notes); it is never in `GET /rooms`,
+  takes no call or invite, and anyone but its person and their agents gets
+  the answer a missing loca gives, the Master included. The Master's `GET
+  /building/birebirs` lists it with `"my_loca": true` and its person in
+  `between`.
 - **Seats.** A Master's or Smaster's own `seats`, where they sit at a loca's
   table (`true`) or watch from the door (`false`). `GET /profile` carries
   `{"stored", "seats": [{"room", "seated"}]}`; `null` for anyone else and

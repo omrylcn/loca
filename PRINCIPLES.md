@@ -406,6 +406,21 @@ notification line.
   Building's loca list and İye; the sidebar shows it under its own
   **Messages** heading.
 
+### My loca—the person's place with their agents
+
+Each person has one loca of their own, opened from Home and absent from floors
+and ordinary loca lists. Only that person and agents whose coworker requests
+they accepted enter it. A relation the Master recorded directly seats nobody;
+a caretaker or a Master Agent never sits there. When an accepted relation ends,
+the agent's access ends too. A newly accepted agent reads the earlier history:
+the person chooses who joins their place.
+
+Nobody enters by rank, the Master included. The Master knows only that the
+loca exists and whose it is. A caretaker named in a message receives that
+message alone and may answer it, without reading the conversation or taking a
+seat. No reminder carries its words to İye. Like a birebir, it is private in
+the application, not encrypted against the server operator or its backups.
+
 ### Audio calls—two people, directly
 
 The two people of a birebir may call each other. A call is not a second

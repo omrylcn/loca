@@ -107,7 +107,7 @@ impl Hub {
         by_type: SenderType,
         by_principal: Option<&str>,
     ) -> Result<VaultDoc, VaultError> {
-        if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
+        if !self.loca_policy(room).vault {
             return Err(VaultError::Dm);
         }
         validated_body(body)?;

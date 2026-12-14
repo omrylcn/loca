@@ -16,7 +16,9 @@ use std::collections::{HashMap, HashSet};
 use protocol::SenderType;
 
 use super::coworkers::rules::{FloorAdd, Gate};
-use super::{BuildingRole, Hub, InviteRecord, LobbyEvent, MemberRecord, RequestAuthority};
+use super::{
+    BuildingRole, Hub, InviteRecord, LobbyEvent, MemberRecord, RequestAuthority, SeatSource,
+};
 use crate::store::{GroupLogEntry, GroupRecord};
 use crate::sync::RecoverMutex;
 
@@ -27,7 +29,7 @@ pub(super) struct GroupBook {
     /// group id → member principal ids.
     pub(super) members: HashMap<String, HashSet<String>>,
     /// room → group id. A room absent here is a default-group loca.
-    rooms: HashMap<String, String>,
+    pub(super) rooms: HashMap<String, String>,
 }
 
 impl GroupBook {
@@ -260,20 +262,6 @@ impl Hub {
     /// The group a loca belongs to, if any.
     pub fn group_of(&self, room: &str) -> Option<String> {
         self.groups.lock_or_recover().rooms.get(room).cloned()
-    }
-
-    pub fn is_group_loca(&self, room: &str) -> bool {
-        self.groups.lock_or_recover().rooms.contains_key(room)
-    }
-
-    /// Every group loca, for sweeps that must skip them.
-    pub fn group_locas(&self) -> HashSet<String> {
-        self.groups
-            .lock_or_recover()
-            .rooms
-            .keys()
-            .cloned()
-            .collect()
     }
 
     /// room → (group id, group name), for loca summaries.
@@ -882,7 +870,7 @@ impl Hub {
             let member = principal
                 .as_deref()
                 .is_some_and(|p| self.group_gate(room, &[p]) == Some(true));
-            if !member && self.group_gate(room, &[]).is_some() {
+            if !member && self.loca_policy(room).seats == SeatSource::Group {
                 if let Err(error) = self.revoke_invite_by_hash(&invite.secret_hash) {
                     tracing::error!(room, %error, "could not revoke an invite outside the group");
                 }
@@ -938,12 +926,7 @@ impl Hub {
         if !viewer.is_master() {
             return Err(GroupError::MasterOnly);
         }
-        if self.is_dm(room)
-            || room.starts_with(Self::DM_PREFIX)
-            || self.is_reserved_room(room)
-            || room == self.home_room()
-            || self.is_lobby_room(room)
-        {
+        if !self.loca_policy(room).on_floors {
             return Err(GroupError::Excluded);
         }
         if !self.room_exists(room) || self.is_deleted(room) {
@@ -1109,12 +1092,7 @@ impl Hub {
         if !viewer.is_master() {
             return Err(GroupError::MasterOnly);
         }
-        if self.is_dm(room)
-            || room.starts_with(Self::DM_PREFIX)
-            || self.is_reserved_room(room)
-            || room == self.home_room()
-            || self.is_lobby_room(room)
-        {
+        if !self.loca_policy(room).on_floors {
             return Err(GroupError::Excluded);
         }
         if !self.room_exists(room) || self.is_deleted(room) {

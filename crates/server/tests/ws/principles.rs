@@ -382,6 +382,7 @@ const NOT_WORK_RECORDS: &[&str] = &[
     "invites",
     "bans",
     "birebirs",
+    "my_locas",
     "room_operator_assignments",
     // Building identity, credentials and sessions.
     "members",

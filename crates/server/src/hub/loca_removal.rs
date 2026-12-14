@@ -14,6 +14,7 @@ use std::io::Write;
 
 use protocol::ServerFrame;
 
+use super::loca_kind::Removal;
 use super::Hub;
 use crate::store::loca_removal::LocaRecords;
 use crate::sync::RecoverMutex;
@@ -40,14 +41,10 @@ impl LocaRemovalError {
 }
 
 impl Hub {
-    fn protected_from_removal(&self, room: &str) -> bool {
-        room == self.home_room() || self.is_reserved_room(room) || self.is_lobby_room(room)
-    }
-
     /// The loca's archive as zip bytes. A direct message is not a loca here:
     /// it answers as a name that names nothing, so its existence is not told.
     pub fn loca_archive(&self, room: &str) -> Result<Vec<u8>, LocaRemovalError> {
-        if room.starts_with(Self::DM_PREFIX) {
+        if self.loca_policy(room).removal == Removal::NotALoca {
             return Err(LocaRemovalError::NotFound);
         }
         // One lock at a time: `rooms` is never held while `deleted` is taken.
@@ -69,11 +66,10 @@ impl Hub {
     /// Delete every record of a closed or sealed loca and keep its name
     /// sealed. Everyone at its table is sent out, as by a seal.
     pub fn delete_loca(&self, room: &str) -> Result<usize, LocaRemovalError> {
-        if room.starts_with(Self::DM_PREFIX) {
-            return Err(LocaRemovalError::NotFound);
-        }
-        if self.protected_from_removal(room) {
-            return Err(LocaRemovalError::Protected);
+        match self.loca_policy(room).removal {
+            Removal::NotALoca => return Err(LocaRemovalError::NotFound),
+            Removal::Protected => return Err(LocaRemovalError::Protected),
+            Removal::Allowed => {}
         }
         let sealed = self.is_deleted(room);
         let closed = self
