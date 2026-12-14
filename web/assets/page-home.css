@@ -8,6 +8,7 @@
 .side .homelink { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 100%; margin: 0 0 10px;
   padding: 9px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent;
   color: var(--txt); font-family: inherit; font-size: 15px; line-height: 20px; text-align: left; cursor: pointer; }
+.side .homelink.hidden { display: none; }
 .side .homelink svg { flex: 0 0 auto; color: var(--muted); }
 .side .homelink:hover { background: var(--panel); }
 .side .homelink:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -84,14 +85,3 @@
   #homePanel .hometitle { font-size: 24px; }
   #homePanel .homecards, #homePanel .homecols { grid-template-columns: 1fr; }
 }
-
-/* My loca (myloca.js): the person's own conversation with their agents, at the top of Home. */
-#homePanel .myloca { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-#homePanel .myloca.hidden { display: none; }
-#homePanel .mylocalog { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
-#homePanel .mylocaline { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
-#homePanel .mylocawho { font-weight: 600; flex: none; }
-#homePanel .mylocatext { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-#homePanel .mylocaline.mine .mylocawho { color: var(--accent, inherit); }
-#homePanel .mylocaform { display: flex; gap: 8px; }
-#homePanel .mylocaform input { flex: 1; min-width: 0; }

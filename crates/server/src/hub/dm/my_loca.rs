@@ -94,7 +94,7 @@ impl Hub {
 
     /// What a person's own session reads of its loca (`GET /profile`,
     /// `my_loca`): the room, and the agents that sit there with them. It is
-    /// made now only when `make` (Home asks): a plain profile read changes
+    /// made now only when `make` (the My loca entry asks): a plain profile read changes
     /// nothing. `None` for anyone but a person, and for one not made yet.
     pub fn own_my_loca(&self, owner: &str, make: bool) -> Option<Value> {
         let room = if make {
@@ -129,10 +129,7 @@ impl Hub {
         self.ruled_agent(agent)?;
         let person = self.coworker_of_agent(agent).ok().flatten()?;
         let row = self.store.coworker_record(agent).ok()?.accepted?;
-        let chosen = row.human_principal == person
-            && row.asked_by == agent
-            && row.decided_by.as_deref() == Some(person.as_str());
-        chosen.then_some(person)
+        (row.human_principal == person && row.chosen_by_its_human()).then_some(person)
     }
 
     /// May an agent's membership be invited into `room`, a person's loca?

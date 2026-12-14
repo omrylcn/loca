@@ -1294,11 +1294,13 @@ async fn the_switch_stays_off_while_the_building_key_opens_locas() {
     assert_eq!(status, 200, "{said}");
 }
 
-/// Round 4, item 1: while on, no such conflict can arise again: an agent
-/// that gets a new coworker leaves the floors that coworker is not on, and
-/// its coworker is told.
+/// Round 4, item 1, as the coverage analysis' D7 changed it: an agent that
+/// gets a new coworker stays on the floors that coworker is not on, held
+/// there (it neither reads nor writes) until its coworker joins, and its
+/// coworker is told; the same when the human accepts the agent's own
+/// request and the Master approves it.
 #[tokio::test]
-async fn a_new_coworker_takes_its_agent_off_floors_it_is_not_on() {
+async fn a_new_coworker_holds_its_agent_on_floors_it_is_not_on() {
     let b = building(&[]).await;
     let base = b.base.as_str();
     let agent = member(base, "tern-cr21", "agent").await;
@@ -1306,9 +1308,18 @@ async fn a_new_coworker_takes_its_agent_off_floors_it_is_not_on() {
     switch(base, true).await;
     // Its coworker is the Master: the floor add asks nobody.
     let vault = floor(base, MASTER, "Vault cr21").await;
+    loca(base, "safe-cr21", Some(&vault)).await;
     assert_eq!(on_floor(base, MASTER, &vault, &agent).await.0, 200);
     make_coworker(base, &agent, &human).await;
-    assert!(!floor_members(base, &vault).await.contains(&agent.id));
+    assert!(floor_members(base, &vault).await.contains(&agent.id));
+    let (status, _) = call(
+        "GET",
+        format!("{base}/rooms/safe-cr21/messages"),
+        agent.h(),
+        None,
+    )
+    .await;
+    assert!(status >= 400, "held: {status}");
     assert!(titles(base, human.h())
         .await
         .iter()
@@ -1345,7 +1356,24 @@ async fn a_new_coworker_takes_its_agent_off_floors_it_is_not_on() {
     )
     .await;
     assert_eq!(status, 200, "{said}");
-    assert!(!floor_members(base, &vault).await.contains(&other.id));
+    assert!(floor_members(base, &vault).await.contains(&other.id));
+    assert!(titles(base, human.h())
+        .await
+        .iter()
+        .any(|t| t.contains("@dove-cr21") && t.contains("Vault cr21")));
+
+    // Its coworker joins the floor: both work there again.
+    assert_eq!(on_floor(base, MASTER, &vault, &human).await.0, 200);
+    for who in [&agent, &other] {
+        let (status, said) = call(
+            "GET",
+            format!("{base}/rooms/safe-cr21/messages"),
+            who.h(),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200, "{said}");
+    }
 }
 
 /// Round 4, item 2: an agent is never a loca's Operator, so the Operator's

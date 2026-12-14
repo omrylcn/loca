@@ -1,8 +1,4 @@
-// My loca in Home (myloca.js): a person's own conversation with their
-// coworker agents. It shows when the page opens on Home after a sign-in,
-// carries what an agent said there, sends what the person writes, and fits
-// a phone. Every name is invented per test, so the spec runs again on a
-// server already used.
+// My loca uses the ordinary live chat and composer, including when no agent has joined yet.
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 
@@ -46,60 +42,72 @@ async function signIn(browser, name, key, viewport) {
   return page;
 }
 
-test("a person's loca opens on Home with their agent: it reads, sends, and fits a phone", async ({ browser, request }, testInfo) => {
-  const t = tag();
-  const person = `ml-wren-${t}`, agent = `ml-tern-${t}`;
-  const personKey = await admit(request, person, "user");
-  const agentKey = await admit(request, agent, "agent");
-  const agentH = await sessionOf(request, agentKey, agent, "agent");
-  const personH = await sessionOf(request, personKey, person, "user");
-  await askAndAccept(request, agentH, personH, person);
-  const mine = (await (await request.get("/profile?my_loca=true", { headers: personH })).json()).my_loca;
-  expect(mine.agents).toEqual([agent]);
-  const said = await request.post(`/rooms/${encodeURIComponent(mine.room)}/messages`,
-    { headers: agentH, data: { sender: agent, sender_type: "agent", text: "Which job first today?" } });
-  expect(said.ok()).toBeTruthy();
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`My loca opens the normal live chat at ${viewport.width}px`, async ({ browser, request }, testInfo) => {
+    const t = tag();
+    const person = `ml-wren-${t}`, agent = `ml-tern-${t}`;
+    const personKey = await admit(request, person, "user");
+    const agentKey = await admit(request, agent, "agent");
+    const agentH = await sessionOf(request, agentKey, agent, "agent");
+    const personH = await sessionOf(request, personKey, person, "user");
+    await askAndAccept(request, agentH, personH, person);
+    const mine = (await (await request.get("/profile?my_loca=true", { headers: personH })).json()).my_loca;
+    expect(mine.agents).toEqual([agent]);
+    const page = await signIn(browser, person, personKey, viewport);
+    if (viewport.width < 760) await page.locator("#sideToggle").click();
+    await page.getByRole("button", { name: "My loca", exact: true }).click();
+    await expect(page.locator("#curRoom")).toHaveText("My loca");
+    await expect(page.locator("#homePanel")).toBeHidden();
+    await expect(page.locator("#feed")).toBeVisible();
+    await expect(page.locator("#msg")).toBeVisible();
+    await expect(page.locator("#dmBar")).toBeHidden();
+    await expect(page.locator("#roomNote")).toContainText(`@${agent}`);
+    await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
+    await page.locator("#msg").fill(`@${agent} **The report**, please.`);
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#feed")).toContainText("The report");
+    await expect(page.locator("#feed strong")).toContainText("The report");
+    const read = await (await request.get(`/rooms/${encodeURIComponent(mine.room)}/messages`, { headers: agentH })).json();
+    expect(read.map(m => m.text)).toContain(`@${agent} **The report**, please.`);
+    const answer = await request.post(`/rooms/${encodeURIComponent(mine.room)}/messages`,
+      { headers: agentH, data: { sender: agent, sender_type: "agent", text: "The report is ready." } });
+    expect(answer.ok()).toBeTruthy();
+    await expect(page.locator("#feed")).toContainText("The report is ready.");
+    await expect(page.locator("#myLocaForm")).toHaveCount(0);
+    await expect(page.locator(`#roomList [data-room="${mine.room}"]`)).toHaveCount(0);
+    expect(await page.evaluate(room => state.dms.some(dm => dm.room === room), mine.room)).toBe(false);
+    const box = await page.locator("#sendBtn").boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    await page.screenshot({ path: testInfo.outputPath(`my-loca-${viewport.width}.png`) });
+    let nulled = 0;
+    await page.route("**/profile?my_loca=true", route => {
+      nulled++;
+      return route.fulfill({ status: 200, json: { my_loca: null, principal: { kind: "user" } } });
+    });
+    await expect.poll(async () => {
+      await page.evaluate(() => ensureMyLoca());
+      return nulled;
+    }).toBeGreaterThan(0);
+    await expect(page.locator("#curRoom")).toHaveText("My loca");
+    await expect(page.locator("#roomNote")).toContainText(`@${agent}`);
+    expect(await page.evaluate(() => isDm(state.room))).toBe(false);
+    await page.unroute("**/profile?my_loca=true");
+    await page.reload();
+    await expect(page.locator("#curRoom")).toHaveText("My loca");
+    await expect(page.locator("#feed")).toContainText("The report is ready.");
+    await expect(page.locator("#dmBar")).toBeHidden();
+    expect(page.errors).toEqual([]);
+    await page.context().close();
+  });
+}
 
-  // The page opens on Home after the sign-in: the pane is there, no button pressed.
-  const page = await signIn(browser, person, personKey);
-  await page.evaluate(() => { if (state.tab !== "home") switchTab("home"); });
-  const pane = page.locator("#myLoca");
-  await expect(pane).toBeVisible();
-  await expect(page.locator("#myLocaWho")).toHaveText(`Only you and @${agent} read this.`);
-  await expect(page.locator("#myLocaLog")).toContainText("Which job first today?");
-  await page.locator("#myLocaInput").fill("The report, please.");
-  await page.locator("#myLocaForm button[type=submit]").click();
-  await expect(page.locator("#myLocaLog .mylocaline.mine")).toContainText("The report, please.");
-  await expect(page.locator("#myLocaInput")).toHaveValue("");
-  await page.screenshot({ path: testInfo.outputPath("my-loca-1280.png") });
-  // The agent reads it there.
-  const read = await (await request.get(`/rooms/${encodeURIComponent(mine.room)}/messages`, { headers: agentH })).json();
-  expect(read.map(m => m.text)).toContain("The report, please.");
-  // Not in the loca list of the sidebar.
-  await expect(page.locator(`#roomList [data-room="${mine.room}"]`)).toHaveCount(0);
-  expect(page.errors).toEqual([]);
-  await page.context().close();
-
-  // On a phone the pane and its send button fit the screen.
-  const phone = { width: 390, height: 844 };
-  const small = await signIn(browser, person, personKey, phone);
-  await small.evaluate(() => { if (state.tab !== "home") switchTab("home"); });
-  await expect(small.locator("#myLoca")).toBeVisible();
-  const box = await small.locator("#myLocaForm button[type=submit]").boundingBox();
-  expect(box.x + box.width).toBeLessThanOrEqual(phone.width);
-  await small.screenshot({ path: testInfo.outputPath("my-loca-390.png") });
-  await small.context().close();
-});
-
-test("a failed read of a person's loca is asked again while Home stays open", async ({ browser, request }) => {
-  const t = tag();
-  const person = `ml-heron-${t}`;
-  const personKey = await admit(request, person, "user");
+test("without a coworker My loca still has the normal chat; failed metadata retries", async ({ browser, request }) => {
+  const person = `ml-heron-${tag()}`;
+  const key = await admit(request, person, "user");
   const context = await browser.newContext();
   const page = await context.newPage();
-  page.errors = [];
-  page.on("pageerror", e => page.errors.push(String(e)));
-  // The first read fails as a server error would; the ones after it pass.
+  const errors = [];
+  page.on("pageerror", error => errors.push(String(error)));
   let failed = 0;
   await page.route("**/profile?my_loca=true", route => {
     if (failed++ === 0) return route.fulfill({ status: 503, body: "busy" });
@@ -108,14 +116,105 @@ test("a failed read of a person's loca is asked again while Home stays open", as
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
   await page.goto("/");
   await page.locator("#name").fill(person);
-  await page.locator("#roomToken").fill(personKey);
-  await page.locator("#doorEmail").fill(doorEmail(personKey));
+  await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await page.evaluate(() => { if (state.tab !== "home") switchTab("home"); });
-  await expect(page.locator("#myLoca")).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: "My loca", exact: true }).click({ timeout: 15000 });
+  await expect(page.locator("#msg")).toBeVisible();
+  await expect(page.locator("#curRoom")).toHaveText("My loca");
+  await expect(page.locator("#roomNote")).toContainText("No agents yet");
+  await page.locator("#msg").fill("My own note.");
+  await page.locator("#sendBtn").click();
+  await expect(page.locator("#feed")).toContainText("My own note.");
   expect(failed).toBeGreaterThan(1);
-  await expect(page.locator("#myLocaWho")).toHaveText("Only you read this. An agent you accept as your coworker sits here with you.");
-  expect(page.errors).toEqual([]);
+  expect(errors).toEqual([]);
   await context.close();
 });
+
+test("My loca: a delayed script cannot let reload bootstrap run without its dependencies", async ({ browser, request }) => {
+  const person = `ml-swift-${tag()}`;
+  const key = await admit(request, person, "user");
+  const page = await signIn(browser, person, key);
+  await expect.poll(() => page.evaluate(() => !!localStorage.getItem("loca-seat"))).toBe(true);
+  let release;
+  let held;
+  const ready = new Promise(resolve => { held = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route("**/assets/myloca.js", async route => {
+    held();
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.reload({ waitUntil: "commit" });
+    await ready;
+    await page.locator('script[src="/assets/myloca.js"]').waitFor({ state: "attached" });
+    // While that script is held, bootstrap must not yet be defined: it
+    // calls this module even when the remembered room is an ordinary loca.
+    expect(await page.evaluate(() => typeof doConnect)).toBe("undefined");
+  } finally { release(); }
+  await page.waitForLoadState("load");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});
+
+for (const rank of ["Master", "Smaster"]) {
+  test(`My loca: ${rank} writes from its own seat with no management panel at 1500px`, async ({ browser, request }, testInfo) => {
+    let page, session;
+    if (rank === "Master") {
+      const paired = await request.post("/pairings?ttl_hours=1", { headers: MASTER });
+      const { pairing_code } = await paired.json();
+      const signedIn = await request.post("/sessions", {
+        headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" },
+      });
+      expect(signedIn.ok()).toBeTruthy();
+      session = await signedIn.json();
+      const context = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+      page = await context.newPage();
+      page.errors = [];
+      page.on("pageerror", e => page.errors.push(String(e)));
+      await page.addInitScript(info => {
+        localStorage.setItem("loca-gs-seen", "1");
+        localStorage.setItem("loca-admin-session", JSON.stringify({ token: info.session_token, expiresAt: info.expires_at, name: "Master" }));
+      }, session);
+      await page.goto("/");
+      await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    } else {
+      const name = `ml-rook-${tag()}`;
+      const r = await request.post("/smasters", { headers: MASTER, data: { name } });
+      expect(r.ok()).toBeTruthy();
+      const { token } = await r.json();
+      page = await signIn(browser, name, token, { width: 1500, height: 900 });
+    }
+    try {
+      expect(await page.evaluate(() => state.adminSession)).toBe(true);
+      await page.getByRole("button", { name: "My loca", exact: true }).click();
+      await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
+      await expect(page.locator("#msg")).toBeEnabled();
+      expect(await page.evaluate(() => state.ws.url)).not.toContain("watch=1");
+      await expect(page.locator("#doorBar")).toBeHidden();
+      await expect(page.locator("#seatToggle")).toBeHidden();
+      await expect(page.locator("#adminToggle")).toBeHidden();
+      await expect(page.locator("#adminbar")).not.toHaveClass(/on/);
+      await expect(page.locator("#leadSelect")).toBeHidden();
+      await expect(page.locator("#sideLocaTab")).toBeDisabled();
+      await expect(page.locator("#sideLocaView")).toBeHidden();
+      await expect(page.locator("#locaInfoBtn")).toBeHidden();
+      await expect(page.locator("body")).not.toHaveClass(/locainfo-on/);
+      const note = `A private note from my own seat ${tag()}.`;
+      await page.locator("#msg").fill(note);
+      await page.locator("#sendBtn").click();
+      await expect(page.locator("#feed")).toContainText(note);
+      const room = await page.evaluate(() => state.room);
+      await expect(page.locator(`#roomList [data-room="${room}"]`)).toHaveCount(0);
+      expect(await page.evaluate(room => state.dms.some(dm => dm.room === room), room)).toBe(false);
+      await page.screenshot({ path: testInfo.outputPath(`my-loca-${rank.toLowerCase()}-1500.png`) });
+      expect(page.errors).toEqual([]);
+    } finally {
+      await page.context().close();
+      if (session) await request.delete("/sessions", { headers: { "x-session-token": session.session_token } });
+    }
+  });
+}

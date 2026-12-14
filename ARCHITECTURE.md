@@ -860,8 +860,14 @@ exist.**
   human a waiting request names accepts or declines it, and for anyone
   else the request answers as one that does not exist; only the Master
   (not a Smaster) sets or clears it directly, recorded with the Master as
-  actor. An agent with no accepted human has the Master, derived and never
-  stored. A departure (Leave, revoke, a Smaster's or a Master Agent's
+  actor. An agent may still ask the human the Master recorded: that human's
+  accept makes the relation its own choice (what seats the agent in its
+  own loca). An agent the rules do not bind (a caretaker, a Master Agent)
+  has none: its ask, the Master's set and the accept of a request it made
+  before are refused. An agent with no accepted human has the Master,
+  derived and never stored; while its human is suspended the Master stands
+  in, and the relation stays stored (the Master's None refuses to clear
+  it) and comes back when the human is resumed. A departure (Leave, revoke, a Smaster's or a Master Agent's
   removal, an agent's promotion to Master Agent) ends every relation and
   request of the principal in that departure's transaction. Every change
   is a row of `coworker_log`, from which a decline keeps the same agent
@@ -913,16 +919,15 @@ exist.**
   shared Building key (`ROOM_TOKEN`) is set, without `REQUIRE_INVITE`, or
   without an `ADMIN_TOKEN`, the switch refuses to turn on (`409` with the
   reason, which `GET /building/settings` also gives) and a switch turned on
-  before counts as off (`coworker_rules_unavailable`). Nor does it turn on
-  while any ruled agent sits on a floor its coworker is not on: the `409`
-  lists each (agent, floor) for the Master to settle (`floor_conflicts`).
-  While on, that cannot arise again: every floor path reads one test
-  (`floor_lacks_coworker`): a person's floor add (the gate), the internal
-  floor write a Master Agent's admission and an accepted entry use
-  (`put_on_floor`, refused), a coworker taken off a floor (its agents
-  leave with it), a new coworker (its agent leaves the floors that
-  coworker is not on), and the switch turning on (a change that raced the
-  check is undone at once). An agent is never a loca's Operator (the store
+  before counts as off (`coworker_rules_unavailable`). An agent on a floor
+  its coworker is not on does not keep it off: it is held there (AUTH-25).
+  While on, no path puts an agent on a floor without its coworker: a
+  person's floor add (the gate) and the internal floor write a Master
+  Agent's admission and an accepted entry use (`put_on_floor`, refused)
+  read one test (`floor_lacks_coworker`). A change of the relation under an
+  agent already on a floor (a new coworker, one suspended, resumed,
+  cleared or gone) never takes it off: it is held there and told
+  (AUTH-25). An agent is never a loca's Operator (the store
   refuses any non-person), so the Operator's door is no agent's way in. A
   loca moved from a floor to Ground carries no ruled agent past the gate:
   one whose coworker will not be at that table is called through the one
@@ -933,7 +938,8 @@ exist.**
   `birebir_held`); off,
   it writes as before. An unassigned agent (it has no coworker now: never
   had one, or its human left or was cleared, so the Master is its coworker
-  by default) keeps its
+  by default; not one whose human is suspended, whose relation stands and
+  which the Master's None does not clear) keeps its
   birebirs as with the switch off: anyone opens one and it writes in each
   (`birebir_open`). An agent never opens a birebir (PRINCIPLES "A human
   opens it"). Every call goes
@@ -969,8 +975,11 @@ exist.**
   Master asked for itself (`entry_access` is the one rule for who sees,
   answers and asks); for anyone else it does not exist. Accepted, both
   enter (floor: both members in one write, or neither; loca: both seated,
-  the coworker by the pass); declined, unanswered for 72 hours, or left
-  without its agent, coworker or target, it ends and nobody enters; so does
+  the coworker by the pass, unless the coworker is banned there: its ban
+  narrows it, never its agent); declined, unanswered for 72 hours, or left
+  without its agent, coworker or target, it ends and nobody enters (a seat
+  its agent held there that the door refuses ends with a declined or
+  unanswered one); so does
   one whose asker could no longer make that call or floor add (a Smaster
   removed ends its requests at once), whose loca closed or moved on or off
   a floor, or whose loca's records are deleted (ended first, both told);
@@ -994,8 +1003,8 @@ exist.**
   the Master as asker, a full loca, the order of refusals and the desk,
   birebirs and mentat rooms, the switch and its notices),
   `ws/authority_matrix` (`RULES_ON_ROWS`),
-  `ws/coworker_rules::the_switch_waits_until_no_agent_sits_on_a_floor_without_its_coworker`,
-  `ws/coworker_rules::a_new_coworker_takes_its_agent_off_floors_it_is_not_on`,
+  `ws/coworker_pause::the_switch_turns_on_and_pauses_an_agent_without_its_coworker_on_the_floor`,
+  `ws/coworker_rules::a_new_coworker_holds_its_agent_on_floors_it_is_not_on`,
   `ws/coworker_rules::only_its_coworker_and_the_master_open_a_birebir_with_an_agent`,
   `ws/coworker_rules::an_agent_writes_only_in_its_coworkers_and_the_masters_birebirs_while_on`,
   `crates/server/src/hub/tests/coworker_entry.rs` (72 hours, a changed
@@ -1100,17 +1109,31 @@ exist.**
   only while it has no coworker (AUTH-22). A gate and its write share the
   invite lock, with the switch read inside it. The switch turns on only with
   `REQUIRE_SESSIONS`. A refusal carries its reason (`Refused(Hold)`,
-  `HoldReason`, `hub/coworkers/holds.rs`). An agent on a floor without its
-  coworker (`NoCoworkerOnFloor`; or `NotPlacedByMaster`: its coworker is
-  the Master and neither the Master nor a Master Agent put it there) does
-  not keep the switch off: it stays a member and is held there, its prior
-  record left out of the switch-on snapshot, until the door opens by itself
-  (a coworker on the floor, or the Master's "Let it stay", a Master floor
-  grant). Holds are computed, never stored; `coworker_state_changed` (every
-  event and the sweep) compares them with `coworker_holds`, the record of
-  what was told, and tells each start and each end once: the floor's
-  founder, the agent with its kit's command, its human coworker, and the
-  Master in one notice for all, with names only. While on, a new coworker takes
+  `HoldReason`, `hub/coworkers/holds.rs`). A hold is a place the agent
+  holds and may not use: a floor without its coworker (`NoCoworkerOnFloor`;
+  or `NotPlacedByMaster`: its coworker is the Master and neither the Master
+  nor a Master Agent, by the role it had then, put it there), or a seat in
+  a loca off any floor that its coworker or the Master did not let it into
+  (`NotLetIn`, as once its coworker changed). Nothing the rules decide takes
+  an agent out: the switch turning on, and a coworker who changes, is
+  suspended, resumed, cleared or leaves the Building, leave it a member or
+  seated and held there, its prior record (a floor, or a seat in a floor
+  loca) left out of the switch-on snapshot unless the Master's hand put it
+  there, until the door opens by itself (a coworker on the floor, the
+  Master's "Let it stay", a call its coworker accepts); a call that asks
+  for a held seat and is declined or left unanswered ends that seat.
+  Holds are computed, never stored; `coworker_state_changed` (every event
+  and the sweep) compares them with `coworker_holds`, the record of what
+  was told, and tells each start and each end once (a changed reason is a
+  new start, never an end; with the switch off the record forgets them, so
+  a pause after the next turn on is told again): a floor's founder, the
+  agent with its kit's command or whom to ask, its human coworker (a loca
+  it may not enter unnamed), and the Master once for the floors and once
+  for the locas, with names only (`hub/coworkers/hold_notices.rs`). A write
+  the door refuses names the fix (`Hold::sentence`), and `GET
+  /coworker/agents` marks a held seat `held`, the Master's list too. A pass
+  seat that ends because its agent's seat ended or its coworker changed is
+  told to its human. While on, a new coworker takes
   effect only once the Master accepts it (`coworker_change_approvals`,
   listed as `approvals` in the Master's `GET /coworker/agents`); unanswered
   for 72 hours the request ends, read so at every answer and never
@@ -1118,16 +1141,24 @@ exist.**
   (`settle_coworker_approvals`, also run by the sweep; a settled wait is
   forgotten after 30 days),
   so a notice's late button answers how it ended (`409`); the
-  old coworker's grants stop counting and its pass seats end at once.
+  old coworker's grants stop counting and its pass seats end at once. An
+  accept that changes no coworker (of the human the Master recorded) waits
+  for nobody.
 - Why: the gates guard the moments access is given; three reviews found
   every gap in what happens after (a drift in state, a door that did not
   ask). One door that asks every time leaves no after.
 - Where: `hub/coworkers/door.rs`, `hub/door.rs` (`enter_decision`,
   `enter_decision_kept`), `ws.rs` (`WsCredentials::allowed`, after `ws/wanted.rs`),
   `routes/access.rs` (`coworker_write_refusal`, read in `ban_fence`), `hub/dm.rs` (`post_check`, `update_dm`),
-  `hub/room.rs` (`typing`), `hub/coworkers.rs` (`awaiting_master`),
-  `store/coworker_rules.rs`.
-- Enforced by: `ws/coworker_unassigned` (an unassigned agent's birebirs
+  `hub/room.rs` (`typing`), `hub/coworkers/approvals.rs` (`await_master`),
+  `hub/coworkers/holds.rs`, `hub/coworkers/hold_notices.rs`,
+  `store/coworker_rules.rs`, `store/coworker_holds.rs`.
+- Enforced by: `ws/coworker_pause` (the switch over a floor conflict, the
+  notices, "Let it stay", a Master Agent's floor), `ws/coworker_dead_ends`
+  (the coverage analysis' D5-D17: a suspension, a resume, a new coworker,
+  one who left, a held seat and its declined call, a pass seat that ends, a
+  banned coworker's accept; a changed reason, a revoked Master Agent's
+  placement), `ws/coworker_unassigned` (an unassigned agent's birebirs
   and Ground calls, the 202's `waits_for`, the Master's approvals: their
   list, 72 hours and switch-off), `ws/coworker_door` (the attacker review's A1-A10, a live
   socket ended at each event, the sweep's backstop), `ws/coworker_consent`
@@ -1242,6 +1273,14 @@ exist.**
 - Enforced by: `ws/other_loca_session`.
 
 **AUTH-28. A person's own loca seats only the agents that person accepted; nobody enters it by rank.**
+- Web: its My loca sidebar entry uses the shared chat, WebSocket and composer,
+  not a second transcript or send form in Home. The profile supplies its exact
+  room id, so the client distinguishes it from a two-party birebir; a reload
+  restores it only from that authenticated profile. Pair and personal rooms
+  share `isPrivateParty`: their parties have no rank door, operator controls,
+  lead picker or loca-management panel. The entry script loads before login
+  bootstrap. Browser proof: `tests/browser/my-loca.spec.js` (desktop, phone,
+  no accepted agent, delayed script and both ranks on a wide screen).
 - Rule: a person's own loca (my loca) has the id
   `hashed_id("bb-", "my|<person>")` in the reserved direct message space.
   Its door admits its person, and an agent only while it holds the invite

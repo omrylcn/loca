@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use crate::sync::RecoverMutex;
 
 use super::super::{Hub, RequestAuthority, SeatSource, SenderType};
+use super::holds::HoldReason;
 use super::rules::{storage, RulesError};
 use crate::store::{EntryRequest, PrincipalIdentity};
 
@@ -48,7 +49,8 @@ impl Hub {
     }
 
     /// The agents whose coworker is `viewer`: its accepted ones, and for the
-    /// Master every agent with no other. The caretaker and Master Agents
+    /// Master every agent with no other (a suspended human is disabled, so
+    /// its agents are the Master's too). The caretaker and Master Agents
     /// are not listed: the rules do not bind them.
     fn agents_of_viewer(
         &self,
@@ -147,7 +149,13 @@ impl Hub {
     /// opens because it or the Master let the agent in (review 4, L2).
     /// Otherwise the seat is shown unnamed and the pass answers for it as
     /// for a loca the agent is not in.
-    fn seat_named(&self, room: &str, agent: &str, coworker: Option<&str>, rules_on: bool) -> bool {
+    pub(super) fn seat_named(
+        &self,
+        room: &str,
+        agent: &str,
+        coworker: Option<&str>,
+        rules_on: bool,
+    ) -> bool {
         let Some(human) = coworker else {
             return true;
         };
@@ -199,8 +207,14 @@ impl Hub {
         )
     }
 
-    /// One seat of an agent as its coworker reads it.
+    /// One seat of an agent as its coworker reads it. While the rules are
+    /// on, `held` says why the door refuses it there (`holds.rs`), and such
+    /// a seat needs attention whoever its coworker is, the Master too (D12).
     fn seat_view(&self, agent: &str, room: &str, coworker: Option<&str>, rules_on: bool) -> Value {
+        let held = rules_on
+            .then(|| self.seat_hold(room, agent))
+            .flatten()
+            .map(HoldReason::as_str);
         if !self.seat_named(room, agent, coworker, rules_on) {
             return json!({
                 "loca": null,
@@ -208,7 +222,8 @@ impl Hub {
                 "floor": null,
                 "floor_name": null,
                 "coworker_present": false,
-                "needs_attention": rules_on && !self.is_mentat_room(room),
+                "needs_attention": rules_on && (!self.is_mentat_room(room) || held.is_some()),
+                "held": held,
                 "hidden": true,
                 "seat": rules_on.then(|| self.seat_handle(agent, room)),
             });
@@ -230,13 +245,14 @@ impl Hub {
             "floor": floor,
             "floor_name": floor_name,
             "coworker_present": present,
-            "needs_attention": rules_on && away,
+            "needs_attention": rules_on && (away || held.is_some()),
             "hidden": false,
         });
         // The pass never joins a mentat room: a page offers no Join. Off,
         // the view is as it was (round 8, LOW-2).
         if rules_on {
             view["mentat"] = self.is_mentat_room(room).into();
+            view["held"] = held.into();
         }
         view
     }

@@ -205,6 +205,10 @@ impl Hub {
             if by == UNASSIGNED_GRANT {
                 self.tell_master_of_unassigned_call(principal, room, actor);
             }
+            // A seat it held there, refused until now (D12).
+            if seated {
+                self.coworker_door_opened();
+            }
         }
         Ok(called)
     }

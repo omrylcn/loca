@@ -185,7 +185,7 @@ const SEAT_ICON_DOOR = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hid
 function renderDoor() {
   if (!$("doorBar") || !$("seatToggle")) return;
   const mentatRoom = !!state.settings?.mentat_room;
-  const rank = state.adminSession === true && !!state.room && !isDm(state.room) && !mentatRoom;
+  const rank = state.adminSession === true && !!state.room && !isPrivateParty(state.room) && !mentatRoom;
   const watching = isWatchingDoor();
   const myTurn = mentatRoom && typeof mentatTurnIsMine === "function" && mentatTurnIsMine();
   const archived = !!(state.settings && state.settings.archived);
@@ -424,14 +424,14 @@ function renderLiveSwitch() {
   const sw = $("liveSwitch");
   sw.setAttribute("aria-checked", String(on));
   sw.classList.toggle("on", on);
-  $("liveSection").classList.toggle("hidden", !state.room || isDm(state.room) || !extensionOn("live"));
+  $("liveSection").classList.toggle("hidden", !state.room || isPrivateParty(state.room) || !extensionOn("live"));
 }
 
 /* ---- tasks: declaration, not a queue ---- */
 function isLocaOperator() {
-  return isAdmin() || (state.profile?.loca?.room === state.room
+  return !isPrivateParty(state.room) && (isAdmin() || (state.profile?.loca?.room === state.room
     && ["human", "user"].includes(state.profile?.principal?.kind)
-    && state.profile?.loca?.roles?.includes("operator"));
+    && state.profile?.loca?.roles?.includes("operator")));
 }
 
 function renderOperatorControls() {

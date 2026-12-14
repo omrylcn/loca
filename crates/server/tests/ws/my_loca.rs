@@ -626,9 +626,9 @@ async fn a_relation_the_master_recorded_seats_nobody() {
         "the Master's agent joined it over a socket"
     );
 
-    // The agent's own ask, accepted by the person, seats it. (While the
-    // Master's record names that person, the agent's ask is answered "already
-    // your coworker": the Master clears it first.)
+    // The agent's own ask, accepted by the person, seats it. (Here the
+    // Master clears its record first; an ask to the person the record names
+    // works too: `coworker_dead_ends::an_agent_asks_the_person_the_master_recorded_and_sits_in_their_loca`.)
     master_clears_coworker(&base, &mole_id).await;
     ask_and_accept(&base, &mole, &wren, "wren-ml4").await;
     let _ = lobby_invite(&base, &mole_key, &room).await;
@@ -811,8 +811,8 @@ async fn a_master_override_unseats_the_agent_and_seats_it_nowhere_else() {
     .await;
     assert_eq!(ended, Ok(true), "the agent's socket stayed in wren's loca");
 
-    // heron's own accept seats it there (the Master's record cleared first,
-    // as an ask to the person it already names is answered "already").
+    // heron's own accept seats it there (the Master's record cleared first
+    // here; an ask to the person it names is accepted the same way).
     master_clears_coworker(&base, &tern_id).await;
     ask_and_accept(&base, &tern, &heron, "heron-ml6").await;
     let _ = lobby_invite(&base, &tern_key, &heron_room).await;

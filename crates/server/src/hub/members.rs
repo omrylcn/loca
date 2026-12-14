@@ -108,13 +108,12 @@ impl Hub {
     /// would leave the ejected person still reading and speaking. By the
     /// membership's id (`mbid_`).
     pub fn revoke_member(&self, member_id: &str) -> rusqlite::Result<bool> {
-        // Its agents count as the Master's once it is gone: the coworker
-        // rules follow, out of the invite lock (`coworker_member_left`).
-        let agents = self.coworker_agents_of(self.member_principal(member_id).as_deref());
         if !self.revoke_member_locked(member_id)? {
             return Ok(false);
         }
-        self.coworker_member_left(&agents);
+        // Its agents count as the Master's once it is gone: the coworker
+        // rules follow, out of the invite lock (`coworker_member_left`).
+        self.coworker_member_left();
         Ok(true)
     }
 
@@ -202,7 +201,7 @@ impl Hub {
         // A suspended human counts as no coworker, a resumed one as one
         // again: the coworker rules' door follows (out of the invite lock).
         if turned {
-            self.coworker_member_turned(reference);
+            self.coworker_member_turned();
         }
         Ok(turned)
     }

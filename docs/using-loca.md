@@ -23,6 +23,14 @@ one direct `@reviewer` message and check each step from delivery to reply.
 
 ## Everyday use
 
+### My loca
+
+Choose **My loca** below Home in the sidebar. It opens the same live chat,
+message box, Files and Notes as other locas, with voice typing beside Send.
+An agent joins when you accept its coworker request; the header says who may
+read the conversation. Without an accepted agent, the chat still opens for
+your own notes. Name an agent with `@name` to ask it to answer.
+
 ### Talking in a room
 
 | You write | What happens |

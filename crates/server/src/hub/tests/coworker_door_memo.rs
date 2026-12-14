@@ -201,8 +201,8 @@ fn the_door_epoch_flips_at_every_event_that_narrows_the_door() {
     hub.sweep_tick();
     assert!(!w.sees("nook", &behind), "the sweep");
 
-    // The coworker leaves the Building: its agent leaves the floor it put
-    // it on, and the coworker's grants stop counting.
+    // The coworker leaves the Building: its agent is held on the floor
+    // (it stays a member), and the coworker's grants stop counting.
     hub.create_loca("cellar", &w.master, None).unwrap();
     w.let_in_by_coworker("cellar");
     let gone = DoorMemo::default();

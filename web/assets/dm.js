@@ -15,9 +15,12 @@ function isLobbyRoom(room) {
   return room === LOBBY_ROOM;
 }
 
-function isDm(room) {
+// Pair and personal conversations share a private namespace and have no rank door or management panel.
+function isPrivateParty(room) {
   return typeof room === "string" && room.startsWith(DM_PREFIX);
 }
+
+function isDm(room) { return isPrivateParty(room) && !isMyLoca(room); }
 
 function dmOf(room) {
   return state.dms.find(b => b.room === room) || null;
@@ -32,6 +35,7 @@ function dmPeerCard(b) {
 // person, a loca by its title when it has one (identity.js), else its id.
 function roomLabel(room) {
   if (!room) return "—";
+  if (isMyLoca(room)) return "My loca";
   if (isLobbyRoom(room)) return "Lobby";
   const b = dmOf(room);
   if (b) return b.peer;
@@ -50,6 +54,8 @@ async function fetchDms() {
     if (buildingStale(gen)) return;
     state.dms = [];
   }
+  await ensureMyLoca();
+  if (buildingStale(gen)) return;
   renderDmList();
   // A Birebir may have turned read-only (talk.js ends a talk in it).
   document.dispatchEvent(new CustomEvent("loca-dms"));
@@ -206,6 +212,8 @@ function renderRoomNote(inside, care) {
     // Master too.
     text = dm?.master_in ? `Private · you, ${peer} and the Master read this`
       : peer ? `Private · only you and ${peer} read this` : "Private · only the two of you read this";
+  } else if (isMyLoca(state.room)) {
+    text = myLocaWhoText();
   } else if (care) {
     text = caretaker ? `The ranks' own loca; ${caretaker} answers here.` : "The ranks' own loca.";
     chipText = caretaker ? `→ *${caretaker}` : "";

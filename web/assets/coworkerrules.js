@@ -11,7 +11,9 @@
 // (`coworker_paused`: agent, floor, why, that floor's humans) and may set
 // each one's coworker from them (PUT /people/:id/coworker) or let it stay
 // (POST /coworker/agents/:id/stay), never entering the floor; the agent
-// then works there again by itself.
+// then works there again by itself. Nothing here takes an agent off a
+// floor: a new coworker who is not on another of its floors leaves it
+// paused there too, which the row says before the Set.
 //
 // The tab reads GET /coworker/agents: the viewer's agents, where each sits
 // (a seat outside the coworker's reach is marked), and the entry requests
@@ -35,7 +37,7 @@ let cwFetchSequence = 0;
 let cwRulesNote = "";     // what the switch last said, for cwGen
 let cwRulesNoteBad = false;
 let cwPausedPick = {};     // "agent|floor" -> the human chosen in its row, kept across a redraw
-let cwPausedAsk = null;    // {key, human}: the Set waiting for "Set and leave" in its row
+let cwPausedAsk = null;    // {key, human}: the Set waiting for "Set anyway" in its row
 let cwSetting = false;     // one Set coworker or Let it stay at a time
 let cwDrawn = "";         // the pane's last html
 
@@ -89,10 +91,12 @@ function renderCoworkerRulesCard() {
 // The paused agents (the server's holds on floors), each with why, and the
 // floor card's add row: a select of that floor's humans (the one who put it
 // there first) and Set coworker; Let it stay too where only the Master's
-// hand is missing. A Set that takes the agent off other floors (the new
-// coworker is not on them) asks first, in the row.
+// hand is missing. A Set that leaves the agent paused on other floors (the
+// new coworker is not on them) asks first, in the row.
 const CW_PAUSED_WHY = {
-  not_placed_by_master: () => "no coworker recorded, and someone other than the Master put it there",
+  not_placed_by_master: p => p.stands_in_for
+    ? `its coworker @${p.stands_in_for.name || ""} is suspended, and someone other than the Master put it there`
+    : "no coworker recorded, and someone other than the Master put it there",
   no_coworker_on_floor: p => `its coworker @${p.coworker?.name || ""} is not on this floor`,
 };
 
@@ -122,9 +126,9 @@ function cwPausedHtml(paused) {
     let ask = "";
     if (cwPausedAsk?.key === key) {
       const human = humans.find(h => h.id === cwPausedAsk.human);
-      const leaves = (human?.leaves || []).map(f => f.name).join(", ");
-      ask = `<small class="bsnote bad" role="alert">@${esc(name)} will leave the floors ${esc(leaves)}, where @${esc(human?.name || "")} is not.</small>` +
-        `<div class="grpadd"><button type="button" class="btn primary" ${data} data-cw-paused-act="confirm">Set and leave them</button>` +
+      const paused = (human?.paused_on || []).map(f => f.name).join(", ");
+      ask = `<small class="bsnote bad" role="alert">@${esc(name)} will be paused on the floors ${esc(paused)}, where @${esc(human?.name || "")} is not.</small>` +
+        `<div class="grpadd"><button type="button" class="btn primary" ${data} data-cw-paused-act="confirm">Set anyway</button>` +
         `<button type="button" class="btn" ${data} data-cw-paused-act="cancel">Cancel</button></div>`;
     }
     return `<li class="cwpausedrow"><span class="bsnote">@${esc(name)} on the floor ${esc(p.floor?.name || "")}: ${esc(why)}</span>${control}${ask}</li>`;
@@ -133,8 +137,8 @@ function cwPausedHtml(paused) {
     `<ul class="bslist cwpaused" id="cwPaused">${rows}</ul>`;
 }
 
-// Set coworker, Let it stay, and the row's ask before a Set that takes the
-// agent off other floors. The list is then read again from the server.
+// Set coworker, Let it stay, and the row's ask before a Set that leaves the
+// agent paused on other floors. The list is then read again from the server.
 async function cwPausedAct(button) {
   if (cwSetting) return;
   const key = button.dataset.cwPaused;
@@ -147,7 +151,7 @@ async function cwPausedAct(button) {
   const human = (row.humans || []).find(h => h.id === humanId);
   if (act === "set") {
     if (!human) return;
-    if ((human.leaves || []).length) { cwPausedAsk = { key, human: human.id }; renderCoworkerRulesCard(); return; }
+    if ((human.paused_on || []).length) { cwPausedAsk = { key, human: human.id }; renderCoworkerRulesCard(); return; }
   }
   const gen = state.buildingGen;
   const stay = act === "stay";
@@ -320,7 +324,8 @@ function cwApprovalHtml(approval) {
 // it unnamed): it says only that the agent sits where they are not.
 // Take out works by the seat's handle, which names no loca.
 function cwHiddenSeatHtml(agent, seat) {
-  const mark = seat.needs_attention
+  const mark = seat.held ? cwPausedMark()
+    : seat.needs_attention
     ? `<span class="pstatus warn" title="It sits where you are not and cannot go: take it out, or ask the Master.">Not with you</span>` : "";
   const out = seat.seat
     ? `<button type="button" class="btn danger" data-cw-agent="${esc(agent.id)}" data-cw-seat="${esc(seat.seat)}" data-cw-act="leave" aria-label="Take @${esc(agent.name)} out of a loca you cannot see">Take out</button>` : "";
@@ -329,10 +334,17 @@ function cwHiddenSeatHtml(agent, seat) {
     `<span class="pacts">${out}</span></div>`;
 }
 
+// A seat the coworker rules hold (`held`: the door refuses it there): the
+// agent neither reads nor writes in it until it is let in again.
+function cwPausedMark() {
+  return `<span class="pstatus warn" title="It neither reads nor writes here until it is let in: someone there calls it in again, which asks its coworker; or take it out.">Paused</span>`;
+}
+
 function cwSeatHtml(agent, seat) {
   if (seat.hidden) return cwHiddenSeatHtml(agent, seat);
   const where = seat.floor ? (seat.floor_name || "a floor") : "Ground";
-  const mark = seat.needs_attention
+  const mark = seat.held ? cwPausedMark()
+    : seat.needs_attention
     ? `<span class="pstatus warn" title="It sits where you are not: join it here, or take it out.">Not with you</span>` : "";
   // In it now: said so. A loca this viewer may already open (a seat, a
   // floor of theirs, a rank's reach): Open. Out of their reach: Join, the

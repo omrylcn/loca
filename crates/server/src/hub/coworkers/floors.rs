@@ -1,14 +1,19 @@
-//! The floor side of the coworker rules: an agent sits on a floor only with its coworker, kept at every floor path.
+//! The floor side of the coworker rules: an agent is put on a floor only with its coworker, and held, never removed, when that stops being so.
 //!
 //! PRINCIPLES "Coworker": "An agent sits on a floor only if its coworker is
-//! a member of that floor." One test (`floor_lacks_coworker`) is read by the
-//! internal floor write, a coworker taken off a floor (its agents leave with
-//! it), a new or resumed coworker (`floors_follow_coworker`), and a loca
-//! leaving a floor for Ground (`coworker_loca_moved`). An agent already on a
-//! floor without its coworker when the switch turns on is held there, not
-//! removed (`holds.rs`). The gates are in `rules.rs`; the door in `door.rs`.
+//! a member of that floor." One test (`floor_lacks_coworker`) is read by
+//! every path that puts an agent on a floor: the floor add's gate and the
+//! internal floor write. When the relation changes under an agent already
+//! on a floor (a new coworker, one suspended, resumed, cleared or gone, the
+//! switch turning on), the agent stays a member and is held there until it
+//! has its coworker there (`holds.rs`): one outcome for every such change
+//! (coverage analysis, D5-D9). A coworker taken off a floor by its manager
+//! takes its agents with it (`coworker_left_floor`): that is the manager's
+//! own act, and both are told. A loca leaving a floor for Ground takes the
+//! one call path (`coworker_loca_moved`). The gates are in `rules.rs`; the
+//! door in `door.rs`.
 
-use super::super::{BuildingRole, Hub, MemberRecord, RequestAuthority};
+use super::super::{Hub, MemberRecord, RequestAuthority};
 use super::{notice, CoworkerNotice};
 use crate::store::MASTER_GRANT;
 use crate::sync::RecoverMutex;
@@ -16,10 +21,10 @@ use crate::sync::RecoverMutex;
 impl Hub {
     /// PRINCIPLES "Coworker": an agent sits on a floor only if its coworker
     /// is a member. Would `agent` on `floor` break it, with `joining`
-    /// joining in the same write? The one test every floor path reads (the
-    /// floor add's gate, the internal floor write, the switch turning on, a
-    /// new coworker); the switch is the caller's to read. What cannot be
-    /// read breaks it: a floor write is refused rather than guessed.
+    /// joining in the same write? The one test every path that puts an
+    /// agent on a floor reads (the floor add's gate, the internal floor
+    /// write); the switch is the caller's to read. What cannot be read
+    /// breaks it: a floor write is refused rather than guessed.
     pub(in crate::hub) fn floor_lacks_coworker(
         &self,
         floor: &str,
@@ -53,8 +58,7 @@ impl Hub {
     /// for an agent whose coworker is the Master: it sits there by the
     /// Master's hand.
     pub(in crate::hub) fn floor_by_the_master(&self, floor: &str, agent: &str) -> bool {
-        self.on_floor(floor, agent)
-            && matches!(self.store.floor_added_by(floor, agent), Ok(Some(by)) if self.placed_by_master(&by))
+        self.on_floor(floor, agent) && matches!(self.masters_hand(floor, agent), Ok(Some(true)))
     }
 
     /// An agent whose coworker is the Master, put on `floor` by anyone but
@@ -64,73 +68,28 @@ impl Hub {
         if self.ruled_agent(agent).is_none() || !matches!(self.coworker_of_agent(agent), Ok(None)) {
             return false;
         }
-        match self.store.floor_added_by(floor, agent) {
-            Ok(Some(by)) => !self.placed_by_master(&by),
+        match self.masters_hand(floor, agent) {
+            Ok(Some(by_master)) => !by_master,
             Ok(None) => false,
             Err(_) => true,
         }
     }
 
-    /// Is `by`, who put someone on a floor, the Master's hand: the Master,
-    /// or a Master Agent (its admissions grant as the Master,
-    /// `master_agent_admissions.rs`)? D10 of the coverage analysis.
-    fn placed_by_master(&self, by: &str) -> bool {
-        self.granter(by) == MASTER_GRANT
-            || self
-                .store
-                .active_principal(by)
-                .is_some_and(|p| p.role == BuildingRole::MasterAgent)
-    }
-
-    /// While the rules are on, `agent` leaves every floor its coworker is
-    /// not on (its coworker changed, or the switch just turned on over a
-    /// floor change that raced it); its coworker is told why.
-    pub(in crate::hub) fn floors_follow_coworker(&self, agent: &str, why: &str) {
-        self.leave_floors(agent, why, |floor| {
-            self.floor_lacks_coworker(floor, agent, &[])
-        });
-    }
-
-    /// `agent` leaves, while the rules are on, every floor of its own that
-    /// `leaves` names; its coworker is told why.
-    fn leave_floors(&self, agent: &str, why: &str, leaves: impl Fn(&str) -> bool) {
-        if !self.coworker_rules_on() {
-            return;
+    /// Was whoever put `agent` on `floor` the Master's hand: the Master, or
+    /// a Master Agent at that moment (its admissions grant as the Master,
+    /// `master_agent_admissions.rs`; D10 of the coverage analysis)? Judged
+    /// by the role it had then, so a Master Agent revoked since still put
+    /// it there as the Master. `None`: nobody is recorded.
+    fn masters_hand(&self, floor: &str, agent: &str) -> rusqlite::Result<Option<bool>> {
+        let Some(by) = self.store.floor_added_by(floor, agent)? else {
+            return Ok(None);
+        };
+        if self.granter(&by) == MASTER_GRANT {
+            return Ok(Some(true));
         }
-        let floors: Vec<String> = self
-            .groups_of_principal(agent)
-            .into_iter()
-            .map(|g| g.id)
-            .filter(|floor| leaves(floor))
-            .collect();
-        let master = self.master_authority();
-        let name = self
-            .store
-            .active_principal(agent)
-            .map(|p| p.display_name)
-            .unwrap_or_default();
-        let to = self.coworker_of_agent(agent).ok().flatten();
-        let mut notices = Vec::new();
-        for floor in floors {
-            if let Err(error) = self.remove_group_member(&floor, agent, &master) {
-                tracing::error!(
-                    ?error,
-                    floor,
-                    "an agent stayed on a floor without its coworker"
-                );
-                continue;
-            }
-            let floor_name = self.floor_label(&floor).unwrap_or(floor);
-            notices.extend(to.iter().map(|to| {
-                notice(
-                    to,
-                    format!("@{name} left the floor {floor_name}"),
-                    why.to_string(),
-                )
-            }));
-        }
-        self.tell_now(&notices);
-        self.coworker_changed(&to.into_iter().collect::<Vec<_>>());
+        self.store
+            .floor_added_by_master_agent(floor, agent)
+            .map(Some)
     }
 
     /// A loca leaving floor `old` for Ground carries its floor's people by
@@ -199,57 +158,21 @@ impl Hub {
     }
 
     /// A member was suspended or resumed. A human's agents follow the
-    /// coworker it now is (none while suspended, itself again once resumed:
-    /// its agents leave the floors it is not on); then the door ends what
-    /// it now refuses.
-    pub(in crate::hub) fn coworker_member_turned(&self, member_id: &str) {
-        if !self.coworker_rules_on() {
-            return;
+    /// coworker it now is (the Master while it is suspended, itself again
+    /// once resumed): where that leaves one on a floor without its coworker
+    /// it is held there, and told (`holds.rs`), never taken off (D5, D8).
+    pub(in crate::hub) fn coworker_member_turned(&self) {
+        if self.coworker_rules_on() {
+            self.coworker_state_changed();
         }
-        if let Some(principal) = self.member_principal(member_id) {
-            for (agent, _, _) in self
-                .store
-                .agents_of_coworker(&principal)
-                .unwrap_or_default()
-            {
-                self.floors_follow_coworker(
-                    &agent,
-                    "Its coworker came back, and while the coworker rules are on an agent stays \
-                     on a floor only with its coworker.",
-                );
-            }
-        }
-        self.coworker_state_changed();
     }
 
-    /// The agents whose coworker `principal` is, read before it leaves the
-    /// Building (its relations end with it).
-    pub(in crate::hub) fn coworker_agents_of(&self, principal: Option<&str>) -> Vec<String> {
-        principal
-            .and_then(|p| self.store.agents_of_coworker(p).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(agent, _, _)| agent)
-            .collect()
-    }
-
-    /// The coworker of `agents` left the Building (its membership revoked,
-    /// left, or its Smaster rank removed): they count as the Master's now.
-    /// While the rules are on, each leaves every floor the Master did not
-    /// put it on, which the switch would refuse to turn on over; then the
-    /// door ends what it now refuses (review 4, M1).
-    pub(in crate::hub) fn coworker_member_left(&self, agents: &[String]) {
-        for agent in agents {
-            self.leave_floors(
-                agent,
-                "Its coworker left the Building; while the coworker rules are on, only the \
-                 Master puts an agent with no other coworker on a floor.",
-                |floor| {
-                    self.floor_lacks_coworker(floor, agent, &[])
-                        || self.floor_not_the_masters(floor, agent)
-                },
-            );
-        }
+    /// The coworker of some agents left the Building (its membership
+    /// revoked, left, or its Smaster rank removed): they count as the
+    /// Master's now. Each stays on its floors and keeps its seats; where the
+    /// Master did not put it, it is held there and told, never taken off
+    /// (D6); the door ends what it now refuses.
+    pub(in crate::hub) fn coworker_member_left(&self) {
         self.coworker_state_changed();
     }
 

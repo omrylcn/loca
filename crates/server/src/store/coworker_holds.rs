@@ -1,4 +1,4 @@
-//! The coworker holds already told, keyed (agent, floor, reason), so each is told once as it starts and once as it ends.
+//! The coworker holds already told, keyed (agent, place, reason), so each is told once as it starts and once as it ends.
 //!
 //! Read by `hub/coworkers/holds.rs`.
 //!
@@ -6,6 +6,8 @@
 //! from current state. This table only remembers what was told, and is
 //! brought to the computed holds in one transaction, so of two callers
 //! racing (an event and the sweep) one tells and the other finds it told.
+//! The place is a floor's id, or `loca:` and a loca's id for a seat in a
+//! loca off any floor (the column keeps its first name, `floor`).
 
 use std::collections::BTreeSet;
 
@@ -24,7 +26,7 @@ pub(super) const SCHEMA: &str = r#"
     );
 "#;
 
-/// One hold as the table keys it: (agent, floor, reason).
+/// One hold as the table keys it: (agent, place, reason).
 pub type HoldKey = (String, String, String);
 
 /// What `swap_coworker_holds` found changed since the holds last told.

@@ -372,24 +372,56 @@ test("the switch turns on over an agent on a floor without its coworker: it is p
     await expect(inVault.locator("[data-cw-paused-act=stay]")).toHaveCount(0);
     await expect(inVault.locator("select option")).toHaveText([`@${heron}`]);
     await master.screenshot({ path: testInfo.outputPath("rules-paused-1280.png") });
-    // Set asks first, in the row: the agent will leave Shelf, where heron is not.
+    // Set asks first, in the row: the agent will be paused on Shelf, where heron is not.
     await inVault.locator("[data-cw-paused-act=set]").click();
-    await expect(inVault).toContainText(`will leave the floors ${shelfName}, where @${heron} is not.`);
+    await expect(inVault).toContainText(`will be paused on the floors ${shelfName}, where @${heron} is not.`);
     await inVault.locator("[data-cw-paused-act=cancel]").click();
     await expect(inVault.locator("[data-cw-paused-act=confirm]")).toHaveCount(0);
     await inVault.locator("[data-cw-paused-act=set]").click();
     await inVault.locator("[data-cw-paused-act=confirm]").click();
     await expect(card.locator("#cwRulesNote")).toHaveText(`@${heron} is @${name}'s coworker now.`, TICK);
-    await expect(rows.filter({ hasText: `@${name} on the floor` })).toHaveCount(0);
+    await expect(rows.filter({ hasText: `@${name} on the floor ${vaultName}` })).toHaveCount(0);
+    // Still on Shelf, paused there now for want of heron: nothing takes it off.
+    await expect(rows.filter({ hasText: `@${name} on the floor ${shelfName}` })).toContainText(`its coworker @${heron} is not on this floor`);
     const view = await (await request.get(`/people/${agentId}/coworker`, { headers: MASTER })).json();
     expect(view.coworker.name).toBe(heron);
     const shelfNow = await (await request.get(`/groups/${shelf}`, { headers: MASTER })).json();
-    expect(shelfNow.members.some(m => m.principal_id === agentId)).toBe(false);
+    expect(shelfNow.members.some(m => m.principal_id === agentId)).toBe(true);
     expect(master.dialogs).toEqual([]);
   } finally {
     await setRules(request, false);
     await master.context().close();
     await page.context().close();
     await other.context().close();
+  }
+});
+
+test("a seat the coworker rules hold is marked Paused in its coworker's list, unnamed where the coworker cannot go", async ({ browser, request }, testInfo) => {
+  const t = tag();
+  const human = `cw-plover-${t}`, name = `cw-dunlin-${t}`, deputy = `cw-kite-${t}`, room = `cw-bay-${t}`;
+  await setRules(request, false);
+  await provisionRooms(request, [room]);
+  const page = await openPerson(browser, request, human);
+  expect((await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } })).ok()).toBeTruthy();
+  const { token } = await (await request.post("/smasters", { headers: MASTER, data: { name: deputy } })).json();
+  try {
+    await setRules(request, true);
+    // With no coworker, a rank's call seats it; once a human is its
+    // coworker, that call no longer lets it in: it is held there.
+    expect((await request.post(`/rooms/${room}/call`, { headers: { "x-admin-token": token }, data: { name } })).status()).toBe(201);
+    const set = await request.put(`/people/${await principalOf(request, name)}/coworker`, {
+      headers: MASTER, data: { principal_id: await principalOf(request, human) },
+    });
+    expect(set.ok()).toBeTruthy();
+    const pane = await openCoworkerTab(page);
+    const hidden = pane.locator(".cwseat.cwhidden");
+    await expect(hidden.locator(".pstatus")).toHaveText("Paused", TICK);
+    await expect(hidden.locator("[data-cw-act=leave]")).toBeVisible();
+    await expect(pane).not.toContainText(room);
+    await page.screenshot({ path: testInfo.outputPath("coworker-paused-seat-1280.png") });
+    expect(page.dialogs).toEqual([]);
+  } finally {
+    await setRules(request, false);
+    await page.context().close();
   }
 });

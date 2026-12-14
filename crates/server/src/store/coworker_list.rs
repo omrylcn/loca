@@ -1,4 +1,6 @@
-//! Every active agent's coworker in one read, for the People list.
+//! Reads of the coworker relation for lists: every agent's coworker for People, and the human an agent's relation records.
+
+use rusqlite::{params, OptionalExtension};
 
 use super::identity::parse_building_role;
 use super::{BuildingRole, Store};
@@ -29,5 +31,27 @@ impl Store {
             Ok((r.get(0)?, parse_building_role(&role), r.get(2)?))
         })?;
         rows.collect()
+    }
+
+    /// The human `agent`'s accepted relation records, whatever that human's
+    /// state, `(id, name)`. A suspended human is disabled, so
+    /// `coworker_record` (which reads active humans) does not see it, yet
+    /// its relation stays stored and comes back when it is resumed.
+    pub(crate) fn recorded_coworker(
+        &self,
+        agent: &str,
+    ) -> rusqlite::Result<Option<(String, String)>> {
+        let Some(c) = self.conn() else {
+            return Ok(None);
+        };
+        let recorded = c
+            .prepare_cached(
+                "SELECT c.human_principal, COALESCE(p.display_name, '') FROM coworkers c
+                   LEFT JOIN principals p ON p.id = c.human_principal
+                  WHERE c.agent_principal = ?1 AND c.state = 'accepted'",
+            )?
+            .query_row(params![agent], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional();
+        recorded
     }
 }
