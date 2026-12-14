@@ -20,6 +20,7 @@ mod attention;
 mod building_settings;
 mod care_reply;
 mod caretakers;
+mod coworker_holds;
 mod coworker_rules;
 mod coworkers;
 mod directory;
@@ -31,12 +32,14 @@ pub(crate) use attachment_index::{AttachError, BlobServe};
 pub use building_settings::SettingsWritten;
 use claims::PAST_CLAIM_DELIVERY_DEADLINE;
 pub use claims::{MemberClaim, CLAIM_DELIVERY_WINDOW_MS, MEMBERSHIP_CLAIMS_PER_INVITE};
+pub use coworker_holds::HoldKey;
 pub use coworker_rules::{
     AccessRecord, EntryFiled, EntryKind, EntryRequest, EntryState, NewEntryRequest, PassSeat,
-    Place, MASTER_GRANT,
+    Place, ENTRY_REQUEST_TTL_MS, MASTER_GRANT, UNASSIGNED_GRANT,
 };
 pub use coworkers::{
     Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow, SetOutcome,
+    WaitingApproval,
 };
 pub use credentials::{CredentialGrant, GivenKey, IssuedCredential, Reseat};
 pub use dm::Dm;

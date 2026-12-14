@@ -418,6 +418,8 @@ impl Hub {
         if !self.store.is_persistent() {
             return;
         }
+        // An accept waiting for the Master ends the same way (D14).
+        self.settle_coworker_approvals();
         let waiting = match self.store.waiting_entry_requests() {
             Ok(waiting) => waiting,
             Err(error) => {
@@ -478,8 +480,9 @@ impl Hub {
     /// What a turn of the switch means once it is written (`Hub::
     /// apply_building_settings`, one store transaction): off ended every
     /// waiting request (both sides are told here) and took the pass seats
-    /// (ended here); on removes nobody. Everyone who is some agent's
-    /// coworker, and the Master, is told.
+    /// (ended here); on removes nobody (an agent without its coworker on a
+    /// floor is held there, `holds.rs`). Everyone who is some
+    /// agent's coworker, and the Master, is told.
     pub(in crate::hub) fn coworker_rules_turned(&self, on: bool, written: &SettingsWritten) {
         let mut humans = self.store.coworker_humans().unwrap_or_default();
         let mut notices: Vec<CoworkerNotice> = Vec::new();
@@ -497,16 +500,8 @@ impl Hub {
         for seat in &written.pass_seats {
             self.end_pass_seat(seat);
         }
-        // On: a floor change that raced the check before the write leaves
-        // no agent on a floor without its coworker.
-        if on {
-            for (agent, _) in self.floor_conflicts() {
-                self.floors_follow_coworker(
-                    &agent,
-                    "The coworker rules turned on: an agent stays on a floor only with its coworker.",
-                );
-            }
-        }
+        // On: an agent on a floor without its coworker stays a member and is
+        // held there; `coworker_state_changed` below tells who is concerned.
         humans.extend(self.master_principal_id());
         humans.sort();
         humans.dedup();
@@ -534,6 +529,10 @@ impl Hub {
             Err(error) => tracing::warn!(%error, "could not tell about the coworker rules"),
         }
         self.coworker_changed(&humans);
+        // Off: an accept that waited for the Master is recorded now (D14).
+        if !on {
+            self.settle_coworker_approvals();
+        }
         self.coworker_state_changed();
     }
 }

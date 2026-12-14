@@ -470,6 +470,11 @@ async function seatInLoca(name, room) {
       const why = r.status === 404 ? "they are not a member of this building" : (await r.text().catch(() => "")) || `error ${r.status}`;
       return buildingStale(gen) ? null : { ok: false, text: `Could not invite ${name} to ${where}: ${why}` };
     }
+    // 202: held by the coworker rules; nobody has a seat yet.
+    if (r.status === 202) {
+      const waiting = await coworkerWaitText(r);
+      return buildingStale(gen) ? null : { ok: true, text: `${name} → ${where}: ${waiting}` };
+    }
     const v = await r.json().catch(() => ({}));
     if (buildingStale(gen)) return null;
     refreshRooms();

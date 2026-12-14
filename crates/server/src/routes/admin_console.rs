@@ -132,7 +132,7 @@ pub(crate) async fn admin_console_invite(
     // The desk calls the Master's way: the one call path, the invite's own
     // refusals and then the coworker rules (a held call answers 202).
     let called = match hub.call_member_to_room(&member.id, loca, &hub.master_authority()) {
-        Ok(Called::Pending(request)) => return routes::pending(request).into_response(),
+        Ok(Called::Pending(request)) => return routes::pending(&hub, request).into_response(),
         Err(CallRefusal::Rules(error)) => return routes::rules_refused(error).into_response(),
         Ok(Called::Seated(invite, key)) => Ok((invite, key)),
         Ok(Called::Already) => Err(hub::InviteError::AlreadyInvited),

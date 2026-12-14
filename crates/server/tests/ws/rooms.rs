@@ -660,9 +660,19 @@ async fn leave_and_listen(action: &'static str) -> (Vec<Value>, bool) {
     .unwrap_or_else(|_| panic!("{action} must close the loca socket"));
     // Leaving a loca is not leaving the building: the Lobby socket is told
     // nothing and stays open.
-    let lobby_quiet = tokio::time::timeout(Duration::from_millis(700), lobby.next())
-        .await
-        .is_err();
+    // Keepalive pings (every WS_PING_SECS) are not words: under load the
+    // first one can land in this window, so only a text frame or a close
+    // counts as being told something.
+    let lobby_quiet = tokio::time::timeout(Duration::from_millis(700), async {
+        loop {
+            match lobby.next().await {
+                Some(Ok(WsMessage::Ping(_))) | Some(Ok(WsMessage::Pong(_))) => continue,
+                other => return other,
+            }
+        }
+    })
+    .await
+    .is_err();
     (heard, lobby_quiet)
 }
 

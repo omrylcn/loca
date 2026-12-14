@@ -36,24 +36,24 @@ The coworker pass lets the coworker sit beside its agent in every loca the agent
 
 ## Wire
 - REST: `GET /coworker/agents`; `POST /coworker/entry-requests/{id}/accept|decline|ask-master`;
-  `POST /coworker/agents/{agent_id}/join|leave {"loca"}`; a held call or floor add answers
-  `202 {"pending": "coworker", "request": "<id>"}`. See `docs/protocol.md`, "Coworker rules".
+  `POST /coworker/agents/{agent_id}/join|leave {"loca"}`; a held call or floor add answers `202 {"pending":
+  "coworker", "request", "waits_for"}` (a page: "Asked <who>, waiting"). See `docs/protocol.md`, "Coworker rules".
 - Lobby frame `coworker_changed` (no fields) to the people concerned; listed in `docs/protocol-frames.json`.
   A browser has no Lobby socket: every change a person must act on is also a notification.
 
 ## How a user reaches it
-- The Master: Building settings, Coworker rules on/off. Everyone concerned gets a notification.
+- The Master: Building settings, Coworker rules on/off; People › Coworker lists accepts waiting for its approval.
 - A coworker: a notification "… asks to bring @agent into …"; People › Coworker answers it (`can_ask_master` says
   when Ask the Master is offered).
 
 ## How to drive it in a test
-- Server: `crates/server/tests/ws/coworker_rules.rs` (also `coworker_door.rs`, `coworker_consent.rs`), a module of `crates/server/tests/ws_roundtrip.rs`. Helpers:
+- Server: `crates/server/tests/ws/coworker_rules.rs` (also `coworker_door.rs`, `coworker_consent.rs`, `coworker_unassigned.rs`), a module of `crates/server/tests/ws_roundtrip.rs`. Helpers:
   `building`, `member` (session, principal id and key), `smaster`, `make_coworker`, `switch`, `loca`, `call_in`,
   `agents`, `entry`, `titles`. Run: `cargo test -p server --test ws_roundtrip coworker_rules::`
 - Hub, on a moved clock: `crates/server/src/hub/tests/coworker_entry.rs`, `crates/server/src/hub/tests/coworker_switch.rs`,
   `crates/server/src/hub/tests/coworker_door_memo.rs` (the epoch):
   `cargo test -p server --bin room-server coworker`
-- Browser: `tests/browser/coworker-rules.spec.js`; `tests/browser/protocol-frames.spec.js` holds the web's frame
+- Browser: `tests/browser/coworker-rules.spec.js`, `coworker-waiting.spec.js`; `tests/browser/protocol-frames.spec.js` holds the web's frame
   table to `coworker_changed`.
 
 ## Invariants

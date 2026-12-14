@@ -6,8 +6,8 @@ use crate::routes::{
     accept_coworker, accept_entry_request, ack_admission, admit_into_loca, answer_summons,
     approve_key_claim, ask_coworker, ask_master_for_entry, ban_fence, clear_own_profile_picture,
     clear_profile_picture_of, coworker_agents, coworker_of, coworker_pass_join,
-    coworker_pass_leave, decline_coworker, decline_entry_request, delete_mentat, door_claim,
-    end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
+    coworker_pass_leave, coworker_stay, decline_coworker, decline_entry_request, delete_mentat,
+    door_claim, end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
     get_profile_card_of, get_profile_picture, give_new_key_route, join_mentat_request,
     list_master_agents, list_mentats, master_agent_fence, merge_mentat_request,
     open_mentat_request, own_coworker, own_email, pause_mentat_line, people_emails,
@@ -62,8 +62,7 @@ pub(crate) fn router(hub: Hub) -> Router {
         // The principles are served under their file names, so the language
         // links inside them work here as they do in the repository:
         // PRINCIPLES.md is the English text, PRINCIPLES.tr.md the Turkish.
-        // /PRINCIPLES.en.md is the address the English text had before it
-        // became PRINCIPLES.md; it is kept so old links still open it.
+        // /PRINCIPLES.en.md, the English text's address before PRINCIPLES.md, keeps old links.
         .route("/PRINCIPLES.md", get(principles_en))
         .route("/PRINCIPLES.tr.md", get(principles_tr))
         .route("/PRINCIPLES.en.md", get(principles_en))
@@ -173,6 +172,7 @@ pub(crate) fn router(hub: Hub) -> Router {
             post(ask_master_for_entry),
         )
         .route("/coworker/agents/{agent_id}/join", post(coworker_pass_join))
+        .route("/coworker/agents/{agent_id}/stay", post(coworker_stay))
         .route(
             "/coworker/agents/{agent_id}/leave",
             post(coworker_pass_leave),

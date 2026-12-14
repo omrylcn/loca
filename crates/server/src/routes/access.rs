@@ -261,8 +261,8 @@ fn coworker_write_refusal(
         session.as_ref(),
     )?;
     match hub.coworker_door(room, &writer, hub::coworkers::door::Access::Write) {
-        hub::coworkers::door::CoworkerDoor::Refused(why) => {
-            Some((StatusCode::FORBIDDEN, why).into_response())
+        hub::coworkers::door::CoworkerDoor::Refused(hold) => {
+            Some((StatusCode::FORBIDDEN, hold.sentence()).into_response())
         }
         hub::coworkers::door::CoworkerDoor::Open => None,
     }

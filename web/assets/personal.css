@@ -349,15 +349,16 @@
     box-shadow: none; max-height: none; overflow: visible; }
   .personcard .cardedithead { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
   .personcard .cardedithead b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  /* Add to a floor: the picker takes the room the button leaves and cuts a
-     long floor name. Drawn like the floor search above (.grpaddsearch), at
+  /* Add to a floor (and the Master's Set coworker row, on the card and in
+     Building settings' paused agents): the picker takes the room the button
+     leaves and cuts a long floor name. Drawn like the floor search above (.grpaddsearch), at
      the height of the card's own .btn, which keeps its base size. */
-  .personcard .grpadd { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .personcard .grpadd select { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 9px; border: 1px solid var(--line);
+  .personcard .grpadd, #buildingSettings .cwpaused .grpadd { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .personcard .grpadd select, #buildingSettings .cwpaused .grpadd select { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 9px; border: 1px solid var(--line);
     border-radius: 7px; background: var(--panel); color: var(--txt); font: 12px var(--mono);
     color-scheme: var(--scheme); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-  .personcard .grpadd select:focus { outline: none; border-color: var(--accent); }
-  .personcard .grpadd .btn { flex: 0 0 auto; }
+  .personcard .grpadd select:focus, #buildingSettings .cwpaused .grpadd select:focus { outline: none; border-color: var(--accent); }
+  .personcard .grpadd .btn, #buildingSettings .cwpaused .grpadd .btn { flex: 0 0 auto; }
   @media (max-width: 520px) {
     #personCard .personcard { width: 100%; border-left: 0; padding: 18px; }
   }

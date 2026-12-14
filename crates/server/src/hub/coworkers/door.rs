@@ -14,22 +14,29 @@
 //! the sockets the door now refuses. What cannot be read shuts the door.
 //!
 //! Open, while the switch is on, for a ruled agent:
-//! - a birebir with its coworker or the Master; any other birebir to read;
+//! - a birebir with its coworker or the Master, and any birebir of an
+//!   unassigned agent (`birebir_open`); any other birebir to read;
 //! - a floor loca when its current coworker is on that floor, or, for an
 //!   agent whose coworker is the Master, when the Master let it onto that
 //!   floor or into that loca;
 //! - a Ground loca (a mentat room too) the current coworker or the Master
-//!   let it into;
+//!   let it into, or a rank's call let it into while it has no coworker;
 //! - a seat it held when the switch turned on, and a floor it was on then
 //!   by the Master's hand (prior, never passable).
+//!
+//! A refusal carries its reason (`Hold`, `holds.rs`). An agent on a floor
+//! without its coworker is held there by these same rules: it keeps its
+//! membership, and the door opens by itself once it has its coworker there
+//! or the Master lets it stay.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use crate::store::{AccessRecord, Place, MASTER_GRANT};
+use crate::store::{AccessRecord, Place, MASTER_GRANT, UNASSIGNED_GRANT};
 use crate::sync::RecoverMutex;
 
 use super::super::{Hub, SessionIdentity};
+use super::holds::{Hold, HoldReason};
 
 /// What a door is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,11 +45,11 @@ pub enum Access {
     Write,
 }
 
-/// The door's answer for a ruled agent.
+/// The door's answer for a ruled agent: open, or held, and why (`holds.rs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoworkerDoor {
     Open,
-    Refused(&'static str),
+    Refused(Hold),
 }
 
 /// What a refused agent is told: nothing the ordinary door would not say.
@@ -66,10 +73,10 @@ impl Hub {
             let Some(other) = dm.other(agent) else {
                 return CoworkerDoor::Open;
             };
-            return if access == Access::Read || self.coworker_side(agent, other) {
+            return if access == Access::Read || self.birebir_open(agent, other) {
                 CoworkerDoor::Open
             } else {
-                CoworkerDoor::Refused(super::rules::BIREBIR_HELD)
+                CoworkerDoor::Refused(Hold::of(HoldReason::BirebirNotCoworker))
             };
         }
         if !self.coworker_loca(room) {
@@ -77,7 +84,7 @@ impl Hub {
         }
         // What cannot be read keeps the door shut.
         let Ok(coworker) = self.coworker_of_agent(agent) else {
-            return CoworkerDoor::Refused(DOOR_REFUSED);
+            return CoworkerDoor::Refused(Hold::of(HoldReason::Unreadable));
         };
         let has = |place: Place<'_>, by: &[&str]| {
             self.store
@@ -88,20 +95,27 @@ impl Hub {
                     .coworker_access(agent, place, &[], true)
                     .unwrap_or(false)
         };
-        let open = match (self.group_of(room), coworker.as_deref()) {
-            (Some(floor), Some(human)) => self.on_floor(&floor, human),
-            (Some(floor), None) => {
-                has(Place::Floor(&floor), &[MASTER_GRANT])
-                    || has(Place::Loca(room), &[MASTER_GRANT])
-                    || self.floor_by_the_master(&floor, agent)
+        let held = match (self.group_of(room), coworker.as_deref()) {
+            // The floor's answer (`floor_hold`); an agent whose coworker is
+            // the Master may still enter one loca the Master let it into.
+            (Some(floor), human) => self
+                .floor_hold(&floor, agent, human, true)
+                .filter(|reason| {
+                    *reason != HoldReason::NotPlacedByMaster
+                        || !has(Place::Loca(room), &[MASTER_GRANT])
+                }),
+            (None, Some(human)) => {
+                (!has(Place::Loca(room), &[human, MASTER_GRANT])).then_some(HoldReason::NotLetIn)
             }
-            (None, Some(human)) => has(Place::Loca(room), &[human, MASTER_GRANT]),
-            (None, None) => has(Place::Loca(room), &[MASTER_GRANT]),
+            // An agent with no coworker now also enters where a rank's call
+            // let it in by the unassigned rule (D3), only while it has none.
+            (None, None) => (!(has(Place::Loca(room), &[MASTER_GRANT])
+                || (self.unassigned_agent(agent) && has(Place::Loca(room), &[UNASSIGNED_GRANT]))))
+            .then_some(HoldReason::NotLetIn),
         };
-        if open {
-            CoworkerDoor::Open
-        } else {
-            CoworkerDoor::Refused(DOOR_REFUSED)
+        match held {
+            None => CoworkerDoor::Open,
+            Some(reason) => CoworkerDoor::Refused(Hold::of(reason)),
         }
     }
 
@@ -170,8 +184,16 @@ impl Hub {
             .into_iter()
             .filter_map(|(member, room)| {
                 let principal = self.member_principal(&member)?;
-                self.ruled_agent(&principal)
-                    .map(|_| (principal, Some(room), None))
+                self.ruled_agent(&principal)?;
+                // A seat in a floor loca of a floor someone other than the
+                // Master put it on is no prior: it is held there
+                // (`holds.rs`) until it has its coworker there.
+                if let Some(floor) = self.group_of(&room) {
+                    if self.floor_not_the_masters(&floor, &principal) {
+                        return None;
+                    }
+                }
+                Some((principal, Some(room), None))
             })
             .collect();
         let floors: Vec<(String, Vec<String>)> = self
@@ -181,14 +203,15 @@ impl Hub {
             .iter()
             .map(|(floor, people)| (floor.clone(), people.iter().cloned().collect()))
             .collect();
-        // A floor is prior only for an agent whose coworker is the Master:
-        // the switch turns on only when the Master put it there
-        // (`floor_conflicts`). An agent beside its human is on a floor by
-        // that human, and only while it is there (review 4, M1).
+        // A floor is prior only for an agent whose coworker is the Master
+        // and whom the Master put there; one someone else put there is
+        // held there (`holds.rs`). An agent beside its human is on a floor
+        // by that human, and only while it is there (review 4, M1).
         for (floor, people) in floors {
             for principal in people {
                 if self.ruled_agent(&principal).is_some()
                     && matches!(self.coworker_of_agent(&principal), Ok(None))
+                    && !self.floor_not_the_masters(&floor, &principal)
                 {
                     prior.push((principal, None, Some(floor.clone())));
                 }
@@ -264,10 +287,12 @@ impl Hub {
 
     /// Something that can change the door's answer happened: the records
     /// follow, the epoch moves (every kept socket answer is read again),
-    /// then the sockets the door now refuses end.
+    /// the sockets the door now refuses end, and a hold on a floor that
+    /// started or ended is told once (`tell_coworker_holds`).
     pub(in crate::hub) fn coworker_state_changed(&self) {
         self.reconcile_coworker_records();
         self.store.move_coworker_epoch();
         self.recheck_coworker_doors();
+        self.tell_coworker_holds();
     }
 }

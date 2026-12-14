@@ -734,6 +734,14 @@ const ROWS: &[Row] = &[
     ),
     row("GET /people/:principal_id/coworker", Rule::Profile, &[]),
     row("PUT /people/:principal_id/coworker", Rule::MasterOnly, &[]),
+    // Let it stay: the Master's grant on a floor for an agent held there.
+    // Off, or the agent not held, its answer is on the merits (409).
+    row(
+        "POST /coworker/agents/:agent_id/stay",
+        Rule::MasterOnly,
+        &[],
+    )
+    .merits(),
     row(
         "POST /coworker-requests/:id/accept",
         Rule::Own(Who::Lobby),
@@ -2708,6 +2716,7 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         }
         "PUT /profile/coworker" => j(serde_json::json!({"name": "opal"})),
         "PUT /people/:principal_id/coworker" => j(serde_json::json!({"principal_id": null})),
+        "POST /coworker/agents/:agent_id/stay" => j(serde_json::json!({"floor": w.group})),
         "POST /coworker/agents/:agent_id/join"
         | "POST /coworker/agents/:agent_id/leave"
         | "POST /coworker/agents/:agent_id/join {rules on}"

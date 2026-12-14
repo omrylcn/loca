@@ -26,8 +26,9 @@ fn viewer(hub: &Hub, headers: &HeaderMap) -> hub::RequestAuthority {
 }
 
 /// The `202` a call or floor add answers when an entry request waits.
-pub(crate) fn pending(id: i64) -> Response {
-    (StatusCode::ACCEPTED, Json(pending_answer(id))).into_response()
+pub(crate) fn pending(hub: &Hub, id: i64) -> Response {
+    let waits_for = hub.entry_waits_for(id);
+    (StatusCode::ACCEPTED, Json(pending_answer(id, &waits_for))).into_response()
 }
 
 /// `GET /coworker/agents`: the signed-in person's agents, where they sit,
@@ -116,4 +117,23 @@ pub(crate) async fn coworker_pass_leave(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => rules_refused(error),
     }
+}
+
+/// `POST /coworker/agents/:agent_id/stay {"floor"}`: the Master lets an
+/// agent held on a floor for want of its hand stay there (a Master grant),
+/// without entering the floor or naming a coworker.
+pub(crate) async fn coworker_stay(
+    State(hub): State<Hub>,
+    Path(agent): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let Some(floor) = body.get("floor").and_then(|v| v.as_str()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "say the floor: {\"floor\": \"<id>\"}",
+        )
+            .into_response();
+    };
+    answer(hub.let_coworker_agent_stay(&viewer(&hub, &headers), &agent, floor))
 }

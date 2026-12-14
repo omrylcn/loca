@@ -312,7 +312,12 @@ impl Hub {
         } else {
             Vec::new()
         };
-        Ok(json!({ "rules_on": rules_on, "agents": agents, "requests": requests }))
+        let mut view = json!({ "rules_on": rules_on, "agents": agents, "requests": requests });
+        // The Master's: the accepts that wait for its approval (D14).
+        if master && rules_on {
+            view["approvals"] = self.coworker_approvals_view().into();
+        }
+        Ok(view)
     }
 
     /// `POST /coworker/agents/:agent_id/join {"loca"}`: the coworker takes

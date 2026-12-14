@@ -925,7 +925,11 @@ exist.**
   `403`, one plain sentence); every other birebir with it stays and is
   read-only for the agent (posts, reactions, notes, a call of the Master:
   `birebir_held`); off,
-  it writes as before. An agent never opens a birebir (PRINCIPLES "A human
+  it writes as before. An unassigned agent (it has no coworker now: never
+  had one, or its human left or was cleared, so the Master is its coworker
+  by default) keeps its
+  birebirs as with the switch off: anyone opens one and it writes in each
+  (`birebir_open`). An agent never opens a birebir (PRINCIPLES "A human
   opens it"). Every call goes
   through `Hub::call_member_to_room` (the call and invite routes and the
   Master's desk) and every person's floor add through
@@ -941,7 +945,13 @@ exist.**
   floor request naming the loca: accepted, the coworker joins the floor and
   the agent is seated), and a call into a floor loca of an agent whose
   coworker is the Master, made by anyone but the Master, answer `202` with
-  one entry request instead (one waiting per agent, kind and place). While
+  one entry request instead (one waiting per agent, kind and place), its
+  body naming whom it waits for (`waits_for`). A rank's call of an
+  unassigned agent into a Ground loca (not a mentat room) goes ahead as
+  with the switch off, by a grant of its own (`UNASSIGNED_GRANT`) that the
+  door honours only while the agent has no coworker, and once it is seated
+  the Master is told once per agent until its relation changes (accepted,
+  set, cleared, ended or left; `tell_once_about_agent`). While
   on, a coworker taken off a floor takes its agents off it too, their seats
   there ending, and both it and whoever took it off are told
   (`coworker_left_floor`).
@@ -1080,11 +1090,28 @@ exist.**
   records, move the epoch and end the sockets it now refuses; the 15 s
   sweep does all three again. A call lets an agent into a Ground loca only
   with its coworker's consent (its own call, or the Master's beside it),
-  never by the coworker's reach. A gate and its write share the
+  never by the coworker's reach; an unassigned agent's by a rank's call,
+  only while it has no coworker (AUTH-22). A gate and its write share the
   invite lock, with the switch read inside it. The switch turns on only with
-  `REQUIRE_SESSIONS`, and not while an agent whose coworker is the Master
-  sits on a floor someone else put it on. While on, a new coworker takes
-  effect only once the Master accepts it (`coworker_change_approvals`); the
+  `REQUIRE_SESSIONS`. A refusal carries its reason (`Refused(Hold)`,
+  `HoldReason`, `hub/coworkers/holds.rs`). An agent on a floor without its
+  coworker (`NoCoworkerOnFloor`; or `NotPlacedByMaster`: its coworker is
+  the Master and neither the Master nor a Master Agent put it there) does
+  not keep the switch off: it stays a member and is held there, its prior
+  record left out of the switch-on snapshot, until the door opens by itself
+  (a coworker on the floor, or the Master's "Let it stay", a Master floor
+  grant). Holds are computed, never stored; `coworker_state_changed` (every
+  event and the sweep) compares them with `coworker_holds`, the record of
+  what was told, and tells each start and each end once: the floor's
+  founder, the agent with its kit's command, its human coworker, and the
+  Master in one notice for all, with names only. While on, a new coworker takes
+  effect only once the Master accepts it (`coworker_change_approvals`,
+  listed as `approvals` in the Master's `GET /coworker/agents`); unanswered
+  for 72 hours the request ends, read so at every answer and never
+  recorded, and when the switch goes off each waiting accept is recorded
+  (`settle_coworker_approvals`, also run by the sweep; a settled wait is
+  forgotten after 30 days),
+  so a notice's late button answers how it ended (`409`); the
   old coworker's grants stop counting and its pass seats end at once.
 - Why: the gates guard the moments access is given; three reviews found
   every gap in what happens after (a drift in state, a door that did not
@@ -1094,7 +1121,9 @@ exist.**
   `routes/access.rs` (`coworker_write_refusal`, read in `ban_fence`), `hub/dm.rs` (`post_check`, `update_dm`),
   `hub/room.rs` (`typing`), `hub/coworkers.rs` (`awaiting_master`),
   `store/coworker_rules.rs`.
-- Enforced by: `ws/coworker_door` (the attacker review's A1-A10, a live
+- Enforced by: `ws/coworker_unassigned` (an unassigned agent's birebirs
+  and Ground calls, the 202's `waits_for`, the Master's approvals: their
+  list, 72 hours and switch-off), `ws/coworker_door` (the attacker review's A1-A10, a live
   socket ended at each event, the sweep's backstop), `ws/coworker_consent`
   (review 4), `ws/coworker_rules`, `hub/tests/coworker_door_memo` (the
   epoch moves at every event; a kept answer reads no SQLite).

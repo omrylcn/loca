@@ -129,7 +129,7 @@ pub(crate) async fn call_into_loca(
             Json(serde_json::json!({ "already": true, "name": name })),
         )
             .into_response(),
-        Ok(Called::Pending(request)) => super::pending(request),
+        Ok(Called::Pending(request)) => super::pending(&hub, request),
         Err(CallRefusal::Rules(error)) => super::rules_refused(error),
         Err(CallRefusal::Invite(error)) => call_refused(error),
     }

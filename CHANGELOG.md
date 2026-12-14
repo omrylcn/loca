@@ -22,6 +22,69 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.9] - 2026-12-14
+
+### Changed
+
+- Let the Master turn the coworker rules on while an agent sits on a floor
+  without its coworker, and pause that agent there instead. The switch
+  refused and listed such agents, and the only fixes were for each agent's
+  human to accept a request from its kit, or for someone to join that
+  private floor and settle it: the Master could not turn the rules on
+  without entering a floor that was not theirs. Now such an agent (its
+  coworker is not on the floor, or it has none and someone other than the
+  Master put it there) stays a member but neither reads nor writes in that
+  floor's locas, and works again by itself once it has a coworker there.
+  The floor's founder, the agent (with its kit's command), its coworker and
+  the Master (one notice for all) are told once, and again once when the
+  pause lifts. Building settings' Coworker rules card lists the paused
+  agents for the Master with the reason, each with Set coworker (that
+  floor's people; it says first which other floors the agent would leave)
+  and, where only the Master's hand is missing, Let it stay; the agent's
+  person card has Set coworker too. The Master never joins the floor.
+
+### Fixed
+
+- Count an agent a Master Agent put on a floor as put there by the Master.
+  Its admission grants as the Master while the coworker rules are on, but
+  after the switch went off and on again the agent was taken for one
+  someone else put there and blocked the switch.
+
+- Keep an unassigned agent's birebirs open while the coworker rules are on.
+  An agent with no coworker now has the Master as its
+  coworker, so with the switch on every other person got 403 opening a
+  birebir with it, and its replies in existing ones were refused, with no
+  way to fix it from the page. In production that was all 19 agents. Now
+  the birebir rule applies only to agents with a coworker now; the
+  rest behave as with the switch off.
+
+- Let a rank's call of an unassigned agent into a Ground loca go through
+  while the coworker rules are on. Every such call waited for the Master
+  (202, then 72 hours), so a Smaster's or Operator's work stopped on the
+  Master for every agent. The call now seats the agent as with the switch
+  off, and once it is seated the Master gets one notice per agent saying
+  it has no coworker and where to set one. That entry holds only while the
+  agent has no coworker: once a human accepts it, the loca is that human's
+  to let it into. Floor locas, mentat rooms and agents with a coworker
+  still ask.
+
+- Say "Asked @someone, waiting" when the coworker rules hold a call, a
+  seat or a floor add. The page read the server's 202 as success: the call
+  dialog said "called in", "Seat in loca" said "invited" and the Floors tab
+  said "added", while nothing had happened yet. The 202 now names whom it
+  waits for (`waits_for`), and the call dialog, Seat in loca, the Floors
+  tab, the person card and the Master's desk all say so.
+
+- Give a coworker accept that waits for the Master a list, an end and a
+  clean switch-off. The Master could approve it only from one notification,
+  it waited forever, and turning the switch off deleted the approval: the
+  human's notice showed Accept again and the Master's buttons answered 404.
+  The Master's Coworker tab now lists these accepts with Approve and
+  Decline; one unanswered for 72 hours ends (both sides told) and is never
+  approved after that, even before the sweep runs; turning the switch off
+  records the relation, since it no longer needs approval; and a late
+  button answers how the request ended instead of 404.
+
 ## [0.31.8] - 2026-12-14
 
 ### Fixed
@@ -5109,7 +5172,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.8...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.9...HEAD
+[0.31.9]: https://github.com/omrylcn/loca/compare/v0.31.8...v0.31.9
 [0.31.8]: https://github.com/omrylcn/loca/compare/v0.31.7...v0.31.8
 [0.31.7]: https://github.com/omrylcn/loca/compare/v0.31.6...v0.31.7
 [0.31.6]: https://github.com/omrylcn/loca/compare/v0.31.5...v0.31.6

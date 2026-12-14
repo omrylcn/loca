@@ -83,7 +83,8 @@ pub(super) const SCHEMA: &str = r#"
     CREATE UNIQUE INDEX IF NOT EXISTS coworker_prior_once ON coworker_prior_access(
         agent_principal, COALESCE(room, ''), COALESCE(floor, ''));
     -- A coworker change a human accepted while the switch was on: it waits
-    -- for the Master (the request itself stays `pending` in `coworkers`).
+    -- for the Master while the request itself stays `pending` in
+    -- `coworkers`; the row stays once it ends (`waited_for_master`).
     CREATE TABLE IF NOT EXISTS coworker_change_approvals (
         request_id INTEGER PRIMARY KEY,
         human_principal TEXT NOT NULL,
@@ -93,6 +94,9 @@ pub(super) const SCHEMA: &str = r#"
 
 /// Who grants for the Master in `coworker_grants`.
 pub const MASTER_GRANT: &str = "master";
+/// Who grants a rank's call of an agent with no coworker now into a Ground
+/// loca: the door honours it only while the agent still has none.
+pub const UNASSIGNED_GRANT: &str = "unassigned";
 
 /// A place the door admits an agent to: a loca or a floor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,10 +352,9 @@ pub(super) fn switch_off_in(
         })?
         .collect::<rusqlite::Result<_>>()?;
     tx.execute("DELETE FROM coworker_pass_seats", [])?;
-    tx.execute_batch(
-        "DELETE FROM coworker_grants; DELETE FROM coworker_prior_access;
-         DELETE FROM coworker_change_approvals;",
-    )?;
+    // An accept waiting for the Master stays: the hub records it once the
+    // switch is off (`settle_coworker_approvals`).
+    tx.execute_batch("DELETE FROM coworker_grants; DELETE FROM coworker_prior_access;")?;
     Ok((dropped, seats))
 }
 
@@ -793,30 +796,33 @@ impl Store {
     }
 
     /// The human whose accept of request `request` waits for the Master.
-    pub fn awaiting_master(&self, request: i64) -> rusqlite::Result<Option<String>> {
+    pub fn awaiting_master(&self, request: i64, now: u64) -> rusqlite::Result<Option<String>> {
         let Some(c) = self.conn() else {
             return Ok(None);
         };
+        // Past its 72 hours it waits no more, swept or not.
         c.query_row(
             "SELECT a.human_principal FROM coworker_change_approvals a
                JOIN coworkers c ON c.id = a.request_id AND c.state = 'pending'
-              WHERE a.request_id = ?1",
-            params![request],
+              WHERE a.request_id = ?1 AND a.at > ?2",
+            params![request, now.saturating_sub(ENTRY_REQUEST_TTL_MS) as i64],
             |r| r.get(0),
         )
         .optional()
     }
 
-    /// The Master answered, or the request ended: the wait is over.
-    pub fn forget_awaiting_master(&self, request: i64) -> rusqlite::Result<()> {
+    /// Did request `request` ever wait for the Master? Its row is kept once
+    /// the request ends, so a late button on the Master's notice is told how
+    /// it ended (`awaiting_master` reads only a request still pending).
+    pub fn waited_for_master(&self, request: i64) -> rusqlite::Result<bool> {
         let Some(c) = self.conn() else {
-            return Ok(());
+            return Ok(false);
         };
-        c.execute(
-            "DELETE FROM coworker_change_approvals WHERE request_id = ?1",
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM coworker_change_approvals WHERE request_id = ?1)",
             params![request],
-        )?;
-        Ok(())
+            |r| r.get(0),
+        )
     }
 
     /// An active principal, `None` when it is not one, and an error when it

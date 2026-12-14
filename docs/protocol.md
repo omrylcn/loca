@@ -493,9 +493,10 @@ the speaker from the credential it checked.
   ended since, a departure of either side included). `POST
   /coworker-requests/:id/accept` and `/decline` are for that human only:
   `200 {"id", "state", "agent"}`; for anyone else, the agent included, for
-  a request no longer waiting or whose agent is suspended, and for an id
-  that names nothing, the same
-  `404 no such coworker request`. Accept replaces the agent's previous
+  a request whose agent is suspended, and for an id that names nothing,
+  the same `404 no such coworker request`; to that human, a request that
+  ended answers `409` with how ("This coworker request no longer waits: it
+  was accepted."). Accept replaces the agent's previous
   coworker; the agent, and a replaced human, are told in a notification.
   `PUT /people/:principal_id/coworker {"principal_id": "<human>" | null}`
   is for the Master only: it sets the agent's coworker, or clears it
@@ -521,13 +522,31 @@ the speaker from the credential it checked.
   `ROOM_TOKEN` is set, `REQUIRE_INVITE` is off or there is no
   `ADMIN_TOKEN`, turning them on answers `409` with the reason, `GET`
   gives it as `coworker_rules_unavailable` (else `null`), `editable` leaves
-  `coworker_rules` out, and `coworker_rules` reads `false`. Turning them on
-  while an agent sits on a floor its coworker is not on answers `409
-  {"error", "conflicts": [{"agent": {"id", "name"}, "floor": {"id",
-  "name"}}]}`. While on, `POST /birebirs` with an agent by anyone but its
+  `coworker_rules` out, and `coworker_rules` reads `false`. An agent that
+  sits on a floor without its coworker (its coworker is not on that floor,
+  or it has none and someone other than the Master put it there) does not
+  keep them off: while on it is paused on that floor (its reads and writes
+  in the floor's locas are refused, its membership stays) until it has a
+  coworker there. The Master's `GET /building/settings` lists them as
+  `coworker_paused: [{"agent": {"id", "name"}, "floor": {"id", "name"},
+  "reason": "no_coworker_on_floor" | "not_placed_by_master", "coworker":
+  {"id", "name"} | null, "humans": [{"id", "name", "leaves": [{"id",
+  "name"}]}]}]` (the floor's humans, whoever put the agent there first, each
+  with the floors the agent would leave were they its coworker; empty for
+  anyone else and while off). `PUT /people/:id/coworker` sets one; `POST
+  /coworker/agents/:id/stay {"floor"}` (Master only, `not_placed_by_master`
+  only, else `403`/`409`) lets it stay with the Master as its coworker, a
+  Master grant for that floor. Each pause is told once, as a Building
+  notification from Loca: the floor's founder ("@<agent> is paused on the
+  floor <floor>"), the agent ("You are paused on the floor <floor>", with
+  its kit's `coworker-set` command), its human coworker, and the Master in
+  one notice for all that started together; each end ("@<agent> works on
+  the floor <floor> again") the agent, its coworker and the founder. While on, `POST /birebirs` with an agent by anyone but its
   coworker or the Master answers `403` ("…only an agent's coworker and the
   Master open a private conversation with it"), and an agent's post,
-  reaction or note in a birebir with anyone else answers `403`/`409`. A turn tells every human who is some
+  reaction or note in a birebir with anyone else answers `403`/`409`; an
+  agent that has no coworker now is exempt: its birebirs are as with
+  the switch off. A turn tells every human who is some
   agent's coworker, and the Master, in a notification ("Coworker rules are
   on" / "off"); off drops every waiting entry request (both sides told) and
   ends the seats the coworker pass gave, nothing else. While it is on, a
@@ -538,13 +557,20 @@ the speaker from the credential it checked.
   rank), a floor add (`PUT /groups/:id/members/:principal_id`) of an
   agent whose coworker is not on the floor, and a call into a floor loca of
   an agent whose coworker is the Master, by anyone but the Master, answer
-  `202 {"pending": "coworker", "request": "<id>"}` and seat nobody; so
+  `202 {"pending": "coworker", "request": "<id>", "waits_for": "@<coworker>"
+  | "the Master"}` and seat nobody (a page says "Asked <waits_for>,
+  waiting"); so
   does a call into a floor loca whose floor the agent's coworker is not on
   (a `floor` request that also names the loca); the
   same call again answers the same request. A call's own refusal (a full,
   sealed or missing loca, a member not there) comes first, and the Master's
   desk is held like any call. People, the caretaker and Master Agents are
-  never held, nor is a call into a birebir. An accepted mentat-room request
+  never held, nor is a call into a birebir. A call into a Ground loca (not
+  a mentat room) of an agent with no coworker now is not held: it
+  seats the agent while it has no coworker (a coworker accepted later
+  never let it in), and once seated the Master gets one notification per
+  agent until its relation changes ("@<agent> has no coworker; it was called into
+  <loca> by @<rank>"). An accepted mentat-room request
   seats the agent alone. `GET /coworker/agents` (a person signed in;
   an agent `403`) answers `{"rules_on", "agents": [{"id", "name", "online",
   "seats": [{"loca", "loca_name", "floor", "floor_name",
@@ -552,7 +578,9 @@ the speaker from the credential it checked.
   {"id", "name"}, "kind": "floor" | "loca" | "master_coworker_call",
   "target": {"id", "name"}, "loca": {"id", "name"} | null, "asked_by":
   {"id", "name"}, "asked_at",
-  "expires_at", "master_asked", "can_answer", "can_ask_master"}]}`: the
+  "expires_at", "master_asked", "can_answer", "can_ask_master"}]}`, and for
+  the Master `"approvals": [{"id", "agent": {"id", "name"}, "human": {"id",
+  "name"}, "accepted_at", "expires_at"}]` (the accepts waiting for it): the
   viewer's agents (for the Master also those with no other coworker) and
   their seats (never a birebir; a loca the viewer may not
   enter, which with the switch on is a floor loca off its floors or a Ground
@@ -586,7 +614,11 @@ the speaker from the credential it checked.
   write `403` with one plain sentence. A coworker request the human accepts
   while they are on answers `{"id", "state": "awaiting_master"}` and takes
   effect when the Master accepts it (`POST /coworker-requests/:id/accept`
-  by the Master, for a request that waits for it). `join` answers `409` for
+  by the Master, for a request that waits for it); unanswered for 72 hours
+  it ends (its human and agent told), and turning the switch off records
+  it. A button for a request that no longer waits answers its human, and
+  the Master for one that waited for it, `409` with how it ended ("This coworker request no longer waits:
+  it was accepted."). `join` answers `409` for
   a loca this coworker (or the Master, since it became the coworker) did not let the agent into, and
   `leave` `409` in a floor loca the agent's floor opens; `join` answers a
   mentat room `404` (the pass never seats a person there), `leave` ends the

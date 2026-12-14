@@ -3,7 +3,7 @@
 
 /// The schemas that are new tables only, run in this order after
 /// `CORE_SCHEMA` at every open: an older database simply gains them empty.
-pub(super) const NEW_TABLES: [&str; 14] = [
+pub(super) const NEW_TABLES: [&str; 15] = [
     // Groups (PRINCIPLES "Groups"): no loca belongs to a group, so every
     // loca stays default.
     super::groups::SCHEMA,
@@ -29,6 +29,8 @@ pub(super) const NEW_TABLES: [&str; 14] = [
     super::coworkers::SCHEMA,
     // The coworker rules: entry requests and the coworker pass's seats.
     super::coworker_rules::SCHEMA,
+    // Which coworker holds (an agent held on a floor) were already told.
+    super::coworker_holds::SCHEMA,
     // Where a person sits in each loca: at the table or at the door.
     super::rank_seats::SCHEMA,
     // Which principal is the caretaker: a name binds its first agent, once.

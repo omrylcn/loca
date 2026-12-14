@@ -7,7 +7,7 @@ use super::{
     invite_issuer_rank, secret_hash, Hub, InviteError, InviteRecord, LobbyEvent, MemberRecord,
     RecoverMutex, ReissueError, RequestAuthority, ServerFrame,
 };
-use crate::store::Place;
+use crate::store::{Place, UNASSIGNED_GRANT};
 
 /// What calling a member into a loca did (`Hub::call_member_to_room`).
 #[derive(Debug)]
@@ -200,6 +200,11 @@ impl Hub {
         };
         if let (Gate::Granted(by), Some(principal)) = (&gate, member.principal_id.as_deref()) {
             self.grant_coworker_access(principal, Place::Loca(room), by);
+            // Seated by the unassigned rule (D3): the Master hears it now,
+            // never for a call that was refused.
+            if by == UNASSIGNED_GRANT {
+                self.tell_master_of_unassigned_call(principal, room, actor);
+            }
         }
         Ok(called)
     }

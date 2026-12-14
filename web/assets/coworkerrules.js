@@ -6,7 +6,12 @@
 //
 // The switch is the Master's: one click turns it (PUT /building/settings
 // {"coworker_rules"}), nothing asks again; a Smaster sees where it stands.
-// A refusal is the server's own sentence, shown under it.
+// A refusal is the server's own sentence, shown under it. While it is on,
+// the Master also sees the agents paused on a floor without their coworker
+// (`coworker_paused`: agent, floor, why, that floor's humans) and may set
+// each one's coworker from them (PUT /people/:id/coworker) or let it stay
+// (POST /coworker/agents/:id/stay), never entering the floor; the agent
+// then works there again by itself.
 //
 // The tab reads GET /coworker/agents: the viewer's agents, where each sits
 // (a seat outside the coworker's reach is marked), and the entry requests
@@ -29,7 +34,9 @@ let cwNoteBad = false;
 let cwFetchSequence = 0;
 let cwRulesNote = "";     // what the switch last said, for cwGen
 let cwRulesNoteBad = false;
-let cwRulesConflicts = [];  // (agent, floor) pairs that keep the switch off
+let cwPausedPick = {};     // "agent|floor" -> the human chosen in its row, kept across a redraw
+let cwPausedAsk = null;    // {key, human}: the Set waiting for "Set and leave" in its row
+let cwSetting = false;     // one Set coworker or Let it stay at a time
 let cwDrawn = "";         // the pane's last html
 
 function cwForgetAnother() {
@@ -39,7 +46,8 @@ function cwForgetAnother() {
   cwError = false;
   cwNote = "";
   cwRulesNote = "";
-  cwRulesConflicts = [];
+  cwPausedPick = {};
+  cwPausedAsk = null;
 }
 
 function cwIsMaster() {
@@ -75,10 +83,100 @@ function renderCoworkerRulesCard() {
     (why ? `<small class="bsnote bad" id="cwRulesWhy">${esc(why)}</small>`
       : can ? "" : `<small class="bsnote">Only the Master turns it.</small>`) +
     `<small class="bsnote${cwRulesNoteBad ? " bad" : ""}" id="cwRulesNote" role="status" aria-live="polite">${esc(cwRulesNote)}</small>` +
-    (cwRulesConflicts.length
-      ? `<ul class="bslist cwconflicts" id="cwRulesConflicts">${cwRulesConflicts.map(c =>
-        `<li class="bsnote">@${esc(c.agent?.name || "")} is on the floor ${esc(c.floor?.name || "")}, and its coworker is not</li>`).join("")}</ul>`
-      : "");
+    (on && can ? cwPausedHtml(s.coworker_paused) : "");
+}
+
+// The paused agents (the server's holds on floors), each with why, and the
+// floor card's add row: a select of that floor's humans (the one who put it
+// there first) and Set coworker; Let it stay too where only the Master's
+// hand is missing. A Set that takes the agent off other floors (the new
+// coworker is not on them) asks first, in the row.
+const CW_PAUSED_WHY = {
+  not_placed_by_master: () => "no coworker recorded, and someone other than the Master put it there",
+  no_coworker_on_floor: p => `its coworker @${p.coworker?.name || ""} is not on this floor`,
+};
+
+function cwPausedKey(p) {
+  return `${p.agent?.id || ""}|${p.floor?.id || ""}`;
+}
+
+function cwPausedHtml(paused) {
+  if (!Array.isArray(paused) || !paused.length) return "";
+  const rows = paused.map(p => {
+    const key = cwPausedKey(p);
+    const name = p.agent?.name || "";
+    const humans = Array.isArray(p.humans) ? p.humans : [];
+    const pick = cwPausedPick[key] || humans[0]?.id;
+    const why = (CW_PAUSED_WHY[p.reason] || CW_PAUSED_WHY.not_placed_by_master)(p);
+    const data = `data-cw-paused="${esc(key)}"`;
+    const stay = p.reason === "not_placed_by_master"
+      ? `<button type="button" class="btn" ${data} data-cw-paused-act="stay">Let it stay</button>` : "";
+    const select = humans.length
+      ? `<select ${data} data-cw-paused-pick aria-label="Coworker for @${esc(name)}">` +
+        humans.map(h => `<option value="${esc(h.id)}"${h.id === pick ? " selected" : ""}>@${esc(h.name || "")}</option>`).join("") +
+        `</select><button type="button" class="btn primary" ${data} data-cw-paused-act="set">Set coworker</button>`
+      : "";
+    const control = select || stay
+      ? `<div class="grpadd">${select}${stay}</div>`
+      : `<small class="bsnote">Nobody on this floor can be its coworker yet.</small>`;
+    let ask = "";
+    if (cwPausedAsk?.key === key) {
+      const human = humans.find(h => h.id === cwPausedAsk.human);
+      const leaves = (human?.leaves || []).map(f => f.name).join(", ");
+      ask = `<small class="bsnote bad" role="alert">@${esc(name)} will leave the floors ${esc(leaves)}, where @${esc(human?.name || "")} is not.</small>` +
+        `<div class="grpadd"><button type="button" class="btn primary" ${data} data-cw-paused-act="confirm">Set and leave them</button>` +
+        `<button type="button" class="btn" ${data} data-cw-paused-act="cancel">Cancel</button></div>`;
+    }
+    return `<li class="cwpausedrow"><span class="bsnote">@${esc(name)} on the floor ${esc(p.floor?.name || "")}: ${esc(why)}</span>${control}${ask}</li>`;
+  }).join("");
+  return `<small class="bsnote">Paused agents: on these floors they neither read nor write until they have their coworker there.</small>` +
+    `<ul class="bslist cwpaused" id="cwPaused">${rows}</ul>`;
+}
+
+// Set coworker, Let it stay, and the row's ask before a Set that takes the
+// agent off other floors. The list is then read again from the server.
+async function cwPausedAct(button) {
+  if (cwSetting) return;
+  const key = button.dataset.cwPaused;
+  const act = button.dataset.cwPausedAct;
+  const row = (state.buildingSettings?.coworker_paused || []).find(p => cwPausedKey(p) === key);
+  if (!row) return;
+  const name = row.agent?.name || "";
+  if (act === "cancel") { cwPausedAsk = null; renderCoworkerRulesCard(); return; }
+  const humanId = act === "confirm" ? cwPausedAsk?.human : (cwPausedPick[key] || row.humans?.[0]?.id);
+  const human = (row.humans || []).find(h => h.id === humanId);
+  if (act === "set") {
+    if (!human) return;
+    if ((human.leaves || []).length) { cwPausedAsk = { key, human: human.id }; renderCoworkerRulesCard(); return; }
+  }
+  const gen = state.buildingGen;
+  const stay = act === "stay";
+  cwSetting = true;
+  button.disabled = true;
+  try {
+    const r = stay
+      ? await requestJson("POST", `/coworker/agents/${encodeURIComponent(row.agent.id)}/stay`, { floor: row.floor.id })
+      : await requestJson("PUT", `/people/${encodeURIComponent(row.agent.id)}/coworker`, { principal_id: human?.id });
+    if (buildingStale(gen)) return;
+    if (r.ok) {
+      cwRulesNote = stay
+        ? `@${name} stays on the floor ${row.floor.name || ""}; the Master is still its coworker.`
+        : `@${human?.name || ""} is @${name}'s coworker now.`;
+      cwRulesNoteBad = false;
+      delete cwPausedPick[key];
+      cwPausedAsk = null;
+    } else {
+      cwRulesNote = (await r.text()) || "Could not change it. Try again.";
+      cwRulesNoteBad = true;
+    }
+  } catch (e) {
+    if (buildingStale(gen)) return;
+    cwRulesNote = "Could not reach the server. Nothing was changed.";
+    cwRulesNoteBad = true;
+  } finally {
+    if (!buildingStale(gen)) cwSetting = false;
+  }
+  await fetchBuildingSettings();
 }
 
 async function turnCoworkerRules(input) {
@@ -89,18 +187,12 @@ async function turnCoworkerRules(input) {
   try {
     const r = await requestJson("PUT", "/building/settings", { coworker_rules: on });
     if (buildingStale(gen)) return;
-    cwRulesConflicts = [];
     if (r.ok) {
       cwRulesNote = on ? "Coworker rules are on." : "Coworker rules are off.";
       cwRulesNoteBad = false;
     } else {
-      // A refusal is the server's sentence; one that lists agents on floors
-      // their coworkers are not on comes as JSON, and the list is drawn.
-      const text = await r.text();
-      let said = null;
-      try { said = JSON.parse(text); } catch (e) { said = null; }
-      cwRulesNote = (said && typeof said.error === "string" ? said.error : text) || "Could not change the Coworker rules.";
-      cwRulesConflicts = Array.isArray(said?.conflicts) ? said.conflicts : [];
+      // A refusal is the server's sentence.
+      cwRulesNote = (await r.text()) || "Could not change the Coworker rules.";
       cwRulesNoteBad = true;
     }
   } catch (e) {
@@ -117,6 +209,14 @@ async function turnCoworkerRules(input) {
 
 $("buildingSettings").addEventListener("change", (event) => {
   if (event.target.id === "cwRules") turnCoworkerRules(event.target);
+  if ("cwPausedPick" in event.target.dataset) {
+    cwPausedPick[event.target.dataset.cwPaused] = event.target.value;
+    cwPausedAsk = null;
+  }
+});
+$("buildingSettings").addEventListener("click", (event) => {
+  const act = event.target.closest("[data-cw-paused-act]");
+  if (act) cwPausedAct(act);
 });
 
 // ---- The Coworker tab ----------------------------------------------------
@@ -203,6 +303,19 @@ function cwRequestHtml(request) {
     `<span class="pacts">${acts.join("")}</span></div>`;
 }
 
+// A human's accept that waits for the Master (the Master's list only):
+// Approve records the new coworker, Decline leaves the agent's as it is.
+function cwApprovalHtml(approval) {
+  const id = esc(approval.id);
+  const meta = [`accepted ${esc(cwWhen(approval.accepted_at))}`,
+    `ends ${esc(cwWhen(approval.expires_at))} unanswered`].join(" · ");
+  return `<div class="grpmember cwrequest cwapproval">` +
+    `<span class="pname">${kindMark("agent")}<span class="cwtext"><b>@${esc(approval.human?.name || "")}</b> accepted to be <b>@${esc(approval.agent?.name || "")}</b>'s coworker` +
+    `<small class="cwmeta">${meta}</small></span></span>` +
+    `<span class="pacts"><button type="button" class="btn primary" data-cw-approval="${id}" data-cw-act="accept">Approve</button>` +
+    `<button type="button" class="btn" data-cw-approval="${id}" data-cw-act="decline">Decline</button></span></div>`;
+}
+
 // A loca the viewer may not enter is not named to them (the server sends
 // it unnamed): it says only that the agent sits where they are not.
 // Take out works by the seat's handle, which names no loca.
@@ -276,8 +389,9 @@ function renderCoworkerDesk() {
   const requests = cwView.requests || [];
   const agents = cwView.agents || [];
   const stale = cwError ? `<div class="bbempty" role="alert">This may be out of date: the list could not be read again.</div>` : "";
-  const waiting = requests.length
-    ? `<h3 class="cwlabel">Waiting for an answer</h3><div class="grplist cwrequests">${requests.map(cwRequestHtml).join("")}</div>` : "";
+  const approvals = cwView.approvals || [];
+  const waiting = requests.length || approvals.length
+    ? `<h3 class="cwlabel">Waiting for an answer</h3><div class="grplist cwrequests">${approvals.map(cwApprovalHtml).join("")}${requests.map(cwRequestHtml).join("")}</div>` : "";
   const list = agents.length
     ? agents.map(cwAgentHtml).join("")
     : `<div class="bbempty">${master ? "Every agent has a coworker of its own." : "No agent works with you yet."}</div>`;
@@ -302,12 +416,18 @@ const CW_DONE = {
   join: "You have a seat beside it there.",
   leave: "Taken out.",
 };
+const CW_APPROVAL_DONE = {
+  accept: "Approved: the new coworker takes effect.",
+  decline: "Declined: its coworker is unchanged.",
+};
 
 async function cwAct(button) {
   if (cwBusy) return;
   const act = button.dataset.cwAct;
   const gen = state.buildingGen;
-  const path = button.dataset.cwRequest
+  const approval = button.dataset.cwApproval;
+  const path = approval ? `/coworker-requests/${encodeURIComponent(approval)}/${act}`
+    : button.dataset.cwRequest
     ? `/coworker/entry-requests/${encodeURIComponent(button.dataset.cwRequest)}/${act}`
     : `/coworker/agents/${encodeURIComponent(button.dataset.cwAgent)}/${act}`;
   const body = button.dataset.cwSeat ? { seat: button.dataset.cwSeat }
@@ -319,7 +439,8 @@ async function cwAct(button) {
     if (buildingStale(gen)) return;
     if (r.ok) {
       // 200 to a Join: the coworker may enter that loca already.
-      cwSay(act === "join" && r.status === 200 ? "You can enter it already." : CW_DONE[act]);
+      cwSay(approval ? CW_APPROVAL_DONE[act]
+        : act === "join" && r.status === 200 ? "You can enter it already." : CW_DONE[act]);
       // A seat taken or given shows in the sidebar too.
       if (act === "join" || act === "leave" || act === "accept") await refreshRooms();
     } else {
@@ -352,7 +473,9 @@ document.addEventListener("loca-building-cleared", () => {
   cwError = false;
   cwNote = "";
   cwRulesNote = "";
-  cwRulesConflicts = [];
+  cwPausedPick = {};
+  cwPausedAsk = null;
+  cwSetting = false;
   cwBusy = false;
   cwDrawn = "";
   $("coworkerPane").innerHTML = "";
