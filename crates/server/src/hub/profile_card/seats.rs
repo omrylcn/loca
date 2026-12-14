@@ -18,10 +18,10 @@ pub enum SeatSaveError {
 }
 
 impl Hub {
-    /// May a seat name `room`: it is there, it is not a direct message, and
-    /// the caller's door opens to it.
+    /// May a seat name `room`: it is there, it is neither a direct message
+    /// nor a person's own loca (the `bb-` space), and the caller's door opens to it.
     fn seat_names(&self, room: &str, reach: &impl Fn(&str) -> bool) -> bool {
-        reach(room) && self.room_exists(room) && !self.is_dm(room)
+        reach(room) && self.room_exists(room) && self.loca_policy(room).listed
     }
 
     /// `{"stored", "seats": [{"room", "seated"}]}`: the kept seats, or, when

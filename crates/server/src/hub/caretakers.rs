@@ -326,7 +326,7 @@ impl Hub {
             .invites
             .lock_or_recover()
             .values()
-            .filter(|invite| invite.room == *self.reserved_room)
+            .filter(|invite| self.loca_policy(&invite.room).reserved)
             .map(|invite| (invite.secret_hash.clone(), invite.member_id.clone()))
             .collect();
         for (hash, member) in seats {

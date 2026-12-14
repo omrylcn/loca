@@ -16,6 +16,9 @@ pub(crate) struct CreateProfileCredential {
 #[derive(serde::Deserialize)]
 pub(crate) struct ProfileQuery {
     room: Option<String>,
+    /// Home asks for the person's own loca, made now when it is not yet.
+    #[serde(default)]
+    my_loca: bool,
 }
 
 pub(super) fn request_principal(hub: &Hub, headers: &HeaderMap) -> Option<String> {
@@ -54,7 +57,7 @@ pub(crate) async fn profile_view(
         if hub.is_operator_principal(room, principal_id) {
             loca_roles.push("operator");
             operator_source = Some("appointed");
-        } else if authority.is_master() && !hub.is_dm(room) {
+        } else if authority.is_master() && hub.loca_policy(room).operator {
             // The Master stands at the top of the hierarchy: in every loca it
             // holds the operator's authority by rank, without an appointment.
             // (A direct message has no operator; there the Master is one of the two.)
@@ -86,6 +89,8 @@ pub(crate) async fn profile_view(
         } else {
             serde_json::Value::Null
         },
+        // A person's own loca; made now only when Home asks (`?my_loca=true`).
+        "my_loca": scoped.is_none().then(|| hub.own_my_loca(principal_id, query.my_loca)).flatten(),
         "loca": room.map(|room| serde_json::json!({
             "room": room,
             "roles": loca_roles,

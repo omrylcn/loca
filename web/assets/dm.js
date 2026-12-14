@@ -335,6 +335,11 @@ function renderDmOverview() {
   const body = rows.length
     ? rows.map(b => {
       const last = b.last_at ? fmtFull(b.last_at) : "no messages yet";
+      // A person's own loca: that it exists and whose; nobody reads, closes or seals it.
+      if (b.my_loca) {
+        return `<div class="bbrow"><span class="bbpair">${esc(b.between[0])} <span class="bbamp">·</span> my loca</span>` +
+          `<span class="bbwhen">${esc(last)}</span></div>`;
+      }
       const state_ = b.archived ? `<span class="pflag">closed</span>` : "";
       const reading = b.master_in
         ? `<button type="button" class="btn primary" data-bbread="${esc(b.room)}" title="You were called in">Read</button>`

@@ -459,7 +459,7 @@ impl Hub {
         // The Lobby has no Operator seat: only a rank moderates it. An
         // appointment recorded under the id `lobby` by a loca of that name
         // before the Lobby existed must not reach the whole Building.
-        if self.is_lobby_room(room) {
+        if !self.loca_policy(room).appointed_operator {
             return false;
         }
         let scoped = self

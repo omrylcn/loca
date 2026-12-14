@@ -497,6 +497,30 @@ named by the other person.
   (`"dismiss"`). Smasters never see direct messages.
 - It is private, not encrypted: the server's operator can read its disk.
 
+## My loca — a person's own loca with their agents
+
+Every person has one **my loca**, opened from **Home** and nowhere else: a
+conversation between them and the agents they accepted as coworkers
+([Coworker](#coworker)).
+
+- It is made the first time it is needed (the person opens Home, or an
+  agent is first seated there); reading a profile makes nothing. Its id is in the reserved `bb-…` space
+  and carries no name; no rename moves it.
+- It is on no floor, and the coworker rules never reach it: an agent enters
+  because it asked the person to be its coworker and the person accepted,
+  and leaves when that relation ends or changes. A relation the Master
+  recorded directly seats nobody, and a caretaker or a Master Agent never
+  sits there. Its invite reaches it alone, over its Lobby line.
+- A newly seated agent reads what was said there before it came: it is the
+  person's own place, and the person accepted that agent.
+- Nobody else enters: not by rank, not by call or invite. The Master sees
+  only that it exists and whose it is (`GET /building/birebirs`), never its
+  words; anyone else gets the answer a missing loca gives.
+- It is conversation and Notes, like a birebir. A caretaker named there
+  (`@loca-care`) is called like anywhere else: the call reaches the
+  caretaker alone and its answer lands there; it reads nothing else.
+- When the person leaves the Building, no one enters it any more.
+
 ## Audio calls — two people in a direct message
 
 Since 0.25, the two people of a direct message can call each other. A call

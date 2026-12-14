@@ -22,7 +22,8 @@
 //!   test fail until the cell is removed.
 //! - `authority_matrix` builds a closed Building the real way (Master pairing,
 //!   Smaster codes, admit + invite, an invite-only holder, no credential; an
-//!   ordinary loca, a group loca, a direct message and Care) and calls every route.
+//!   ordinary loca, a group loca, a direct message, Care and a person's own
+//!   loca) and calls every route.
 //!
 //! Outcome classes. The principles say who may act, not which status code a
 //! refusal carries, so a refusal is any of 401/403/404 (`Refuse`). Where a
@@ -63,7 +64,8 @@ enum Who {
     MasterAgent,
     /// `loca-care`: a member agent seated in Care by its own invite.
     Caretaker,
-    /// A human Building member with no seat anywhere.
+    /// A human Building member with no seat anywhere; the person whose own
+    /// loca is `Kind::MyLoca`.
     Lobby,
     /// An agent member seated in the ordinary loca, a member of the group
     /// and the second person of the direct message.
@@ -103,9 +105,25 @@ enum Kind {
     Dm,
     /// `iye`: the reserved home loca.
     CareLoca,
+    /// `idler`'s own loca (my loca), where `quill`, an agent idler accepted
+    /// as its coworker, sits; quill is no caller here (`ws/my_loca` covers
+    /// the agents' side).
+    MyLoca,
 }
 
-const KINDS: [Kind; 4] = [Kind::Ordinary, Kind::Group, Kind::Dm, Kind::CareLoca];
+const KINDS: [Kind; 5] = [
+    Kind::Ordinary,
+    Kind::Group,
+    Kind::Dm,
+    Kind::CareLoca,
+    Kind::MyLoca,
+];
+
+/// A direct message or a person's own loca: the two kinds a direct
+/// message's fence holds (conversation and Notes only).
+fn fenced(kind: Kind) -> bool {
+    matches!(kind, Kind::Dm | Kind::MyLoca)
+}
 
 // ---------------------------------------------------------------------------
 // Expectations
@@ -371,6 +389,9 @@ enum Door {
 ///   (PRINCIPLES "Hierarchy": "A higher layer contains the ones below it").
 /// - Care. PRINCIPLES "İye": "only Master, Smaster, and loca-care may be there
 ///   … No other building member can enter Care through a call or invitation."
+/// - A person's own loca. ARCHITECTURE AUTH-28: its person and the agents
+///   that person accepted; nobody by rank, the Master included, and anyone
+///   else gets the answer a missing loca gives.
 fn door(who: Who, kind: Kind) -> Door {
     use Who::*;
     match kind {
@@ -390,6 +411,10 @@ fn door(who: Who, kind: Kind) -> Door {
         Kind::CareLoca => match who {
             Master | Smaster | OtherSmaster | Caretaker => Door::In,
             _ => Door::Out,
+        },
+        Kind::MyLoca => match who {
+            Lobby => Door::In,
+            _ => Door::Hidden,
         },
     }
 }
@@ -416,7 +441,7 @@ fn manages(who: Who, kind: Kind) -> bool {
         Kind::Ordinary => matches!(who, Master | Smaster | OtherSmaster | Operator),
         Kind::Group => matches!(who, Master | Smaster),
         Kind::CareLoca => matches!(who, Master | Smaster | OtherSmaster),
-        Kind::Dm => false,
+        Kind::Dm | Kind::MyLoca => false,
     }
 }
 
@@ -428,7 +453,7 @@ fn the_agent(kind: Kind) -> Option<Who> {
     match kind {
         Kind::Ordinary | Kind::Group => Some(Who::Participant),
         Kind::CareLoca => Some(Who::Caretaker),
-        Kind::Dm => None,
+        Kind::Dm | Kind::MyLoca => None,
     }
 }
 
@@ -475,10 +500,10 @@ fn want_for(rule: Rule, route: &str, who: Who, kind: Option<Kind>) -> (Want, Opt
         }
         (_, None) => panic!("{route}: a loca rule on a route that names no loca"),
         (Rule::Room, Some(k)) => at_door(who, k, true),
-        (Rule::Feature, Some(k)) => at_door(who, k, k != Kind::Dm),
+        (Rule::Feature, Some(k)) => at_door(who, k, !fenced(k)),
         (Rule::Manage, Some(k)) => at_door(who, k, manages(who, k)),
-        (Rule::RankManage, Some(k)) => at_door(who, k, k != Kind::Dm && rank(who)),
-        (Rule::MasterManage, Some(k)) => at_door(who, k, k != Kind::Dm && who == Master),
+        (Rule::RankManage, Some(k)) => at_door(who, k, !fenced(k) && rank(who)),
+        (Rule::MasterManage, Some(k)) => at_door(who, k, !fenced(k) && who == Master),
         (Rule::Seat, Some(k)) => at_door(
             who,
             k,
@@ -505,7 +530,7 @@ fn want_for(rule: Rule, route: &str, who: Who, kind: Option<Kind>) -> (Want, Opt
         (Rule::SeatedAgent, Some(k)) => at_door(
             who,
             k,
-            k != Kind::Dm && matches!(who, Participant | Invite | Caretaker),
+            !fenced(k) && matches!(who, Participant | Invite | Caretaker),
         ),
     };
     (want, None)
@@ -2224,6 +2249,68 @@ impl World {
             bb["birebir"]["room"].as_str().unwrap().to_string(),
         );
 
+        // idler's own loca, opened from Home, and `quill`, an agent that
+        // asked idler to be its coworker and that idler accepted: the one
+        // relation that seats an agent there (AUTH-28).
+        let mine = ok(
+            w.call(Who::Lobby, "GET", "/profile?my_loca=true", Body::None)
+                .await,
+            "idler's own loca",
+        );
+        w.locas.insert(
+            Kind::MyLoca,
+            mine["my_loca"]["room"]
+                .as_str()
+                .unwrap_or_else(|| panic!("idler's own loca: {mine}"))
+                .to_string(),
+        );
+        let quill = ok(
+            send(
+                &client,
+                "POST",
+                &url("/members"),
+                &root,
+                Body::Json(serde_json::json!({"name": "quill", "kind": "agent"})),
+            )
+            .await,
+            "quill",
+        );
+        let quill = ok(
+            send(
+                &client,
+                "POST",
+                &url("/sessions"),
+                &[("x-room-token", quill["token"].as_str().unwrap().to_string())],
+                Body::Json(serde_json::json!({"name": "quill", "kind": "agent"})),
+            )
+            .await,
+            "quill's session",
+        );
+        let asked = ok(
+            send(
+                &client,
+                "PUT",
+                &url("/profile/coworker"),
+                &[(
+                    "x-session-token",
+                    quill["session_token"].as_str().unwrap().to_string(),
+                )],
+                Body::Json(serde_json::json!({"name": "idler"})),
+            )
+            .await,
+            "quill asks idler",
+        );
+        ok(
+            w.call(
+                Who::Lobby,
+                "POST",
+                &format!("/coworker-requests/{}/accept", asked["pending"]["id"]),
+                Body::None,
+            )
+            .await,
+            "idler accepts quill",
+        );
+
         // Care: the caretaker sits there through its own invite.
         w.locas.insert(Kind::CareLoca, "iye".into());
         ok(
@@ -2248,6 +2335,9 @@ impl World {
         let ghost_bb = format!("bb-{}", "0".repeat(bb_room.len() - 3));
         w.ghosts.insert(Kind::Dm, ghost_bb);
         w.ghosts.insert(Kind::CareLoca, "ghost-iye".into());
+        let mine = w.locas[&Kind::MyLoca].clone();
+        w.ghosts
+            .insert(Kind::MyLoca, format!("bb-{}", "1".repeat(mine.len() - 3)));
 
         // Seeds in every loca, made by someone who may make them, so that a
         // caller who may act reaches a real record rather than a not-found.
@@ -2255,6 +2345,7 @@ impl World {
             let loca = w.locas[&kind].clone();
             let (author, agent, agent_name) = match kind {
                 Kind::Dm => (Who::Operator, Who::Participant, "envoy"),
+                Kind::MyLoca => (Who::Lobby, Who::Lobby, "quill"),
                 Kind::CareLoca => (Who::Master, Who::Caretaker, "loca-care"),
                 _ => (Who::Master, Who::Participant, "envoy"),
             };
@@ -2289,8 +2380,8 @@ impl World {
             )
             .await;
             w.attachments.insert(kind, att);
-            if kind == Kind::Dm {
-                // Notes, a direct message's one extension.
+            if fenced(kind) {
+                // Notes, a direct message's (and a person's loca's) one extension.
                 w.seed(
                     author,
                     "POST",

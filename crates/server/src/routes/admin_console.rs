@@ -40,7 +40,7 @@ pub(crate) fn admin_console_write_allowed(headers: &HeaderMap) -> bool {
 
 pub(crate) async fn admin_console_state(State(hub): State<Hub>) -> impl IntoResponse {
     Json(serde_json::json!({
-        "locas": hub.room_summaries_for(|room| !hub.is_dm(room)),
+        "locas": hub.room_summaries_for(|room| hub.loca_policy(room).listed),
         // Resident deliberately omits the mb_ membership token. The browser
         // needs names and loca occupancy, never identity credentials.
         "residents": hub.residents(),

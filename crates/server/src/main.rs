@@ -213,7 +213,7 @@ async fn main() {
             );
         }
     }
-    hub::loca_name::require_no_legacy_lobby(&store);
+    hub::loca_kind::require_no_legacy_lobby(&store);
     let store = std::sync::Arc::new(store);
     if store.is_persistent() {
         tracing::info!(path = %db_path.as_deref().unwrap_or("?"), "persistence: SQLite");

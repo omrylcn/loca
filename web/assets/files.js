@@ -65,7 +65,7 @@ const filesPreviewQueue = new IntersectionObserver(onFilesPreviewVisible, { root
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", "tabFiles");
   panel.innerHTML = `
-    <p class="pageintro">Every file shared in <span id="filesPlace">this loca</span>'s messages, newest first, listed as long as its message is. Text and images open in a new tab; other files download. Images up to 1 MB show a small preview, downloaded when their row comes into view.</p>
+    <p class="pageintro">Every file shared in <span id="filesPlace">this loca</span>'s messages, newest first, listed as long as its message is. Images open in a preview here; text opens in a new tab; other files download. Images up to 1 MB show a small preview, downloaded when their row comes into view.</p>
     <div class="filesbar" role="search">
       <input id="filesQuery" type="search" autocomplete="off" spellcheck="false"
         placeholder="Find a file by name" aria-label="Find a file by name" aria-controls="filesList">
@@ -327,14 +327,15 @@ function fileRow(row) {
 
   const main = document.createElement("div");
   main.className = "filemain";
-  // The name opens text and images in a tab, and saves every other kind.
+  // The name uses Chat's own image preview, text tab or download path.
   const open = document.createElement("button");
   open.type = "button";
   open.className = "filename";
   const label = document.createElement("bdi");
   label.textContent = name;
   open.appendChild(label);
-  open.title = viewable ? `Open ${name} in a new tab` : `Download ${name}`;
+  open.title = ATTACHMENT_IMAGE_TYPES.includes(attachmentBlobType(row.mime)) ? `Preview ${name}`
+    : viewable ? `Open ${name} in a new tab` : `Download ${name}`;
   open.setAttribute("aria-label", viewable ? `Open ${name}` : `Save ${name}`);
   const meta = document.createElement("span");
   meta.className = "filemeta";

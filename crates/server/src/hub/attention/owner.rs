@@ -147,12 +147,12 @@ impl Hub {
         signal: &mut CareSignal,
         source_room: &str,
     ) {
-        // A group loca's reminders are never re-homed to Care: a reminder carries
-        // the loca's last several messages, not one message that asked for the
-        // caretaker. (A message that names it arrives alone as a summons: post.rs.)
+        // A group loca's reminders are never re-homed to Care, nor a person's own
+        // loca's: a reminder carries the loca's last several messages, not one
+        // message that asked for the caretaker. (A message that names it arrives
+        // alone as a summons: post.rs.) The rooms are held here.
         if self.caretaker_owns(signal.owner.as_deref())
-            && source_room != self.home_room.as_str()
-            && !self.is_group_loca(source_room)
+            && self.loca_policy(source_room).caretaker_relay
         {
             signal.source_room = source_room.to_string();
             signal.room = self.home_room.as_ref().clone();

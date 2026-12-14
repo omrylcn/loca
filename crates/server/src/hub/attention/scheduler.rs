@@ -200,8 +200,7 @@ impl Hub {
             let _ = source.tx.send(ServerFrame::Attention { attention });
         }
         if self.caretaker_owns(signal.owner.as_deref())
-            && source_room != self.home_room.as_str()
-            && !self.is_group_loca(source_room)
+            && self.loca_policy(source_room).caretaker_relay
         {
             let home = Self::room_mut(rooms, self.home_room.as_str(), &self.default_settings);
             let _ = home.tx.send(frame);
@@ -212,10 +211,10 @@ impl Hub {
     /// bounds wake storms while preserving counters across restarts.
     pub fn tick_care(&self) {
         let now = (self.now_ms)();
-        // A group loca keeps its in-room reminders but none relayed to Care: a
-        // reminder relay carries several of the loca's messages, not one that
-        // named the caretaker. Taken before `rooms` (lock order).
-        let group_locas = self.group_locas();
+        // A group loca or a person's own loca keeps its in-room reminders but
+        // none relayed to Care: a reminder relay carries several of the loca's
+        // messages, not one that named the caretaker. Taken before `rooms`.
+        let kept_from_care = self.locas_kept_from_care();
         let mut rooms = self.rooms.lock_or_recover();
         // A direct message raises no care: nothing it says may travel to Care.
         let dms = self.dms.lock_or_recover().clone();
@@ -233,7 +232,7 @@ impl Hub {
                 continue;
             }
             let owner = self.care_owner(&rooms, &room_name);
-            if group_locas.contains(&room_name) && self.caretaker_owns(owner.as_deref()) {
+            if kept_from_care.contains(&room_name) && self.caretaker_owns(owner.as_deref()) {
                 continue;
             }
             let is_everyone = rooms

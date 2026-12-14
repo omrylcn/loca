@@ -332,25 +332,36 @@ time.sleep(%s)
         }
         with tempfile.TemporaryDirectory() as tmp:
             adapter = Path(tmp) / "adapter.py"
+            started_marker = Path(tmp) / "started"
             adapter.write_text(
-                """import os, pathlib, time
-pathlib.Path(os.environ["LOCA_REPLY_RECEIPT"]).write_text("accepted\\n")
-time.sleep(0.5)
-""",
+                f'''import os, pathlib, sys, time
+pathlib.Path(sys.argv[1]).write_text(os.environ["LOCA_REPLY_RECEIPT"])
+time.sleep({ADAPTER_STILL_RUNNING_S})
+''',
                 encoding="utf-8",
             )
             replies = []
-            started = time.monotonic()
+            probes = []
+
+            def urgent_arrives_with_receipt():
+                if not started_marker.is_file():
+                    return ""
+                # The inbox probe does I/O: a server reply can be accepted
+                # during it. Put that receipt here, before the urgent result,
+                # so the consumer must check it again after the probe.
+                Path(started_marker.read_text()).write_text("accepted\n")
+                probes.append("urgent")
+                return "sb-dev:93"
+
             CONSUMER.run_delivery(
-                f"{sys.executable} {adapter}",
+                shlex.join([sys.executable, str(adapter), str(started_marker)]),
                 record,
                 1,
                 10,
                 on_reply=lambda: replies.append("OK"),
-                urgent_delivery=lambda: (
-                    "sb-dev:93" if time.monotonic() - started >= 0.2 else ""
-                ),
+                urgent_delivery=urgent_arrives_with_receipt,
             )
+            self.assertEqual(probes, ["urgent"])
             self.assertEqual(replies, ["OK"])
 
     def test_urgent_probe_reads_only_complete_new_records(self):

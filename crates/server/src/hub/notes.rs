@@ -50,7 +50,7 @@ impl Hub {
     /// Create a note. Errors if the key already exists (use `update_note`).
     /// In a direct message the note names no writers, whatever was asked.
     pub fn create_note(&self, room: &str, mut req: CreateNote) -> Result<Note, NoteError> {
-        if self.is_dm(room) {
+        if !self.loca_policy(room).operator {
             req.can_write = Vec::new();
         }
         let mut rooms = self.rooms.lock_or_recover();
@@ -93,7 +93,7 @@ impl Hub {
         req: UpdateNote,
         is_operator: bool,
     ) -> Result<Note, NoteError> {
-        let is_operator = is_operator && !self.is_dm(room);
+        let is_operator = is_operator && self.loca_policy(room).operator;
         let mut rooms = self.rooms.lock_or_recover();
         let r = rooms.get_mut(room).ok_or(NoteError::NotFound)?;
         // (note: room must already exist; we don't create on update)

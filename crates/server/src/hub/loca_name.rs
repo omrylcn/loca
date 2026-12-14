@@ -29,8 +29,8 @@ use crate::sync::RecoverMutex;
 pub const MAX_LEN: usize = 128;
 
 /// The kit key of a private conversation's id prefix (`Hub::DM_PREFIX`,
-/// `bb-`), folded. A test holds the two together.
-const RESERVED_KEY_PREFIX: &str = "bb_";
+/// `bb-`), folded. The kind layer's tests hold the two together.
+pub(super) const RESERVED_KEY_PREFIX: &str = "bb_";
 
 /// Why a new loca's name was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -262,7 +262,7 @@ pub(super) fn require_home_rule(rooms: &HashMap<String, Room>, home: &str) {
 /// `ROOM_RENAME` runs before the hub exists, so it asks the store which
 /// locas there are. Read only when the variable is set.
 pub fn require_rename_rule(store: &Store, from: &str, to: &str) {
-    if to.eq_ignore_ascii_case(crate::hub::LOBBY_ROOM) {
+    if super::loca_kind::names_the_lobby(to) {
         panic!("ROOM_RENAME refused: '{to}' is the Building's Lobby room");
     }
     let existing: Vec<String> = store
@@ -275,25 +275,6 @@ pub fn require_rename_rule(store: &Store, from: &str, to: &str) {
         panic!(
             "ROOM_RENAME refused: '{to}' cannot be a new loca id: {}",
             error.message()
-        );
-    }
-}
-
-/// A loca named `lobby` opened before the Lobby room existed (v0.18 and
-/// earlier accepted the name) would become the Lobby on upgrade: its
-/// history readable by every member, its Operator moderating the whole
-/// Building. Refuse to start until it has a new id. Run after `ROOM_RENAME`,
-/// so `ROOM_RENAME=lobby:<new>` is the way through.
-pub fn require_no_legacy_lobby(store: &Store) {
-    let found = store
-        .legacy_loca_records(crate::hub::LOBBY_ROOM)
-        .expect("persistent room state is unreadable; refusing to start");
-    if !found.is_empty() {
-        panic!(
-            "a loca named 'lobby' from before the Lobby room exists (it has {}); \
-             it would become the Building's Lobby and every member could read it. \
-             Start once with ROOM_RENAME=lobby:<new-id> to give it a new id",
-            found.join(", ")
         );
     }
 }
@@ -411,11 +392,6 @@ mod tests {
 
     #[test]
     fn a_new_name_under_a_private_conversations_key_is_refused_whether_or_not_one_exists() {
-        assert_eq!(
-            kit_key(Hub::DM_PREFIX).to_ascii_lowercase(),
-            RESERVED_KEY_PREFIX,
-            "the reserved prefix is the kit key of the conversation prefix"
-        );
         let dm = Hub::dm_room_id("p1", "p2");
         let probe = dm.replacen("bb-", "bb_", 1);
         // The same answer with and without the conversation: no oracle.

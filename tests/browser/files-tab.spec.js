@@ -178,7 +178,7 @@ test("the Files tab lists, finds and shows in chat what was shared; a hostile na
   await page.close();
 });
 
-test("opening: text reads as UTF-8 and images open in a tab; a PDF or a ZIP downloads; failures are said at the row", async ({ browser, request }) => {
+test("opening: text reads as UTF-8 and images preview in place; a PDF or a ZIP downloads; failures are said at the row", async ({ browser, request }) => {
   await provisionRooms(request, ["files-open"]);
   const master = await rankSession(request, "MASTER");
   const s = master.session_token;
@@ -201,13 +201,15 @@ test("opening: text reads as UTF-8 and images open in a tab; a PDF or a ZIP down
   await expect(tab.locator("body")).toHaveText(TURKISH.trim());
   expect(await tab.evaluate(() => [document.contentType, document.characterSet])).toEqual(["text/plain", "UTF-8"]);
   await tab.close();
-  // An image: a new tab showing the image.
-  popup = page.waitForEvent("popup");
+  // An image: Files shares Chat's authenticated preview, without leaving.
+  const imageTabs = context.pages().length;
   await page.getByRole("button", { name: "Open photo.png" }).click();
-  tab = await popup;
-  await tab.waitForURL(/^blob:/);
-  expect(await tab.evaluate(() => document.contentType)).toBe("image/png");
-  await tab.close();
+  const preview = page.getByRole("dialog", { name: "photo.png", exact: true });
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.locator("img").evaluate(img => img.naturalWidth)).toBe(8);
+  expect(context.pages().length).toBe(imageTabs);
+  await preview.getByRole("button", { name: "Close image preview" }).click();
+  await expect(preview).toHaveCount(0);
   // A PDF and a ZIP: the name downloads under the real name, no tab at all.
   const tabs = context.pages().length;
   for (const name of ["plan.pdf", "build.zip"]) {
@@ -243,11 +245,12 @@ test("opening: text reads as UTF-8 and images open in a tab; a PDF or a ZIP down
   await expect(row.locator(".filerowstatus")).toHaveText("Could not download notlar.txt.");
   await page.unroute(`**/rooms/files-open/attachments/${notes}`);
 
-  // A blocked new tab is said at the row.
+  // Image previews do not need a pop-up permission.
   await page.evaluate(() => { window.open = () => null; });
   await page.getByRole("button", { name: "Open photo.png" }).click();
-  await expect(rowOf(page, "photo.png").locator(".filerowstatus"))
-    .toHaveText("The browser blocked the new tab for photo.png; allow pop-ups for this page, or use Download.");
+  await expect(preview).toBeVisible();
+  await expect(rowOf(page, "photo.png").locator(".filerowstatus")).toHaveText("");
+  await page.keyboard.press("Escape");
   await page.close();
 });
 

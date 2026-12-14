@@ -5,7 +5,7 @@ use super::coworkers::rules::{Gate, RulesError};
 use super::TestHook;
 use super::{
     invite_issuer_rank, secret_hash, Hub, InviteError, InviteRecord, LobbyEvent, MemberRecord,
-    RecoverMutex, ReissueError, RequestAuthority, ServerFrame,
+    RecoverMutex, ReissueError, RequestAuthority, SeatSource, ServerFrame,
 };
 use crate::store::{Place, UNASSIGNED_GRANT};
 
@@ -274,17 +274,8 @@ impl Hub {
         room: &str,
         private_agent_call: bool,
     ) -> Result<MemberRecord, InviteError> {
-        if let Some(pair) = self.dm(room) {
-            let allowed = private_agent_call
-                && self
-                    .member_by_id(member_id)
-                    .is_some_and(|m| m.kind == "agent")
-                && self
-                    .member_principal(member_id)
-                    .is_some_and(|p| pair.has(&p));
-            if !allowed {
-                return Err(InviteError::PrivatePair);
-            }
+        if !self.private_seat_invite_allowed(room, member_id, private_agent_call) {
+            return Err(InviteError::PrivatePair);
         }
         if self.is_deleted(room) {
             return Err(InviteError::Sealed);
@@ -297,10 +288,10 @@ impl Hub {
         let Some(member) = self.member_by_id(member_id) else {
             return Err(InviteError::MemberNotFound);
         };
-        if room == self.reserved_room.as_str() && self.caretaker(&member.id).is_none() {
+        if self.loca_policy(room).reserved && self.caretaker(&member.id).is_none() {
             return Err(InviteError::Reserved);
         }
-        if self.is_lobby_room(room) {
+        if self.loca_policy(room).seats == SeatSource::Building {
             return Err(InviteError::Lobby);
         }
         Ok(member)
@@ -311,7 +302,7 @@ impl Hub {
     fn invite_seat(&self, member: &MemberRecord, room: &str) -> Result<(), InviteError> {
         // Nobody outside a group is invited or called into its loca: add them
         // to the group first (PRINCIPLES "Groups").
-        if self.is_group_loca(room) {
+        if self.loca_policy(room).seats == SeatSource::Group {
             let principal = member.principal_id.clone();
             let candidates: Vec<&str> = principal.as_deref().into_iter().collect();
             if self.group_gate(room, &candidates) != Some(true) {
@@ -326,7 +317,9 @@ impl Hub {
         // number, or the Building's), so no more than that many live invites
         // may exist for it — the cap is checked here at mint, not only when
         // someone connects. (The join-time guard stays as defence in depth.)
-        if self.invite_count(room) >= self.room_capacity(room) {
+        if self.loca_policy(room).seats.limits_capacity()
+            && self.invite_count(room) >= self.room_capacity(room)
+        {
             return Err(InviteError::Full);
         }
         Ok(())
@@ -352,7 +345,7 @@ impl Hub {
         // The refusals a call gives, in the same order (see
         // `invite_member_to_room_inner`); public routes never re-issue a
         // direct message's invite.
-        if self.dm(room).is_some() {
+        if self.loca_policy(room).seats.private_party() {
             return Err(ReissueError::Invite(InviteError::PrivatePair));
         }
         if self.is_deleted(room) {
@@ -366,11 +359,11 @@ impl Hub {
         let Some(member) = self.member_by_id(member_id) else {
             return Err(ReissueError::Invite(InviteError::MemberNotFound));
         };
-        if room == self.reserved_room.as_str() && self.caretaker(&member.id).is_none() {
+        if self.loca_policy(room).reserved && self.caretaker(&member.id).is_none() {
             return Err(ReissueError::Invite(InviteError::Reserved));
         }
         let lifecycle = self.member_lifecycle.lock_or_recover();
-        if self.is_group_loca(room) {
+        if self.loca_policy(room).seats == SeatSource::Group {
             let principal = member.principal_id.clone();
             let candidates: Vec<&str> = principal.as_deref().into_iter().collect();
             if self.group_gate(room, &candidates) != Some(true) {

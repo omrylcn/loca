@@ -177,7 +177,7 @@ pub(crate) async fn dm_close_route(
         )
             .into_response();
     }
-    if !hub.is_dm(&room) || hub.is_deleted(&room) {
+    if hub.loca_kind(&room) != hub::LocaKind::Birebir || hub.is_deleted(&room) {
         return (StatusCode::NOT_FOUND, "no such conversation").into_response();
     }
     let archived = body
@@ -226,7 +226,7 @@ pub(crate) async fn dm_seal_route(
         )
             .into_response();
     }
-    if !hub.is_dm(&room) || hub.is_deleted(&room) {
+    if hub.loca_kind(&room) != hub::LocaKind::Birebir || hub.is_deleted(&room) {
         return (StatusCode::NOT_FOUND, "no such conversation").into_response();
     }
     if !hub.is_archived(&room) {
@@ -279,8 +279,9 @@ pub(crate) async fn dm_fence(
         .nth(3)
         .unwrap_or("")
         .trim_end_matches('/');
-    let lobby = hub.is_lobby_room(&room);
-    if !hub.is_dm(&room) && !lobby {
+    let kind = hub.loca_kind(&room);
+    let lobby = kind == hub::LocaKind::Lobby;
+    if !lobby && !matches!(kind, hub::LocaKind::Birebir | hub::LocaKind::Own) {
         return next.run(req).await;
     }
     if !matches!(

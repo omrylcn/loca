@@ -78,7 +78,7 @@ pub(crate) async fn extension_fence(
 /// loca's identity (description, seats, icon, colour, labels) uses the same
 /// check.
 pub(crate) fn may_manage(hub: &Hub, room: &str, headers: &HeaderMap) -> bool {
-    !hub.is_dm(room) && is_room_operator_req(hub, room, headers)
+    hub.loca_policy(room).operator && is_room_operator_req(hub, room, headers)
 }
 
 fn room_view(hub: &Hub, room: &str, headers: &HeaderMap) -> serde_json::Value {
@@ -89,7 +89,7 @@ fn room_view(hub: &Hub, room: &str, headers: &HeaderMap) -> serde_json::Value {
         "stored_tasks": hub.stored_task_count(room),
         "catalog": protocol::EXTENSIONS,
         "can_manage": may_manage(hub, room, headers),
-        "birebir": hub.is_dm(room),
+        "birebir": hub.loca_kind(room) == hub::LocaKind::Birebir,
     })
 }
 
@@ -165,7 +165,7 @@ fn apply(
     edit: hub::ExtensionEdit<'_>,
     open_tasks: &OpenTasksQuery,
 ) -> axum::response::Response {
-    if hub.is_dm(room) {
+    if hub.loca_policy(room).extensions == hub::ExtensionSet::Birebir {
         return (StatusCode::FORBIDDEN, hub::ExtensionError::Dm.message()).into_response();
     }
     if !may_manage(hub, room, headers) {

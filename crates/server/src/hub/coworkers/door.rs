@@ -291,6 +291,7 @@ impl Hub {
     /// started or ended is told once (`tell_coworker_holds`).
     pub(in crate::hub) fn coworker_state_changed(&self) {
         self.reconcile_coworker_records();
+        self.reconcile_my_locas();
         self.store.move_coworker_epoch();
         self.recheck_coworker_doors();
         self.tell_coworker_holds();

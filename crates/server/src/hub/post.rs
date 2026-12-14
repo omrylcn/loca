@@ -2,9 +2,9 @@
 
 use super::{
     names_people_but_not_all, Attention, AttentionAudience, AttentionStatus, CareReason,
-    CareSignal, ChatMode, Hub, LegacyOwner, Message, OperationScope, Ordering, PostMessage,
-    PostReject, ReactionReject, RecoverMutex, SenderType, ServerFrame, WaitState, HISTORY_LIMIT,
-    MAX_ATTACHMENTS_PER_MESSAGE,
+    CareSignal, ChatMode, Hub, LegacyOwner, LocaKind, Message, OperationScope, Ordering,
+    PostMessage, PostReject, ReactionReject, RecoverMutex, SenderType, ServerFrame, WaitState,
+    HISTORY_LIMIT, MAX_ATTACHMENTS_PER_MESSAGE,
 };
 
 /// How far the sender of a post stands above the loca's rules.
@@ -121,7 +121,7 @@ impl Hub {
             return Err(PostReject::ServerKind);
         }
         let mut body = body;
-        if self.dm(room).is_some() {
+        if self.loca_kind(room) == LocaKind::Birebir {
             // Every word in a direct message is said to the other person: it wakes
             // an agent listening for mentions without an `@`, and an `@all`
             // left over from another loca cannot widen it.
@@ -191,8 +191,9 @@ impl Hub {
             resolved
         };
         let now = (self.now_ms)();
+        let summons = self.loca_policy(room).caretaker_summons;
         let mut rooms = self.rooms.lock_or_recover();
-        let home_tx = (room != self.home_room.as_str())
+        let home_tx = summons
             .then(|| {
                 rooms
                     .get(self.home_room.as_str())
@@ -304,40 +305,39 @@ impl Hub {
         // Nothing leaves a direct message (PRINCIPLES "Birebir"). A group loca calls its
         // caretaker like any loca: the envelope reaches the caretaker alone (ws.rs),
         // never Care's history, so no rank outside the group reads its words.
-        let caretaker_summons: Vec<CareSignal> =
-            if room == self.home_room.as_str() || self.is_dm(room) {
-                Vec::new()
-            } else {
-                self.addressed_caretakers(&msg)
-                    .into_iter()
-                    .map(|owner| CareSignal {
-                        id: format!("summon:{room}:{}:{owner}", msg.id),
-                        attention_id: format!("attention:{room}:summon:{}:{owner}", msg.id),
-                        // Re-home the envelope onto the caretaker's home loca (where
-                        // it is delivered) so signal.room matches the receiving
-                        // socket. The true origin travels in source_room; the
-                        // attention_id and the ledger stay keyed to the source loca.
-                        room: self.home_room.as_ref().clone(),
-                        source_room: room.to_string(),
-                        reason: CareReason::DirectSummon,
-                        audience: AttentionAudience::Person {
-                            name: owner.clone(),
-                        },
-                        owner_principal_id: self.caretaker_principal_named(&owner),
-                        owner: Some(owner.clone()),
-                        group: None,
-                        target: Some(owner.clone()),
-                        participants: vec![msg.sender.clone(), owner],
-                        subject: format!("{} directly summoned a caretaker", msg.sender),
-                        created_by: msg.sender.clone(),
-                        context: vec![msg.clone()],
-                        attempt: 1,
-                        at: now,
-                        escalated: false,
-                        state: protocol::ReminderState::Running,
-                    })
-                    .collect()
-            };
+        let caretaker_summons: Vec<CareSignal> = if !summons {
+            Vec::new()
+        } else {
+            self.addressed_caretakers(&msg)
+                .into_iter()
+                .map(|owner| CareSignal {
+                    id: format!("summon:{room}:{}:{owner}", msg.id),
+                    attention_id: format!("attention:{room}:summon:{}:{owner}", msg.id),
+                    // Re-home the envelope onto the caretaker's home loca (where
+                    // it is delivered) so signal.room matches the receiving
+                    // socket. The true origin travels in source_room; the
+                    // attention_id and the ledger stay keyed to the source loca.
+                    room: self.home_room.as_ref().clone(),
+                    source_room: room.to_string(),
+                    reason: CareReason::DirectSummon,
+                    audience: AttentionAudience::Person {
+                        name: owner.clone(),
+                    },
+                    owner_principal_id: self.caretaker_principal_named(&owner),
+                    owner: Some(owner.clone()),
+                    group: None,
+                    target: Some(owner.clone()),
+                    participants: vec![msg.sender.clone(), owner],
+                    subject: format!("{} directly summoned a caretaker", msg.sender),
+                    created_by: msg.sender.clone(),
+                    context: vec![msg.clone()],
+                    attempt: 1,
+                    at: now,
+                    escalated: false,
+                    state: protocol::ReminderState::Running,
+                })
+                .collect()
+        };
 
         // P0#1: an explicit direct reply re-wakes exactly the waiter it
         // answers. The trigger is deliberately strict and structured — no
@@ -513,7 +513,7 @@ impl Hub {
         // one-message, privacy-bounded care envelope in the existing ACKed
         // outbox. Copying the source message into Care chat history would leak
         // room history; a best-effort broadcast used to lose the call.
-        if room != self.home_room.as_str() {
+        if summons {
             for signal in caretaker_summons {
                 let attention = self
                     .store

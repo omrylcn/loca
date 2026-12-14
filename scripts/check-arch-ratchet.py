@@ -6,14 +6,17 @@ one limit that was checked (the panic surface) held. This check turns the
 measured code-health numbers into the same kind of limit. Every number is
 "lower is better" and is recorded in scripts/arch-baseline.json.
 
-Two kinds of check:
+Three kinds of check:
 
 - a ceiling table (big files, long functions, many parameters): every item
   over the limit today is named with its size and may not grow, and no other
   item may cross the limit, except as a rename, move or split of one
   baselined item, recognised from its lines (`compare_ceiling`);
-- a total (swallowed errors, legacy markers, ...): the sum may not rise. The
-  baseline keeps the count per file only to say which file moved it.
+- a listed table (branches in the central functions): every function named
+  in CENTRAL_FUNCTIONS keeps its own number, which may not grow;
+- a total (swallowed errors, legacy markers, duplicated blocks, ...): the sum
+  may not rise. The baseline keeps the count per file (or file pair) only to
+  say which one moved it.
 
 Usage:
   python3 scripts/check-arch-ratchet.py            print today's numbers
@@ -22,18 +25,19 @@ Usage:
                                                    or moved (re-record it), 2 if the
                                                    tree cannot be read
   python3 scripts/check-arch-ratchet.py --write    re-record the baseline
+  python3 scripts/check-arch-ratchet.py --explain  what each check counts and why
 
 Only files tracked by git are read, in sorted order; the result does not
 depend on the locale, the current directory or the machine. Files listed in
 packaging/private-source-paths.txt are not measured: the public repository
 runs the same check on its tree, and the baseline names no private file.
-Stdlib only.
+The ratchet's own files are measured too (this one is not counted for the
+markers it names); the lexer is scripts/arch_ratchet_parse.py. Stdlib only.
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
 import importlib.util
 import json
 import re
@@ -46,7 +50,8 @@ from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path("scripts/arch-baseline.json")
-# This file names the markers it counts, so it does not measure itself.
+# This file names the markers it counts, so it is not measured for markers;
+# every other check measures it and its lexer like any other file.
 SELF = "scripts/check-arch-ratchet.py"
 SOURCE_EXT = (".rs", ".js", ".py", ".sh", ".css", ".html")
 FILE_LIMIT = 900  # lines
@@ -57,6 +62,11 @@ HUB = "crates/server/src/hub.rs"
 INDEX_HTML = "web/index.html"
 STATIC_ASSETS = "crates/server/src/routes/static_assets.rs"
 PRIVATE_LIST = "packaging/private-source-paths.txt"
+SERVER_SRC = "crates/server/src/"
+# The one layer that is to decide what kind a loca is: this file and this folder.
+KIND_HOME = ("crates/server/src/hub/loca_kind.rs", "crates/server/src/hub/loca_kind/")
+DUP_WINDOW = 8  # normalized lines
+DUP_EXT = (".rs", ".js", ".py", ".sh", ".css")
 
 
 # ---------------------------------------------------------------- the tree
@@ -75,9 +85,7 @@ def private(root: Path, paths: list[str]) -> set[str]:
     text = read(root, PRIVATE_LIST)
     if not text:
         return set()
-    spec = importlib.util.spec_from_file_location("export_public_tree", Path(__file__).with_name("export-public-tree.py"))
-    export = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(export)
+    export = load("export_public_tree", Path(__file__).with_name("export-public-tree.py"))
     entries = export.parse_list(text, PRIVATE_LIST)
     return {p for p in paths if any(match(p) for _entry, match in entries)}
 
@@ -99,249 +107,24 @@ def read(root: Path, path: str) -> str:
         return ""
 
 
-# ------------------------------------------------------------- functions
-# Rust and JS: braces are matched after comments, strings and JS regex
-# literals are blanked out (newlines kept). Python: the `ast` module, exact.
-# Function length is lines from the declaration to the closing line.
-
-# A `/` starts a JS regex literal, not a division, after one of these
-# characters or keywords (or at the start of the text).
-REGEX_AFTER_CHAR = set("(,=:[!&|?{};+-*%<>~^")
-REGEX_AFTER_WORD = re.compile(r"(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$")
+# ----------------------------------------------------------- the lexer
+# Comments and strings blanked, function spans: scripts/arch_ratchet_parse.py,
+# loaded by path (`python3 -I` puts no script directory on sys.path).
 
 
-def regex_literal_end(text: str, i: int) -> int | None:
-    """Index just past the closing `/` of a regex literal opening at `i`, or
-    None when no literal closes on this line."""
-    j, in_class = i + 1, False
-    while j < len(text) and text[j] != "\n":
-        ch = text[j]
-        if ch == "\\":
-            j += 1
-        elif ch == "[":
-            in_class = True
-        elif ch == "]":
-            in_class = False
-        elif ch == "/" and not in_class:
-            return j + 1
-        j += 1
-    return None
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def template_end(text: str, i: int) -> int:
-    """Index just past the backtick closing the JS template literal that opens
-    at `i`; `${...}` may hold strings and templates of its own."""
-    j, n = i + 1, len(text)
-    while j < n:
-        if text[j] == "\\":
-            j += 2
-        elif text[j] == "`":
-            return j + 1
-        elif text.startswith("${", j):
-            j, depth = j + 2, 1
-            while j < n and depth:
-                ch = text[j]
-                if ch == "`":
-                    j = template_end(text, j)
-                    continue
-                if ch in "\"'":
-                    k = j + 1
-                    while k < n and text[k] not in (ch, "\n"):
-                        k += 2 if text[k] == "\\" else 1
-                    j = k + 1
-                    continue
-                depth += (ch == "{") - (ch == "}")
-                j += 1
-        else:
-            j += 1
-    return n
-
-
-def blank_comments_and_strings(text: str, lang: str) -> str:
-    """Comments, string contents and (JS) regex literals become spaces;
-    newlines stay, so line numbers do not move."""
-    out, i, n = [], 0, len(text)
-
-    def blank(chunk: str) -> str:
-        return re.sub(r"[^\n]", " ", chunk)
-
-    def regex_may_start() -> bool:
-        before = "".join(out[-40:]).rstrip()
-        return not before or before[-1] in REGEX_AFTER_CHAR or bool(REGEX_AFTER_WORD.search(before))
-
-    while i < n:
-        c, nxt = text[i], text[i + 1 : i + 2]
-        if c == "/" and nxt == "/":
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            out.append(" " * (j - i))
-            i = j
-        elif c == "/" and nxt == "*":
-            j = text.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-            out.append(blank(text[i:j]))
-            i = j
-        elif lang == "js" and c == "/" and regex_may_start() and (j := regex_literal_end(text, i)):
-            out.append("/" + " " * (j - i - 2) + "/")
-            i = j
-        elif (lang == "rs" and c == "r" and re.match(r'r#*"', text[i : i + 10])
-              and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_"))):
-            m = re.match(r'r(#*)"', text[i:])
-            end = '"' + m.group(1)
-            j = text.find(end, i + len(m.group(0)))
-            j = n if j < 0 else j + len(end)
-            out.append(blank(text[i:j]))
-            i = j
-        elif lang == "js" and c == "`":
-            j = template_end(text, i)
-            out.append("`" + blank(text[i + 1 : j - 1]) + "`" if j - i >= 2 and text[j - 1] == "`" else blank(text[i:j]))
-            i = j
-        elif c == '"' or (lang == "js" and c == "'"):
-            # Rust strings span lines; a JS quote string ends at the line's
-            # end if it is not closed before.
-            j = i + 1
-            while j < n and text[j] != c and not (lang == "js" and text[j] == "\n"):
-                j += 2 if text[j] == "\\" else 1
-            closed = j < n and text[j] == c
-            out.append(c + blank(text[i + 1 : j]) + (c if closed else ""))
-            i = j + 1 if closed else j
-        elif lang == "rs" and c == "'" and (m := re.match(r"'(\\.|\\u\{[0-9a-fA-F]+\}|[^\\'])'", text[i:])):
-            out.append(" " * len(m.group(0)))
-            i += len(m.group(0))
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
-
-
-RS_FN = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(<[^{;]*?>)?\s*\(")
-JS_FN = re.compile(
-    r"(?:\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("
-    r"|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?"
-    r"(?:function\b[^(]*\(|\(([^()]*)\)\s*=>\s*\{|([A-Za-z_$][\w$]*)\s*=>\s*\{))"
-)
-SELF_PARAM = re.compile(r"&?\s*(mut\s+)?(&'?\w*\s*)?(mut\s+)?self(\s*:.*)?")
-
-
-def split_params(inner: str, angle: bool) -> list[str]:
-    """Top-level comma split. With `angle` (Rust generics) `<>` nest too,
-    except the `>` of `->` and `=>`."""
-    parts, depth, cur, prev = [], 0, "", ""
-    for ch in inner:
-        if ch in "([{" or (angle and ch == "<"):
-            depth += 1
-        elif ch in ")]}" or (angle and ch == ">" and prev not in "-="):
-            depth -= 1
-        if ch == "," and depth == 0:
-            parts.append(cur)
-            cur = ""
-        else:
-            cur += ch
-        prev = ch
-    return [p.strip() for p in parts + [cur] if p.strip()]
-
-
-def parameters(src: str, open_paren: int, lang: str) -> tuple[int, int]:
-    """Parameter count (Rust `self` excluded) and the closing paren's index."""
-    depth, j = 0, open_paren
-    while j < len(src):
-        depth += (src[j] in "([{") - (src[j] in ")]}")
-        if src[j] in ")]}" and depth == 0:
-            break
-        j += 1
-    params = [p for p in split_params(src[open_paren + 1 : j], angle=lang == "rs") if not SELF_PARAM.fullmatch(p)]
-    return len(params), j
-
-
-def body_end(src: str, start: int) -> int | None:
-    """Index of the `}` closing the body that opens after `start`, or None
-    for a declaration without a body (`;` first)."""
-    k, semi = src.find("{", start), src.find(";", start)
-    if k < 0 or 0 <= semi < k:
-        return None
-    depth = 0
-    for j in range(k, len(src)):
-        depth += (src[j] == "{") - (src[j] == "}")
-        if depth == 0:
-            return j
-    return None
-
-
-def c_like_functions(text: str, lang: str) -> list[tuple[str, int, int, int]]:
-    """(name, first line, length in lines, parameters); nested functions are
-    listed on their own and also count inside their parent."""
-    src = blank_comments_and_strings(text, lang)
-    found = []
-    for m in (RS_FN if lang == "rs" else JS_FN).finditer(src):
-        if lang == "js":
-            name = next(g for g in m.groups() if g)
-            if m.group(3) is not None:  # (a, b) => {   ({ a, b }) => {
-                count, after = len(split_params(m.group(3), angle=False)), m.end() - 1
-            elif m.group(4) is not None:  # a => {
-                count, after = 1, m.end() - 1
-            else:
-                count, after = parameters(src, m.end() - 1, lang)
-        else:
-            name = m.group(1)
-            count, after = parameters(src, m.end() - 1, lang)
-        end = body_end(src, after)
-        if end is None:
-            continue
-        first = src.count("\n", 0, m.start()) + 1
-        found.append((name, first, src.count("\n", 0, end) + 1 - first + 1, count))
-    return found
-
-
-def python_functions(text: str) -> list[tuple[str, int, int, int]]:
-    """(qualified name, first line, length, parameters) from the syntax tree;
-    a method is `Class.name`, a nested function `outer.inner`."""
-    found = []
-
-    def visit(node: ast.AST, prefix: str) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                a = child.args
-                names = [x.arg for x in a.posonlyargs + a.args + a.kwonlyargs]
-                names += [x.arg for x in (a.vararg, a.kwarg) if x]
-                count = len([x for x in names if x not in ("self", "cls")])
-                found.append((prefix + child.name, child.lineno, child.end_lineno - child.lineno + 1, count))
-                visit(child, f"{prefix}{child.name}.")
-            elif isinstance(child, ast.ClassDef):
-                visit(child, f"{prefix}{child.name}.")
-            else:
-                visit(child, prefix)
-
-    visit(ast.parse(text), "")
-    return found
-
-
-# Named IIFE modules, `(function wireX() { ... })()`, are a file's closure,
-# not a function anyone calls; they are not measured as functions.
-IIFE = re.compile(r"\(\s*(?:async\s+)?function\s+(\w+)\s*\(")
+parse = load("arch_ratchet_parse", Path(__file__).with_name("arch_ratchet_parse.py"))
+blank_comments_and_strings, body_end, functions = parse.blank_comments_and_strings, parse.body_end, parse.functions
 
 
 class ParseError(Exception):
     pass
-
-
-def functions(path: str, text: str) -> list[tuple[str, int, int, int]]:
-    """(key, first line, length, parameters). The key is the name (Python:
-    qualified); a second function of the same key in the file is `key#2`."""
-    if path.endswith(".rs"):
-        found = c_like_functions(text, "rs")
-    elif path.endswith(".py"):
-        found = python_functions(text)
-    elif path.endswith(".js"):
-        modules = set(IIFE.findall(text))
-        found = [f for f in c_like_functions(text, "js") if f[0] not in modules]
-    else:
-        return []
-    seen: dict[str, int] = {}
-    keyed = []
-    for name, first, length, params in sorted(found, key=lambda f: f[1]):
-        seen[name] = seen.get(name, 0) + 1
-        keyed.append((name if seen[name] == 1 else f"{name}#{seen[name]}", first, length, params))
-    return keyed
 
 
 # ------------------------------------------------------------ the checks
@@ -354,38 +137,99 @@ class Check(NamedTuple):
     why: str
     unit: str = ""
     limit: int = 0  # a ceiling over lines: what a split is measured against
+    counts: str = ""  # what exactly is counted, for --explain
+    listed: bool = False  # per-item numbers for the items a list in this file names
 
+
+# Every way server code tells one kind of loca from another (Birebir, Lobby,
+# Care, group, reserved, own). KIND_HOME is to own these decisions; a use
+# anywhere else is one more place every new kind has to be taught.
+KIND_PREDICATES = (
+    r"\bis_dm\(", r"\bis_group_loca\(", r"\bis_lobby_room\(", r"\bis_reserved_room\(",
+    r"\bis_private_loca\(", r"\bis_my_loca\(", r"\bmy_loca_owner\(",
+    r"\bDM_PREFIX\b", r"\bLOBBY_ROOM\b",
+    # Care told apart by comparing a room with the home room.
+    r"(?:==|!=)\s*[&*]*[\w.]*\bhome_room\b", r"\bhome_room\b(?:\(\)|\.as_str\(\))?\s*(?:==|!=)",
+)
+KIND_PREDICATE = re.compile("|".join(KIND_PREDICATES))
+RUST_USE = re.compile(r"\buse\s+[\w:{},\s*]+;")
+
+# The paths every feature passes: the door, posting, the WebSocket handshake
+# and session, the Hub's construction. `Type::name` is a method of an `impl
+# Type` block, a bare name any function of the file; each must name exactly
+# one function, and a rename or split must update this list (exit 2 until then).
+CENTRAL_FUNCTIONS = (
+    ("crates/server/src/hub/door.rs", "Hub::ordinary_enter_decision"),
+    ("crates/server/src/hub/door.rs", "Hub::private_door"),
+    ("crates/server/src/hub/post.rs", "Hub::post_ranked"),
+    ("crates/server/src/ws.rs", "ws_handler"),
+    ("crates/server/src/ws.rs", "ws_session"),
+    ("crates/server/src/hub/build.rs", "Hub::build"),
+)
+RUST_IMPL = re.compile(r"^[ \t]*(?:unsafe[ \t]+)?impl\b", re.M)
+BRANCH = re.compile(r"\bif\b|=>")
+ELSE = re.compile(r"(\S)\s*\belse\b")
 
 CHECKS = (
     Check("files_over_900_lines", f"Non-test source files over {FILE_LIMIT} lines", True,
           "a file this long holds several concerns; the 2026 size ceilings regrew because nothing checked them",
-          "lines", FILE_LIMIT),
+          "lines", FILE_LIMIT,
+          f"tracked non-test {' '.join(SOURCE_EXT)} files longer than {FILE_LIMIT} lines, each named with its length"),
     Check("functions_over_120_lines", f"Non-test functions of {FUNCTION_LIMIT}+ lines", True,
           "central functions grow one feature branch at a time until nobody can review them whole",
-          "lines", FUNCTION_LIMIT - 1),
+          "lines", FUNCTION_LIMIT - 1,
+          f"Rust, JS and Python functions of {FUNCTION_LIMIT}+ lines (declaration to closing line), each named"),
     Check("functions_8plus_params", f"Non-test functions with {PARAM_LIMIT}+ parameters", True,
           "that many parameters is a missing type; callers pass them by position and swap them",
-          "parameters"),
+          "parameters", 0,
+          f"functions with {PARAM_LIMIT} or more parameters (`self` not counted), each named with its count"),
     Check("swallowed_errors", "Swallowed errors (empty catch, no-op .catch, except: pass)", False,
-          "an error dropped where it happens is a failure that nobody, user or operator, ever sees"),
+          "an error dropped where it happens is a failure that nobody, user or operator, ever sees",
+          counts="JS/HTML `catch` with an empty or comment-only body, `.catch(() => {})` (or null, undefined), "
+                 "Python `except ...:` followed only by pass, continue or return"),
     Check("web_typeof_function_guards", 'web/assets `typeof X === "function"` guards', False,
-          "all web scripts load together; a guard on a function that always exists hides load-order mistakes"),
+          "all web scripts load together; a guard on a function that always exists hides load-order mistakes",
+          counts='`typeof X === "function"` in web/assets files'),
     Check("web_raw_fetch_outside_api", "web/assets raw fetch( outside " + ", ".join(REQUEST_LAYER), False,
-          "each hand-written request handles failure its own way; requests belong in the request layer"),
+          "each hand-written request handles failure its own way; requests belong in the request layer",
+          counts="`fetch(` in web/assets files other than " + ", ".join(REQUEST_LAYER)),
     Check("web_files_assigning_state", "Web files assigning to the shared `state`", False,
-          "every file that writes `state` is one more place a key can change behind another file's back"),
+          "every file that writes `state` is one more place a key can change behind another file's back",
+          counts="web/assets JS files with at least one assignment to `state.<key>` (=, +=, -=, ++, --)"),
     Check("legacy_compat_markers", "`legacy` / `compat` markers in source", False,
-          "each marks an old path kept alive beside the new one; they should leave, not accumulate"),
+          "each marks an old path kept alive beside the new one; they should leave, not accumulate",
+          counts="`legacy`/`compat` as a word or name part (legacy_cursor, LEGACY_WS, isLegacy), not compatible"),
     Check("todo_fixme_markers", "TODO / FIXME / XXX / HACK markers", False,
-          "unfinished work belongs in an issue, where someone will see it, not in the source"),
+          "unfinished work belongs in an issue, where someone will see it, not in the source",
+          counts="TODO, FIXME, XXX and HACK as whole words"),
     Check("rust_identity_prefix_literals", 'Server string literals with an identity prefix ("mb:", ...)', False,
-          "credential kinds told apart by string prefix in many files; one type should own the prefixes"),
+          "credential kinds told apart by string prefix in many files; one type should own the prefixes",
+          counts=f'string literals starting "mb:", "sm:", "st:", "name:", "member:", "admin:", "smaster:" in {SERVER_SRC}'),
     Check("hub_struct_fields", "Fields of `Hub`", False,
-          "Hub is already the god object every feature reaches into; new state belongs to a module"),
+          "Hub is already the god object every feature reaches into; new state belongs to a module",
+          counts=f"fields of `pub struct Hub` in {HUB}"),
     Check("hub_mutex_fields", "Mutex / RwLock fields of `Hub`", False,
-          "every lock on Hub needs a place in the documented lock order or it can deadlock"),
+          "every lock on Hub needs a place in the documented lock order or it can deadlock",
+          counts="fields of `Hub` whose type holds a Mutex or an RwLock"),
     Check("asset_registry_mismatch", "web/assets files missing from index.html or static_assets.rs", False,
-          "an asset that is not registered in both places is not served, or served and never loaded"),
+          "an asset that is not registered in both places is not served, or served and never loaded",
+          counts=f"web/assets .js/.css files not both in {INDEX_HTML} and {STATIC_ASSETS}, or registered and missing"),
+    Check("loca_kind_predicates", "Loca-kind predicates outside hub/loca_kind", False,
+          "each kind of loca is told apart in many files, so every new kind adds a branch to each of them; "
+          "one layer is to decide the kind and the rest ask it",
+          counts="is_dm(, is_group_loca(, is_lobby_room(, is_reserved_room(, is_private_loca(, is_my_loca(, "
+                 f"my_loca_owner(, DM_PREFIX, LOBBY_ROOM, `== home_room` in non-test Rust under {SERVER_SRC} outside "
+                 f"{' and '.join(KIND_HOME)} (comments, strings and `use` left out), per file"),
+    Check("central_function_branches", "Branches in the central functions (door, post, ws, Hub::build)", True,
+          "every feature passes these paths; a feature that adds its own branch here instead of a type or a "
+          "table it registers in makes every later feature read past it",
+          "branches", 0,
+          "`if` (and `else if`), match arms (`=>`) and `let ... else` in the body of each of " + ", ".join(
+              f"{path.rsplit('/', 1)[-1]}::{name}" for path, name in CENTRAL_FUNCTIONS), listed=True),
+    Check("duplicated_8_line_windows", f"Duplicated {DUP_WINDOW}-line windows in non-test source", False,
+          "a copied block is a rule that will be changed in one place and not in the other",
+          counts=f"runs of {DUP_WINDOW} code lines (whitespace collapsed; blank, comment and bracket lines skipped) "
+                 f"in more than one place of the non-test {' '.join(DUP_EXT)} files, every place counted, per file pair"),
 )
 
 JS_EMPTY_CATCH = re.compile(r"catch\s*(\(\s*\w*\s*\))?\s*\{\s*(/\*[^*]*\*/\s*|//[^\n]*\n\s*)*\}")
@@ -401,14 +245,107 @@ LEGACY = re.compile(
 TODO = re.compile(r"\b(TODO|FIXME|XXX|HACK)\b")
 IDENTITY_PREFIX = re.compile(r'"(mb|sm|st|name|member|admin|smaster):')
 HUB_FIELD = re.compile(r"\s+(pub(\([^)]*\))?\s+)?([a-z_0-9]+)\s*:")
+# A line no copy is made of: a comment, or only brackets and a keyword.
+DUP_COMMENT = re.compile(r"^(//|#|\*|/\*|<!--|\"\"\"|''')")
+DUP_TRIVIAL = re.compile(
+    r"^[\s{}()\[\];,)]*$|^(else|try|finally|\} else \{|\}\);|\]\)?;?|end|fi|done|pass|return;?|break;?|continue;?)$"
+)
+
+
+def kind_predicates(text: str) -> int:
+    """KIND_PREDICATE matches in Rust code, not in comments, strings or `use`."""
+    code = blank_comments_and_strings(text, "rs")
+    return len(KIND_PREDICATE.findall(RUST_USE.sub(" ", code)))
+
+
+def branches(code: str) -> int:
+    """`if` (so `else if` once), match arms, and `let ... else`: an `else`
+    that does not follow the `}` of an `if` block."""
+    return len(BRANCH.findall(code)) + sum(1 for m in ELSE.finditer(code) if m.group(1) != "}")
+
+
+def impl_blocks(src: str) -> list[tuple[int, int, str]]:
+    """(first line, last line, self type) of every `impl` block of blanked
+    Rust: `impl<T> Trait for Type<T> where ...` is Type's."""
+    blocks = []
+    for m in RUST_IMPL.finditer(src):
+        end = body_end(src, m.end())
+        if end is None:
+            continue
+        header = re.split(r"\bwhere\b", src[m.end() : src.find("{", m.end())])[0]
+        while re.search(r"<[^<>]*>", header):
+            header = re.sub(r"<[^<>]*>", " ", header)
+        names = re.findall(r"[A-Za-z_]\w*", re.split(r"\bfor\b", header)[-1])
+        blocks.append((src.count("\n", 0, m.start()) + 1, src.count("\n", 0, end) + 1, names[-1] if names else ""))
+    return blocks
+
+
+def central_spans(path: str, name: str, text: str) -> list[tuple[int, int]]:
+    """(first line, length) of every function of `text` that `name` (a
+    `Type::name` method or a bare name) fits."""
+    blocks = impl_blocks(blank_comments_and_strings(text, "rs" if path.endswith(".rs") else "js"))
+    owner, _, bare = name.rpartition("::")
+
+    def impl_of(line: int) -> str:
+        inside = [block for block in blocks if block[0] <= line <= block[1]]
+        return max(inside)[2] if inside else ""  # the innermost block
+
+    return [(first, length) for key, first, length, _ in functions(path, text)
+            if key.split("#")[0] == bare and (not owner or impl_of(first) == owner)]
+
+
+def central_branches(text: dict[str, str]) -> dict[str, int]:
+    """{path::name: branches} for CENTRAL_FUNCTIONS; nothing in a tree without
+    the server, and a listed name that finds no function, or several, stops
+    the check."""
+    if not any(path in text for path, _ in CENTRAL_FUNCTIONS):
+        return {}
+    found = {}
+    for path, name in CENTRAL_FUNCTIONS:
+        src = blank_comments_and_strings(text.get(path, ""), "rs" if path.endswith(".rs") else "js")
+        spans = central_spans(path, name, text.get(path, ""))
+        if not spans:
+            raise ParseError(f"the central function {path}::{name} is not in the tree; if it was renamed, moved or"
+                             f" split, name where its branches went in CENTRAL_FUNCTIONS ({SELF}).")
+        if len(spans) > 1:
+            raise ParseError(f"the central function {path}::{name} names {len(spans)} functions; qualify it as"
+                             f" `Type::name` in CENTRAL_FUNCTIONS ({SELF}) so that it names one.")
+        first, length = spans[0]
+        found[f"{path}::{name}"] = branches("\n".join(src.split("\n")[first - 1 : first - 1 + length]))
+    return found
+
+
+def code_lines(text: str) -> list[str]:
+    """The lines a copy is made of, spaces collapsed (the skill's dupblocks.py)."""
+    rows = (" ".join(line.split()) for line in text.split("\n"))
+    return [s for s in rows if len(s) >= 4 and not DUP_COMMENT.match(s) and not DUP_TRIVIAL.match(s)]
+
+
+def duplicated_windows(text: dict[str, str]) -> dict[str, int]:
+    """{"a == b": windows}. A window found in several places counts once per
+    place, booked to the pair (its first place, that place), the first place to
+    its first copy's pair: a new copy names the file it was copied from."""
+    places: dict[tuple[str, ...], list[str]] = {}
+    for path in sorted(text):
+        if not path.endswith(DUP_EXT):
+            continue
+        lines = code_lines(text[path])
+        for k in range(len(lines) - DUP_WINDOW + 1):
+            places.setdefault(tuple(lines[k : k + DUP_WINDOW]), []).append(path)
+    pairs: Counter = Counter()
+    for where in places.values():
+        if len(where) > 1:
+            for i, path in enumerate(where):
+                pairs[" == ".join(sorted((where[0], where[1] if i == 0 else path)))] += 1
+    return dict(pairs)
 
 
 def measure(root: Path) -> dict[str, dict[str, int]]:
-    """Every check as {item: number}; an item is a file, a function
-    (`path::name`), a Hub field or an unregistered asset."""
+    """Every check as {item: number}; an item is a file, a pair of files, a
+    function (`path::name`), a Hub field or an unregistered asset."""
     paths = tracked(root)
     hidden = private(root, paths)
-    src = [p for p in paths if p.endswith(SOURCE_EXT) and not is_test(p) and p not in hidden and p != SELF
+    src = [p for p in paths if p.endswith(SOURCE_EXT) and not is_test(p) and p not in hidden
            and not p.startswith(("node_modules/", "target/", "dist/"))]
     text = {p: read(root, p) for p in src}
     web = [p for p in src if p.startswith("web/assets/")]
@@ -435,16 +372,21 @@ def measure(root: Path) -> dict[str, dict[str, int]]:
             count("swallowed_errors", p, len(JS_EMPTY_CATCH.findall(text[p])) + len(JS_NOOP_CATCH.findall(text[p])))
         elif p.endswith(".py"):
             count("swallowed_errors", p, len(PY_EXCEPT_PASS.findall(text[p])))
-        count("legacy_compat_markers", p, len(LEGACY.findall(text[p])))
-        count("todo_fixme_markers", p, len(TODO.findall(text[p])))
-        if p.startswith("crates/server/src/"):
+        if p != SELF:
+            count("legacy_compat_markers", p, len(LEGACY.findall(text[p])))
+            count("todo_fixme_markers", p, len(TODO.findall(text[p])))
+        if p.startswith(SERVER_SRC):
             count("rust_identity_prefix_literals", p, len(IDENTITY_PREFIX.findall(text[p])))
+            if p.endswith(".rs") and p != KIND_HOME[0] and not p.startswith(KIND_HOME[1]):
+                count("loca_kind_predicates", p, kind_predicates(text[p]))
     for p in web:
         count("web_typeof_function_guards", p, len(TYPEOF_GUARD.findall(text[p])))
         if p.rsplit("/", 1)[-1] not in REQUEST_LAYER:
             count("web_raw_fetch_outside_api", p, len(re.findall(r"\bfetch\(", text[p])))
         if p.endswith(".js"):
             count("web_files_assigning_state", p, 1 if STATE_WRITE.search(text[p]) else 0)
+    found["central_function_branches"] = central_branches(text)
+    found["duplicated_8_line_windows"] = duplicated_windows(text)
 
     hub = read(root, HUB)
     start = hub.find("pub struct Hub {")
@@ -467,7 +409,7 @@ def measure(root: Path) -> dict[str, dict[str, int]]:
 
 def number(check: Check, items: dict[str, int]) -> int:
     """The ratchet number: how many items over the limit, or the total."""
-    return len(items) if check.ceiling else sum(items.values())
+    return len(items) if check.ceiling and not check.listed else sum(items.values())
 
 
 # ----------------------------------------------------------- the ratchet
@@ -516,8 +458,22 @@ class Tree:
             except SyntaxError:
                 span = None
             rows = rows[span[0] - 1 : span[0] - 1 + span[1]] if span else []
-        # Whitespace does not count: a move that respaces a line is a move.
-        return Counter("".join(r.split()) for r in rows if not re.fullmatch(r"[\s{}()\[\];,]*", r))
+        return code_counter(rows)
+
+    def central_lines(self, item: str, rev: str) -> Counter:
+        """A central function's body lines at `rev`, its declaration left out
+        (a rename or a split writes a new one)."""
+        path, _, name = item.partition("::")
+        text = self.text(path, rev)
+        rows = text.split("\n")
+        return sum((code_counter(rows[first : first - 1 + length]) for first, length in central_spans(path, name, text)),
+                   Counter())
+
+
+def code_counter(rows: list[str]) -> Counter:
+    """Code lines as a multiset; whitespace does not count (a move that
+    respaces a line is a move), blank and bracket-only lines are left out."""
+    return Counter("".join(r.split()) for r in rows if not re.fullmatch(r"[\s{}()\[\];,]*", r))
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -553,11 +509,21 @@ def against(root: Path, ref: str, now: dict) -> int:
         print(f"arch ratchet: no baseline at {ref} ({base[:12]}); nothing to compare.")
         return 0
     baseline = load_baseline(recorded.stdout)
+    # A check the target never recorded has nothing there to rise above; one
+    # it recorded and this branch dropped (or renamed) is not new, it is gone.
+    new = [check.key for check in CHECKS if check.key not in baseline]
+    gone = sorted(set(baseline) - {check.key for check in CHECKS})
+    baseline = {**baseline, **{key: now[key] for key in new}}
     rose, moved, fell = compare(baseline, now, Tree(root, base))
     print(f"Against {ref} ({base[:12]}):")
     print(table(now, baseline, rose, moved, fell))
+    if new:
+        print(f"\nNew checks, not recorded at {ref}: {', '.join(new)}; they start from this branch's numbers.")
     report(rose, moved)
-    if not rose:
+    if gone:
+        print(f"\nChecks recorded at {ref} and missing here: {', '.join(gone)}. A renamed check is a removed"
+              " one and a new one; removing a check needs the maintainer's word.")
+    if not rose and not gone:
         print(f"\nThe arch ratchet holds against {ref}.")
         return 0
     words = git(root, "log", f"--format=%(trailers:key={MARKER},valueonly)", f"{base}..HEAD").stdout
@@ -623,6 +589,43 @@ def compare_ceiling(check: Check, base: dict[str, int], cur: dict[str, int], tre
     return sorted(rose), moved
 
 
+def compare_listed(check: Check, base: dict[str, int], cur: dict[str, int], tree: Tree) -> tuple[list[str], list[str]]:
+    """(lines naming what rose, lines naming renames, moves and splits) for
+    CENTRAL_FUNCTIONS. Each listed function keeps its number. One that left
+    the list is a raise, whether or not its code stays (nothing watches it
+    now), unless a newly listed one is its rename, move or split: nine in ten
+    of the new one's body lines were removed from it, and what the new ones
+    hold is no more than it lost. A newly listed one with no such source is
+    a raise too."""
+    rose = [f"  {k}: {base[k]} -> {v} {check.unit}, may not grow" for k, v in cur.items() if v > base.get(k, v)]
+    new = sorted(k for k in cur if k not in base)
+    gone = sorted(k for k in base if k not in cur)
+    budget = {k: n - cur.get(k, 0) for k, n in base.items() if cur.get(k, 0) < n}
+    old = {k: (tree.central_lines(k, tree.base) if tree.base else Counter()) | tree.central_lines(k, "HEAD")
+           for k in budget} if new else {}
+    removed = {k: lines - tree.central_lines(k, "") for k, lines in old.items()}
+    moved, sources = [], set()
+    for k in new:
+        lines = tree.central_lines(k, "")
+        best = None
+        for source in sorted(removed):
+            taken = sum((lines & removed[source]).values())
+            if budget[source] >= cur[k] and taken >= 0.9 * max(1, sum(lines.values())) and (best is None or taken > best[1]):
+                best = (source, taken)
+        if best:
+            removed[best[0]] -= lines
+            budget[best[0]] -= cur[k]
+            sources.add(best[0])
+            moved.append(f"  {k}: {cur[k]} {check.unit}, renamed, moved or split out of {best[0]}")
+        else:
+            rose.append(f"  {k}: {cur[k]} {check.unit}, newly listed, and no listed function lost its lines and branches")
+    rose += [f"  {k}: {base[k]} {check.unit}, no longer listed: nothing watches it now" for k in gone if k not in sources]
+    if (new or gone) and not tree.base:
+        rose.append("  (the commit that recorded the baseline is not here, so a rename, move or split cannot be"
+                    " recognised)")
+    return sorted(rose), moved
+
+
 def compare(baseline: dict, now: dict, tree: Tree) -> tuple[dict[str, list[str]], dict[str, list[str]], list[str]]:
     """({check: what rose}, {check: renames, moves and splits}, [checks that fell])."""
     rose: dict[str, list[str]] = {}
@@ -634,7 +637,7 @@ def compare(baseline: dict, now: dict, tree: Tree) -> tuple[dict[str, list[str]]
             continue
         base, cur = baseline[check.key], now[check.key]
         if check.ceiling:
-            up, explained = compare_ceiling(check, base, cur, tree)
+            up, explained = (compare_listed if check.listed else compare_ceiling)(check, base, cur, tree)
             if up:
                 rose[check.key] = up
             if explained:
@@ -667,6 +670,14 @@ def table(now: dict, baseline: dict | None, rose: dict, moved: dict, fell: list[
     return "\n".join([head] + rows)
 
 
+def explain() -> None:
+    print(f"Each number may fall but never rise ({BASELINE}). Per item: every named item keeps its own"
+          " number; total: the sum may not rise, the items only say who moved it.")
+    for check in CHECKS:
+        kind = "per item" if check.ceiling else "total"
+        print(f"{check.key} ({kind}): {check.counts}. Why: {check.why}.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = parser.add_mutually_exclusive_group()
@@ -675,8 +686,12 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--write", action="store_true", help="re-record the baseline from this tree")
     mode.add_argument("--against", metavar="REF",
                       help="exit 1 if this branch raised the baseline of REF without the maintainer's word")
+    mode.add_argument("--explain", action="store_true", help="print what each check counts and why, one line each")
     parser.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.explain:
+        explain()
+        return 0
     root = args.root.resolve()
     baseline_path = root / BASELINE
     try:

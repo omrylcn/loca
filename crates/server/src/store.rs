@@ -54,6 +54,7 @@ pub use keys::{given_key_label, KeyRecord};
 pub(crate) use loca_files::{FilesCursor, FilesPage};
 pub use master_agent_admissions::AdmissionClaim;
 pub use master_agents::{MasterAgentLimits, MasterAgentRecord, MasterAgentSetting, SettingChange};
+pub use my_loca::MyLoca;
 pub use notifications::{
     NotificationPage, NotificationRecipientRow, NotificationRow, NotificationSend, SendLimit,
     SentNotificationRow,
@@ -79,6 +80,7 @@ mod memory;
 mod mentat;
 mod messages;
 mod migrations;
+mod my_loca;
 mod notifications;
 mod operators;
 mod preferences;

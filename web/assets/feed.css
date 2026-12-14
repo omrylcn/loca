@@ -166,6 +166,17 @@
   .attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
   .attachimg { max-width: min(320px, 100%); max-height: 320px; border-radius: 10px;
     border: 1px solid var(--line); background: var(--panel); cursor: zoom-in; }
+  .attachimg:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .imagepreview { box-sizing: border-box; width: min(1100px, calc(100vw - 32px));
+    max-width: none; max-height: calc(100dvh - 32px); padding: 12px;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--txt); }
+  .imagepreview::backdrop { background: rgb(0 0 0 / 75%); }
+  .imagepreview header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .imagepreview strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .imagepreview button { min-width: 44px; min-height: 44px; flex-shrink: 0; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--txt); font-size: 24px; }
+  .imagepreview img { max-width: 100%; max-height: calc(100dvh - 124px); object-fit: contain; margin: auto; }
+  .imagepreview img:not([hidden]) { display: block; }
   .attachchip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px;
     border: 1px solid var(--line); border-radius: 10px; background: var(--panel2);
     color: var(--accent2); font: 11px var(--mono); cursor: pointer; }
@@ -175,4 +186,3 @@
   .attachchip .aname { overflow-wrap: break-word; min-width: 0; }
   #feed.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
   #composer.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; }
-

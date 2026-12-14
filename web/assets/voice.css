@@ -15,7 +15,10 @@
   padding: 8px 12px; font-size: 13px; line-height: 1.4; color: var(--txt); background: var(--panel2);
   border: 1px solid var(--accent); border-radius: 8px; overflow-wrap: anywhere; }
 .voicelive.hidden { display: none; }
+/* The words being heard sit on their own line under the status, never
+   beside the sentence that says what to do. */
 #voiceLiveHeard { font-style: italic; }
+#voiceLiveHeard:not(:empty) { display: block; margin-top: 4px; }
 .voicepanel button:disabled { opacity: .65; cursor: default; }
 .composer button.tool.listening { color: var(--accent2); background: var(--panel2); border-color: var(--accent); }
 .voicepanel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

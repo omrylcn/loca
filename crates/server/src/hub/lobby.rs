@@ -1,8 +1,8 @@
-//! The Lobby room, the reserved home loca, and who waits in the Lobby.
+//! The Lobby room: its door, who calls everyone there, who waits in it, and the home loca's id.
 
 use super::{
     broadcast, secret_hash, text_calls_all, EnterDecision, Hub, LobbyEvent, PostMessage,
-    RecoverMutex, RequestAuthority, SessionIdentity, LOBBY_ROOM,
+    RecoverMutex, RequestAuthority, SessionIdentity,
 };
 
 impl Hub {
@@ -29,24 +29,14 @@ impl Hub {
         &self.home_room
     }
 
-    pub fn is_reserved_room(&self, room: &str) -> bool {
-        !self.reserved_room.is_empty() && room == self.reserved_room.as_str()
-    }
-
-    /// The Lobby room: where everyone in the Building lands first and may
-    /// talk. Every Building member reaches it by membership alone; it takes
-    /// no invitations, has no seat limit, carries no extensions, and is never
-    /// deleted, closed or moved into a group (PRINCIPLES "Lobby").
-    pub fn is_lobby_room(&self, room: &str) -> bool {
-        room == LOBBY_ROOM
-    }
-
-    /// Who may enter the Lobby room: the ranks, and any Building member
-    /// signed in with a Building-level credential (their own key, profile
-    /// credential or the building key). A session taken with a loca invite
-    /// stays in its loca; a banned name stays out.
+    /// Who may enter the Lobby room (`room`, which the door found to be it):
+    /// the ranks, and any Building member signed in with a Building-level
+    /// credential (their own key, profile credential or the building key). A
+    /// session taken with a loca invite stays in its loca; a banned name
+    /// stays out.
     pub(in crate::hub) fn lobby_door(
         &self,
+        room: &str,
         credential_authority: &RequestAuthority,
         admin_tok: Option<&str>,
         invite_tok: Option<&str>,
@@ -58,13 +48,7 @@ impl Hub {
         if self.master_at_door(credential_authority, admin_tok, invite_tok, session) {
             return EnterDecision::Allowed;
         }
-        if self.banned_at_door(
-            LOBBY_ROOM,
-            invite_tok,
-            session,
-            credential_authority,
-            name_hint,
-        ) {
+        if self.banned_at_door(room, invite_tok, session, credential_authority, name_hint) {
             return EnterDecision::Banned;
         }
         if credential_authority.is_building_admin() && admin_tok.is_some() {
@@ -108,7 +92,7 @@ impl Hub {
     /// The mentions filter counts only `target: all` in the Lobby
     /// (`msg_addresses`). Every other room is left as it is.
     pub fn settle_lobby_call(&self, room: &str, body: &mut PostMessage, rank: bool) {
-        if !self.is_lobby_room(room) {
+        if !self.loca_policy(room).all_call_by_rank {
             return;
         }
         let calls_all = body.target.as_deref() == Some("all") || text_calls_all(&body.text);

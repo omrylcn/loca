@@ -211,7 +211,7 @@ reviewed by whoever gave it or by an operator.**
   ([V-2](#known-violations)): this invariant holds for the door, not yet for
   credential issuance.
 - Why: a private word must stay between the two who said it.
-- Where: `hub/dm.rs` (`DM_PREFIX`), `hub/door.rs`.
+- Where: `hub/loca_kind.rs` (`DM_PREFIX`), `hub/door.rs`.
 - Enforced by: `ws/dm::a_dm_belongs_to_its_two_people_and_the_master_sees_only_that_it_exists`,
   `ws/dm::nobody_else_learns_a_dm_by_any_route`.
 
@@ -261,8 +261,9 @@ reviewed by whoever gave it or by an operator.**
   Care remain ([V-8](#known-violations)).
 - Why: care signals carry message context there.
 - Where: `hub/invites.rs` (the `InviteError::Reserved` refusals),
-  `hub/caretakers.rs` (the start-up clean-up), `hub/lobby.rs`
-  (`is_reserved_room`); `main.rs` reads `RESERVED_LOCA` (default empty).
+  `hub/caretakers.rs` (the start-up clean-up), `hub/loca_kind.rs`
+  (`loca_policy` lays the reservation over Care's row); `main.rs` reads
+  `RESERVED_LOCA` (default empty).
 - Enforced by: `ws/authority_matrix::authority_matrix` (its Care loca kind,
   with `RESERVED_LOCA=iye` set by the test itself).
 
@@ -271,7 +272,7 @@ reviewed by whoever gave it or by an operator.**
   has no seat limit and no Lead, an agent there wakes when named, and only a
   rank's `@all` calls everyone.
 - Why: it is where people meet before any loca; it must not become one.
-- Where: `hub/lobby.rs`.
+- Where: `hub/lobby.rs`, `hub/loca_kind/policy.rs` (the Lobby's row).
 - Enforced by: `ws/lobby_room::every_member_reaches_the_lobby_room_and_nobody_else_does`,
   `ws/lobby_room::the_lobby_room_has_no_seat_limit`,
   `ws/lobby_room::the_lobby_room_has_no_lead`,
@@ -470,7 +471,12 @@ anchor is its e-mail.**
   `moderation_ranks`, `sessions` (then `invites`, `members`), `rooms` (then
   `groups`), and the store's connection last. A door decision takes `rooms`
   itself, so callers decide reachability before taking `rooms`. They are
-  plain, non-re-entrant `std::sync::Mutex`es.
+  plain, non-re-entrant `std::sync::Mutex`es. `dms` and `groups` are
+  leaves under `rooms`: only `deleted` (under `dms`, in `update_dm`) and
+  the store's connection are taken under them. The kind of a loca
+  (`hub/loca_kind.rs`) reads `dms`, then `groups`, one at a time: it is
+  asked under any lock but those two and `deleted`, and `is_deleted`, which
+  runs with `dms` held, decides Care from the id alone (`named_kind`).
 - Why: two paths taking two locks in opposite orders deadlock the server.
 - Where: the `# Lock order` comment on `pub struct Hub` in
   `crates/server/src/hub.rs`. The list names 9 of the Hub's 24 mutexes;
@@ -595,7 +601,7 @@ anchor is its e-mail.**
   same answers, except where a documented start-up refusal asks the
   operator for one step first: a loca named `lobby` from before the Lobby
   room existed stops the start until it is renamed with
-  `ROOM_RENAME=lobby:<new-id>` (`hub/loca_name.rs::require_no_legacy_lobby`).
+  `ROOM_RENAME=lobby:<new-id>` (`hub/loca_kind.rs::require_no_legacy_lobby`).
   Rows a `ROOM_RENAME` before 0.13.0 left under the old name are not moved
   by any upgrade; recovering them is a separate operation after a backup.
   Migrations run once at start, before the server serves. An older build is
@@ -1235,6 +1241,58 @@ exist.**
   `ws.rs` `ws_handler`.
 - Enforced by: `ws/other_loca_session`.
 
+**AUTH-28. A person's own loca seats only the agents that person accepted; nobody enters it by rank.**
+- Rule: a person's own loca (my loca) has the id
+  `hashed_id("bb-", "my|<person>")` in the reserved direct message space.
+  Its door admits its person, and an agent only while it holds the invite
+  the seat rule gave it and the seat rule, asked again at that entry, still
+  seats it there. The seat rule (`my_loca_seat`) seats an active agent in
+  its coworker's loca only when the relation is one the person chose: the
+  agent asked and the person accepted (`asked_by` is the agent and
+  `decided_by` the person; under the coworker rules the Master's approval of
+  that accept keeps it the person's), and the person is active and not
+  suspended. A relation the Master recorded directly (`PUT
+  /people/:id/coworker`, which needs no consent) seats nobody, so the
+  Master, who holds the key of every agent it admits, cannot place an agent
+  there. A caretaker and a Master Agent are never seated, whatever their
+  relation (`ruled_agent`, the coworker rules' exemption). Every coworker
+  change and the sweep follow the rule: a seat it no longer gives ends with
+  its invite and socket, and a Master override seats the agent in nobody's
+  loca. Nobody enters by rank, the Master included; the Master sees only
+  that it exists and whose it is (`GET /building/birebirs`, `"my_loca":
+  true`), and everyone else gets the answer a missing loca gives. No call
+  or invite reaches it but the seat rule's own. It keeps a direct
+  message's fence (conversation and Notes) and the coworker rules' gates do
+  not reach it. A reminder from it is never relayed to Care, by its kind;
+  a caretaker named there is called alone and answers there without a
+  seat.
+- Known and accepted: a newly seated agent reads everything said there
+  before it came, Notes included. It is the person's own place and the
+  person accepted that agent; the person decides who sits there, and a
+  later change of coworker takes the agent out again. The door's work is
+  not equal for a made loca and an id that names nothing (the seat rule is
+  read only for a made one), and the id derives from a principal id a
+  Smaster can read, so timing may tell whether a person's loca was made;
+  it never tells who sits there or what is said.
+- Why: a place the Master could seat an agent in would let the Master read
+  a person's words through an agent it holds the key of; and an agent the
+  person never accepted, or a Building role, must not sit beside them.
+- Where: `hub/dm/my_loca.rs` (`my_loca_seat`, `my_loca_door`,
+  `reconcile_my_locas`, `my_loca_invite_allowed`), `hub/door.rs`
+  (`private_door`), `hub/invites.rs`, `store/my_loca.rs`,
+  `routes/dm.rs` (`dm_fence`), `hub/attention/scheduler.rs` and
+  `hub/attention/owner.rs` (no relay to Care).
+- Enforced by: `ws/my_loca::a_persons_loca_admits_them_and_their_agents_and_nobody_else`,
+  `ws/my_loca::a_relation_the_master_recorded_seats_nobody`,
+  `ws/my_loca::a_caretaker_and_a_master_agent_never_sit_in_a_persons_loca`,
+  `ws/my_loca::a_master_override_unseats_the_agent_and_seats_it_nowhere_else`,
+  `ws/my_loca::the_coworker_rules_never_hold_an_agent_out_of_its_persons_loca`,
+  `ws/authority_matrix::authority_matrix` (its my loca kind: every route,
+  every caller; only its person enters, everyone else is answered as for
+  an id that names nothing);
+  the relay to Care rests on review (no route makes a reminder there today:
+  its fence refuses waits and settings, and its timers are off).
+
 ## Server structure
 
 **SRV-1. The server runs no model.**
@@ -1289,6 +1347,52 @@ exist.**
   (`store/operators.rs`, `store/notifications.rs`).
 - Enforced by: the compiler, for the Hub's private fields; the store's
   part: not enforced: review only.
+
+**SRV-6. A loca's kind is decided in one place.**
+- Rule: `Hub::loca_kind` alone says what a loca is (Lobby, Care, ordinary,
+  group, birebir, a person's own loca, or a reserved id in the conversations' `bb-` space), in
+  one lookup order, and `Hub::loca_policy` alone says what that kind allows:
+  one row per kind in `hub/loca_kind/policy.rs`, with the Building's
+  reservation of Care (`RESERVED_LOCA`) laid over it. The kinds do not
+  overlap: the server refuses to start when Care's id (`LOCA_AGENT_ROOM`)
+  is the Lobby's, in the `bb-` space or a group loca's
+  (`require_care_apart`), and Care, a birebir and the Lobby are never moved
+  or founded onto a floor. Outside `hub/loca_kind`, server code asks those
+  two and never tells kinds apart itself: it reads neither `LOBBY_ROOM`,
+  `DM_PREFIX`, the home loca's id in a comparison, nor the conversation map,
+  the groups table or the reserved id to decide a kind. Code that asks what
+  a loca allows reads a policy field; code whose answer names the kind (a
+  route for one kind's records, a wording, the birebir's own module)
+  compares the kind. What stays outside, and why: sweeps that copy the
+  conversation map once for a whole pass (`hub/attention/scheduler.rs`,
+  `hub/attention/runtime_health.rs`, `hub/ranks.rs`, `hub/dm.rs`
+  `shares_a_table`); reads of a record for what it holds (a conversation's
+  two people or read-only state, `Hub::dm`; which floor a loca is on,
+  `Hub::group_of`; whether a person is in a loca's group, `group_gate`); and
+  the store's own `bb-` rules (`store/rooms.rs` renames, `store/keys.rs` the
+  invite ledger), which run below the hub in SQL. The web client keeps its
+  own checks.
+- Why: each kind told apart in many files means every new kind adds a
+  branch to each of them; a kind added beside the others (a person's own
+  loca) then leaks a rule of one kind into another.
+- Where: `hub/loca_kind.rs` (the kind, its ids, the lookup, the start-up
+  refusal), `hub/loca_kind/policy.rs` (the rows), `hub/door.rs`
+  (`private_door`, one match on the kind). A new kind takes a variant, its
+  row (the compiler asks for it), a step in `loca_kind_from` with the
+  record it reads at its three callers, the door reading that record before
+  it answers (so timing tells no kind apart), its door arm if its existence
+  is private (an unwritten arm refuses), and who sits: `SeatSource` decides private invitation provenance and capacity
+  in `hub/loca_kind`, and the personal seat rule (`my_loca_seat`) is shared
+  by the door, invitation and reconciliation. Building and personal parties
+  are not limited by an ordinary loca's seat count. Other call sites read a
+  policy field. The personal ownership record is read from SQLite; failure
+  refuses the decision rather than falling through to rank access.
+- Enforced by: `crates/server/src/hub/loca_kind/tests.rs::every_kind_answers_every_field_as_the_checks_it_replaced`
+  (every row against the checks it replaced),
+  `…::care_that_is_a_group_loca_refuses_to_start_and_says_what_to_do`,
+  `…::care_that_is_a_birebir_refuses_to_start`,
+  `…::care_is_never_moved_or_founded_onto_a_floor`; that no other file
+  tells kinds apart: `scripts/check-arch-ratchet.py` holds the predicate count at zero.
 
 ## Web client structure
 
@@ -1581,6 +1685,7 @@ candidate for a check.
 | DATA-7 (part) | Every `NOT_ARCHIVED` table left out | the cited test checks invites and the Vault; a test over the whole list |
 | PROTO-7 (part) | Later schema changes | an upgrade fixture per published schema change |
 | SEC-4 (part) | No care from a direct message | a test like the group one for a direct message |
+| AUTH-28 (part) | No care relayed from a person's own loca | a hub test like the group one, with a wait set in the loca |
 | SEC-10 (part) | No e-mail in a log | a source scan of `tracing` fields in the e-mail and door modules |
 | SEC-9 | Leak checks before publication | the export and leak check in the gate |
 | KIT-3 (part) | Never `Monitor`, never polling | a kit test over the instructions and scripts |

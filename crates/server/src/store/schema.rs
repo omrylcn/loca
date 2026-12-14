@@ -3,7 +3,7 @@
 
 /// The schemas that are new tables only, run in this order after
 /// `CORE_SCHEMA` at every open: an older database simply gains them empty.
-pub(super) const NEW_TABLES: [&str; 15] = [
+pub(super) const NEW_TABLES: [&str; 16] = [
     // Groups (PRINCIPLES "Groups"): no loca belongs to a group, so every
     // loca stays default.
     super::groups::SCHEMA,
@@ -35,6 +35,8 @@ pub(super) const NEW_TABLES: [&str; 15] = [
     super::rank_seats::SCHEMA,
     // Which principal is the caretaker: a name binds its first agent, once.
     super::caretakers::SCHEMA,
+    // Each person's own loca, with the agents whose coworker they are.
+    super::my_loca::SCHEMA,
 ];
 
 /// The core tables and indexes, created when the store opens

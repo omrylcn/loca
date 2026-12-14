@@ -13,7 +13,7 @@
 
 use protocol::{extension_spec, SenderType, ServerFrame, EXTENSIONS};
 
-use super::Hub;
+use super::{ExtensionSet, Hub};
 use crate::sync::RecoverMutex;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,7 +125,7 @@ impl Hub {
     /// Whether extension `id` is on in `room`. A direct message has exactly
     /// `DM_EXTENSIONS`, whatever its stored settings say.
     pub fn extension_enabled(&self, room: &str, id: &str) -> bool {
-        if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
+        if self.loca_policy(room).extensions == ExtensionSet::Birebir {
             return DM_EXTENSIONS.contains(&id);
         }
         self.settings(room).extension_enabled(id)
@@ -133,7 +133,7 @@ impl Hub {
 
     /// The enabled extension ids of `room`, in catalog order.
     pub fn enabled_extensions(&self, room: &str) -> Vec<String> {
-        if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
+        if self.loca_policy(room).extensions == ExtensionSet::Birebir {
             return DM_EXTENSIONS.iter().map(|id| id.to_string()).collect();
         }
         self.settings(room).enabled_extensions()
@@ -179,7 +179,7 @@ impl Hub {
         by_type: SenderType,
         note: Option<&str>,
     ) -> Result<ExtensionChange, ExtensionError> {
-        if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
+        if self.loca_policy(room).extensions == ExtensionSet::Birebir {
             return Err(ExtensionError::Dm);
         }
         // Refuse an unknown id before anything else, whatever the loca's state.

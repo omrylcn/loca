@@ -101,18 +101,48 @@ benchmark traffic to a hosted Loca.
 `scripts/arch-baseline.json`. The size ceilings written down in 2026 regrew
 because nothing checked them; the panic-surface limit, which a script
 checks, held. So the measured numbers are now checked the same way. They
-are counted over tracked non-test source, in about a second:
+are counted over tracked non-test source, in about three seconds;
+`python3 scripts/check-arch-ratchet.py --explain` prints, one line each,
+what every check counts and why it exists. The ratchet's own files
+(`check-arch-ratchet.py` and its lexer, `arch_ratchet_parse.py`) are measured
+too; only the markers the checks script names are not counted:
 
 - files over 900 lines, functions of 120 lines or more, and functions with
   8 or more parameters: each one over the limit today is named in the
   baseline with its size and may not grow, and no other file or function
   may cross the limit;
+- branches in the central functions every feature passes (the door's
+  `ordinary_enter_decision` and `private_door`, `post_ranked`, `ws_handler`,
+  `ws_session`, `Hub::build`; the list is `CENTRAL_FUNCTIONS` in the script):
+  each function's `if`, `else if`, match arms and `let ... else` may not grow.
+  A feature that needs a decision there registers in a type or a table the
+  function already asks. A method is listed with its type (`Hub::build`), and
+  every listed name must find exactly one function: renaming or splitting
+  one stops the check (exit 2) until the list names where its branches went.
+  A function that leaves the list, whether or not its code stays, is a
+  raise (nothing watches it now), and so is a function new to the list,
+  except as a rename, move or split: nine in ten of the new function's body
+  lines were removed from a listed one, and the new ones hold no more
+  branches than it lost. So a rename or split carries no new branches
+  through, and a longer or shorter list needs the maintainer's word;
 - totals that may not rise: swallowed errors (empty `catch`, no-op
   `.catch`, `except: pass`), `typeof X === "function"` guards and raw
   `fetch(` calls outside the request layer in `web/assets`, web files that
   assign to the shared `state`, `legacy`/`compat` and TODO markers,
-  identity-prefix string literals in the server, `Hub` fields and locks, and
-  web assets not registered in both `index.html` and `static_assets.rs`.
+  identity-prefix string literals in the server, `Hub` fields and locks,
+  web assets not registered in both `index.html` and `static_assets.rs`,
+  loca-kind predicates (`is_dm(`, `is_group_loca(`, `is_lobby_room(`,
+  `DM_PREFIX`, `LOBBY_ROOM`, a comparison with `home_room`, ...; the list is
+  `KIND_PREDICATES`) in server code outside `crates/server/src/hub/loca_kind.rs`
+  and `crates/server/src/hub/loca_kind/`, the one layer meant to decide what
+  kind a loca is, and duplicated 8-line
+  windows (runs of eight code lines found in more than one place, counted
+  per pair of files; the method of the `loca-arch-check` skill).
+
+What the counts do not see: the same rule written twice in different
+words. Two short functions that decide the same thing differently pass every
+check here; give such a rule one home that both callers ask, and a test
+that pins it.
 
 When it fails (exit 1), it names the files or functions that moved a
 number and says why that limit exists. Shrink or split what it names; do not
@@ -140,7 +170,10 @@ sentences:
    `Arch-baseline-raised: <reason>`, and `make arch-check` and CI compare
    the branch with the baseline at its merge base with the target branch
    (`--against origin/master`, or the pull request's base) and fail on a
-   raise no commit of the branch gives that word for.
+   raise no commit of the branch gives that word for. A check the target
+   has not recorded yet is new with the branch: it starts from the
+   branch's numbers. A check the target recorded and the branch no longer
+   has (renamed or removed) needs that word too.
 
 ## Branch flow
 

@@ -66,6 +66,7 @@ function clearHome() {
     el.innerHTML = "";
   }
   $("homeSub").textContent = "";
+  clearMyLoca();
 }
 
 function homeGreeting(now = new Date()) {
@@ -218,6 +219,7 @@ function renderHome() {
     : "Nothing new since you last looked.";
   renderHomeNotifs();
   renderHomeTasks();
+  ensureMyLoca();
 }
 
 $("homeLink").addEventListener("click", () => {

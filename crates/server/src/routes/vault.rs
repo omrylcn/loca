@@ -73,7 +73,7 @@ pub(crate) async fn put_vault(
     Json(asked): Json<PutVault>,
 ) -> axum::response::Response {
     let room = &access.room;
-    if hub.is_dm(room) {
+    if !hub.loca_policy(room).vault {
         return (StatusCode::FORBIDDEN, hub::VaultError::Dm.message()).into_response();
     }
     if !may_manage(&hub, room, &headers) {

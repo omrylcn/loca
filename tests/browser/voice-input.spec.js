@@ -970,6 +970,10 @@ test("hold to talk: press, speak, release, from the first hold; the strip carrie
     await expect(page.locator("#voiceLive")).toContainText("may send audio");
     await page.evaluate(() => { speechRuns[0].result("bas konuş", false); speechRuns[0].pending = "bas konuş çalışıyor"; });
     await expect(page.locator("#voiceLiveHeard")).toHaveText("bas konuş");
+    // The heard words are on their own line, below the status sentence.
+    const status = await page.locator("#voiceLiveStatus").boundingBox();
+    const heard = await page.locator("#voiceLiveHeard").boundingBox();
+    expect(heard.y).toBeGreaterThanOrEqual(status.y + status.height - 1);
     await expect(page.locator("#msg")).toHaveValue("yazdım");
   });
   expect(await page.evaluate(() => [speechRuns[0].stopped, speechRuns[0].aborted])).toEqual([true, false]);

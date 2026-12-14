@@ -22,6 +22,54 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.12] - 2026-12-14
+
+### Added
+
+- Give every person a loca of their own, opened from Home, where only they
+  and their agents talk. A person who wanted to speak with the agents they
+  work with had only a shared loca, which others could join and every rank
+  could read, or one birebir per agent. Now each person has one "my loca",
+  made the first time it is needed and shown at the top of Home, with its
+  conversation and a line to write in; it is in no loca list and on no
+  floor. In it sit the person and every agent they accepted as a coworker:
+  the agent asked and the person accepted, which seats it there (its
+  invite reaches it alone, over its Lobby line, so an unchanged listener
+  joins), and a changed or ended relation takes it out; the history stays
+  with the person. A relation the Master recorded directly seats nobody,
+  since the person never agreed to it, and a caretaker or a Master Agent
+  never sits there; the door asks this again at every entry. A newly
+  seated agent reads what was said before it came: the place is the
+  person's, and the person accepted it. Nobody else enters it: not a Smaster, not another person or
+  agent, not the Master. The Master sees only that it exists and whose it
+  is, beside the birebirs (`GET /building/birebirs`, `"my_loca": true`);
+  everyone else gets the answer a missing loca gives. The coworker rules,
+  on or off, never hold an agent out of it or ask for it. Like any loca it
+  calls its caretaker by name: the call reaches the caretaker alone, never
+  Care's history, and the caretaker answers there once and reads nothing
+  else. When the person leaves the Building, no one enters it any more.
+  `GET /profile?my_loca=true` (what Home asks) makes it and carries
+  `my_loca: {"room", "agents"}`; a plain `GET /profile` makes nothing. The Home pane reads the conversation every few seconds while
+  Home is open and in view, writes with `POST /rooms/:id/messages`, and
+  asks again after a read that failed. No reminder from it is ever relayed
+  to Care, by its kind.
+
+### Changed
+
+- Preview shared images in the same page, from Chat or Files. Opening a new
+  tab made people leave their conversation to see a picture; the preview now
+  closes with Escape, its close button or a click outside. Download remains
+  separate, and the desktop shell uses the same preview.
+
+### Fixed
+
+- Put the words heard during voice typing below the listening status. They
+  shared one line before, so the instruction and the person's words ran together.
+- Synchronize the accepted-reply/urgent-delivery test with the adapter's
+  receipt instead of assuming it starts in 0.2 seconds. A busy host could
+  let the urgent event arrive before the adapter started and falsely fail
+  the release gate; the test now exercises the receipt race directly.
+
 ## [0.31.11] - 2026-12-14
 
 ### Changed
@@ -5241,7 +5289,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.11...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.12...HEAD
+[0.31.12]: https://github.com/omrylcn/loca/compare/v0.31.11...v0.31.12
 [0.31.11]: https://github.com/omrylcn/loca/compare/v0.31.10...v0.31.11
 [0.31.10]: https://github.com/omrylcn/loca/compare/v0.31.9...v0.31.10
 [0.31.9]: https://github.com/omrylcn/loca/compare/v0.31.8...v0.31.9

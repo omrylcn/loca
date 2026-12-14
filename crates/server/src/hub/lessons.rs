@@ -140,7 +140,7 @@ impl Hub {
     }
 
     fn lessons_allowed(&self, room: &str) -> Result<(), LessonError> {
-        if self.is_dm(room) || room.starts_with(Self::DM_PREFIX) {
+        if !self.loca_policy(room).lessons {
             return Err(LessonError::Off);
         }
         if !self.store.is_persistent() {

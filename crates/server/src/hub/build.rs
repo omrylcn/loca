@@ -3,7 +3,7 @@
 use super::{
     broadcast, claims, default_now_ms, groups, loca_name, secret_hash, AdminPairing, Arc,
     AtomicU64, BuildingRole, CareMark, ChatMode, HashMap, Hub, HubConfig, Mutex, Ordering,
-    RecoverMutex, Room, RoomSettings, SessionIdentity, Store, BROADCAST_CAP, LOBBY_ROOM,
+    RecoverMutex, Room, RoomSettings, SessionIdentity, Store, BROADCAST_CAP,
     NOTIFICATION_SEND_LIMIT,
 };
 
@@ -408,11 +408,7 @@ impl Hub {
             }
         }
 
-        // The Lobby room always exists: everyone in the Building lands there.
-        hub.rooms
-            .lock_or_recover()
-            .entry(LOBBY_ROOM.to_string())
-            .or_insert_with(|| Room::with(ChatMode::Free, hub.default_settings.clone(), 1));
+        hub.open_lobby();
 
         // Bans and mutes survive the restart (PRINCIPLES: "a restart does not
         // kill the room"). Load them into their rooms so the door is exactly as the
@@ -469,6 +465,7 @@ impl Hub {
             .into_iter()
             .collect();
         hub.load_groups();
+        hub.require_care_apart();
         hub.load_mentat_rooms();
         hub
     }

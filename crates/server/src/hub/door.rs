@@ -1,7 +1,7 @@
 //! The door: who may enter which loca, and which identity a request acts as.
 
 use super::{
-    secret_hash, BuildingRole, EnterDecision, Hub, LegacyOwner, Message, OperationScope,
+    secret_hash, BuildingRole, EnterDecision, Hub, LegacyOwner, LocaKind, Message, OperationScope,
     PrivateDoor, RequestAuthority, SenderType, SessionIdentity,
 };
 
@@ -125,8 +125,9 @@ impl Hub {
         if session.is_some_and(|s| s.loca.as_deref().is_some_and(|scope| scope != room)) {
             return EnterDecision::Denied;
         }
-        if self.is_lobby_room(room) {
+        if self.named_kind(room) == Some(LocaKind::Lobby) {
             return self.lobby_door(
+                room,
                 &credential_authority,
                 admin_tok,
                 invite_tok,
@@ -235,7 +236,10 @@ impl Hub {
         }
         // A server without an admin key opens every group to everyone
         // (`group_door`), its bans included.
-        if self.admin_open() && credential_authority.is_master() && self.is_group_loca(room) {
+        if self.admin_open()
+            && credential_authority.is_master()
+            && self.loca_kind(room) == LocaKind::Group
+        {
             return false;
         }
         self.banned_at_door(room, invite_tok, session, &credential_authority, None)
@@ -339,6 +343,8 @@ impl Hub {
         name_hint: Option<&str>,
     ) -> PrivateDoor {
         let pair = self.dm(room);
+        // Asked of every id before the answer depends on what it names.
+        let my_loca = self.own_loca_owner(room);
         // An agent at the door may hold an invite for this very loca: the invite
         // the opener's call minted for a direct message, or one for a group loca.
         let invited = self.principal_id_for_invite(room, invite_tok);
@@ -353,42 +359,61 @@ impl Hub {
         principals.extend(invited.as_deref());
         let group_member = self.group_gate(room, &principals);
 
-        // A direct message belongs to its two people: no Master or Smaster reaches
-        // one by rank, and nobody else learns it exists (PRINCIPLES
-        // "Birebir"). The other side may be an agent holding the invite the
-        // opener's call minted for this room, or a session taken with it.
-        if let Some(b) = pair {
-            let principal = session
-                .and_then(|s| s.principal_id.as_deref())
-                .or(credential_authority.principal_id.as_deref());
-            let party =
-                principal.is_some_and(|p| b.has(p)) || invited.as_deref().is_some_and(|p| b.has(p));
-            return PrivateDoor::Private(if party {
-                EnterDecision::Allowed
-            } else {
-                EnterDecision::Denied
-            });
-        }
-        // The direct message id space is reserved: nobody reaches (and so nobody
-        // creates by joining or posting) an ordinary loca there, so a pair's
-        // room can never be squatted with someone else's invites in it.
-        if room.starts_with(Self::DM_PREFIX) {
-            return PrivateDoor::Reserved;
-        }
-        // A group loca belongs to its group: a Smaster outside the group is
-        // an outsider here, and only the Master reaches it by rank
-        // (PRINCIPLES "Groups").
-        match group_member {
-            Some(member) => PrivateDoor::Private(self.group_door(
+        // The kind, decided from the two records just read. Only a kind whose
+        // existence is private answers at its own door; the direct message id
+        // space is reserved: nobody reaches (and so nobody creates by joining
+        // or posting) an ordinary loca there, so a pair's room can never be
+        // squatted with someone else's invites in it.
+        let kind = self.loca_kind_from(
+            room,
+            || pair.is_some(),
+            || my_loca.is_some(),
+            || group_member.is_some(),
+        );
+        match kind {
+            LocaKind::Birebir => PrivateDoor::Private(self.pair_door(
+                pair.as_ref(),
+                session,
+                credential_authority,
+                invited.as_deref(),
+            )),
+            LocaKind::Own => PrivateDoor::Private(self.my_loca_door(room, &principals)),
+            LocaKind::Group => PrivateDoor::Private(self.group_door(
                 room,
                 credential_authority,
                 admin_tok,
                 invite_tok,
                 session,
                 name_hint,
-                member,
+                group_member == Some(true),
             )),
-            None => PrivateDoor::Ordinary,
+            LocaKind::Reserved => PrivateDoor::Reserved,
+            LocaKind::Lobby | LocaKind::Care | LocaKind::Ordinary => PrivateDoor::Ordinary,
+        }
+    }
+
+    /// The door of a direct message: it belongs to its two people. No Master
+    /// or Smaster reaches one by rank, and nobody else learns it exists
+    /// (PRINCIPLES "Birebir"). The other side may be an agent holding the
+    /// invite the opener's call minted for this room (`invited`, its
+    /// principal), or a session taken with it.
+    fn pair_door(
+        &self,
+        pair: Option<&crate::store::Dm>,
+        session: Option<&SessionIdentity>,
+        credential_authority: &RequestAuthority,
+        invited: Option<&str>,
+    ) -> EnterDecision {
+        let principal = session
+            .and_then(|s| s.principal_id.as_deref())
+            .or(credential_authority.principal_id.as_deref());
+        let party = pair.is_some_and(|b| {
+            principal.is_some_and(|p| b.has(p)) || invited.is_some_and(|p| b.has(p))
+        });
+        if party {
+            EnterDecision::Allowed
+        } else {
+            EnterDecision::Denied
         }
     }
 

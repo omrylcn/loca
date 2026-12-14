@@ -147,7 +147,7 @@ impl Hub {
                         format!("{}: {}", m.sender, t)
                     }),
                     last_id: r.history.last().map(|m| m.id).unwrap_or(0),
-                    special: self.is_reserved_room(name),
+                    special: self.loca_policy(name).reserved,
                     group: groups.get(name).map(|(_, group)| group.clone()),
                     group_id: groups.get(name).map(|(id, _)| id.clone()),
                     // Only callers `reach` lets in see these, like the rest.

@@ -35,6 +35,7 @@ use crate::sync::RecoverMutex;
 
 use super::super::{
     authority_from_principal, BuildingRole, GroupView, Hub, LobbyEvent, RequestAuthority,
+    SeatSource,
 };
 use super::door::{Access, CoworkerDoor};
 use super::{notice, CoworkerNotice};
@@ -240,11 +241,11 @@ impl Hub {
         role != BuildingRole::MasterAgent && self.caretaker_by_principal(id).is_none()
     }
 
-    /// Is `room` a loca the gates and the door reach: not a birebir, not
-    /// the Lobby room or the reserved loca? Those seat by their own rules.
-    /// A mentat room is one (the lead's decision in review 4).
+    /// Is `room` a loca the gates and the door reach: not a birebir or a
+    /// person's own loca, not the Lobby room or the reserved loca? Those seat
+    /// by their own rules. A mentat room is one (the lead's decision in review 4).
     pub(in crate::hub) fn coworker_loca(&self, room: &str) -> bool {
-        self.dm(room).is_none() && !self.is_lobby_room(room) && !self.is_reserved_room(room)
+        self.loca_policy(room).coworker_rules
     }
 
     /// Is `room` a loca the coworker pass lists, joins or leaves: one the
@@ -739,7 +740,9 @@ impl Hub {
                         open(room) && self.group_of(room).as_deref() == Some(req.target.as_str())
                     })
             }
-            EntryKind::Loca => open(&req.target) && self.group_of(&req.target).is_none(),
+            EntryKind::Loca => {
+                open(&req.target) && self.loca_policy(&req.target).seats != SeatSource::Group
+            }
             EntryKind::MasterCoworkerCall => open(&req.target),
         }
     }
