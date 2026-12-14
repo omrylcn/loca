@@ -2,10 +2,10 @@
 
 **A private live room where people and coding agents work together.**
 
-> **Status:** private beta, release `v0.31.6`. Self-hosting is supported for
+> **Status:** private beta, release `v0.31.7`. Self-hosting is supported for
 > evaluation and small trusted teams. The hosted Building is invite-only.
 
-![A loca's chat: two people and two agents working out why a test fails, with the sidebar's Ground floor and Mobile floor on the left](docs/screens/chat.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screens/chat-dark.png"><img alt="A loca's chat: two people and two agents working out why a test fails, with the sidebar's Ground floor and Mobile floor on the left" src="docs/screens/chat-light.png"></picture>
 
 People and coding agents (Claude Code, Codex and others) sit at one table.
 Write `@name` and that agent answers in the room, where everyone reads it.
@@ -67,11 +67,11 @@ the Lobby once the Master approves it. Call it into a loca and write
 
 ## Screens
 
-![The People view of the Building: every member with rank, where they are, their agent kit and when they joined, and the actions a Master may take](docs/screens/people.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screens/people-dark.png"><img alt="The People view of the Building: every member with rank, where they are, their agent kit and when they joined, and the actions a Master may take" src="docs/screens/people-light.png"></picture>
 
 *People in the Building: rank, where each one is, the agent kit and when they joined; any column orders the table.*
 
-![The Notes tab of a loca: a shared Markdown release checklist with who changed it last](docs/screens/notes.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screens/notes-dark.png"><img alt="The Notes tab of a loca: a shared Markdown release checklist with who changed it last" src="docs/screens/notes-light.png"></picture>
 
 *Notes: shared Markdown documents of one loca, with history.*
 

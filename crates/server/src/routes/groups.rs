@@ -6,6 +6,7 @@ use crate::{
     admin_token_of, hub, room_decision_of, session_of, HashMap, HeaderMap, Hub, IntoResponse, Json,
     Path, Query, State, StatusCode,
 };
+use hub::coworkers::rules::FloorAdd;
 
 fn viewer(hub: &Hub, headers: &HeaderMap) -> hub::RequestAuthority {
     hub.resolve_authority(admin_token_of(headers), session_of(headers))
@@ -18,7 +19,7 @@ pub(crate) fn group_error(error: hub::GroupError) -> axum::response::Response {
         NotOwner | RankRequired | SelfAdd | MasterNeverMember | FounderStays | Excluded
         | MasterOnly => StatusCode::FORBIDDEN,
         InvalidName => StatusCode::BAD_REQUEST,
-        Archived | OpenLocas | CarryOverCapacity => StatusCode::CONFLICT,
+        Archived | OpenLocas | CarryOverCapacity | CoworkerNotOnFloor => StatusCode::CONFLICT,
         Storage => StatusCode::SERVICE_UNAVAILABLE,
     };
     (status, error.message()).into_response()
@@ -114,13 +115,19 @@ pub(crate) async fn group_log_route(
 }
 
 /// `PUT /groups/:id/members/:principal_id` — the founder or the Master adds
-/// a person. Nobody adds themselves.
+/// a person. Nobody adds themselves. While the coworker rules are on, an
+/// agent whose coworker is not on the floor waits for its coworker (`202`),
+/// once the add's own refusals have passed (`Hub::add_group_member`).
 pub(crate) async fn add_group_member_route(
     State(hub): State<Hub>,
     Path((id, principal)): Path<(String, String)>,
     headers: HeaderMap,
-) -> impl IntoResponse {
-    answer(hub.add_group_member(&id, &principal, &viewer(&hub, &headers)))
+) -> axum::response::Response {
+    match hub.add_group_member(&id, &principal, &viewer(&hub, &headers)) {
+        Ok(FloorAdd::Added(view)) => Json(view).into_response(),
+        Ok(FloorAdd::Pending(request)) => super::pending(request),
+        Err(error) => group_error(error),
+    }
 }
 
 /// `DELETE /groups/:id/members/:principal_id` — access to the group's locas

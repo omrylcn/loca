@@ -542,6 +542,28 @@ async fn wait_for_server_shutdown(port: u16) {
     .unwrap_or_else(|_| panic!("server on port {port} did not shut down"));
 }
 
+/// Admit `name` as an agent and return its key. A caretaker is the agent
+/// bound to its configured name (AUTH-26), so a caretaker test connects
+/// with this key, never with a `?name=` alone.
+async fn admit_caretaker(base: &str, admin: &str, name: &str) -> String {
+    let mut request = reqwest::Client::new()
+        .post(format!("{base}/members"))
+        .json(&serde_json::json!({ "name": name, "kind": "agent" }));
+    if !admin.is_empty() {
+        request = request.header("x-admin-token", admin);
+    }
+    let member: Value = request.send().await.unwrap().json().await.unwrap();
+    member["token"].as_str().unwrap().to_string()
+}
+
+/// A caretaker's socket at `url`, taken with its own key.
+async fn connect_caretaker(
+    url: String,
+    key: &str,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    connect_ws_protocols(url, &["loca.v1".into(), format!("loca.room.{key}")]).await
+}
+
 async fn report_ready_runtime(
     client: &reqwest::Client,
     base: &str,
@@ -1791,14 +1813,24 @@ mod building_search;
 mod building_settings;
 #[path = "ws/caller_holds_no_invite.rs"]
 mod caller_holds_no_invite;
+#[path = "ws/card_writers.rs"]
+mod card_writers;
 #[path = "ws/care_answer.rs"]
 mod care_answer;
 #[path = "ws/care_arrivals.rs"]
 mod care_arrivals;
+#[path = "ws/caretaker_identity.rs"]
+mod caretaker_identity;
 #[path = "ws/claims.rs"]
 mod claims;
 #[path = "ws/content.rs"]
 mod content;
+#[path = "ws/coworker_consent.rs"]
+mod coworker_consent;
+#[path = "ws/coworker_door.rs"]
+mod coworker_door;
+#[path = "ws/coworker_rules.rs"]
+mod coworker_rules;
 #[path = "ws/coworkers.rs"]
 mod coworkers;
 #[path = "ws/delivery.rs"]

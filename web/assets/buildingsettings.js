@@ -130,7 +130,9 @@ function renderBuildingSettings() {
       `<a class="bslink" href="${esc(bsBackupDocUrl(s))}" target="_blank" rel="noopener noreferrer">Backup and restore (docs/backup-restore.md)</a>` +
     `</section>` +
   `</div>`;
-  // The Master Agent card is the Master's alone (masteragent.js).
+  // The Coworker rules switch (coworkerrules.js); the Master Agent card is
+  // the Master's alone (masteragent.js).
+  renderCoworkerRulesCard();
   if (master) renderMasterAgentCard();
 }
 

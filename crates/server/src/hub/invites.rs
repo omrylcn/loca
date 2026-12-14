@@ -1,11 +1,31 @@
 //! Invitations: issuing, reissuing, delivering and ending a loca's invites.
 
+use super::coworkers::rules::{Gate, RulesError};
 #[cfg(test)]
 use super::TestHook;
 use super::{
-    invite_issuer_rank, secret_hash, Hub, InviteError, InviteRecord, LobbyEvent, RecoverMutex,
-    ReissueError, RequestAuthority, ServerFrame,
+    invite_issuer_rank, secret_hash, Hub, InviteError, InviteRecord, LobbyEvent, MemberRecord,
+    RecoverMutex, ReissueError, RequestAuthority, ServerFrame,
 };
+use crate::store::Place;
+
+/// What calling a member into a loca did (`Hub::call_member_to_room`).
+#[derive(Debug)]
+pub enum Called {
+    /// A new seat: the invite's record and the invite, handed over once.
+    Seated(InviteRecord, String),
+    /// The member holds a seat there already.
+    Already,
+    /// The coworker rules hold it: an entry request waits, its id.
+    Pending(i64),
+}
+
+/// Why a call was refused: the invite's own reason, or the coworker rules'.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallRefusal {
+    Invite(InviteError),
+    Rules(RulesError),
+}
 
 impl Hub {
     /// True if `token` is an invite for THIS loca. An invite opens one loca and no
@@ -51,19 +71,42 @@ impl Hub {
         self.member_principal(&invite.member_id)
     }
 
-    /// Does this member already hold a live invite for this loca?
+    /// The principal a room credential proves: the member its invite for
+    /// `room` seats, or the member whose own key it is.
+    pub fn principal_for_room_credential(&self, room: &str, token: Option<&str>) -> Option<String> {
+        self.principal_id_for_invite(room, token)
+            .or_else(|| self.member_for_credential(token)?.principal_id)
+    }
+
     /// Does this principal hold a live invite for `room`?
     pub fn principal_holds_invite(&self, room: &str, principal: &str) -> bool {
-        let members: Vec<String> = self
+        !self.invites_of_principal_in(room, principal).is_empty()
+    }
+
+    /// The live invites `principal` holds, in every loca.
+    pub(in crate::hub) fn invites_of_principal(&self, principal: &str) -> Vec<InviteRecord> {
+        let all: Vec<InviteRecord> = self.invites.lock_or_recover().values().cloned().collect();
+        all.into_iter()
+            .filter(|i| self.member_principal(&i.member_id).as_deref() == Some(principal))
+            .collect()
+    }
+
+    /// The live invites `principal` holds for `room`.
+    pub(in crate::hub) fn invites_of_principal_in(
+        &self,
+        room: &str,
+        principal: &str,
+    ) -> Vec<InviteRecord> {
+        let here: Vec<InviteRecord> = self
             .invites
             .lock_or_recover()
             .values()
             .filter(|i| i.room == room)
-            .map(|i| i.member_id.clone())
+            .cloned()
             .collect();
-        members
-            .iter()
-            .any(|m| self.member_principal(m).as_deref() == Some(principal))
+        here.into_iter()
+            .filter(|i| self.member_principal(&i.member_id).as_deref() == Some(principal))
+            .collect()
     }
 
     /// Does the membership `member_id` hold a live invite for `room`?
@@ -118,6 +161,60 @@ impl Hub {
         self.invite_member_to_room_inner(member_id, room, issued_by, false)
     }
 
+    /// Call member `member_id` into `room`: the one way every caller does
+    /// it (the call and invite routes, the Master's desk). The invite's own
+    /// refusals come first (`invite_door`, `invite_seat`), then the coworker
+    /// rules' gate, then the mint, which checks the seat again under the
+    /// invite lock. A Master Agent's admission and an accepted coworker
+    /// entry mint directly: they passed their own, narrower rules.
+    pub fn call_member_to_room(
+        &self,
+        member_id: &str,
+        room: &str,
+        actor: &RequestAuthority,
+    ) -> Result<Called, CallRefusal> {
+        let member = self
+            .invite_door(member_id, room, false)
+            .map_err(CallRefusal::Invite)?;
+        // A seat already held still takes the gate: the door may refuse it
+        // (a coworker changed), and a call is then a request again.
+        let seated = match self.invite_seat(&member, room) {
+            Ok(()) => false,
+            Err(InviteError::AlreadyInvited) => true,
+            Err(error) => return Err(CallRefusal::Invite(error)),
+        };
+        let gate = self
+            .coworker_call_gate(member_id, room, actor)
+            .map_err(CallRefusal::Rules)?;
+        if let Gate::Pending(id) = gate {
+            return Ok(Called::Pending(id));
+        }
+        let called = if seated {
+            self.called_already(&member, room)
+        } else {
+            match self.invite_member_to_room(member_id, room, &actor.invitation_issuer()) {
+                Ok((invite, key)) => Called::Seated(invite, key),
+                Err(InviteError::AlreadyInvited) => self.called_already(&member, room),
+                Err(error) => return Err(CallRefusal::Invite(error)),
+            }
+        };
+        if let (Gate::Granted(by), Some(principal)) = (&gate, member.principal_id.as_deref()) {
+            self.grant_coworker_access(principal, Place::Loca(room), by);
+        }
+        Ok(called)
+    }
+
+    /// A call found the member seated already. A seat the coworker pass
+    /// gave is the call's from now on: the switch going off keeps it.
+    fn called_already(&self, member: &MemberRecord, room: &str) -> Called {
+        if let Some(principal) = member.principal_id.as_deref() {
+            if let Err(error) = self.store.forget_pass_seat(room, principal, None) {
+                tracing::warn!(%error, room, "a called pass seat stays the pass's");
+            }
+        }
+        Called::Already
+    }
+
     // The only private-pair exception is the internal human-to-agent call.
     // Public HTTP, Lobby call and the SSH console all use the non-exception path.
     pub(in crate::hub) fn invite_member_to_room_inner(
@@ -127,61 +224,12 @@ impl Hub {
         issued_by: &str,
         private_agent_call: bool,
     ) -> Result<(InviteRecord, String), InviteError> {
-        if let Some(pair) = self.dm(room) {
-            let allowed = private_agent_call
-                && self
-                    .member_by_id(member_id)
-                    .is_some_and(|m| m.kind == "agent")
-                && self
-                    .member_principal(member_id)
-                    .is_some_and(|p| pair.has(&p));
-            if !allowed {
-                return Err(InviteError::PrivatePair);
-            }
-        }
-        if self.is_deleted(room) {
-            return Err(InviteError::Sealed);
-        }
-        if !self.room_exists(room)
-            && (!self.admin_open() || self.refuse_implicit_loca(room).is_some())
-        {
-            return Err(InviteError::MissingRoom);
-        }
-        let Some(member) = self.member_by_id(member_id) else {
-            return Err(InviteError::MemberNotFound);
-        };
-        if room == self.reserved_room.as_str() && !self.caretakers.contains(&member.name) {
-            return Err(InviteError::Reserved);
-        }
-        if self.is_lobby_room(room) {
-            return Err(InviteError::Lobby);
-        }
-        // The group check, one invite per person, no more invites than seats,
-        // and the write below share the invite lock: two concurrent calls (or
-        // a call racing a group move) cannot each pass a check and then both
-        // mint.
+        let member = self.invite_door(member_id, room, private_agent_call)?;
+        // The seat's checks and the write below share the invite lock: two
+        // concurrent calls (or a call racing a group move) cannot each pass a
+        // check and then both mint.
         let lifecycle = self.member_lifecycle.lock_or_recover();
-        // Nobody outside a group is invited or called into its loca: add them
-        // to the group first (PRINCIPLES "Groups").
-        if self.is_group_loca(room) {
-            let principal = member.principal_id.clone();
-            let candidates: Vec<&str> = principal.as_deref().into_iter().collect();
-            if self.group_gate(room, &candidates) != Some(true) {
-                return Err(InviteError::NotInGroup);
-            }
-        }
-        if self.has_active_invite(room, member_id) {
-            return Err(InviteError::AlreadyInvited);
-        }
-        // Model A: the seat IS the invite (PRINCIPLES: "Invited participant — has
-        // a seat in one loca"). A loca seats at most `room_capacity(room)` (its own
-        // number, or the Building's), so no more than that many live invites
-        // may exist for it — the cap is checked here at mint, not only when
-        // someone connects. (The join-time guard stays as defence in depth.)
-        let active = self.invite_count(room);
-        if active >= self.room_capacity(room) {
-            return Err(InviteError::Full);
-        }
+        self.invite_seat(&member, room)?;
         let invite = self.new_invite_token();
         let inv = InviteRecord::issued(
             &invite,
@@ -209,6 +257,74 @@ impl Hub {
         });
         drop(lifecycle);
         Ok((inv, invite))
+    }
+
+    /// An invite's refusals at the door, before any seat is counted: a
+    /// birebir (but for its own private call), a sealed or missing loca, a
+    /// member who is not there, the reserved loca, the Lobby room. The
+    /// member it would seat.
+    fn invite_door(
+        &self,
+        member_id: &str,
+        room: &str,
+        private_agent_call: bool,
+    ) -> Result<MemberRecord, InviteError> {
+        if let Some(pair) = self.dm(room) {
+            let allowed = private_agent_call
+                && self
+                    .member_by_id(member_id)
+                    .is_some_and(|m| m.kind == "agent")
+                && self
+                    .member_principal(member_id)
+                    .is_some_and(|p| pair.has(&p));
+            if !allowed {
+                return Err(InviteError::PrivatePair);
+            }
+        }
+        if self.is_deleted(room) {
+            return Err(InviteError::Sealed);
+        }
+        if !self.room_exists(room)
+            && (!self.admin_open() || self.refuse_implicit_loca(room).is_some())
+        {
+            return Err(InviteError::MissingRoom);
+        }
+        let Some(member) = self.member_by_id(member_id) else {
+            return Err(InviteError::MemberNotFound);
+        };
+        if room == self.reserved_room.as_str() && self.caretaker(&member.id).is_none() {
+            return Err(InviteError::Reserved);
+        }
+        if self.is_lobby_room(room) {
+            return Err(InviteError::Lobby);
+        }
+        Ok(member)
+    }
+
+    /// An invite's refusals at its seat: the floor's gate, one invite per
+    /// person, the loca's capacity. Under the invite lock when it mints.
+    fn invite_seat(&self, member: &MemberRecord, room: &str) -> Result<(), InviteError> {
+        // Nobody outside a group is invited or called into its loca: add them
+        // to the group first (PRINCIPLES "Groups").
+        if self.is_group_loca(room) {
+            let principal = member.principal_id.clone();
+            let candidates: Vec<&str> = principal.as_deref().into_iter().collect();
+            if self.group_gate(room, &candidates) != Some(true) {
+                return Err(InviteError::NotInGroup);
+            }
+        }
+        if self.has_active_invite(room, &member.id) {
+            return Err(InviteError::AlreadyInvited);
+        }
+        // Model A: the seat IS the invite (PRINCIPLES: "Invited participant — has
+        // a seat in one loca"). A loca seats at most `room_capacity(room)` (its own
+        // number, or the Building's), so no more than that many live invites
+        // may exist for it — the cap is checked here at mint, not only when
+        // someone connects. (The join-time guard stays as defence in depth.)
+        if self.invite_count(room) >= self.room_capacity(room) {
+            return Err(InviteError::Full);
+        }
+        Ok(())
     }
 
     /// Give a member a fresh invite for a seat it already holds. The old invite
@@ -245,7 +361,7 @@ impl Hub {
         let Some(member) = self.member_by_id(member_id) else {
             return Err(ReissueError::Invite(InviteError::MemberNotFound));
         };
-        if room == self.reserved_room.as_str() && !self.caretakers.contains(&member.name) {
+        if room == self.reserved_room.as_str() && self.caretaker(&member.id).is_none() {
             return Err(ReissueError::Invite(InviteError::Reserved));
         }
         let lifecycle = self.member_lifecycle.lock_or_recover();
@@ -547,6 +663,11 @@ impl Hub {
         self.store
             .revoke_invite_by_hash(invite_hash, (self.now_ms)())?;
         self.invites.lock_or_recover().remove(invite_hash);
+        // A seat the coworker pass gave ends here: its record goes with it.
+        if let Some(principal) = self.member_principal(&inv.member_id) {
+            self.store
+                .forget_pass_seat(&inv.room, &principal, Some(&inv.issued_by))?;
+        }
         // Kill sessions bound to this invite's (loca, member) and close the
         // live connection in that loca for that name.
         self.revoke_sessions_for_invite(&inv.room, &inv.member_id);

@@ -54,21 +54,21 @@ use routes::{
     admin_console_join_requests, admin_console_mint_stock, admin_console_pairing,
     admin_console_state, admin_token_of, admit_member, append_long_memory,
     appoint_loca_operator_route, approve_join_request_route, bootstrap_join_request_route,
-    call_into_loca, caller_reach, caretaker_memory, caretaker_residents, caretaker_viewer,
-    claim_attention, claim_membership, claim_wiki_review, clear_wait, commit_wiki, configure_wiki,
-    create_admission_stock_route, create_attention, create_goal, create_group_route, create_invite,
-    create_join_request_route, create_loca_route, create_note, create_pairing_route,
-    create_profile_credential_route, create_session_route, create_smaster, create_task,
-    delete_group_route, delete_loca_records, delete_note, delete_room, delete_session_route,
-    deny_join_request_route, dismiss_lesson, dm_candidates_route, dm_close_route, dm_fence,
-    dm_master_route, dm_overview_route, dm_seal_route, dm_witness_route, download_skill_bundle,
-    edit_wiki_page, extension_catalog, extension_fence, extension_off, finish_wiki_review,
-    get_admission_stock_route, get_attachment, get_building_settings, get_extensions, get_group,
-    get_join_request_route, get_journal, get_lessons, get_loca_memory, get_loca_memory_snapshot,
-    get_loca_operator, get_members, get_messages, get_mod, get_mode, get_note, get_notes,
-    get_profile_preferences, get_reactions, get_settings, get_task, get_vault, get_vault_history,
-    get_wiki, get_wiki_page, getting_started_doc, group_fence, group_log_route, index,
-    is_admin_req, is_master_req, issue_key, leave_building_route, list_attentions,
+    call_into_loca, caller_reach, caretaker_memory, caretaker_of_request, caretaker_refusal,
+    caretaker_residents, caretaker_viewer, claim_attention, claim_membership, claim_wiki_review,
+    clear_wait, commit_wiki, configure_wiki, create_admission_stock_route, create_attention,
+    create_goal, create_group_route, create_invite, create_join_request_route, create_loca_route,
+    create_note, create_pairing_route, create_profile_credential_route, create_session_route,
+    create_smaster, create_task, delete_group_route, delete_loca_records, delete_note, delete_room,
+    delete_session_route, deny_join_request_route, dismiss_lesson, dm_candidates_route,
+    dm_close_route, dm_fence, dm_master_route, dm_overview_route, dm_seal_route, dm_witness_route,
+    download_skill_bundle, edit_wiki_page, extension_catalog, extension_fence, extension_off,
+    finish_wiki_review, get_admission_stock_route, get_attachment, get_building_settings,
+    get_extensions, get_group, get_join_request_route, get_journal, get_lessons, get_loca_memory,
+    get_loca_memory_snapshot, get_loca_operator, get_members, get_messages, get_mod, get_mode,
+    get_note, get_notes, get_profile_preferences, get_reactions, get_settings, get_task, get_vault,
+    get_vault_history, get_wiki, get_wiki_page, getting_started_doc, group_fence, group_log_route,
+    index, is_admin_req, is_master_req, issue_key, leave_building_route, list_attentions,
     list_building_bans, list_building_ranks, list_goals, list_groups, list_invites,
     list_join_requests_route, list_keys, list_loca_files, list_long_memory_entries, list_members,
     list_my_dms, list_notifications, list_profile_credentials, list_profiles, list_residents,
@@ -311,22 +311,15 @@ async fn main() {
         );
     }
 
-    // Sweep for live rooms that have gone quiet and switch them back off, so a
-    // forgotten live room can't keep waking every agent.
+    // Sweep what ends by time (`Hub::sweep_tick`): a forgotten live room must
+    // not keep waking every agent, a coworker entry request ends after 72 h.
     {
         let hub = hub.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(15));
             loop {
                 tick.tick().await;
-                hub.expire_live();
-                hub.expire_mentat();
-                hub.tick_wiki();
-                hub.expire_unused_smasters();
-                hub.expire_join_request_bootstraps();
-                hub.expire_invite_deliveries();
-                // Logged inside; a storage error does not stop serving.
-                let _ = hub.sweep_sessions();
+                hub.sweep_tick();
             }
         });
     }
@@ -477,7 +470,7 @@ async fn health(State(hub): State<Hub>) -> impl IntoResponse {
         "admin_open": hub.is_admin(None),
         // The loca agent tends the place rather than sitting in it: clients
         // offer this name in @-autocomplete everywhere, roster or not.
-        "loca_agent": hub.caretaker_names().into_iter().next(),
+        "loca_agent": hub.caretaker_name(),
         "loca_agents": hub.caretaker_names(),
         // The caretaker's one private loca is configurable. Lobby is a
         // building roster, not a room and never the caretaker's special seat.

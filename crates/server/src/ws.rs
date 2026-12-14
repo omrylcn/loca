@@ -3,13 +3,15 @@
 
 use crate::turn;
 use crate::{
-    hub, no_such_loca, routes, socket_sees_nothing, AttentionAudience, ClientFrame, HashMap,
-    HeaderMap, Hub, IntoResponse, PostMessage, Query, RecvError, SenderType, ServerFrame, State,
-    StatusCode, WebSocket, WebSocketUpgrade, WsMessage, SEC_WEBSOCKET_PROTOCOL,
+    hub, no_such_loca, routes, socket_sees_nothing, ClientFrame, HashMap, HeaderMap, Hub,
+    IntoResponse, PostMessage, Query, RecvError, SenderType, ServerFrame, State, StatusCode,
+    WebSocket, WebSocketUpgrade, WsMessage, SEC_WEBSOCKET_PROTOCOL,
 };
 
 mod turns;
+mod wanted;
 use turns::SessionTurns;
+use wanted::{SkipRecheck, TypingGate, Wants};
 
 pub(crate) const WS_PROTOCOL: &str = "loca.v1";
 
@@ -61,11 +63,11 @@ pub(crate) async fn ws_handler(
             .or_else(|| legacy.then(|| q.get("token").cloned()).flatten()),
         session: websocket_credential(&headers, "loca.session.")
             .or_else(|| legacy.then(|| q.get("session").cloned()).flatten()),
+        door: Default::default(),
     };
 
-    // Resolve the session FIRST: it is a way in on its own (the browser holds
-    // one and no invite), so judging the door before reading it would turn
-    // every seated operator away.
+    // Resolve the session FIRST: it is a way in on its own (the browser holds one and no
+    // invite), so judging the door before reading it would turn every seated operator away.
     let session_identity = hub.session_identity(credentials.session.as_deref());
     if credentials.session.is_some() && session_identity.is_none() {
         return (StatusCode::UNAUTHORIZED, "invalid session token").into_response();
@@ -169,8 +171,8 @@ pub(crate) async fn ws_handler(
     let mut watch_only = matches!(q.get("watch").map(String::as_str), Some("1") | Some("true"));
     // The caretaker is bound to one configured PRIVATE loca. Anywhere else it
     // may only listen — never take a seat — so neither the lobby nor another
-    // group's loca becomes its room. Enforced server-side.
-    let is_caretaker = hub.is_caretaker(&name);
+    // group's loca becomes its room. Known by identity, never by name.
+    let is_caretaker = hub.is_caretaker(session_identity.as_ref(), credentials.invite.as_deref());
     if is_caretaker && room != hub.home_room() {
         watch_only = true;
     }
@@ -230,12 +232,14 @@ pub(crate) async fn ws_handler(
 
 /// Bearers used at the WebSocket door. They stay attached to the connection so
 /// logout, expiry, smaster revoke, and invite revoke take effect after the
-/// handshake too; authorization is not a forever-valid snapshot.
+/// handshake too; authorization is not a forever-valid snapshot. The
+/// coworker door's answer is kept against its epoch (`door`).
 #[derive(Clone)]
 pub(crate) struct WsCredentials {
     admin: Option<String>,
     invite: Option<String>,
     session: Option<String>,
+    door: std::sync::Arc<hub::coworkers::door::DoorMemo>,
 }
 
 impl WsCredentials {
@@ -249,12 +253,13 @@ impl WsCredentials {
             return false;
         }
         matches!(
-            hub.enter_decision(
+            hub.enter_decision_kept(
                 room,
                 self.admin.as_deref(),
                 self.invite.as_deref(),
                 session.as_ref(),
                 Some(name),
+                Some(&self.door),
             ),
             hub::EnterDecision::Allowed
         )
@@ -357,7 +362,7 @@ pub(crate) async fn ws_session(
     let session_principal_id = credentials
         .live_session(&hub)
         .and_then(|session| session.principal_id)
-        .or_else(|| hub.principal_id_for_invite(&room, credentials.invite.as_deref()));
+        .or_else(|| hub.principal_for_room_credential(&room, credentials.invite.as_deref()));
     // Who this socket's messages are written by, as verified at the door, in
     // the order its display name was chosen: the session, else the invite or
     // membership credential, else the Smaster code that named the seat. A
@@ -458,7 +463,7 @@ pub(crate) async fn ws_session(
         // whose room matches signal.room. pending_care already guarantees this,
         // but never put a mismatched envelope on the wire even if a legacy or
         // divergent outbox row slips through.
-        if signal.room != room {
+        if signal.room != room || hub.care_withheld(&signal, &name, is_caretaker) {
             continue;
         }
         replayed_care_ids.insert(signal.id.clone());
@@ -507,6 +512,20 @@ pub(crate) async fn ws_session(
     // detector's decision (turn.rs); the session only tells it the time.
     let batching = filter == WsFilter::Mentions && turn_limits.max_messages > 1;
     let mut turns = SessionTurns::new(turn_limits);
+    let wants = Wants {
+        hub: &hub,
+        room: &room,
+        name: &name,
+        filter,
+        events_only,
+        batching,
+        accepts_all,
+        in_lobby,
+        is_caretaker,
+        session_principal_id: session_principal_id.as_deref(),
+    };
+    let mut typing = TypingGate::default();
+    let mut recheck = SkipRecheck::default();
 
     loop {
         tokio::select! {
@@ -558,6 +577,11 @@ pub(crate) async fn ws_session(
                         }
                         continue; // others don't need to see it
                     }
+                    // What the socket skips asks the door only now and then (`wanted.rs`).
+                    let skip = wants.skips(&frame);
+                    if skip && !recheck.due() {
+                        continue;
+                    }
                     // Credentials can die after the handshake. Never deliver a
                     // new room frame to a logged-out or revoked connection.
                     if !credentials.allowed(&hub, &room, &name) {
@@ -566,106 +590,17 @@ pub(crate) async fn ws_session(
                         }
                         break;
                     }
-                    // Typing never reaches a runtime; it tells the turn
-                    // detector who is still writing.
+                    if skip {
+                        continue;
+                    }
                     if let (true, ServerFrame::Typing { name: who, on }) = (batching, &frame) {
                         if turns.typing(&hub, &room, &mut sink, who, *on).await.is_err() {
                             break;
                         }
                         continue;
                     }
-                    // `msg` is a raw event stream. `mentions` is a runtime
-                    // nudge stream, so an operator control such as /stop must
-                    // bypass the conversational queue and arrive immediately.
-                    if events_only {
-                        let allowed = matches!(
-                            frame,
-                            ServerFrame::Msg { .. }
-                                | ServerFrame::Memory { .. }
-                                | ServerFrame::MemoryVersion { .. }
-                                // The Vault changed: a revision number, no
-                                // text. It never enters a turn; the agent's
-                                // listener reads the rules when it needs them.
-                                | ServerFrame::Vault { .. }
-                                // The loca's settings changed (its Lead,
-                                // its extensions): state, not speech. It
-                                // never enters a turn; the agent's listener
-                                // tells its model what changed on the next
-                                // real turn (the kit's role cards).
-                                | ServerFrame::Settings { .. }
-                        )
-                            || matches!(&frame, ServerFrame::Reaction { reaction } if reaction.owner == name)
-                            || (filter == WsFilter::Mentions
-                                && matches!(
-                                    frame,
-                                    ServerFrame::Control { .. } | ServerFrame::Care { .. }
-                                ));
-                        if !allowed {
-                            continue;
-                        }
-                    }
                     if batching && matches!(&frame, ServerFrame::Control { cmd } if cmd == "stop") {
                         turns.discard();
-                    }
-                    if let ServerFrame::Care { signal } = &frame {
-                        // Invariant (P0#2): a Care envelope is only ever placed
-                        // on a socket whose room matches signal.room. A caretaker
-                        // relay is re-homed onto the home loca before it is sent,
-                        // so this now holds for caretakers too — no owner
-                        // exception, unlike the retracted 44ef95b half.
-                        if signal.room != room {
-                            continue;
-                        }
-                        // A re-homed cross-loca envelope carries only bounded
-                        // source context and stays private to its selected
-                        // owner. Care's default/all event stream must never turn
-                        // that envelope into source-room history for other
-                        // caretakers sharing the home loca.
-                        if !signal.source_room.is_empty()
-                            && signal.source_room != room
-                            && signal.owner.as_deref() != Some(name.as_str())
-                        {
-                            continue;
-                        }
-                    }
-                    // Mentions mode is normally low-noise. Two explicit room
-                    // states widen it:
-                    //   * live mode lets everybody hear the active discussion;
-                    //   * the named lead hears the whole room because that
-                    //     overview is the lead's actual job.
-                    // The latter is per-name and ends when the title moves.
-                    // Neither carries Care's passive lines (`overview_hears`).
-                    if filter == WsFilter::Mentions {
-                        if let ServerFrame::Care { signal } = &frame {
-                            let addressed = match signal.owner_principal_id.as_deref() {
-                                // Principal-required (Everyone per-member): ONLY the
-                                // session whose authenticated principal matches gets
-                                // it — never a display-name or group-audience match.
-                                // This is what closes the N×N wake and keeps two
-                                // same-named principals apart.
-                                Some(pid) => session_principal_id.as_deref() == Some(pid),
-                                None => {
-                                    signal.owner.as_deref() == Some(name.as_str())
-                                        || matches!(&signal.audience,
-                                            AttentionAudience::Group { names }
-                                                if names.iter().any(|member| member == &name))
-                                }
-                            };
-                            if !addressed {
-                                continue;
-                            }
-                        }
-                        if let ServerFrame::Msg { message } = &frame {
-                            if message.sender != name
-                                && !msg_addresses(message, &name, accepts_all, !in_lobby)
-                                && !hub.overview_hears(&room, &name, message)
-                                // In a mentat room the mentat and the askers
-                                // inside hear each other without `@`.
-                                && !hub.mentat_hears(&room, &name, message)
-                            {
-                                continue;
-                            }
-                        }
                     }
                     if batching {
                         if let ServerFrame::Msg { message } = frame {
@@ -721,6 +656,10 @@ pub(crate) async fn ws_session(
                         }
                         break;
                     }
+                    let frame = serde_json::from_str::<ClientFrame>(&txt);
+                    if matches!(frame, Ok(ClientFrame::Typing { on }) if !typing.admits(on)) {
+                        continue;
+                    }
                     handle_client_frame(
                         &hub,
                         &room,
@@ -732,7 +671,7 @@ pub(crate) async fn ws_session(
                         credentials.is_master(&hub),
                         credentials.live_session(&hub).is_some(),
                         watch_only,
-                        &txt,
+                        frame,
                     );
                 }
                 Some(Ok(WsMessage::Close(_))) | None => break,
@@ -792,7 +731,7 @@ pub(crate) fn handle_client_frame(
     is_master: bool,
     has_session: bool,
     watch_only: bool,
-    txt: &str,
+    frame: Result<ClientFrame, serde_json::Error>,
 ) {
     // A watcher listens without taking a seat (PRINCIPLES: "watches, does no work").
     // It reads the stream but produces nothing — no speaking, no typing, no
@@ -802,7 +741,7 @@ pub(crate) fn handle_client_frame(
         tracing::debug!(%name, "watcher client frame dropped — watchers are read-only");
         return;
     }
-    match serde_json::from_str::<ClientFrame>(txt) {
+    match frame {
         Ok(ClientFrame::Send {
             target,
             text,
@@ -843,7 +782,7 @@ pub(crate) fn handle_client_frame(
                 tracing::debug!(%name, %cmd, "control frame from non-admin dropped");
             }
         }
-        Ok(ClientFrame::Typing { on }) => hub.typing(room, name, on),
+        Ok(ClientFrame::Typing { on }) => hub.typing(room, name, sender_principal, on),
         Err(e) => tracing::debug!(%name, error = %e, "bad client frame"),
     }
 }

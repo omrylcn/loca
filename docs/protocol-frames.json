@@ -277,6 +277,13 @@
         "created_at": "u64"
       },
       "when": "A Building notification addressed to this member's principal. A wake hint: GET /notifications stays the record."
+    },
+    "coworker_changed": {
+      "socket": "lobby",
+      "layer": "loca",
+      "source": "json",
+      "fields": {},
+      "when": "Sent to a person when something about their agents changed under the coworker rules: the switch turned, an entry request was made, answered or ended, a pass seat given or ended. A refresh hint: GET /coworker/agents stays the record."
     }
   },
   "not_sent_yet": {

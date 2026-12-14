@@ -908,7 +908,7 @@ async fn a_revoke_a_leave_and_a_smasters_removal_end_the_picture() {
 }
 
 #[tokio::test]
-async fn only_the_ranks_clear_someone_elses_picture_and_nobody_sets_it() {
+async fn only_the_ranks_clear_a_persons_picture_and_nobody_else_sets_it() {
     let building = boot().await;
     let base = &building.base;
     let ada = member_key(base, "pic-ada", "user").await;
@@ -950,7 +950,13 @@ async fn only_the_ranks_clear_someone_elses_picture_and_nobody_sets_it() {
         Some(png(64, 64)),
     )
     .await;
-    assert_eq!(set_other.status(), 405, "nobody sets another's picture");
+    // A person's picture is theirs alone: not even the Master sets it
+    // (an agent's is also its coworker's and the Master's: card_writers.rs).
+    assert_eq!(
+        set_other.status(),
+        403,
+        "nobody sets another person's picture"
+    );
     // A member or an agent clears nobody else's.
     let clear = |key: String, target: String| async move {
         call(

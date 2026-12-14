@@ -84,7 +84,7 @@ impl Hub {
             care_deliveries: Arc::new(Mutex::new(HashMap::new())),
             home_room: Arc::new(home_room),
             reserved_room: Arc::new(reserved_room),
-            caretakers: Arc::new(caretakers),
+            caretakers: Arc::new(super::caretakers::CaretakerBook::new(caretakers)),
             #[cfg(test)]
             reissue_swapped_hook: Arc::new(Mutex::new(None)),
         };
@@ -385,27 +385,9 @@ impl Hub {
             }
         }
 
-        // The governance loca is not an ordinary project room. Master and
-        // smaster enter by rank; only the two building caretakers may hold
-        // invitations. Clean legacy seats at boot so a rename into the
-        // reserved loca cannot carry ordinary members across with it.
-        if !hub.reserved_room.is_empty() {
-            let stale: Vec<String> = hub
-                .invites
-                .lock_or_recover()
-                .values()
-                .filter(|invite| {
-                    invite.room == *hub.reserved_room && !hub.caretakers.contains(&invite.name)
-                })
-                .map(|invite| invite.secret_hash.clone())
-                .collect();
-            for hash in stale {
-                hub.store
-                    .revoke_invite_by_hash(&hash, hub.now())
-                    .expect("persist reserved-loca seat cleanup");
-                hub.invites.lock_or_recover().remove(&hash);
-            }
-        }
+        // Who the caretakers are, now that every membership is known, and
+        // only their seats left in the reserved loca (`caretakers.rs`).
+        hub.settle_caretakers_at_start();
 
         // The configured home room always exists.
         // It may be created here rather than restored from a snapshot (a loca

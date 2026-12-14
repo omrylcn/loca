@@ -16,7 +16,7 @@ fn refusal(error: hub::MasterAgentError) -> axum::response::Response {
     let status = match error {
         MasterOnly | TurnedOff | FloorNotDesignated => StatusCode::FORBIDDEN,
         LocasPerFloor | LocasPerHour => StatusCode::TOO_MANY_REQUESTS,
-        NotPersistent | NameWorn => StatusCode::CONFLICT,
+        NotPersistent | NameWorn | CoworkerNotOnFloor => StatusCode::CONFLICT,
         Name(_) | NoSuchFloor | LimitOutOfRange | NotAnAgent => StatusCode::BAD_REQUEST,
         NotFound => StatusCode::NOT_FOUND,
         Storage => StatusCode::SERVICE_UNAVAILABLE,

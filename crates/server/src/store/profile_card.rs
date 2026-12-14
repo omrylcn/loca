@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::notifications::{insert_notification, NewNotification, NotificationRow};
 use super::{params, OptionalExtension, Store};
 
 pub use protocol::{CardPatch, ProfileCard};
@@ -41,6 +42,81 @@ pub enum ProfileCardError {
     NoProfile,
     /// No persistent store, or the write failed.
     Storage,
+}
+
+/// One person told that someone else set or cleared a card or picture:
+/// whom, and what they read.
+pub struct CardTold {
+    pub to: String,
+    pub title: String,
+    pub body: String,
+}
+
+/// The notices of one write by someone else, written in the same
+/// transaction as the write.
+pub struct CardNotice {
+    pub by_principal: String,
+    pub by_name: String,
+    /// The audience as stored (JSON text).
+    pub audience: String,
+    pub at: u64,
+    pub told: Vec<CardTold>,
+}
+
+/// What makes a write's notices from the fields it changed, read inside
+/// its transaction; `None` for one's own write, which tells no one.
+pub type CardTeller<'t> = Option<&'t dyn Fn(&[&'static str]) -> CardNotice>;
+
+/// A card or picture write: the card as stored, whether it changed
+/// anything, and each notice written with its one recipient.
+pub struct CardWritten {
+    pub card: ProfileCard,
+    pub changed: bool,
+    pub told: Vec<(String, NotificationRow)>,
+}
+
+/// Write the notices `teller` makes for `changed` inside the caller's
+/// transaction: none when nothing changed or nobody is told.
+pub(super) fn tell_in(
+    tx: &rusqlite::Transaction<'_>,
+    teller: CardTeller<'_>,
+    changed: &[&'static str],
+) -> rusqlite::Result<Vec<(String, NotificationRow)>> {
+    let Some(teller) = teller.filter(|_| !changed.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let notice = teller(changed);
+    notice
+        .told
+        .iter()
+        .map(|told| {
+            let row = insert_notification(
+                tx,
+                &NewNotification {
+                    sender_principal: &notice.by_principal,
+                    sender_name: &notice.by_name,
+                    audience: &notice.audience,
+                    title: &told.title,
+                    body: &told.body,
+                    created_at: notice.at,
+                },
+                std::slice::from_ref(&told.to),
+            )?;
+            Ok((told.to.clone(), row))
+        })
+        .collect()
+}
+
+/// The card of `principal_id` as the transaction sees it.
+pub(super) fn card_of(
+    tx: &rusqlite::Transaction<'_>,
+    principal_id: &str,
+) -> rusqlite::Result<ProfileCard> {
+    tx.query_row(
+        &format!("SELECT {} FROM principals WHERE id = ?1", card_columns()),
+        params![principal_id],
+        |row| card_at(row, 0),
+    )
 }
 
 /// The card columns, in the order every query here selects them: each
@@ -174,10 +250,24 @@ impl Store {
         principal_id: &str,
         patch: &CardPatch<'_>,
     ) -> Result<ProfileCard, ProfileCardError> {
+        self.write_profile_card(principal_id, patch, None)
+            .map(|written| written.card)
+    }
+
+    /// `set_profile_card`, writing only the fields whose value differs from
+    /// the stored one; with `teller` (someone else wrote the card) the
+    /// notices name those fields and are written in the same transaction. A
+    /// write that changes nothing writes nothing and tells no one.
+    pub(crate) fn write_profile_card(
+        &self,
+        principal_id: &str,
+        patch: &CardPatch<'_>,
+        teller: CardTeller<'_>,
+    ) -> Result<CardWritten, ProfileCardError> {
         let Some(mut c) = self.conn() else {
             return Err(ProfileCardError::Storage);
         };
-        let mut write = || -> rusqlite::Result<Option<ProfileCard>> {
+        let mut write = || -> rusqlite::Result<Option<CardWritten>> {
             let tx = c.transaction()?;
             let active = tx
                 .query_row(
@@ -189,25 +279,37 @@ impl Store {
             if active.is_none() {
                 return Ok(None);
             }
+            // Both in `ProfileCard::FIELDS` order: a field is written when
+            // the body sets it to something other than what is stored.
+            let stored = card_of(&tx, principal_id)?;
+            let changed: Vec<(&'static str, Option<&str>)> = patch
+                .fields()
+                .zip(stored.fields())
+                .filter_map(|((column, value), (_, now))| {
+                    value
+                        .filter(|value| *value != now)
+                        .map(|value| (column, value))
+                })
+                .collect();
             // Column names are the card's own field names, never taken from the body.
-            for (column, value) in patch.fields() {
-                if let Some(value) = value {
-                    tx.execute(
-                        &format!("UPDATE principals SET {column} = ?2 WHERE id = ?1"),
-                        params![principal_id, value],
-                    )?;
-                }
+            for (column, value) in &changed {
+                tx.execute(
+                    &format!("UPDATE principals SET {column} = ?2 WHERE id = ?1"),
+                    params![principal_id, value],
+                )?;
             }
-            let card = tx.query_row(
-                &format!("SELECT {} FROM principals WHERE id = ?1", card_columns()),
-                params![principal_id],
-                |row| card_at(row, 0),
-            )?;
+            let names: Vec<&'static str> = changed.iter().map(|(column, _)| *column).collect();
+            let told = tell_in(&tx, teller, &names)?;
+            let card = card_of(&tx, principal_id)?;
             tx.commit()?;
-            Ok(Some(card))
+            Ok(Some(CardWritten {
+                card,
+                changed: !names.is_empty(),
+                told,
+            }))
         };
         match write() {
-            Ok(Some(card)) => Ok(card),
+            Ok(Some(written)) => Ok(written),
             Ok(None) => Err(ProfileCardError::NoProfile),
             Err(error) => {
                 tracing::error!(%error, "profile card could not be saved");

@@ -80,7 +80,7 @@ impl Hub {
     /// principal-required reminder (Everyone per-member) matches only this
     /// session's principal in the store, and is additionally dropped here when the
     /// recipient's invite/membership was revoked after the snapshot — the
-    /// delivery-time re-check. The outbox row is left untouched (not fake-ACKed),
+    /// delivery-time re-check (a caretaker's: while it is the caretaker). The outbox row is left untouched (not fake-ACKed),
     /// so the audit truth stands; it is simply not replayed.
     pub fn pending_care_scoped(
         &self,
@@ -92,7 +92,11 @@ impl Hub {
             .pending_care_scoped(delivery_room, owner, principal_id)
             .into_iter()
             .filter(|signal| match signal.owner_principal_id.as_deref() {
-                Some(pid) => self.everyone_recipient_active(delivery_room, pid),
+                // A caretaker's own signal stands while it is the caretaker.
+                Some(pid) => {
+                    self.caretaker_by_principal(pid).is_some()
+                        || self.everyone_recipient_active(delivery_room, pid)
+                }
                 None => true,
             })
             .collect()
@@ -129,11 +133,14 @@ impl Hub {
         let attention = memory_attention
             .clone()
             .or_else(|| self.store.attention(&attention_id));
-        if attention
-            .as_ref()
-            .and_then(|attention| attention.owner.as_deref())
-            != Some(owner)
-        {
+        // Decided per delivery, by its own outbox row: a row that records
+        // its owner's principal is the store's to decide (`ack_care_scoped`);
+        // a row with none is answered by name, and a caretaker name there
+        // only by the identity bound to it. The attention's row is not asked:
+        // a retry overwrites it.
+        let attention_owner = attention.as_ref().and_then(|a| a.owner.as_deref());
+        let recorded = self.store.delivery_owner_principal(signal_id)?;
+        if recorded.is_none() && !self.acts_as_owner(attention_owner, owner, principal_id) {
             return Ok(false);
         }
 
@@ -194,8 +201,8 @@ impl Hub {
             source_room: String::new(),
             reason: CareReason::Manual,
             audience: req.audience,
+            owner_principal_id: self.caretaker_principal_named(&owner),
             owner: Some(owner.clone()),
-            owner_principal_id: None,
             group: None,
             target: Some(owner),
             participants,
@@ -244,11 +251,14 @@ impl Hub {
         let _ = room.tx.send(ServerFrame::Care { signal });
         Ok(attention)
     }
+    /// `actor_principal`: the claimant's verified principal. A recorded
+    /// owner principal is matched by it; otherwise `acts_as_owner` decides.
     pub fn claim_attention(
         &self,
         room_name: &str,
         id: &str,
         actor: &str,
+        actor_principal: Option<&str>,
     ) -> Result<Attention, AttentionError> {
         let now = (self.now_ms)();
         let mut rooms = self.rooms.lock_or_recover();
@@ -258,7 +268,18 @@ impl Hub {
             .get(id)
             .cloned()
             .ok_or(AttentionError::NotFound)?;
-        if attention.owner.as_deref() != Some(actor) {
+        let owner_principal = self
+            .store
+            .attention_owner_principal_id(id)
+            .map_err(|_| AttentionError::Storage)?
+            .flatten();
+        let owns = match owner_principal.as_deref() {
+            Some(principal) => {
+                actor_principal == Some(principal) && attention.owner.as_deref() == Some(actor)
+            }
+            None => self.acts_as_owner(attention.owner.as_deref(), actor, actor_principal),
+        };
+        if !owns {
             return Err(AttentionError::Forbidden);
         }
         if attention.status != AttentionStatus::Open {
@@ -309,16 +330,24 @@ impl Hub {
                     actor_principal_id == Some(owner_principal_id.as_str())
                 }
                 Some(None) => {
-                    current.owner.as_deref() == Some(actor)
-                        || current.claimed_by.as_deref() == Some(actor)
+                    self.acts_as_owner(current.owner.as_deref(), actor, actor_principal_id)
+                        || self.acts_as_owner(
+                            current.claimed_by.as_deref(),
+                            actor,
+                            actor_principal_id,
+                        )
                 }
                 // A generated Everyone attention (`group` present) must never
                 // downgrade to display-name authorization if its durable
                 // principal scope is unexpectedly unavailable.
                 None if current.group.is_some() => false,
                 None => {
-                    current.owner.as_deref() == Some(actor)
-                        || current.claimed_by.as_deref() == Some(actor)
+                    self.acts_as_owner(current.owner.as_deref(), actor, actor_principal_id)
+                        || self.acts_as_owner(
+                            current.claimed_by.as_deref(),
+                            actor,
+                            actor_principal_id,
+                        )
                 }
             };
             if !authorized {

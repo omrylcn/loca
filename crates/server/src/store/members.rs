@@ -129,11 +129,10 @@ impl Store {
         let Some(c) = self.conn() else {
             return Ok(false);
         };
-        c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM member_suspensions WHERE member_id = ?1)",
-            params![member_id],
-            |row| row.get(0),
-        )
+        let suspended = c
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM member_suspensions WHERE member_id = ?1)")?
+            .query_row(params![member_id], |row| row.get(0));
+        suspended
     }
 }
 

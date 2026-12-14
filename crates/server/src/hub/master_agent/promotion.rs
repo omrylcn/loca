@@ -42,7 +42,8 @@ impl Hub {
             .find(|m| crate::store::search_fold(&m.name) == folded)
             .cloned()
             .ok_or(MasterAgentError::NotFound)?;
-        if member.kind != "agent" {
+        // The caretaker by its identity; its reserved name is refused above.
+        if member.kind != "agent" || self.caretaker(&member.id).is_some() {
             return Err(MasterAgentError::NotAnAgent);
         }
         let principal = member

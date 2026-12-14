@@ -6,6 +6,7 @@ use crate::{
     valid_identity_name, CreateInvite, HashMap, HeaderMap, Hub, IntoResponse, Json, LeadError,
     Moderate, Path, Query, RoomAccess, SetMode, SetSettings, State, StatusCode, SESSION_HEADER,
 };
+use hub::invites::{CallRefusal, Called};
 
 #[derive(serde::Deserialize)]
 pub(crate) struct CreateLoca {
@@ -495,10 +496,16 @@ pub(crate) async fn create_invite(
     };
     // Who signed this invite. The distinction matters at revoke time: a
     // smaster may not undo what the master decided.
-    let issued_by = hub
-        .resolve_authority(admin_token_of(&headers), session_of(&headers))
-        .invitation_issuer();
-    match hub.invite_member_to_room(&member.id, &id, &issued_by) {
+    let authority = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
+    // The one call path: the invite's own refusals, then the coworker rules.
+    let called = match hub.call_member_to_room(&member.id, &id, &authority) {
+        Ok(Called::Pending(request)) => return super::pending(request).into_response(),
+        Err(CallRefusal::Rules(error)) => return super::rules_refused(error).into_response(),
+        Ok(Called::Seated(inv, invite)) => Ok((inv, invite)),
+        Ok(Called::Already) => Err(hub::InviteError::AlreadyInvited),
+        Err(CallRefusal::Invite(error)) => Err(error),
+    };
+    match called {
         // The member it seats is named by its management id: the server keeps
         // no member key to give. A person's invite is handed back here, once,
         // for the issuer to pass on; an agent's goes only to the agent, over
@@ -789,6 +796,11 @@ pub(crate) async fn post_typing(
     if !seated {
         return (StatusCode::CONFLICT, "not seated in this loca").into_response();
     }
-    hub.typing(&access.room, &identity.name, body.on);
+    hub.typing(
+        &access.room,
+        &identity.name,
+        identity.principal_id.as_deref(),
+        body.on,
+    );
     StatusCode::NO_CONTENT.into_response()
 }

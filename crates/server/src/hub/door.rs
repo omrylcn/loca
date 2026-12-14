@@ -52,7 +52,53 @@ impl Hub {
     /// A `name_for_ban` hint lets the WS door pass the query `?name=` when there
     /// is no session yet; REST passes `None` and the ban is judged from whatever
     /// identity the credentials resolve to.
+    ///
+    /// What it admits, the coworker rules then narrow for a ruled agent
+    /// (`coworker_door`, read): every REST read, every WebSocket handshake
+    /// and every frame a socket is sent passes here.
     pub fn enter_decision(
+        &self,
+        room: &str,
+        admin_tok: Option<&str>,
+        invite_tok: Option<&str>,
+        session: Option<&SessionIdentity>,
+        name_hint: Option<&str>,
+    ) -> EnterDecision {
+        self.enter_decision_kept(room, admin_tok, invite_tok, session, name_hint, None)
+    }
+
+    /// `enter_decision` as a live socket asks it at every frame: the
+    /// coworker door through the socket's memo (`coworker_door_memo`).
+    pub fn enter_decision_kept(
+        &self,
+        room: &str,
+        admin_tok: Option<&str>,
+        invite_tok: Option<&str>,
+        session: Option<&SessionIdentity>,
+        name_hint: Option<&str>,
+        memo: Option<&super::coworkers::door::DoorMemo>,
+    ) -> EnterDecision {
+        use super::coworkers::door::{Access, CoworkerDoor};
+        let decision =
+            self.ordinary_enter_decision(room, admin_tok, invite_tok, session, name_hint);
+        if decision != EnterDecision::Allowed {
+            return decision;
+        }
+        let Some(principal) = self.caller_principal(room, admin_tok, invite_tok, session) else {
+            return decision;
+        };
+        let open = match memo {
+            Some(memo) => self.coworker_door_memo(room, &principal, memo),
+            None => self.coworker_door(room, &principal, Access::Read) == CoworkerDoor::Open,
+        };
+        if open {
+            decision
+        } else {
+            EnterDecision::Denied
+        }
+    }
+
+    fn ordinary_enter_decision(
         &self,
         room: &str,
         admin_tok: Option<&str>,

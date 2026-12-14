@@ -342,6 +342,13 @@
   /* The Coworker section (coworker.js), above the floors. */
   .personcard .personcardcoworker { margin-bottom: 24px; }
   .personcard .personcardcoworker:empty { display: none; }
+  /* Edit card (cardedit.js): the Profile panel's studio, in the card's own flow. */
+  .personcard .personcardedit { margin-bottom: 24px; }
+  .personcard .personcardedit:empty { display: none; }
+  .personcard .cardeditpanel { position: static; padding: 0; border: 0; border-radius: 0; background: none;
+    box-shadow: none; max-height: none; overflow: visible; }
+  .personcard .cardedithead { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .personcard .cardedithead b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   /* Add to a floor: the picker takes the room the button leaves and cuts a
      long floor name. Drawn like the floor search above (.grpaddsearch), at
      the height of the card's own .btn, which keeps its base size. */

@@ -74,7 +74,7 @@ impl Hub {
         if let Some(rule) = admission_name_refusal(name) {
             return Err(AdmitError::Rule(rule));
         }
-        if self.new_member_name_clashes(name) {
+        if self.new_member_name_clashes(name, kind) {
             return Err(AdmitError::Worn);
         }
         let key = self.new_invite_token().replacen("dv_", "mb_", 1);
@@ -90,6 +90,7 @@ impl Hub {
             .lock_or_recover()
             .insert(m.id.clone(), m.clone());
         drop(claim);
+        self.bind_first_caretaker(&m, "admission");
         self.announce_admitted(&m);
         if let Some(principal) = &m.principal_id {
             self.check_accounts(Some(principal));
@@ -107,6 +108,17 @@ impl Hub {
     /// would leave the ejected person still reading and speaking. By the
     /// membership's id (`mbid_`).
     pub fn revoke_member(&self, member_id: &str) -> rusqlite::Result<bool> {
+        // Its agents count as the Master's once it is gone: the coworker
+        // rules follow, out of the invite lock (`coworker_member_left`).
+        let agents = self.coworker_agents_of(self.member_principal(member_id).as_deref());
+        if !self.revoke_member_locked(member_id)? {
+            return Ok(false);
+        }
+        self.coworker_member_left(&agents);
+        Ok(true)
+    }
+
+    fn revoke_member_locked(&self, member_id: &str) -> rusqlite::Result<bool> {
         let _lifecycle = self.member_lifecycle.lock_or_recover();
         if !self.members.lock_or_recover().contains_key(member_id) {
             return Ok(false);
@@ -181,6 +193,21 @@ impl Hub {
     }
 
     pub fn set_member_suspended(
+        &self,
+        reference: &str,
+        suspended: bool,
+        reason: &str,
+    ) -> rusqlite::Result<bool> {
+        let turned = self.turn_member_suspension(reference, suspended, reason)?;
+        // A suspended human counts as no coworker, a resumed one as one
+        // again: the coworker rules' door follows (out of the invite lock).
+        if turned {
+            self.coworker_member_turned(reference);
+        }
+        Ok(turned)
+    }
+
+    fn turn_member_suspension(
         &self,
         reference: &str,
         suspended: bool,
@@ -323,20 +350,19 @@ impl Hub {
             .cloned()
     }
 
-    /// Would a new member named `name` share it, without regard to letter
-    /// case, with someone already in the Building: a live member, the Master,
-    /// a Smaster, or a configured caretaker under another spelling? `@Bob`
-    /// in a message wakes `bob` too, and a target of `LOCA-CARE` summons the
+    /// Would a new member of `kind` named `name` share it, without regard
+    /// to letter case, with someone already in the Building: a live member,
+    /// the Master, a Smaster, or a configured caretaker name? `@Bob` in a
+    /// message wakes `bob` too, and a target of `LOCA-CARE` summons the
     /// caretaker `loca-care` (`addressed_caretakers`), so such a name is
-    /// refused at every admission door. A caretaker's own exact name is how
-    /// that caretaker is admitted, so it is no clash. Compared with
+    /// refused at every admission door. A caretaker name's exact spelling is
+    /// how an agent is admitted under it, so for an agent it is no clash;
+    /// whether that agent is the caretaker is its identity's binding
+    /// (`caretakers.rs`), never this name. Compared with
     /// `store::search_fold`, the fold `validate_display_name` uses.
-    pub fn new_member_name_clashes(&self, name: &str) -> bool {
+    pub fn new_member_name_clashes(&self, name: &str, kind: &str) -> bool {
         let folded = crate::store::search_fold(name);
-        self.caretakers
-            .iter()
-            .any(|caretaker| caretaker != name && crate::store::search_fold(caretaker) == folded)
-            || self.name_worn_by_member_or_rank(&folded)
+        self.caretaker_name_clashes(name, kind) || self.name_worn_by_member_or_rank(&folded)
     }
 
     /// Would a new Smaster named `name` share it, without regard to letter
@@ -345,13 +371,6 @@ impl Hub {
     pub fn rank_name_clashes(&self, name: &str) -> bool {
         let folded = crate::store::search_fold(name);
         self.caretaker_name_folds_to(&folded) || self.name_worn_by_member_or_rank(&folded)
-    }
-
-    /// Is a configured caretaker's name `folded` once folded?
-    pub(in crate::hub) fn caretaker_name_folds_to(&self, folded: &str) -> bool {
-        self.caretakers
-            .iter()
-            .any(|caretaker| crate::store::search_fold(caretaker) == folded)
     }
 
     /// Does a live member, the Master or a Smaster wear a name that folds to

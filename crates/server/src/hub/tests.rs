@@ -84,8 +84,12 @@ impl From<&str> for super::OperationScope {
 }
 
 mod care_arrivals;
+mod caretakers;
 mod claim_window;
 mod continuity_core;
+mod coworker_door_memo;
+mod coworker_entry;
+mod coworker_switch;
 mod invite_delivery;
 mod join_window;
 mod key_claim_answer;
@@ -1215,15 +1219,15 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
 #[test]
 fn reminder_state_exposes_progress_retry_and_caretaker_fallback() {
     assert_eq!(
-        Hub::reminder_state(Some("lead"), 1, false),
+        Hub::reminder_state(false, 1, false),
         protocol::ReminderState::Running
     );
     assert_eq!(
-        Hub::reminder_state(Some("lead"), 2, false),
+        Hub::reminder_state(false, 2, false),
         protocol::ReminderState::Overdue
     );
     assert_eq!(
-        Hub::reminder_state(Some("loca-care"), 1, false),
+        Hub::reminder_state(true, 1, false),
         protocol::ReminderState::Stalled
     );
 }
@@ -1252,6 +1256,9 @@ fn stalled_goal_falls_back_to_caretaker_without_guessing_at_replacement() {
     hub.now_ms = test_now_ms;
     TEST_NOW.store(1_000, Ordering::Relaxed);
     assert!(hub.join("proj", "member:lead", "lead", SenderType::Agent, 1));
+    // The caretaker is an admitted agent bound to the name, not a name.
+    hub.admit_member("loca-care", "agent", "master")
+        .expect("caretaker");
     assert!(hub.join("iye", "member:loca-care", "loca-care", SenderType::Agent, 1,));
     hub.set_lead("proj", Some("lead".into()), "operator")
         .expect("lead");
@@ -2585,7 +2592,7 @@ fn attention_defaults_to_lead_and_delivery_ack_does_not_resolve_it() {
 
     TEST_NOW.store(2_000, Ordering::Relaxed);
     let claimed = hub
-        .claim_attention("proj", &attention.id, "lead")
+        .claim_attention("proj", &attention.id, "lead", None)
         .expect("claim");
     assert_eq!(claimed.status, AttentionStatus::Claimed);
     assert_eq!(claimed.claimed_by.as_deref(), Some("lead"));
@@ -2646,6 +2653,9 @@ fn claimed_attention_keeps_one_owner_when_retry_fallback_changes() {
     let (mut project_events, _) = hub.subscribe("proj");
     let (mut home_events, _) = hub.subscribe("iye");
     assert!(hub.join("proj", "member:lead", "lead", SenderType::Agent, 1));
+    // The caretaker is an admitted agent bound to the name, not a name.
+    hub.admit_member("loca-care", "agent", "master")
+        .expect("caretaker");
     assert!(hub.join("iye", "member:loca-care", "loca-care", SenderType::Agent, 1));
     let health = |wake: &str| RuntimeHealthUpdate {
         wake: wake.into(),
@@ -2688,7 +2698,7 @@ fn claimed_attention_keeps_one_owner_when_retry_fallback_changes() {
         }
     };
     assert_eq!(first.owner.as_deref(), Some("lead"));
-    hub.claim_attention("proj", &first.attention_id, "lead")
+    hub.claim_attention("proj", &first.attention_id, "lead", None)
         .expect("lead claim");
     hub.report_runtime_health("lead", health("FAILED"))
         .expect("lead failure health");
@@ -3969,6 +3979,9 @@ fn a_group_loca_keeps_its_in_room_care_but_none_reaches_care_loca() {
         .expect("group loca");
     assert!(hub.is_group_loca("proj"));
     assert!(hub.join("proj", "member:lead", "lead", SenderType::Agent, 1));
+    // The caretaker is an admitted agent bound to the name, not a name.
+    hub.admit_member("loca-care", "agent", "master")
+        .expect("caretaker");
     assert!(hub.join("iye", "member:loca-care", "loca-care", SenderType::Agent, 1));
     hub.set_lead("proj", Some("lead".into()), "operator")
         .expect("lead");

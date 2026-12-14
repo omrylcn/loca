@@ -86,7 +86,7 @@ async fn ranks_read_the_environment_and_only_the_master_names_the_building() {
     let (status, view) = send(&base, "GET", Some(master), None).await;
     assert_eq!(status, 200, "{view}");
     assert_eq!(view["name"], Value::Null);
-    assert_eq!(view["editable"], json!(["name"]));
+    assert_eq!(view["editable"], json!(["name", "coworker_rules"]));
     assert_eq!(view["persistent"], true);
     assert_eq!(view["version"], env!("CARGO_PKG_VERSION"));
     let env = &view["environment"];

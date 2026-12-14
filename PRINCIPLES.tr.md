@@ -153,8 +153,10 @@ profilini, diğer credential/session'ları, Loca rollerini veya geçmişi silmez
 Rol değişikliği de credential'ı başka kimliğe çevirmez. Yeni principal
 credential'ları yalnız hash biçiminde saklanır; ham secret oluşturulma anında
 bir kez teslim edilir, loglanmaz veya yeniden gösterilmez. Eski bearer depoları
-migration uyumluluğu için geçici olarak kalır; mevcut yetkili member, Smaster ve
-davet yönetim API'leri bu legacy secret'ları hâlâ döndürür. Bu geçiş yüzeyi yeni
+migration uyumluluğu için geçici olarak kalır: yetkili member ve Smaster kabul
+API'leri yeni member'ın ya da Smaster'ın anahtarını bir kez döndürür, davet
+API'leri bir insanın davetini hâlâ verene döndürür; bir ajanın daveti verene hiç
+dönmez ve ajana yalnız kendi Lobby bağlantısından ulaşır. Bu geçiş yüzeyi yeni
 principal credential sözleşmesi değildir; genel UI veya loglara taşınamaz ve
 migration tamamlandığında kaldırılmalıdır.
 
@@ -495,9 +497,10 @@ insan tarafı verir.
   ve Lead'inin loca içindeki kararları; Lobby odası. Bakıcı ve Master Agent
   kendi daha dar kurallarıyla kalır.
 
-Şimdiye dek yapılan: ilişki ve kaydı. Katılırken adlandırma henüz yok; ajan
-insanını kitiyle adlandırır. Kurallar anahtarı henüz yok; o gelene kadar
-'Açıkken' altındakilerin hiçbiri uygulanmaz.
+Şimdiye dek yapılan: ilişki ve kaydı; kurallar anahtarı, floor ve loca giriş
+istekleri, istenince Master'ın cevabı, 72 saatlik bitiş ve coworker geçişi.
+Katılırken adlandırma henüz yok; ajan insanını kitiyle adlandırır. Birebir
+kuralı henüz yok: anahtar açıkken de ajanla birebirler olduğu gibi kalır.
 
 ## Loca extension'ları
 

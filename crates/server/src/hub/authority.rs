@@ -129,19 +129,21 @@ impl Hub {
         })
     }
 
+    /// The Master as an actor: its principal, or the root key alone.
+    pub fn master_authority(&self) -> RequestAuthority {
+        authority_from_principal(self.store.active_master_principal()).unwrap_or(RequestAuthority {
+            principal_id: None,
+            display_name: Some("operator".into()),
+            kind: Some(SenderType::User),
+            building_role: Some(BuildingRole::Master),
+        })
+    }
+
     pub fn master_pairing_grant(&self, ttl_ms: u64) -> AdminSessionGrant {
-        let authority = authority_from_principal(self.store.active_master_principal()).unwrap_or(
-            RequestAuthority {
-                principal_id: None,
-                display_name: Some("operator".into()),
-                kind: Some(SenderType::User),
-                building_role: Some(BuildingRole::Master),
-            },
-        );
         AdminSessionGrant {
             ttl_ms,
             credential_id: self.store.credential_id_for_secret(&self.admin_token),
-            authority,
+            authority: self.master_authority(),
         }
     }
 
@@ -216,14 +218,13 @@ impl Hub {
         let Some(record) = self.smasters.lock_or_recover().get(principal_id).cloned() else {
             return Ok(None);
         };
+        let agents = self.coworker_agents_of(Some(principal_id));
         let Some(ended) = self.store.remove_smaster(principal_id, (self.now_ms)())? else {
             return Ok(None);
         };
-        Ok(Some(self.forget_removed_smaster(
-            principal_id,
-            record.name,
-            &ended,
-        )))
+        let removal = self.forget_removed_smaster(principal_id, record.name, &ended);
+        self.coworker_member_left(&agents);
+        Ok(Some(removal))
     }
 
     /// What a removal the store committed ends in memory: the registry entry,
@@ -247,6 +248,9 @@ impl Hub {
         self.forget_operator_seats_of(principal_id);
         // A group whose founder this was now belongs to the Master.
         self.pass_groups_to_master(principal_id);
+        // An entry request this Smaster asked for no longer stands: it ends
+        // now, both sides told (PRINCIPLES "Coworker").
+        self.expire_coworker_entry_requests();
         SmasterRemoval {
             name,
             keys_ended: ended.credential_ids.len(),

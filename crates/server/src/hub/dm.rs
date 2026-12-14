@@ -25,6 +25,12 @@ pub enum DmError {
     SelfPair,
     /// A member may open one only with someone at a shared table.
     NoSharedTable,
+    /// While the coworker rules are on, only an agent's coworker and the
+    /// Master open one with it.
+    CoworkerOnly,
+    /// While the coworker rules are on, an agent the rules hold in this
+    /// birebir writes nothing here, a call of the Master included.
+    Held,
     /// The Master sealed this pair's direct message; it does not come back.
     Sealed,
     /// The caller is not one of the two.
@@ -48,6 +54,11 @@ impl DmError {
             Self::PeerNotFound => "nobody by that name is in the building",
             Self::SelfPair => "a private conversation needs two people",
             Self::NoSharedTable => "you can write privately only to someone you sit with in a loca",
+            Self::CoworkerOnly => {
+                "while the coworker rules are on, only an agent's coworker and the Master open a \
+                 private conversation with it"
+            }
+            Self::Held => super::coworkers::rules::BIREBIR_HELD,
             Self::Sealed => "this conversation was sealed and cannot be reopened",
             Self::NotParty => "not found",
             Self::NotCaller => "only the one who called the Master in can send the Master out",
@@ -264,6 +275,12 @@ impl Hub {
             self.ensure_agent_invite(&existing, peer);
             return Ok((existing, false));
         }
+        // While the coworker rules are on, only an agent's coworker and the
+        // Master open a new one with it (PRINCIPLES "Coworker"); one that
+        // exists stays, read-only for the agent (`coworker_door`).
+        if self.coworker_rules_on() && !self.may_birebir_with(&peer.id, &me) {
+            return Err(DmError::CoworkerOnly);
+        }
         // Never adopt a room that already exists as something else.
         if self.rooms.lock_or_recover().contains_key(&room) {
             return Err(DmError::Storage);
@@ -343,6 +360,32 @@ impl Hub {
                 .unwrap_or_else(|| "former member".into())
         };
         [name(&b.a), name(&b.b)]
+    }
+
+    /// May `writer` post in `room` now? Not in a direct message a side has
+    /// left (read-only for both), nor where the coworker rules' door refuses
+    /// the writer to write. The writer is the credential's principal, never
+    /// a body's name: a direct message's post with no principal while the
+    /// rules are on is refused.
+    pub(super) fn post_check(
+        &self,
+        room: &str,
+        writer: Option<&str>,
+    ) -> Result<(), super::PostReject> {
+        if self.dm(room).is_some_and(|b| self.dm_read_only(&b)) {
+            return Err(super::PostReject::Archived);
+        }
+        let refused = match writer {
+            Some(writer) => {
+                self.coworker_door(room, writer, super::coworkers::door::Access::Write)
+                    != super::coworkers::door::CoworkerDoor::Open
+            }
+            None => self.dm(room).is_some() && self.coworker_rules_on(),
+        };
+        if refused {
+            return Err(super::PostReject::CoworkerRules);
+        }
+        Ok(())
     }
 
     /// Is either side gone? A direct message whose side left the building is
@@ -439,6 +482,14 @@ impl Hub {
         principal: &str,
         change: impl FnOnce(&mut Dm) -> Result<(), DmError>,
     ) -> Result<Dm, DmError> {
+        // Calling the Master in, sending it out or opening history is a
+        // write: an agent the coworker rules hold here does none of it
+        // (review 4, L3). Asked before the map is taken (the door reads it).
+        if self.coworker_door(room, principal, super::coworkers::door::Access::Write)
+            != super::coworkers::door::CoworkerDoor::Open
+        {
+            return Err(DmError::Held);
+        }
         let mut map = self.dms.lock_or_recover();
         let current = map.get(room).ok_or(DmError::NotParty)?;
         if !current.has(principal) || self.is_deleted(room) {

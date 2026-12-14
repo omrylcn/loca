@@ -29,6 +29,14 @@ fn orphan(store: &Store, bytes: &[u8]) {
         .unwrap();
 }
 
+/// One's own picture: set by oneself, nobody told.
+fn own(id: &str) -> super::super::PictureSetter<'_> {
+    super::super::PictureSetter {
+        by: id,
+        teller: None,
+    }
+}
+
 #[test]
 fn the_sweep_racing_an_upload_of_an_orphans_bytes_leaves_a_readable_picture() {
     let directory = tempfile::tempdir().unwrap();
@@ -46,7 +54,7 @@ fn the_sweep_racing_an_upload_of_an_orphans_bytes_leaves_a_readable_picture() {
                 }
             });
             store
-                .set_profile_picture(&ada, &ada, "image/png", &bytes, T0, BIG)
+                .set_profile_picture(&ada, own(&ada), "image/png", &bytes, T0, BIG)
                 .unwrap();
             sweeper.join().unwrap();
         });
@@ -72,7 +80,7 @@ fn a_suspended_persons_picture_is_kept_by_the_sweep_and_not_served() {
     let bytes = b"\x89PNG\r\n\x1a\n kept while away".to_vec();
     let sha = super::super::attachment_index::sha_hex(&bytes);
     store
-        .set_profile_picture(&ada, &ada, "image/png", &bytes, T0, BIG)
+        .set_profile_picture(&ada, own(&ada), "image/png", &bytes, T0, BIG)
         .unwrap();
     store
         .conn()
@@ -103,11 +111,20 @@ fn a_picture_past_the_buildings_quota_is_refused_and_changes_nothing() {
     let ada = member(&store, "ada");
     let first = b"first picture".to_vec();
     store
-        .set_profile_picture(&ada, &ada, "image/png", &first, T0, 20)
+        .set_profile_picture(&ada, own(&ada), "image/png", &first, T0, 20)
         .unwrap();
     assert_eq!(
-        store.set_profile_picture(&ada, &ada, "image/png", b"a second, longer picture", T0, 20),
-        Err(super::super::PictureStoreError::QuotaBuilding)
+        store
+            .set_profile_picture(
+                &ada,
+                own(&ada),
+                "image/png",
+                b"a second, longer picture",
+                T0,
+                20
+            )
+            .err(),
+        Some(super::super::PictureStoreError::QuotaBuilding)
     );
     let sha = super::super::attachment_index::sha_hex(&first);
     assert_eq!(

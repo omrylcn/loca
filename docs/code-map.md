@@ -84,7 +84,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
   - `crates/server/src/hub/master_agent.rs`: `pub fn appoint_master_agent(`
 - **caretaker**: the Building's caretaker agent (the loca-care skill), sitting only in Care.
   - in code: `caretaker`, `LOCA_CARETAKERS`, `loca-care`
-  - `crates/server/src/hub/lobby.rs`: `pub fn is_caretaker(`
+  - `crates/server/src/hub/caretakers.rs`: `pub fn caretaker(`
 - **Loca Board, task, goal**: a loca's tasks with a review step (the board extension), and the goal they serve.
   - in code: `board`, `Task`, `task`, `Goal`
   - `crates/server/src/hub/work/task.rs`: `pub fn create_task(`
@@ -133,19 +133,19 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/server/src/hub.rs` [DATA-10, PROTO-8, SRV-5] — The Hub and a loca's in-memory Room: state, lock order, errors, name rules. — ~1,400 lines
 - `crates/server/src/hub/authority.rs` — Who holds rank: the Master's key, sessions and pairing code, the Smasters, and each person's preferences. — ~300 lines
-- `crates/server/src/hub/build.rs` [AUTH-12, AUTH-17] — Building the hub at start-up: loading every room, invite, member and record from the store. — ~500 lines
-- `crates/server/src/hub/building_settings.rs` — Building settings (`GET/PUT /building/settings`): what the Building runs on, as the Master and Smasters read it, and its display name. — ~100 lines
+- `crates/server/src/hub/build.rs` [AUTH-17] — Building the hub at start-up: loading every room, invite, member and record from the store. — ~500 lines
+- `crates/server/src/hub/building_settings.rs` [AUTH-23] — Building settings (`GET/PUT /building/settings`): what the Building runs on, as the Master and Smasters read it, and its display name. — ~300 lines
+- `crates/server/src/hub/caretakers.rs` [AUTH-12, AUTH-26] — Who the Building's caretaker is: an identity, never a name (AUTH-26). — ~400 lines
 - `crates/server/src/hub/claims.rs` — Claiming a membership key with an invite (`POST /membership/claim`). — ~200 lines
-- `crates/server/src/hub/coworkers.rs` [AUTH-20] — The coworker relation: an agent names its human, the named human accepts or declines, the Master sets it directly; who reads it. — ~500 lines
 - `crates/server/src/hub/credentials.rs` — A principal's keys: the person's own (Profile → Keys) and a new key the Master gives a person who lost theirs. — ~400 lines
-- `crates/server/src/hub/dm.rs` [AUTH-8, AUTH-21, PROTO-10, SEC-3] — Direct message: a private loca for exactly two people (PRINCIPLES "Birebir"). — ~600 lines
-- `crates/server/src/hub/door.rs` [AUTH-1, AUTH-7, AUTH-8, AUTH-21, DATA-2, SEC-3] — The door: who may enter which loca, and which identity a request acts as. — ~600 lines
+- `crates/server/src/hub/dm.rs` [AUTH-8, AUTH-21, AUTH-25, PROTO-10, SEC-3] — Direct message: a private loca for exactly two people (PRINCIPLES "Birebir"). — ~700 lines
+- `crates/server/src/hub/door.rs` [AUTH-1, AUTH-7, AUTH-8, AUTH-21, AUTH-25, DATA-2, SEC-3] — The door: who may enter which loca, and which identity a request acts as. — ~700 lines
 - `crates/server/src/hub/email.rs` [AUTH-16, SEC-10] — A person's e-mail: the anchor a human account is found again by, who reads and sets it, and what the door does with one typed beside a key. — ~300 lines
 - `crates/server/src/hub/extensions.rs` [AUTH-21, DATA-8] — Loca extensions (PRINCIPLES "Loca extensions"): the catalog check, which are on in a loca, and turning them on or off. — ~300 lines
-- `crates/server/src/hub/groups.rs` [AUTH-19, SEC-3] — Groups: a named set of people with their own locas (PRINCIPLES "Groups"). — ~1,400 lines
+- `crates/server/src/hub/groups.rs` [AUTH-19, AUTH-22, SEC-3] — Groups: a named set of people with their own locas (PRINCIPLES "Groups"). — ~1,400 lines
 - `crates/server/src/hub/history.rs` — Reading a loca's words: recent messages, pages after an id, the files they carry, its members and the room list. — ~200 lines
 - `crates/server/src/hub/identity.rs` — A loca's identity (PRINCIPLES "A loca's identity"): its title, purpose, seat count, icon, colour and labels. — ~900 lines
-- `crates/server/src/hub/invites.rs` [AUTH-4, AUTH-6, AUTH-12, AUTH-19] — Invitations: issuing, reissuing, delivering and ending a loca's invites. — ~800 lines
+- `crates/server/src/hub/invites.rs` [AUTH-4, AUTH-6, AUTH-12, AUTH-19, AUTH-22] — Invitations: issuing, reissuing, delivering and ending a loca's invites. — ~900 lines
 - `crates/server/src/hub/journal.rs` — The Journal: the append-only record of what landed in a loca. — under 100 lines
 - `crates/server/src/hub/keys.rs` — The key ledger and what the Master does with it. — ~200 lines
 - `crates/server/src/hub/kit_version.rs` [PROTO-6] — The agent kit version a live connection says it runs. — ~300 lines
@@ -163,9 +163,10 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/notifications.rs` [AUTH-11] — Building notifications: who may send to whom, the send limit, a recipient's list and read marks (docs/concepts.md "Notifications"). — ~700 lines
 - `crates/server/src/hub/post.rs` [AUTH-10, CALL-3, DATA-1, DATA-2, DATA-3, PROTO-10, SEC-4] — Posting a message and reacting to one. — ~700 lines
 - `crates/server/src/hub/ranks.rs` — The Building's ranks and profiles as people see them, and renaming a profile. — ~300 lines
-- `crates/server/src/hub/room.rs` [AUTH-7] — A loca's live state: joining and leaving, its mode, settings, Lead and typing. — ~500 lines
+- `crates/server/src/hub/room.rs` [AUTH-7, AUTH-25] — A loca's live state: joining and leaving, its mode, settings, Lead and typing. — ~500 lines
 - `crates/server/src/hub/search.rs` — Building-wide search: the words of every loca the caller may enter, in one list, newest first. — ~100 lines
 - `crates/server/src/hub/sessions.rs` [SEC-2] — Sessions: minting, resolving, revoking and sweeping them. — ~300 lines
+- `crates/server/src/hub/sweep.rs` [AUTH-22] — The background sweep's tick: everything that ends by time, run every 15 seconds by the server. — under 100 lines
 - `crates/server/src/hub/vault.rs` [AUTH-15] — The Vault's rules document (PRINCIPLES "Vault"): one plain text per loca, written by those who run it and read by everyone seated there. — ~200 lines
 - `crates/server/src/hub/wiki.rs` — Loca memory and the Loca Wiki. — ~300 lines
 
@@ -180,7 +181,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/attention/addressing.rs` — Caretaker addressing parsed from explicit message targets and mentions. — under 100 lines
 - `crates/server/src/hub/attention/care_reply.rs` [SEC-4] — A caretaker answers a summons in the loca it came from (PRINCIPLES "loca-care"). — ~100 lines
 - `crates/server/src/hub/attention/continuity.rs` — Wait and Reminder are core: the reminder sweep runs in every loca but a direct message, whatever its extensions are. — under 100 lines
-- `crates/server/src/hub/attention/lifecycle.rs` — Durable Attention lifecycle and delivery acknowledgement coordination. — ~300 lines
+- `crates/server/src/hub/attention/lifecycle.rs` — Durable Attention lifecycle and delivery acknowledgement coordination. — ~400 lines
 - `crates/server/src/hub/attention/mod.rs` — Attention ownership, lifecycle, runtime-health, and reminder scheduling. — under 100 lines
 - `crates/server/src/hub/attention/owner.rs` [SEC-4] — Single-owner selection for manual Attention and automated Care delivery. — ~200 lines
 - `crates/server/src/hub/attention/runtime_health.rs` — Runtime readiness policy and its read-only Building projection. — ~200 lines
@@ -191,6 +192,15 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/audio.rs` [CALL-1, CALL-2, CALL-4, CALL-5, CALL-6] — Birebir audio calls between two people: the call book, the invite that starts a call, ringing, answer, signalling and the end. — ~800 lines
 - `crates/server/src/hub/audio/missed.rs` [CALL-3, CALL-5] — The one line a Birebir call leaves. — ~200 lines
 - `crates/server/src/hub/audio/resume.rs` — A connected call outlives one side's page for a moment. — ~600 lines
+
+### `crates/server/src/hub/coworkers/`
+
+- `crates/server/src/hub/coworkers.rs` [AUTH-20, AUTH-25] — The coworker relation: an agent names its human, the named human accepts or declines, the Master sets it directly; who reads it. — ~600 lines
+- `crates/server/src/hub/coworkers/answers.rs` [AUTH-22, AUTH-23] — Answering coworker entry requests: accept, decline, ask the Master, the 72-hour end, and what a turn of the switch does after it is written. — ~500 lines
+- `crates/server/src/hub/coworkers/door.rs` [AUTH-25] — The coworker rules at the door: one function decides every access of a ruled agent, from current state, each time. — ~300 lines
+- `crates/server/src/hub/coworkers/floors.rs` — The floor side of the coworker rules: an agent sits on a floor only with its coworker, kept at every floor path. — ~300 lines
+- `crates/server/src/hub/coworkers/pass.rs` [AUTH-23] — The coworker pass and a person's agents: where each sits, whether the coworker is there, and the entry requests that wait. — ~400 lines
+- `crates/server/src/hub/coworkers/rules.rs` [AUTH-22] — The coworker rules while the switch is on: who is asked for, the gates of a call and a floor add, filing, and who may do what. — ~700 lines
 
 ### `crates/server/src/hub/free_keys/`
 
@@ -204,9 +214,10 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/hub/profile_card/`
 
-- `crates/server/src/hub/profile_card.rs` — A person's optional full name and profile icon: what they are shown as, never who they are. — ~400 lines
-- `crates/server/src/hub/profile_card/picture.rs` — A person's uploaded profile picture: checked by the allowlist, set and cleared by its owner, cleared by the ranks. — ~200 lines
+- `crates/server/src/hub/profile_card.rs` [AUTH-24] — A person's optional full name and profile icon: what they are shown as, never who they are. — ~500 lines
+- `crates/server/src/hub/profile_card/picture.rs` [AUTH-24] — A person's uploaded profile picture: checked by the allowlist, set and cleared by its writers (`writers.rs`), cleared by the ranks. — ~200 lines
 - `crates/server/src/hub/profile_card/seats.rs` — A rank's seats: in which locas a Master or Smaster sits at the table and in which they watch from the door. — ~100 lines
+- `crates/server/src/hub/profile_card/writers.rs` [AUTH-24] — Who may write whose card and picture: the one place it is decided (ARCHITECTURE AUTH-24). — ~300 lines
 
 ### `crates/server/src/hub/work/`
 
@@ -222,37 +233,38 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/server/src/routes/`
 
 - `crates/server/src/routes/actor.rs` — Who acted, as the Building's admission records name it. — under 100 lines
-- `crates/server/src/routes/admin_console.rs` — The master desk on its own port (`ADMIN_CONSOLE_PORT`): its page and the actions it takes on the in-process Hub. — ~300 lines
+- `crates/server/src/routes/admin_console.rs` [AUTH-22] — The master desk on its own port (`ADMIN_CONSOLE_PORT`): its page and the actions it takes on the in-process Hub. — ~300 lines
 - `crates/server/src/routes/attachments.rs` — Room attachment endpoints (docs/rfc-room-attachments.md). — ~500 lines
 - `crates/server/src/routes/attention.rs` — Attentions and Care over HTTP: list, create, claim and resolve a loca's attentions, acknowledge Care, and report runtime health. — ~200 lines
 - `crates/server/src/routes/board_off.rs` — Turning the Loca Board off over HTTP while tasks are not done: the 409 with the counts and the three `?open_tasks=` answers. — under 100 lines
-- `crates/server/src/routes/building_settings.rs` — `GET/PUT /building/settings`: the Building settings view. — under 100 lines
+- `crates/server/src/routes/building_settings.rs` — `GET/PUT /building/settings`: the Building settings view. — ~100 lines
 - `crates/server/src/routes/care_reply.rs` — `POST /care/summons/{signal_id}/reply`: the configured caretaker answers a summons in the loca it came from (`hub::care_reply`). — ~100 lines
 - `crates/server/src/routes/content.rs` [AUTH-21] — A loca's words over HTTP: posting a message, reactions, notes, the Journal, loca memory and search in the loca. — ~500 lines
+- `crates/server/src/routes/coworker_rules.rs` [AUTH-22] — The coworker rules over HTTP: a person's agents, entry requests and their answers, the coworker pass, the gate a call passes. — ~100 lines
 - `crates/server/src/routes/coworkers.rs` [AUTH-20] — The coworker relation over HTTP: an agent asks, the named human answers, the Master sets it directly, and who reads which part. — ~100 lines
 - `crates/server/src/routes/dm.rs` [AUTH-21] — Direct message HTTP: open one, see one's own, call the Master in, and the Master's existence-only view (PRINCIPLES "Birebir"). — ~300 lines
 - `crates/server/src/routes/door.rs` [AUTH-16] — The door's e-mail: what a sign-in by hand sends beside a key (`POST /sessions`), a free key's claim, and the page that waits for the Master. — ~100 lines
 - `crates/server/src/routes/downloads.rs` — Public, secretless skill distribution endpoint. — under 100 lines
 - `crates/server/src/routes/emails.rs` [SEC-10] — E-mail and free keys over HTTP: one's own e-mail in Profile, everyone's for the ranks in People, and the Master's answer to a free key. — ~100 lines
 - `crates/server/src/routes/extensions.rs` [DATA-8, PROTO-3] — Loca extensions over HTTP (PRINCIPLES "Loca extensions"). — ~300 lines
-- `crates/server/src/routes/groups.rs` — Groups over HTTP (PRINCIPLES "Groups"): a group's life and members, moving a loca between groups, and the fence hiding a group loca. — ~200 lines
+- `crates/server/src/routes/groups.rs` [AUTH-22] — Groups over HTTP (PRINCIPLES "Groups"): a group's life and members, moving a loca between groups, and the fence hiding a group loca. — ~200 lines
 - `crates/server/src/routes/join.rs` [AUTH-1] — Ways into the Building: admission rights and join requests, from filing to approval. — ~400 lines
 - `crates/server/src/routes/keys.rs` — One door for issuing codes, a person's new key from the Master, and the Master's ledger of every code issued. — ~400 lines
-- `crates/server/src/routes/lobby.rs` [AUTH-19, DATA-1, SEC-1] — The Lobby: its WebSocket (`/lobby/ws`), calling a member into a loca, and a member releasing itself back to the Lobby. — ~600 lines
+- `crates/server/src/routes/lobby.rs` [AUTH-19, AUTH-22, DATA-1, SEC-1] — The Lobby: its WebSocket (`/lobby/ws`), calling a member into a loca, and a member releasing itself back to the Lobby. — ~600 lines
 - `crates/server/src/routes/loca_files.rs` — `GET /rooms/:id/attachments`: the files a loca's messages carry, for the Files tab. — under 100 lines
 - `crates/server/src/routes/loca_removal.rs` — The Master's delete of a closed loca, and the archive taken before it. — under 100 lines
 - `crates/server/src/routes/master_agent.rs` — Master Agent HTTP: the Master's switch and floor list, the appointed Master Agents, and the fence keeping one to its few routes. — ~400 lines
-- `crates/server/src/routes/members.rs` [AUTH-14] — The Building's people: members (admit, suspend, revoke), residents, profiles, ranks and Smasters. — ~400 lines
+- `crates/server/src/routes/members.rs` [AUTH-14, AUTH-26] — The Building's people: members (admit, suspend, revoke), residents, profiles, ranks and Smasters. — ~500 lines
 - `crates/server/src/routes/membership.rs` [AUTH-1, AUTH-14] — Membership over HTTP: `whoami`, claiming a membership key with an invite, acknowledging the claim, and leaving the Building. — ~300 lines
 - `crates/server/src/routes/mentat.rs` — Mentat rooms over HTTP (`hub/mentat.rs`). — ~300 lines
 - `crates/server/src/routes/mod.rs` — The HTTP handlers, one module per domain, and the request extraction and authorization they share. — ~200 lines
 - `crates/server/src/routes/notifications.rs` — Notifications HTTP (docs/concepts.md "Notifications"): read my own, send one, mark read, and review what I sent. — ~200 lines
 - `crates/server/src/routes/operators.rs` [AUTH-18] — A loca's Operator seat over HTTP: who holds it and who opened the loca, appointing, handing over and revoking. — ~200 lines
-- `crates/server/src/routes/profile.rs` — A person's own profile: the profile view and card, reading preferences, and the profile's own credentials. — ~300 lines
+- `crates/server/src/routes/profile.rs` — A person's own profile: the profile view and card, reading preferences, and the profile's own credentials. — ~400 lines
 - `crates/server/src/routes/profile_picture.rs` [SEC-11] — The profile picture over HTTP: upload and clear one's own, the ranks' clear, and serving a picture a card shows. — ~200 lines
 - `crates/server/src/routes/rank_seats.rs` — A rank's seats over HTTP: read in `GET /profile` (`seats`) and kept with `PUT /profile/seats`, the rank's own only. — under 100 lines
 - `crates/server/src/routes/rate_window.rs` — A per-caller sliding-window rate limit for routes whose work is a load: so many calls per caller in a window. — under 100 lines
-- `crates/server/src/routes/rooms.rs` — A loca over HTTP: the list, opening one, its Lead, mode, settings and identity, invites, messages, moderation and typing. — ~800 lines
+- `crates/server/src/routes/rooms.rs` [AUTH-22] — A loca over HTTP: the list, opening one, its Lead, mode, settings and identity, invites, messages, moderation and typing. — ~800 lines
 - `crates/server/src/routes/search.rs` — `GET /search` — the Building-wide message search. — under 100 lines
 - `crates/server/src/routes/sessions.rs` — Sessions: taking one with a credential or the Master's pairing code, and ending it. — ~200 lines
 - `crates/server/src/routes/static_assets.rs` [SEC-6, SRV-4] — The web client and the documents the server serves: `/`, `/assets/*`, the principles and the getting-started guide. — ~300 lines
@@ -262,7 +274,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/routes/access/`
 
-- `crates/server/src/routes/access.rs` [AUTH-1, SEC-3] — The fences every route shares: credentials read from headers, membership and ban checks, public paths, and the answer a hidden loca gets. — ~400 lines
+- `crates/server/src/routes/access.rs` [AUTH-1, AUTH-25, SEC-3] — The fences every route shares: credentials read from headers, membership and ban checks, public paths, and the answer a hidden loca gets. — ~500 lines
 - `crates/server/src/routes/access/same_work.rs` — Equal door work for a hidden loca: a direct message or group loca the caller may not enter costs the same as an id that names nothing. — ~400 lines
 
 ### `crates/server/src/store/`
@@ -273,10 +285,12 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/attachment_index.rs` [DATA-13] — Attachment lifecycle over SQLite: quotas, the pending→referenced flip, the two refcount levels, and the orphan/GC sweep. — ~500 lines
 - `crates/server/src/store/attachments.rs` — Content-addressed blob store for room attachments (see docs/rfc-room-attachments.md). — ~800 lines
 - `crates/server/src/store/attention.rs` — Attentions and Care on disk: the Care queue, claiming and resolving an attention, and acknowledging a Care delivery. — ~500 lines
-- `crates/server/src/store/building_settings.rs` — What the Master sets for the whole Building at runtime, one row per setting. — under 100 lines
+- `crates/server/src/store/building_settings.rs` [AUTH-23] — What the Master sets for the whole Building at runtime, one row per setting: the Building's display name and the coworker rules switch. — ~100 lines
 - `crates/server/src/store/care_reply.rs` — A caretaker's answer to a summons on disk: the summons, and whether it was answered. — under 100 lines
+- `crates/server/src/store/caretakers.rs` [AUTH-26] — The caretaker binding on disk: which principal is the Building's caretaker, under which configured name. — under 100 lines
 - `crates/server/src/store/claims.rs` — Membership keys claimed with an invite (`POST /membership/claim`). — ~300 lines
 - `crates/server/src/store/content.rs` — Notes, the Journal and message search on disk. — ~200 lines
+- `crates/server/src/store/coworker_rules.rs` [AUTH-22, AUTH-23, AUTH-25] — The coworker rules on disk: entry requests waiting for an agent's coworker, and the seats the coworker pass gave. — ~900 lines
 - `crates/server/src/store/coworkers.rs` [AUTH-20] — The coworker relation on disk: the human an agent works with, a request waiting for that human, and the log of every change. — ~700 lines
 - `crates/server/src/store/credentials.rs` — A principal's keys (credentials): listing them, issuing one, revoking one. — ~500 lines
 - `crates/server/src/store/directory.rs` — When each person came into the Building, as People lists them. — under 100 lines
@@ -300,7 +314,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/migrations.rs` [PROTO-7, SEC-2] — Upgrading an older database while the store opens: added columns, rebuilt tables, scrubbed secrets and owed checkpoints. — ~800 lines
 - `crates/server/src/store/notifications.rs` [AUTH-11, SRV-5] — Notifications: a Building-level announcement sent to people. — ~500 lines
 - `crates/server/src/store/operators.rs` [AUTH-3, AUTH-18, SRV-5] — Loca Operators on disk: opening a loca with its Operator, appointing one, handing the seat over, and who may appoint. — ~400 lines
-- `crates/server/src/store/profile_card.rs` — A person's optional full name and profile icon, kept on the principal row so they follow the person to every loca and session. — ~200 lines
+- `crates/server/src/store/profile_card.rs` — A person's optional full name and profile icon, kept on the principal row so they follow the person to every loca and session. — ~300 lines
 - `crates/server/src/store/profile_picture.rs` [DATA-13, SEC-11] — A person's uploaded profile picture on disk: its bytes in the blob store, its sha and setter on the principal row. — ~300 lines
 - `crates/server/src/store/rank_seats.rs` — Where a Master or Smaster sits in each loca: at the table or at the door. — ~100 lines
 - `crates/server/src/store/rooms.rs` [DATA-6, DATA-9] — A loca's own rows on disk: saving and loading its state, renaming and sealing it, and the records an old Lobby left in it. — ~600 lines
@@ -320,8 +334,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/ws/`
 
-- `crates/server/src/ws.rs` [DATA-1, SEC-1, SEC-4] — The room WebSocket: `GET /ws`, its credentials and filters, the per-connection session loop and the frames it sends. — ~900 lines
+- `crates/server/src/ws.rs` [AUTH-25, DATA-1, SEC-1, SEC-4] — The room WebSocket: `GET /ws`, its credentials and filters, the per-connection session loop and the frames it sends. — ~900 lines
 - `crates/server/src/ws/turns.rs` [PROTO-10] — A session's side of its turn detector: the time it tells it, the wake-up it asks for, delivering the turn it closes. — ~200 lines
+- `crates/server/src/ws/wanted.rs` [AUTH-25] — Which room frames a socket wants: its filter, its loca and its turn detector decide, before the door is asked. — ~200 lines
 
 ## Web client (web/assets), by feature
 
@@ -428,6 +443,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `web/assets/avatar.js` — A person's avatar: an icon (or their initials) on a colour, in a shape. — ~100 lines
 - `web/assets/coworker.js` — The coworker relation in the page: the person card's Coworker section, and Accept or Decline on a request's notice. — ~200 lines
+- `web/assets/coworkerrules.js` — The Coworker rules in the page: the Master's switch in Building settings, and the People panel's Coworker tab. — ~400 lines
 - `web/assets/dm.js` — Direct message: a private loca for exactly two people (PRINCIPLES "Birebir"). — ~500 lines
 - `web/assets/kitversion.js` — The agent kit version on a roster seat or a Building list row (`kit_version`): display only, never an authority. — under 100 lines
 - `web/assets/people.js` — Building lobby, room roster, presence, and people runtime health. — ~800 lines
@@ -456,10 +472,12 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### Profile, looks and sounds
 
 - `web/assets/appearance.css` — personal appearance: themes, accents and reading — ~100 lines
+- `web/assets/cardedit.js` — Edit an agent's card from its person card: for its coworker and the Master, the Profile panel's own studio (cardstudio.js). — ~100 lines
+- `web/assets/cardstudio.js` — The card studio: full name, avatar colour, shape, icon and picture, for one's own card (the Profile panel) or an agent's (cardedit.js). — ~200 lines
 - `web/assets/personal.css` — Personal appearance (Profile → Appearance): the accent tokens, light theme, density, text size and font family. — ~600 lines
-- `web/assets/pictureedit.js` — The Profile panel's Picture row: choose an image, crop it square in the panel, upload it as one's own picture, or remove it. — ~600 lines
+- `web/assets/pictureedit.js` — The card studio's Picture row: choose an image, crop it square in place, upload it as the card's picture, or remove it. — ~700 lines
 - `web/assets/profile.css` — The Profile panel (profile.js renderProfile) and the avatar — ~300 lines
-- `web/assets/profile.js` — The Profile panel and person card: roles, appearance, the profile card, access, the account menu. — ~1,300 lines
+- `web/assets/profile.js` — The Profile panel and person card: roles, appearance, the profile card, access, the account menu. — ~1,200 lines
 - `web/assets/sounds.css` — Profile → Sounds (sounds.js) — under 100 lines
 - `web/assets/sounds.js` — What arrives, heard and shown: chimes (Profile → Sounds) and desktop notifications. — ~500 lines
 - `web/assets/theme.js` — Personal appearance, applied before first paint. — ~200 lines
@@ -647,7 +665,7 @@ Test directories and how many files each holds (fixtures included; above ten,
 rounded to the nearest ten so a new test does not make this page stale).
 
 - `crates/server/src/hub/audio/missed/tests/` — 1 file
-- `crates/server/src/hub/tests/` — about 20 files
+- `crates/server/src/hub/tests/` — about 30 files
 - `crates/server/src/hub/work/board_tests.rs` — 1 file
 - `crates/server/src/store/tests/` — about 20 files
 - `crates/server/src/turn/tests/` — 1 file

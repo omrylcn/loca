@@ -532,7 +532,7 @@ function profileYouHtml(profile, principal) {
         `<div class="phat">@<b>${esc(principal.display_name)}</b>${rankBadge(profile.building_role)}</div>` +
         `<div class="phkind">You · ${profileKindLabel(principal.kind)}</div>` +
       `</div></div>` +
-    profileCardHtml(principal) +
+    cardStudioHtml(OWN_CARD_STUDIO, principal) +
     profileRenameHtml(profile, principal) + profileEmailHtml(principal) +
     `</section>`;
 }
@@ -903,110 +903,7 @@ function profileRenameHtml(profile, principal) {
     `<div class="profilerenamenote" id="profileRenameNote" role="status"></div></div>`;
 }
 
-// One radio of the avatar studio, drawn as what it would look like.
-function avatarChoiceHtml(group, value, checked, face, label) {
-  return `<label class="appearanceopt avopt ${group}opt" title="${esc(label)}"><input type="radio" name="profile-${group}"` +
-    ` data-${group === "icon" ? "profile-icon" : `avatar-${group}`} value="${esc(value)}"${checked ? " checked" : ""} />` +
-    `<span>${face}<span class="visuallyhidden">${esc(label)}</span></span></label>`;
-}
-function iconLabel(icon) {
-  return icon ? icon[0].toUpperCase() + icon.slice(1) : "No icon";
-}
-
-// One's own full name and avatar (PUT /profile/card). Anyone sets their own;
-// the @name, and everything it decides, stays as it is. The big avatar above
-// previews each pick; Save keeps it.
-function profileCardHtml(principal) {
-  const card = cardOf(principal) || { full_name: "", icon: "", avatar_color: "", avatar_shape: "" };
-  const name = principal.display_name;
-  const icon = choice => choice === "initials"
-    ? `<span class="avinitials small">${esc(avatarInitials(card.full_name, name))}</span>`
-    : profileIconSvg(choice);
-  const groups = AVATAR_ICON_GROUPS.map(([title, icons], index) => {
-    const list = index === 0 ? ["", ...icons, "initials"] : icons;
-    return `<div class="avgroup"><small>${title}</small><div class="appearanceopts profileicons">` +
-      list.map(choice => avatarChoiceHtml("icon", choice, (card.icon || "") === choice,
-        choice ? icon(choice) : "None", choice === "initials" ? "Initials" : iconLabel(choice))).join("") +
-      `</div></div>`;
-  }).join("");
-  const colors = ["", ...Object.keys(AVATAR_COLORS)].map(color => avatarChoiceHtml("color", color,
-    (card.avatar_color || "") === color,
-    `<i class="avswatch${color ? "" : " none"}"${color ? ` style="--av-bg:${AVATAR_COLORS[color][0]}"` : ""}></i>`,
-    color ? color[0].toUpperCase() + color.slice(1) : "No colour")).join("");
-  const shapes = AVATAR_SHAPES.map(shape => avatarChoiceHtml("shape", shape,
-    (card.avatar_shape || "circle") === shape, `<i class="avshape av-${shape}"></i>`,
-    shape[0].toUpperCase() + shape.slice(1))).join("");
-  return `<div class="profilerename profilecard" id="profileCard">` +
-    `<label for="profileFullName">Full name</label>` +
-    `<div class="profilerenamerow"><input id="profileFullName" class="pfield" maxlength="64" autocomplete="name" spellcheck="false"` +
-    ` placeholder="e.g. Ada Lovelace" value="${esc(card.full_name)}" />` +
-    `<button type="button" class="pbtn primary" id="profileCardSave">Save</button></div>` +
-    `<div class="profilecardhint">Shown beside @${esc(name)}. People still call you @${esc(name)}.</div>` +
-    `<div class="avstudio"><span class="plabel" id="profileIconLabel">Avatar</span>` +
-      `<div class="avrow" role="radiogroup" aria-label="Avatar colour"><small>Colour</small><div class="appearanceopts">${colors}</div></div>` +
-      `<div class="avrow" role="radiogroup" aria-label="Avatar shape"><small>Shape</small><div class="appearanceopts">${shapes}</div></div>` +
-      pictureRowHtml(principal) +
-      `<div class="avicons" role="radiogroup" aria-label="Profile icon">${groups}</div>` +
-    `</div>` +
-    `<div class="profilerenamenote" id="profileCardNote" role="status"></div></div>`;
-}
-
-// What the studio holds now, saved or not.
-function profileCardDraft() {
-  const box = $("whoami");
-  const picked = selector => box.querySelector(`${selector}:checked`)?.value || "";
-  return {
-    full_name: $("profileFullName")?.value.trim() || "",
-    icon: picked("input[data-profile-icon]"),
-    avatar_color: picked("input[data-avatar-color]"),
-    avatar_shape: picked("input[data-avatar-shape]"),
-  };
-}
-
-// The big avatar follows each pick before it is saved.
-function previewProfileCard() {
-  const preview = $("profileAvatarPreview");
-  const principal = state.profile?.principal;
-  if (!preview || !principal) return;
-  const draft = profileCardDraft();
-  preview.innerHTML = avatarHtml({ ...cardOf(principal), ...draft }, principal.display_name, "xl");
-  const saved = cardOf(principal) || {};
-  const changed = ["full_name", "icon", "avatar_color"].some(key => (saved[key] || "") !== draft[key])
-    || (saved.avatar_shape || "circle") !== (draft.avatar_shape || "circle");
-  const note = $("profileCardNote");
-  if (note) note.textContent = changed ? "Not saved yet: Save keeps it." : "";
-}
-
-async function saveProfileCard() {
-  const input = $("profileFullName");
-  const note = $("profileCardNote");
-  if (!input) return;
-  const draft = profileCardDraft();
-  const gen = state.buildingGen;
-  let response;
-  try {
-    response = await requestJson("PUT", "/profile/card", { ...draft, full_name: input.value });
-  } catch (e) {
-    if (note && !buildingStale(gen)) note.textContent = "could not reach the server — not saved";
-    return;
-  }
-  if (buildingStale(gen)) return;
-  if (!response.ok) {
-    const why = await response.text();
-    if (!buildingStale(gen) && $("profileCardNote")) $("profileCardNote").textContent = why;
-    return;
-  }
-  const saved = await response.json();
-  const principal = state.profile?.principal;
-  if (buildingStale(gen) || !principal) return;
-  for (const key of Object.keys(CARD_FIELDS)) principal[key] = saved[key] || undefined;
-  renderProfile(true);
-  const menu = $("whoami").querySelector("details.profilemenu");
-  if (menu) menu.open = true;
-  const after = $("profileCardNote");
-  if (after) after.textContent = "Saved.";
-  if (typeof refreshSenderCards === "function") refreshSenderCards();
-}
+// The full name and avatar studio is cardstudio.js's (`cardStudioHtml`).
 
 // Set the display name chosen at sign-in. Returns "" on success, or the
 // server's reason when it is refused (a title, or a name someone else wears).
@@ -1197,7 +1094,6 @@ async function revokeProfileCredential(id, current) {
 
 $("whoami").addEventListener("keydown", event => {
   if (event.key === "Enter" && event.target.id === "profileNameInput") renameProfile();
-  if (event.key === "Enter" && event.target.id === "profileFullName") saveProfileCard();
   if (event.key === "Escape") closeAccountMenu();
 });
 
@@ -1217,7 +1113,6 @@ $("whoami").addEventListener("click", event => {
   const create = event.target.closest("#credentialCreate");
   if (create) { createProfileCredential(); return; }
   if (event.target.closest("#profileRename")) { renameProfile(); return; }
-  if (event.target.closest("#profileCardSave")) { saveProfileCard(); return; }
   if (event.target.closest("#profileClose")) { closeAccountMenu(); return; }
   if (event.target.closest("#appearanceReset")) { resetAppearance(); return; }
   const copy = event.target.closest("#accountServerCopy");
@@ -1256,7 +1151,6 @@ $("whoami").addEventListener("change", event => {
     saveAppearancePatch({ accent: "custom", accent_custom: event.target.value.toLowerCase() });
     syncAppearanceInputs();
   }
-  if (event.target.matches?.("input[data-profile-icon], input[data-avatar-color], input[data-avatar-shape]")) previewProfileCard();
 });
 
 // The picker previews while it is dragged; the change above saves.
@@ -1274,7 +1168,6 @@ $("whoami").addEventListener("input", event => {
   if (event.target.id === "accentCustomInput") {
     applyAppearance({ ...currentAppearance(), accent: "custom", accent_custom: event.target.value.toLowerCase() });
   }
-  if (event.target.id === "profileFullName") previewProfileCard();
 });
 
 document.addEventListener("click", event => {

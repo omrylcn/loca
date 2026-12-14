@@ -10,8 +10,8 @@
 //! repeated uploads cannot fill the Building between two sweeps.
 
 use super::attachment_index::{building_has_room, release_if_uncited, row_exists, sha_hex};
-use super::notifications::{insert_notification, NewNotification, NotificationRow};
-use super::{params, OptionalExtension, PrincipalIdentity, ProfileCard, Store};
+use super::profile_card::{card_of, tell_in, CardTeller, CardWritten};
+use super::{params, OptionalExtension, PrincipalIdentity, Store};
 
 /// A principal `p` that still holds its card: active, or a member who is
 /// suspended (resume brings the card back). Never a revoked or removed one.
@@ -30,18 +30,6 @@ pub enum PictureStoreError {
     QuotaBuilding,
     /// The file or the database could not be written.
     Storage,
-}
-
-/// The notice a person is given when someone else clears their picture,
-/// written in the same transaction as the clear.
-pub struct PictureNotice<'a> {
-    pub by_principal: &'a str,
-    pub by_name: &'a str,
-    /// The audience as stored (JSON text).
-    pub audience: &'a str,
-    pub title: &'a str,
-    pub body: &'a str,
-    pub at: u64,
 }
 
 /// Clear `principal_id`'s picture inside the caller's transaction: a revoke,
@@ -63,15 +51,11 @@ fn storage(error: rusqlite::Error) -> PictureStoreError {
     PictureStoreError::Storage
 }
 
-fn card_of(tx: &rusqlite::Transaction<'_>, principal_id: &str) -> rusqlite::Result<ProfileCard> {
-    tx.query_row(
-        &format!(
-            "SELECT {} FROM principals WHERE id = ?1",
-            super::profile_card::card_columns()
-        ),
-        params![principal_id],
-        |row| super::profile_card::card_at(row, 0),
-    )
+/// Who sets a picture: recorded as its setter (`picture_set_by`), and,
+/// when it is someone else's, what tells the person (`CardTeller`).
+pub struct PictureSetter<'a> {
+    pub by: &'a str,
+    pub teller: CardTeller<'a>,
 }
 
 /// The picture a principal shows now, or `None` for a principal that is
@@ -113,19 +97,20 @@ pub(super) fn forget_lost_pictures(conn: &rusqlite::Connection) -> rusqlite::Res
 
 impl Store {
     /// Make `bytes` (already checked, `picture_format`) the active
-    /// principal's picture, set by `set_by`; the card as stored. The file,
-    /// its blob row and the principal's row are written under one hold of
-    /// the connection lock and one transaction; the picture it replaces is
-    /// deleted when nothing else cites it.
+    /// principal's picture, set by `setter` (someone else's tells the person
+    /// in the same transaction). The picture shown already, sent again,
+    /// changes nothing: not its recorded setter, and nobody is told. The file, its blob row and the principal's row are written
+    /// under one hold of the connection lock and one transaction; the
+    /// picture it replaces is deleted when nothing else cites it.
     pub(crate) fn set_profile_picture(
         &self,
         principal_id: &str,
-        set_by: &str,
+        setter: PictureSetter<'_>,
         mime: &str,
         bytes: &[u8],
         now: u64,
         building_max: u64,
-    ) -> Result<ProfileCard, PictureStoreError> {
+    ) -> Result<CardWritten, PictureStoreError> {
         let Some(blobs) = self.blobs.as_ref() else {
             return Err(PictureStoreError::Disabled);
         };
@@ -155,11 +140,21 @@ impl Store {
             params![sha, mime, size as i64, now as i64],
         )
         .map_err(storage)?;
-        tx.execute(
-            "UPDATE principals SET picture = ?2, picture_set_by = ?3 WHERE id = ?1",
-            params![principal_id, sha, set_by],
-        )
-        .map_err(storage)?;
+        // The picture shown already, sent again: nothing changes, its
+        // setter included, and nobody is told.
+        let changed: &[&'static str] = if old.as_deref() == Some(sha.as_str()) {
+            &[]
+        } else {
+            &["picture"]
+        };
+        if !changed.is_empty() {
+            tx.execute(
+                "UPDATE principals SET picture = ?2, picture_set_by = ?3 WHERE id = ?1",
+                params![principal_id, sha, setter.by],
+            )
+            .map_err(storage)?;
+        }
+        let told = tell_in(&tx, setter.teller, changed).map_err(storage)?;
         let card = card_of(&tx, principal_id).map_err(storage)?;
         tx.commit().map_err(storage)?;
         if let Some(old) = old.filter(|old| *old != sha) {
@@ -168,19 +163,22 @@ impl Store {
                 tracing::warn!(%error, "a replaced profile picture is left for the sweep");
             }
         }
-        Ok(card)
+        Ok(CardWritten {
+            card,
+            changed: !changed.is_empty(),
+            told,
+        })
     }
 
     /// Clear the picture of a principal that holds its card (a suspended one
-    /// included); with `notice`, tell them in the same transaction (someone
-    /// else cleared it). The card as stored, and
-    /// the notice written, if any: a principal with no picture is left as it
-    /// is and told nothing.
+    /// included); with `teller` (someone else cleared it) the person is told
+    /// in the same transaction. A principal with no picture is left as it is
+    /// and told nothing.
     pub(crate) fn clear_profile_picture(
         &self,
         principal_id: &str,
-        notice: Option<&PictureNotice<'_>>,
-    ) -> Result<(ProfileCard, Option<NotificationRow>), PictureStoreError> {
+        teller: CardTeller<'_>,
+    ) -> Result<CardWritten, PictureStoreError> {
         let Some(mut c) = self.conn() else {
             return Err(PictureStoreError::Disabled);
         };
@@ -188,31 +186,11 @@ impl Store {
         let Some(old) = picture_of(&tx, principal_id, true).map_err(storage)? else {
             return Err(PictureStoreError::NoProfile);
         };
-        let mut told = None;
+        let changed: &[&'static str] = if old.is_some() { &["picture"] } else { &[] };
         if old.is_some() {
-            tx.execute(
-                "UPDATE principals SET picture = NULL, picture_set_by = NULL WHERE id = ?1",
-                params![principal_id],
-            )
-            .map_err(storage)?;
-            if let Some(notice) = notice {
-                told = Some(
-                    insert_notification(
-                        &tx,
-                        &NewNotification {
-                            sender_principal: notice.by_principal,
-                            sender_name: notice.by_name,
-                            audience: notice.audience,
-                            title: notice.title,
-                            body: notice.body,
-                            created_at: notice.at,
-                        },
-                        &[principal_id.to_string()],
-                    )
-                    .map_err(storage)?,
-                );
-            }
+            clear_picture_in(&tx, principal_id).map_err(storage)?;
         }
+        let told = tell_in(&tx, teller, changed).map_err(storage)?;
         let card = card_of(&tx, principal_id).map_err(storage)?;
         tx.commit().map_err(storage)?;
         if let (Some(old), Some(blobs)) = (old, self.blobs.as_ref()) {
@@ -220,11 +198,16 @@ impl Store {
                 tracing::warn!(%error, "a cleared profile picture is left for the sweep");
             }
         }
-        Ok((card, told))
+        Ok(CardWritten {
+            card,
+            changed: !changed.is_empty(),
+            told,
+        })
     }
 
     /// The person `principal_id` when they hold their card (a suspended
-    /// member included), for the ranks' clear; `None` once revoked.
+    /// member included), for a picture's removal
+    /// (`hub::profile_card::writers`); `None` once revoked.
     pub(crate) fn picture_holder(&self, principal_id: &str) -> Option<PrincipalIdentity> {
         let c = self.conn()?;
         c.query_row(

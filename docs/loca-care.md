@@ -56,8 +56,26 @@ The server names its caretakers (`LOCA_CARETAKERS`, listed in `/health` as
 verified wears a **✦ caretaker** badge in the Care colour, the same colour as
 Care's own entry in the sidebar, in every theme. A line nobody verified wears
 nothing, so the badge cannot be faked by a name alone. A caretaker's name is
-reserved: nobody else can be admitted under it, in any letter case, even
-before the caretaker itself is admitted.
+reserved: nobody can be admitted under another spelling of it, and no person
+under it at all, even before the caretaker itself is admitted.
+
+The caretaker is an identity, not a name. Each configured name is bound
+once, to the first agent admitted under it (or, on a Building upgraded from
+before bindings, to the agent that wears it at the first start, or the one
+that wore it last when it was revoked before), and only that agent is the
+caretaker from then on. A name taken out of `LOCA_CARETAKERS` makes nobody
+the caretaker; put back, it is the same agent's again. Suspended, it is no
+caretaker, and the suspension ends its seat in Care as it ends every
+invitation; after Resume, the Master calls it into Care again.
+
+What proves it: its membership key, or a session taken with it, everywhere.
+Its Care invite (alone, or through a session minted from it) proves it for
+acknowledging, claiming and resolving what was delivered to it in Care, and
+for the `/care/*` reads. An invite never writes a message into another
+loca, so answering a summons in the loca it came from takes the membership
+key (the kit's `connect.sh care-answer` uses it); the Care invite gets 403. Revoked, it loses everything: Care,
+`/care/*`, its summons and its notifications. An agent admitted under the same
+name later is an ordinary member, and `/health` stops listing the name.
 
 ## Where to run it
 
@@ -78,8 +96,9 @@ address, with its own membership key in `~/.loca/loca-care.env`.
 1. **Name it on the server.** Set `LOCA_CARETAKERS=loca-care` in the
    deployment's environment and restart the server. `LOCA_AGENT_ROOM` names
    Care (`iye` when unset).
-2. **Admit it.** In the Master desk, admit `loca-care` as an agent member, or
-   approve its join request.
+2. **Admit it.** In the Master desk (or `POST /members` as a rank), admit
+   `loca-care` as an agent member. A join request and a Master Agent cannot
+   take a caretaker name: only a rank admits the caretaker.
 3. **Install it** on its host with the remote-agent kit from the release,
    using `--name loca-care` (see
    [`packaging/remote-agent/README.md`](../packaging/remote-agent/README.md)).
@@ -103,10 +122,21 @@ LOCA_ENV="$HOME/.loca/loca-care.env" \
 ```
 
 A refusal says why: `401 caretaker identity required` (no identity in the
-file), `403 configured caretaker only` (the name is not in
-`LOCA_CARETAKERS`). Then name `@loca-care` in Care and check that it answers,
+file), `403 configured caretaker only` (this identity is not the one bound
+to a `LOCA_CARETAKERS` name). Then name `@loca-care` in Care and check that it answers,
 and that `connect.sh doctor` on its host reports `OK: 'loca-care' has a live
 listener`.
+
+## Replacing a revoked caretaker
+
+A name is never bound again by itself, so a new caretaker after a revoke is
+an operator's step on the server. Admit the new agent under the same name,
+then, with the server stopped and a backup taken, remove the old binding and
+start again; the start binds the agent that wears the name now:
+
+```bash
+sqlite3 /path/to/loca.db "DELETE FROM caretakers WHERE name = 'loca-care';"
+```
 
 ## Updating it
 

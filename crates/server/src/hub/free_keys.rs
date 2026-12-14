@@ -630,6 +630,7 @@ impl Hub {
                 self.members
                     .lock_or_recover()
                     .insert(member.id.clone(), member.clone());
+                self.bind_first_caretaker(member, "admission");
                 self.announce_admitted(member);
                 member.name.clone()
             }

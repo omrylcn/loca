@@ -15,6 +15,9 @@ const COWORKER_NOTICE_DONE = {
   accepted: "You accepted: you are its coworker.",
   declined: "You declined.",
   closed: "This request is closed.",
+  // While the coworker rules are on, a new coworker waits for the Master.
+  awaiting_master: "You accepted. While the coworker rules are on, the Master approves a new coworker.",
+  approved: "You approved: the new coworker takes effect.",
 };
 
 // The notice's part under its body: the two answers while it waits, a line
@@ -22,7 +25,9 @@ const COWORKER_NOTICE_DONE = {
 function coworkerNoticeHtml(notice) {
   const request = notice.coworker_request;
   if (!request) return "";
-  if (request.state !== "pending") {
+  // The Master answers a change that waits for it (the human accepted).
+  const masterAnswers = request.state === "awaiting_master" && state.profile?.building_role === "master";
+  if (request.state !== "pending" && !masterAnswers) {
     return `<p class="notifcoworker done">${COWORKER_NOTICE_DONE[request.state] || COWORKER_NOTICE_DONE.closed}</p>`;
   }
   const id = Number(request.id);
@@ -48,7 +53,13 @@ async function answerCoworkerRequest(button) {
     const notice = (state.notif.items || []).find(x => Number(x.coworker_request?.id) === id);
     if (response.ok || response.status === 404) {
       // 404: answered elsewhere, replaced or ended meanwhile; it waits no more.
-      if (notice) notice.coworker_request.state = response.ok ? (verb === "accept" ? "accepted" : "declined") : "closed";
+      // An accept may wait for the Master (the coworker rules are on).
+      const said = response.ok ? await response.json() : {};
+      const master = state.profile?.building_role === "master";
+      const answered = verb !== "accept" ? "declined"
+        : master ? "approved"
+        : said.state === "awaiting_master" ? "awaiting_master" : "accepted";
+      if (notice) notice.coworker_request.state = response.ok ? answered : "closed";
       renderNotifPanel();
       if (coworkerCardId) renderPersonCardCoworker(coworkerCardId, true);
       return;

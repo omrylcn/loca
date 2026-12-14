@@ -16,7 +16,7 @@ fn dm_error(error: hub::DmError) -> axum::response::Response {
         NotHuman | NoIdentity => StatusCode::FORBIDDEN,
         PeerNotFound | NotParty => StatusCode::NOT_FOUND,
         SelfPair => StatusCode::BAD_REQUEST,
-        NoSharedTable | NotCaller => StatusCode::FORBIDDEN,
+        NoSharedTable | NotCaller | CoworkerOnly | Held => StatusCode::FORBIDDEN,
         Sealed | MasterNotIn | MasterIsASide => StatusCode::CONFLICT,
         Storage => StatusCode::SERVICE_UNAVAILABLE,
     };

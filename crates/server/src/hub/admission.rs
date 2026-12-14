@@ -177,7 +177,7 @@ impl Hub {
         if self.member_by_name(name).is_some() || self.store.has_pending_join_request_named(name) {
             return JoinRequestCreate::NameTaken;
         }
-        if self.new_member_name_clashes(name) {
+        if self.new_member_name_clashes(name, kind) || self.is_caretaker_name_any_spelling(name) {
             return JoinRequestCreate::NameWorn;
         }
         if self.store.list_pending_join_requests().len() >= Self::MAX_PENDING_JOIN_REQUESTS {
@@ -310,12 +310,13 @@ impl Hub {
     }
 
     /// The name a still-pending join request asks for (it never changes).
-    pub fn pending_join_request_name(&self, id: &str) -> Option<String> {
+    /// The name and kind a pending join request asks for.
+    pub fn pending_join_request(&self, id: &str) -> Option<(String, String)> {
         self.store
             .list_pending_join_requests()
             .into_iter()
             .find(|(request, ..)| request == id)
-            .map(|(_, name, ..)| name)
+            .map(|(_, name, kind, _)| (name, kind))
     }
 
     /// Approve a pending join request (Master action). EXACTLY-ONCE: atomically
@@ -344,11 +345,14 @@ impl Hub {
         // member, a Smaster or a rename racing this approval sees it or is
         // seen by it.
         let claim = self.name_claims.lock_or_recover();
-        if let Some(name) = self.pending_join_request_name(id) {
+        if let Some((name, kind)) = self.pending_join_request(id) {
             if let Some(rule) = admission_name_refusal(&name) {
                 return Approve::NameRule(rule);
             }
-            if self.member_by_name(&name).is_none() && self.new_member_name_clashes(&name) {
+            if self.member_by_name(&name).is_none()
+                && (self.new_member_name_clashes(&name, &kind)
+                    || self.is_caretaker_name_any_spelling(&name))
+            {
                 return Approve::NameWorn;
             }
         }
@@ -362,6 +366,7 @@ impl Hub {
                     .lock_or_recover()
                     .insert(member.id.clone(), member.clone());
                 drop(claim);
+                self.bind_first_caretaker(&member, "admission");
                 // An agent that asked has its line already: its request's.
                 if member.kind == "user" {
                     self.announce_admitted(&member);

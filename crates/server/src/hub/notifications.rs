@@ -301,25 +301,10 @@ fn notification_frame(row: &NotificationRow) -> serde_json::Value {
 }
 
 impl Hub {
-    /// Is this viewer the configured caretaker, as the one active agent
-    /// principal wearing that name? A display name alone is a label.
+    /// Is this viewer the caretaker, by the principal it proves
+    /// (`caretakers.rs`)? A display name alone is a label.
     fn is_verified_caretaker(&self, viewer: &RequestAuthority) -> bool {
-        if viewer.kind != Some(SenderType::Agent) {
-            return false;
-        }
-        let (Some(name), Some(principal)) = (
-            viewer.display_name.as_deref(),
-            viewer.principal_id.as_deref(),
-        ) else {
-            return false;
-        };
-        if !self.is_caretaker(name) {
-            return false;
-        }
-        matches!(
-            self.store.active_principals_named(name).as_deref(),
-            Ok([one]) if one.id == principal && one.kind == SenderType::Agent
-        )
+        viewer.kind == Some(SenderType::Agent) && self.caretaker_for_authority(viewer).is_some()
     }
 
     /// The groups this viewer may address: every live group for the Master,

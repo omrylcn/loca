@@ -13,6 +13,7 @@ mod board_off;
 mod building_settings;
 mod care_reply;
 mod content;
+mod coworker_rules;
 mod coworkers;
 mod dm;
 mod door;
@@ -78,6 +79,10 @@ pub(crate) use content::{
     note_history, post_journal, post_message, search_room, set_loca_memory_owner, set_reaction,
     update_note, write_short_memory,
 };
+pub(crate) use coworker_rules::{
+    accept_entry_request, ask_master_for_entry, coworker_agents, coworker_pass_join,
+    coworker_pass_leave, decline_entry_request, pending, rules_refused,
+};
 pub(crate) use coworkers::{
     accept_coworker, ask_coworker, coworker_of, decline_coworker, own_coworker, set_coworker_of,
 };
@@ -115,9 +120,10 @@ pub(crate) use master_agent::{
     master_agent_fence, put_master_agent_setting, revoke_master_agent_route,
 };
 pub(crate) use members::{
-    admit_member, caretaker_residents, caretaker_viewer, create_smaster, list_building_ranks,
-    list_members, list_profiles, list_residents, list_smasters, rename_profile_route,
-    revoke_member_route, revoke_smaster_route, set_member_suspension_route,
+    admit_member, caretaker_of_request, caretaker_refusal, caretaker_residents, caretaker_viewer,
+    create_smaster, list_building_ranks, list_members, list_profiles, list_residents,
+    list_smasters, rename_profile_route, revoke_member_route, revoke_smaster_route,
+    set_member_suspension_route,
 };
 pub(crate) use membership::{
     ack_membership_claim_route, claim_membership, leave_building_route, whoami, NAME_WORN_RULE,
@@ -136,12 +142,13 @@ pub(crate) use operators::{
     appoint_loca_operator_route, get_loca_operator, revoke_loca_operator_route,
 };
 pub(crate) use profile::{
-    create_profile_credential_route, get_profile_preferences, list_profile_credentials,
-    profile_view, put_profile_card, put_profile_preferences, revoke_profile_credential_route,
+    create_profile_credential_route, get_profile_card_of, get_profile_preferences,
+    list_profile_credentials, profile_view, put_profile_card, put_profile_card_of,
+    put_profile_preferences, revoke_profile_credential_route,
 };
 pub(crate) use profile_picture::{
     clear_own_profile_picture, clear_profile_picture_of, get_profile_picture, put_profile_picture,
-    PICTURE_BODY_LIMIT,
+    put_profile_picture_of, PICTURE_BODY_LIMIT,
 };
 pub(crate) use rank_seats::put_profile_seats;
 pub(crate) use rooms::{

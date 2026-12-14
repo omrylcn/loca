@@ -12,6 +12,7 @@ pub(crate) mod audio;
 mod authority;
 mod build;
 mod building_settings;
+mod caretakers;
 mod claims;
 pub(crate) mod coworkers;
 mod credentials;
@@ -23,7 +24,7 @@ mod free_keys;
 mod groups;
 mod history;
 mod identity;
-mod invites;
+pub(crate) mod invites;
 mod journal;
 mod keys;
 pub mod kit_version;
@@ -46,12 +47,13 @@ mod ranks;
 mod room;
 mod search;
 mod sessions;
+mod sweep;
 mod vault;
 mod wiki;
 mod work;
 
 pub use authority::NameClaimError;
-pub use building_settings::BuildingNameError;
+pub use building_settings::{BuildingNameError, CoworkerRulesError, SettingsRefusal};
 pub use claims::ClaimRefusal;
 pub use credentials::{counted, NewKeyError, SamePerson};
 pub use dm::{DmCandidate, DmError, DmView};
@@ -72,8 +74,7 @@ pub use post::PostRank;
 pub use vault::VaultError;
 pub use work::{BoardOff, GoalError, OpenTasks, TaskError, Unfinished, WaitError};
 
-use std::collections::HashMap;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -470,10 +471,9 @@ pub struct Hub {
     care_deliveries: Arc<Mutex<HashMap<String, String>>>,
     /// The building's private governance/caretaker loca (production: `iye`).
     home_room: Arc<String>,
-    /// When set, only configured caretakers may receive an invite for this loca;
-    /// master and smaster enter by rank and need no invite.
+    /// When set, only the caretakers hold an invite here; the ranks enter by rank.
     reserved_room: Arc<String>,
-    caretakers: Arc<std::collections::HashSet<String>>,
+    caretakers: Arc<caretakers::CaretakerBook>,
     /// Test-only: runs inside `reissue_invite` right after the swap, before
     /// the old seat's clean-up and the delivery, so a test can hold one
     /// re-issue there while another runs.
@@ -515,10 +515,10 @@ pub enum LobbyEvent {
     CredentialRevoked {
         credential_id: String,
     },
-    /// A Building notification (docs/concepts.md "Notifications"), addressed
-    /// by principal id: one event reaches every recipient's Lobby socket.
-    /// `frame` is the ready `{"t":"notification",…}` text; it carries no
-    /// credential.
+    /// A frame addressed by principal id: one event reaches every
+    /// recipient's Lobby socket. `frame` is the ready text of a Building
+    /// notification (`{"t":"notification",…}`, docs/concepts.md) or of a
+    /// coworker change (`{"t":"coworker_changed"}`); it carries no credential.
     Notification {
         recipients: Arc<std::collections::HashSet<String>>,
         frame: Arc<String>,
@@ -1120,6 +1120,8 @@ pub enum PostReject {
     Banned,
     /// The room is archived (closed) and read-only.
     Archived,
+    /// A birebir the coworker rules make read-only for this agent.
+    CoworkerRules,
     /// The room was sealed (deleted); it does not come back on a post.
     Deleted,
     /// The message could not be persisted — refused rather than broadcast a
@@ -1185,6 +1187,7 @@ impl PostReject {
             PostReject::Muted => "you are muted by the admin".into(),
             PostReject::Banned => "you are banned from this room".into(),
             PostReject::Archived => "this room is closed (archived) — read-only".into(),
+            PostReject::CoworkerRules => coworkers::rules::BIREBIR_HELD.into(),
             PostReject::Deleted => "this loca no longer exists".into(),
             PostReject::Storage => "could not save the message — try again".into(),
             PostReject::OperationUnclear => {

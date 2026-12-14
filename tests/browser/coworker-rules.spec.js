@@ -1,0 +1,374 @@
+// The Coworker rules in the page (coworkerrules.js): the Master's one switch
+// in Building settings, the Coworker tab that exists only while it is on,
+// a request's Accept and Decline (and Ask the Master), and the coworker
+// pass's Join and Take out, also of a seat the coworker may not be told
+// of. The rules need an invite-only door, so these run on the suite's
+// invite-only server (playwright.config.js); the Building-key refusal is in
+// building-settings.spec.js. Every name is invented per test, and each test
+// leaves the switch off.
+const { test, expect } = require("@playwright/test");
+const { doorEmail } = require("./support/door");
+const { provisionRooms } = require("./support/building");
+
+const MASTER = { "x-admin-token": "MASTER" };
+// A notification rides the 5 s health poll: allow a couple of ticks.
+const TICK = { timeout: 15_000 };
+const tag = () => Math.random().toString(36).slice(2, 7);
+
+test.use({ baseURL: process.env.INVITE_ONLY_URL });
+
+async function setRules(request, on) {
+  const r = await request.put("/building/settings", { headers: MASTER, data: { coworker_rules: on } });
+  expect(r.ok()).toBeTruthy();
+}
+
+async function rankPage(browser, info, name, viewport) {
+  const context = await browser.newContext(viewport ? { viewport } : {});
+  const page = await context.newPage();
+  // Nothing here asks again: a dialog is recorded, dismissed and fails the test.
+  page.dialogs = [];
+  page.on("dialog", dialog => { page.dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
+  await page.addInitScript(({ token, expiresAt, name }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
+  }, { token: info.session_token, expiresAt: info.expires_at, name });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  return page;
+}
+
+async function masterPage(browser, request, viewport) {
+  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
+  const info = await (await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } })).json();
+  const page = await rankPage(browser, info, "Master", viewport);
+  await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
+  return page;
+}
+
+/// A person the Master admits, signed in through the door with their key.
+async function openPerson(browser, request, name, viewport) {
+  const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "user" } });
+  expect(admitted.ok()).toBeTruthy();
+  const { token } = await admitted.json();
+  const context = await browser.newContext(viewport ? { viewport } : {});
+  const page = await context.newPage();
+  // Nothing here asks again: a dialog is recorded, dismissed and fails the test.
+  page.dialogs = [];
+  page.on("dialog", dialog => { page.dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  await page.goto("/");
+  await page.locator("#name").fill(name);
+  await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
+  await page.locator("#connectBtn").click();
+  await expect.poll(() => page.evaluate(() => state.notif.loaded), TICK).toBe(true);
+  return page;
+}
+
+async function principalOf(request, name) {
+  const profiles = await (await request.get("/profiles", { headers: MASTER })).json();
+  return profiles.find(p => p.display_name === name).id;
+}
+
+/// An agent whose accepted coworker is `human` (the Master records it).
+async function agentOf(request, name, human) {
+  const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } });
+  expect(admitted.ok()).toBeTruthy();
+  const set = await request.put(`/people/${await principalOf(request, name)}/coworker`, {
+    headers: MASTER, data: { principal_id: await principalOf(request, human) },
+  });
+  expect(set.ok()).toBeTruthy();
+}
+
+async function openCoworkerTab(page) {
+  await expect(page.locator("#tabPeople")).toBeVisible(TICK);
+  await page.locator("#tabPeople").click();
+  await page.locator("#btabCoworker").click();
+  await expect(page.locator("#coworkerPane")).toBeVisible();
+  return page.locator("#coworkerPane");
+}
+
+test("the switch: the Master turns it with one click, a Smaster sees it and cannot", async ({ browser, request }, testInfo) => {
+  await setRules(request, false);
+  const master = await masterPage(browser, request);
+  try {
+    await master.evaluate(() => switchTab("people"));
+    await master.locator("#btabSettings").click();
+    const card = master.locator("#cwRulesCard");
+    const rules = card.locator("#cwRules");
+    await expect(card.locator("h3")).toHaveText("Coworker rules");
+    await expect(rules).not.toBeChecked();
+    await expect(rules).toBeEnabled();
+    await expect(card).toContainText("Off by default.");
+    // One click turns it: no question, no panel.
+    await rules.click();
+    await expect(card.locator("#cwRulesNote")).toHaveText("Coworker rules are on.");
+    await expect(rules).toBeChecked();
+    expect((await (await request.get("/building/settings", { headers: MASTER })).json()).coworker_rules).toBe(true);
+    await master.screenshot({ path: testInfo.outputPath("rules-switch-master-1280.png") });
+    await rules.click();
+    await expect(card.locator("#cwRulesNote")).toHaveText("Coworker rules are off.");
+    await expect(rules).not.toBeChecked();
+    expect(master.dialogs).toEqual([]);
+    expect((await (await request.get("/building/settings", { headers: MASTER })).json()).coworker_rules).toBe(false);
+
+    // A Smaster sees where it stands and cannot turn it; the server's own
+    // sentence is what it says when asked anyway.
+    const deputy = `cw-deputy-${tag()}`;
+    const { token } = await (await request.post("/smasters", { headers: MASTER, data: { name: deputy } })).json();
+    const info = await (await request.post("/sessions", { headers: { "x-admin-token": token }, data: { name: deputy, kind: "user" } })).json();
+    const page = await rankPage(browser, info, deputy);
+    await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("smaster");
+    await page.evaluate(() => switchTab("people"));
+    await page.locator("#btabSettings").click();
+    const theirs = page.locator("#cwRulesCard");
+    await expect(theirs.locator("#cwRules")).toBeDisabled();
+    await expect(theirs.locator("#cwRules")).not.toBeChecked();
+    await expect(theirs).toContainText("Only the Master turns it.");
+    await page.screenshot({ path: testInfo.outputPath("rules-switch-smaster-1280.png") });
+    await page.evaluate(() => { $("cwRules").disabled = false; });
+    await theirs.locator("#cwRules").click();
+    await expect(theirs.locator("#cwRulesNote")).toHaveClass(/bad/);
+    await expect(theirs.locator("#cwRulesNote")).not.toHaveText("");
+    await expect(theirs.locator("#cwRules")).not.toBeChecked();
+    expect((await (await request.get("/building/settings", { headers: MASTER })).json()).coworker_rules).toBe(false);
+    await page.context().close();
+  } finally {
+    await setRules(request, false);
+    await master.context().close();
+  }
+});
+
+test("the Coworker tab is there only while the rules are on", async ({ browser, request }, testInfo) => {
+  const t = tag();
+  const human = `cw-plover-${t}`, name = `cw-dunlin-${t}`;
+  await setRules(request, false);
+  const page = await openPerson(browser, request, human);
+  await agentOf(request, name, human);
+  const master = await masterPage(browser, request);
+  try {
+    // Off: a person who is no rank has no People button at all.
+    await page.evaluate(() => fetchCoworkerDesk());
+    await expect(page.locator("#tabPeople")).toBeHidden();
+
+    // On: the notice the change sends brings the tab.
+    await setRules(request, true);
+    const pane = await openCoworkerTab(page);
+    await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#btabPeople")).toBeHidden();
+    const card = pane.locator(".cwagent", { hasText: `@${name}` });
+    await expect(card).toContainText("offline");
+    await expect(card).toContainText("Not in any loca now.");
+    await expect(card.locator("[data-cw-message]")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("coworker-tab-1280.png") });
+
+    // The Master has the tab too, with every agent that has no other coworker.
+    await master.evaluate(() => switchTab("people"));
+    await master.evaluate(() => fetchCoworkerDesk());
+    await expect(master.locator("#btabCoworker")).toBeVisible();
+    await expect(master.locator("#btabPeople")).toBeVisible();
+
+    // Off again: the tab and the button go, and the page is back in Chat.
+    await setRules(request, false);
+    await expect(page.locator("#tabPeople")).toBeHidden(TICK);
+    await expect.poll(() => page.evaluate(() => state.tab)).toBe("chat");
+    await master.evaluate(() => fetchCoworkerDesk());
+    await expect(master.locator("#btabCoworker")).toBeHidden();
+  } finally {
+    await setRules(request, false);
+    await master.context().close();
+    await page.context().close();
+  }
+});
+
+test("Join takes a seat beside the agent and Take out ends the agent's seat", async ({ browser, request }, testInfo) => {
+  const t = tag();
+  const human = `cw-avocet-${t}`, name = `cw-stilt-${t}`, room = `cw-marsh-${t}`;
+  await setRules(request, false);
+  await provisionRooms(request, [room]);
+  const page = await openPerson(browser, request, human);
+  await agentOf(request, name, human);
+  try {
+    await setRules(request, true);
+    // Let in by its coworker (the pass opens only that): the call waits,
+    // the coworker accepts, both sit. Then the coworker's own seat ends,
+    // so it sits where its coworker is not.
+    const called = await request.post(`/rooms/${room}/call`, { headers: MASTER, data: { name } });
+    expect(called.status()).toBe(202);
+    const id = (await called.json()).request;
+    const accepted = await page.evaluate(async id => (await requestJson("POST", `/coworker/entry-requests/${id}/accept`)).status, id);
+    expect(accepted).toBe(200);
+    const invites = await (await request.get(`/rooms/${room}/invites`, { headers: MASTER })).json();
+    const own = invites.find(i => i.name === human);
+    expect((await request.delete(`/rooms/${room}/invites/${own.id}`, { headers: MASTER })).ok()).toBeTruthy();
+    const pane = await openCoworkerTab(page);
+    const seat = pane.locator(".cwseat", { hasText: `#${room}` });
+    await expect(seat).toHaveClass(/attention/);
+    await expect(seat).toContainText("Not with you");
+    await expect(seat).toContainText("Ground");
+    await page.screenshot({ path: testInfo.outputPath("coworker-seat-attention-1280.png") });
+
+    await seat.locator("[data-cw-act=join]").click();
+    await expect(pane.locator("#cwNotice")).toHaveText("You have a seat beside it there.");
+    await expect(seat).not.toHaveClass(/attention/);
+    await expect(seat.locator("[data-cw-act=join]")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(room => (state.rooms || []).some(r => r.room === room), room)).toBe(true);
+    // Its seat is open to them now: Open goes there, and back here the
+    // row says they are in it.
+    await seat.locator("[data-cw-open]").click();
+    await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
+    await page.locator("#tabPeople").click();
+    await page.locator("#btabCoworker").click();
+    await expect(seat).toContainText("you are here", TICK);
+    await expect(seat.locator("[data-cw-open]")).toHaveCount(0);
+
+    await seat.locator("[data-cw-act=leave]").click();
+    await expect(pane.locator("#cwNotice")).toHaveText("Taken out.");
+    await expect(seat).toHaveCount(0);
+    await expect(pane.locator(".cwagent", { hasText: `@${name}` })).toContainText("Not in any loca now.");
+  } finally {
+    await setRules(request, false);
+    await page.context().close();
+  }
+});
+
+test("a mentat seat offers Take out and no Join; a seat held from before shows unnamed", async ({ browser, request }, testInfo) => {
+  const t = tag();
+  const human = `cw-sander-${t}`, name = `cw-knot-${t}`, oracle = `cw-oracle-${t}`, room = `cw-flat-${t}`;
+  await setRules(request, false);
+  await provisionRooms(request, [room]);
+  const made = await request.post("/rooms", { headers: MASTER, data: { name: oracle, mentat: { topic: "the tide tables, in turn" } } });
+  expect(made.status()).toBe(201);
+  const page = await openPerson(browser, request, human);
+  await agentOf(request, name, human);
+  try {
+    // Seated before the switch where its coworker is not: unnamed once on.
+    expect((await request.post(`/rooms/${room}/call`, { headers: MASTER, data: { name } })).status()).toBe(201);
+    await setRules(request, true);
+    // The Master's own call into a mentat room lets the agent in.
+    expect((await request.post(`/rooms/${oracle}/call`, { headers: MASTER, data: { name } })).status()).toBe(201);
+    const pane = await openCoworkerTab(page);
+    const seat = pane.locator(".cwseat", { hasText: `#${oracle}` });
+    await expect(seat.locator("[data-cw-act=leave]")).toBeVisible();
+    await expect(seat.locator("[data-cw-act=join]")).toHaveCount(0);
+    await expect(seat).not.toHaveClass(/attention/);
+    const hidden = pane.locator(".cwseat.cwhidden");
+    await expect(hidden).toContainText("A loca you cannot see");
+    await expect(pane).not.toContainText(room);
+    await page.screenshot({ path: testInfo.outputPath("coworker-mentat-seat-1280.png") });
+
+    await seat.locator("[data-cw-act=leave]").click();
+    await expect(pane.locator("#cwNotice")).toHaveText("Taken out.");
+    await expect(seat).toHaveCount(0);
+    await hidden.locator("[data-cw-act=leave]").click();
+    await expect(pane.locator(".cwagent", { hasText: `@${name}` })).toContainText("Not in any loca now.", TICK);
+    expect(page.dialogs).toEqual([]);
+  } finally {
+    await setRules(request, false);
+    await page.context().close();
+  }
+});
+
+test("an entry request: the coworker accepts one, declines one, and asks the Master about a third", async ({ browser, request }, testInfo) => {
+  const t = tag();
+  const human = `cw-curlew-${t}`, name = `cw-godwit-${t}`, deputy = `cw-kite-${t}`;
+  const rooms = [`cw-firth-${t}`, `cw-strand-${t}`, `cw-saltings-${t}`];
+  await setRules(request, false);
+  await provisionRooms(request, rooms);
+  const page = await openPerson(browser, request, human);
+  await agentOf(request, name, human);
+  const { token } = await (await request.post("/smasters", { headers: MASTER, data: { name: deputy } })).json();
+  const asker = { "x-session-token": (await (await request.post("/sessions", { headers: { "x-admin-token": token }, data: { name: deputy, kind: "user" } })).json()).session_token };
+  const master = await masterPage(browser, request);
+  try {
+    await setRules(request, true);
+    // A call into a Ground loca its coworker is not in waits for the
+    // coworker: the Master asks for two, a Smaster for the third.
+    for (const [room, by] of [[rooms[0], MASTER], [rooms[1], MASTER], [rooms[2], asker]]) {
+      const called = await request.post(`/rooms/${room}/call`, { headers: by, data: { name } });
+      expect(called.status()).toBe(202);
+      expect((await called.json()).pending).toBe("coworker");
+    }
+    const pane = await openCoworkerTab(page);
+    const asks = pane.locator(".cwrequest");
+    await expect(asks).toHaveCount(3);
+    const ask = room => pane.locator(".cwrequest", { hasText: `#${room}` });
+    await expect(ask(rooms[0]).locator("[data-cw-act=accept]")).toBeVisible();
+    await expect(ask(rooms[0]).locator("[data-cw-act=decline]")).toBeVisible();
+    // What the Master asked for never goes back to the Master.
+    await expect(ask(rooms[0]).locator("[data-cw-act=ask-master]")).toHaveCount(0);
+    await expect(ask(rooms[2]).locator("[data-cw-act=ask-master]")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("coworker-requests-1280.png") });
+
+    await ask(rooms[0]).locator("[data-cw-act=accept]").click();
+    await expect(pane.locator("#cwNotice")).toHaveText("Accepted: both are in.");
+    await expect(ask(rooms[0])).toHaveCount(0);
+    const accepted = pane.locator(".cwseat", { hasText: `#${rooms[0]}` });
+    await expect(accepted).not.toHaveClass(/attention/);
+    await expect(accepted.locator("[data-cw-open]")).toBeVisible();
+
+    await ask(rooms[1]).locator("[data-cw-act=decline]").click();
+    await expect(pane.locator("#cwNotice")).toHaveText("Declined: neither enters.");
+    await expect(ask(rooms[1])).toHaveCount(0);
+    await expect(pane.locator(".cwseat", { hasText: `#${rooms[1]}` })).toHaveCount(0);
+
+    // The Master answers only where someone asked it to.
+    await master.evaluate(() => switchTab("people"));
+    await master.evaluate(() => fetchCoworkerDesk());
+    await master.locator("#btabCoworker").click();
+    const theirs = master.locator("#coworkerPane .cwrequest", { hasText: `#${rooms[2]}` });
+    await expect(master.locator("#coworkerPane")).toBeVisible();
+    await expect(theirs).toHaveCount(0);
+    await ask(rooms[2]).locator("[data-cw-act=ask-master]").click();
+    await expect(pane.locator("#cwNotice")).toHaveText("The Master is asked to answer.");
+    await expect(ask(rooms[2])).toContainText("The Master was asked to answer.");
+    await expect(ask(rooms[2]).locator("[data-cw-act=ask-master]")).toHaveCount(0);
+    await master.evaluate(() => fetchCoworkerDesk());
+    await expect(theirs.locator("[data-cw-act=accept]")).toBeVisible();
+    await master.screenshot({ path: testInfo.outputPath("coworker-requests-master-1280.png") });
+    await theirs.locator("[data-cw-act=decline]").click();
+    await expect(theirs).toHaveCount(0);
+
+    // On a phone the rows fit the screen.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath("coworker-tab-390.png") });
+    expect(page.dialogs).toEqual([]);
+  } finally {
+    await setRules(request, false);
+    await master.context().close();
+    await page.context().close();
+  }
+});
+
+test("the switch stays off while an agent sits on a floor without its coworker, and lists each", async ({ browser, request }, testInfo) => {
+  const t = tag();
+  const human = `cw-sandpiper-${t}`, name = `cw-knot-${t}`, floorName = `Vault ${t}`;
+  await setRules(request, false);
+  const page = await openPerson(browser, request, human);
+  await agentOf(request, name, human);
+  const floor = (await (await request.post("/groups", { headers: MASTER, data: { name: floorName } })).json()).id;
+  const agentId = await principalOf(request, name);
+  expect((await request.put(`/groups/${floor}/members/${agentId}`, { headers: MASTER })).ok()).toBeTruthy();
+  const master = await masterPage(browser, request);
+  try {
+    await master.evaluate(() => switchTab("people"));
+    await master.locator("#btabSettings").click();
+    const card = master.locator("#cwRulesCard");
+    await card.locator("#cwRules").click();
+    await expect(card.locator("#cwRulesNote")).toContainText("settle these first");
+    await expect(card.locator("#cwRulesConflicts")).toContainText(`@${name} is on the floor ${floorName}`);
+    await expect(card.locator("#cwRules")).not.toBeChecked();
+    await master.screenshot({ path: testInfo.outputPath("rules-switch-conflicts-1280.png") });
+    // Settled, it turns on.
+    expect((await request.delete(`/groups/${floor}/members/${agentId}`, { headers: MASTER })).ok()).toBeTruthy();
+    await card.locator("#cwRules").click();
+    await expect(card.locator("#cwRulesNote")).toHaveText("Coworker rules are on.");
+    await expect(card.locator("#cwRulesConflicts")).toHaveCount(0);
+    expect(master.dialogs).toEqual([]);
+  } finally {
+    await setRules(request, false);
+    await master.context().close();
+    await page.context().close();
+  }
+});

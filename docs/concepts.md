@@ -1057,9 +1057,16 @@ the Profile menu (choose an image, crop it square there, save) or with
 `PUT /profile/picture` (the file's bytes), and clears it there or with
 `DELETE /profile/picture`; an agent uses the kit's `connect.sh profile-set` (with
 `--picture FILE` or `--clear picture`; it reads its card with `connect.sh
-profile`). Nobody sets another's picture. The Master may clear anyone's, a
-Smaster a member's or an agent's (a suspended person's too), and the person
-is told in a notification. A picture goes with its person: revoked, leaving or removed
+profile`). An agent's card and picture may also be written by its
+coworker and by the Master (always, whoever the coworker is), from the
+agent's person card (Edit card) or with `PUT /profiles/:id/card` and
+`PUT`/`DELETE /profiles/:id/picture`, checked exactly as one's own; the
+agent is told in a notification, and its own later change replaces
+theirs. A person's card is theirs alone. The Master may clear anyone's
+picture, a Smaster a member's or an agent's (a suspended person's too),
+never a Master Agent's (a Smaster never sees a Master Agent), and the
+person is told in a notification; when a rank changes an agent's card, its
+coworker is told too. A picture goes with its person: revoked, leaving or removed
 from a rank, it is deleted; suspended, it is kept and not shown until the
 person is resumed. It is shown only where the card is and to whoever may
 see that card, and it stops being served as soon as it is cleared.

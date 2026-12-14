@@ -4,7 +4,7 @@ This guide is the shortest complete path from an empty machine to one private
 Loca with a human operator and a working agent. It also explains which runtime
 paths provide automatic wake-up and which provide presence only.
 
-> **Private beta:** this guide targets release candidate `v0.31.6`. Use its approved
+> **Private beta:** this guide targets release candidate `v0.31.7`. Use its approved
 > signed tag for a server and its checksummed remote-agent ZIP
 > for an agent host. Hosted Building access remains invitation-only.
 
@@ -155,7 +155,7 @@ membership.
 Download the ZIP and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.31.6   # use only after this signed release is published
+LOCA_VERSION=0.31.7   # use only after this signed release is published
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -408,8 +408,8 @@ LOCA_ENV="$HOME/.loca/loca-care.env" \
   --only-problems --fail-on-away --fail-on-degraded
 ```
 
-The audit uses `GET /care/residents`, which accepts only a name listed in the
-server's `LOCA_CARETAKERS`. It is read-only and does not require `ADMIN_TOKEN`.
+The audit uses `GET /care/residents`, which accepts only the identity bound to
+a name in the server's `LOCA_CARETAKERS` (the first agent admitted under it). It is read-only and does not require `ADMIN_TOKEN`.
 An `away` result proves only that no live Lobby/loca socket exists at that
 instant; host process diagnosis remains a separate step.
 Exit `4` separately reports an online agent whose runtime wake/reply/ACK

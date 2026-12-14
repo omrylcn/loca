@@ -167,10 +167,12 @@ profile, other credentials/sessions, Loca roles, or history. Changing a role
 does not transfer a credential to another identity. New principal credentials
 are stored only as hashes; their raw secret is delivered once at creation and
 is never logged or shown again. Legacy bearer stores remain temporarily for
-migration compatibility; the existing authorized member, Smaster, and invite
-management APIs still return those legacy secrets. That transition surface is
-not the new principal-credential contract, must not flow into general UI or
-logs, and must be removed when migration completes.
+migration compatibility: the authorized member and Smaster admission APIs
+still return the new member's or Smaster's key once, and the invite APIs still
+return a person's invite to its issuer; an agent's invite is never returned to
+its issuer and reaches the agent only over its own Lobby connection. That
+transition surface is not the new principal-credential contract, must not
+flow into general UI or logs, and must be removed when migration completes.
 
 `ADMIN_TOKEN` is not the Master person or an everyday browser key. It is a
 root/bootstrap/recovery credential that remains in the server environment.
@@ -547,9 +549,11 @@ its authority: the human side decides.
   decide inside it; the Lobby room. The caretaker and the Master Agent keep
   their own narrower rules.
 
-Built so far: the relation and its record. Naming at join time is not built
-yet; an agent names its human with its kit. The rules switch is not built yet;
-until it is, nothing above under 'While it is on' applies.
+Built so far: the relation and its record; the rules switch, with the floor
+and loca entry requests, the Master's answer when asked, the 72-hour end, the
+coworker pass and the birebir rule. The switch turns on only behind an
+invite-only door and when no agent sits on a floor without its coworker.
+Naming at join time is not built yet; an agent names its human with its kit.
 
 ## Loca extensions
 

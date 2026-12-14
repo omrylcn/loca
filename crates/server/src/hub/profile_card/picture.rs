@@ -1,4 +1,4 @@
-//! A person's uploaded profile picture: checked by the allowlist, set and cleared by its owner, cleared by the ranks.
+//! A person's uploaded profile picture: checked by the allowlist, set and cleared by its writers (`writers.rs`), cleared by the ranks.
 //!
 //! The picture is a card field (`picture`), display only like the rest:
 //! the `@name` stays beside it everywhere, and it is shown only where the
@@ -7,18 +7,19 @@
 //! a picture's address.
 
 use crate::picture_format::{check_picture, PictureRefusal};
-use crate::store::{PictureNotice, PictureStoreError, PrincipalIdentity, ProfileCard};
+use crate::store::{PictureSetter, PictureStoreError, ProfileCard};
 
 use super::super::{
-    attachment_env_u64, BuildingRole, Hub, RequestAuthority, ATTACHMENT_BUILDING_MAX_BYTES_DEFAULT,
+    attachment_env_u64, Hub, RequestAuthority, ATTACHMENT_BUILDING_MAX_BYTES_DEFAULT,
 };
+use super::writers::{CardDeed, Telling};
 
 /// Why a picture was not set or cleared. The route maps each to a status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PictureError {
     /// The bytes fail the allowlist; the refusal says why.
     Refused(PictureRefusal),
-    /// The caller may not clear this person's picture.
+    /// The caller may not set or clear this person's picture (`writers.rs`).
     Forbidden,
     /// No active person is the one named.
     NoProfile,
@@ -41,20 +42,6 @@ impl From<PictureStoreError> for PictureError {
     }
 }
 
-/// Whether `actor` may clear `target`'s picture: the Master anyone's, a
-/// Smaster a member's or an agent's (never the Master's or another
-/// Smaster's: a Smaster cannot override a higher or equal rank, PRINCIPLES
-/// "Authority and departure matrix"). Nobody sets another's picture.
-fn may_clear_picture_of(actor: &RequestAuthority, target: &PrincipalIdentity) -> bool {
-    match actor.building_role {
-        Some(BuildingRole::Master) => true,
-        Some(BuildingRole::Smaster) => {
-            !matches!(target.role, BuildingRole::Master | BuildingRole::Smaster)
-        }
-        _ => false,
-    }
-}
-
 impl Hub {
     /// Whether this server keeps pictures: a memory-only one has no files.
     pub fn pictures_enabled(&self) -> bool {
@@ -70,19 +57,56 @@ impl Hub {
         bytes: &[u8],
     ) -> Result<ProfileCard, PictureError> {
         let kind = check_picture(bytes).map_err(PictureError::Refused)?;
-        let card = self.store.set_profile_picture(
+        let written = self.store.set_profile_picture(
             principal_id,
-            principal_id,
+            PictureSetter {
+                by: principal_id,
+                teller: None,
+            },
             kind.mime(),
             bytes,
             self.now(),
-            attachment_env_u64(
-                "ATTACHMENT_BUILDING_MAX_BYTES",
-                ATTACHMENT_BUILDING_MAX_BYTES_DEFAULT,
-            ),
+            picture_quota(),
         )?;
         self.announce_profile_card(principal_id);
-        Ok(card)
+        Ok(written.card)
+    }
+
+    /// `actor` sets `target`'s picture, checked as one's own is; who may is
+    /// `writers::card_hand`. Recorded as set by `actor`
+    /// (`picture_set_by`); someone else's write tells the person.
+    pub fn set_profile_picture_of(
+        &self,
+        actor: &RequestAuthority,
+        target: &str,
+        bytes: &[u8],
+    ) -> Result<ProfileCard, PictureError> {
+        let (person, hand) = self.card_hand(actor, target, CardDeed::Write)?;
+        let kind = check_picture(bytes).map_err(PictureError::Refused)?;
+        let set_by = actor.principal_id.as_deref().unwrap_or("master");
+        let telling = Telling {
+            thing: "profile picture",
+            was: "changed",
+            said: |whose, _| {
+                format!(
+                    "set {} profile picture. {} later change replaces it.",
+                    whose.of(),
+                    whose.own()
+                )
+            },
+        };
+        self.write_card_of(actor, &person, hand, telling, |teller| {
+            self.store
+                .set_profile_picture(
+                    &person.id,
+                    PictureSetter { by: set_by, teller },
+                    kind.mime(),
+                    bytes,
+                    self.now(),
+                    picture_quota(),
+                )
+                .map_err(PictureError::from)
+        })
     }
 
     /// The caller clears its own picture.
@@ -90,60 +114,39 @@ impl Hub {
         &self,
         principal_id: &str,
     ) -> Result<ProfileCard, PictureError> {
-        let (card, _) = self.store.clear_profile_picture(principal_id, None)?;
+        let card = self.store.clear_profile_picture(principal_id, None)?.card;
         self.announce_profile_card(principal_id);
         Ok(card)
     }
 
-    /// The Master or a Smaster clears someone else's picture (never sets
-    /// one), a suspended person's too. The person is told, in their
-    /// notifications, who cleared it.
+    /// Someone clears another's picture (a suspended person's too): its
+    /// writers (`writers::card_hand`), the Master anyone's, a Smaster a
+    /// member's or an agent's; never set by a rank. The person is told, in
+    /// their notifications, who cleared it.
     pub fn clear_profile_picture_of(
         &self,
         actor: &RequestAuthority,
         target: &str,
     ) -> Result<(), PictureError> {
-        if !actor.is_building_admin() {
-            return Err(PictureError::Forbidden);
-        }
         if !self.store.is_persistent() {
             return Err(PictureError::Unavailable);
         }
-        let Some(person) = self.store.picture_holder(target) else {
-            return Err(PictureError::NoProfile);
+        let (person, hand) = self.card_hand(actor, target, CardDeed::RemovePicture)?;
+        let telling = Telling {
+            thing: "profile picture",
+            was: "removed",
+            said: |whose, _| {
+                format!(
+                    "removed {} profile picture. You can set a new one.",
+                    whose.of()
+                )
+            },
         };
-        if !may_clear_picture_of(actor, &person) {
-            return Err(PictureError::Forbidden);
-        }
-        // The Master clearing its own picture here is told nothing.
-        if actor.principal_id.as_deref() == Some(person.id.as_str()) {
-            self.store.clear_profile_picture(target, None)?;
-            self.announce_profile_card(target);
-            return Ok(());
-        }
-        let by_principal = actor.principal_id.as_deref().unwrap_or("master");
-        let by_name = actor.display_name.as_deref().unwrap_or("Master");
-        let rank = if actor.is_master() {
-            "the Master"
-        } else {
-            "a Smaster"
-        };
-        let audience = serde_json::json!({ "person": person.display_name }).to_string();
-        let body =
-            format!("{by_name} ({rank}) removed your profile picture. You can set a new one.");
-        let notice = PictureNotice {
-            by_principal,
-            by_name,
-            audience: &audience,
-            title: "Your profile picture was removed",
-            body: &body,
-            at: self.now(),
-        };
-        let (_, told) = self.store.clear_profile_picture(target, Some(&notice))?;
-        self.announce_profile_card(target);
-        if let Some(row) = told {
-            self.announce_notification(std::slice::from_ref(&person.id), &row);
-        }
+        self.write_card_of(actor, &person, hand, telling, |teller| {
+            self.store
+                .clear_profile_picture(&person.id, teller)
+                .map_err(PictureError::from)
+        })?;
         Ok(())
     }
 
@@ -157,4 +160,12 @@ impl Hub {
     pub fn profile_picture(&self, id: &str) -> Option<Vec<u8>> {
         self.store.read_profile_picture(id)
     }
+}
+
+/// The Building's file quota, which pictures share with attachments.
+fn picture_quota() -> u64 {
+    attachment_env_u64(
+        "ATTACHMENT_BUILDING_MAX_BYTES",
+        ATTACHMENT_BUILDING_MAX_BYTES_DEFAULT,
+    )
 }

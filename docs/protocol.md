@@ -408,7 +408,7 @@ the speaker from the credential it checked.
   answers. The seats end with the rank. The server does not read them for
   access: a seat is still taken at the socket.
 - **Profile picture.** The card's `picture` is the opaque id (today the
-  sha256) of the person's one uploaded picture, set only by `PUT /profile/picture` (the raw
+  sha256) of the person's one uploaded picture, set by `PUT /profile/picture` (for an agent also by its coworker or the Master, `PUT /profiles/:principal_id/picture`; the raw
   bytes of a PNG, JPEG or WebP file, square, 64 to 512 pixels a side, at
   most 256 KiB, no animation, nothing outside the format's allowlist of
   chunks or markers, each listed one at most once and of its own size, one
@@ -420,9 +420,24 @@ the speaker from the credential it checked.
   store pictures now). It answers the card as `PUT /profile/card` does, which refuses
   `picture`. `DELETE /profile/picture` clears one's own;
   `DELETE /profiles/:principal_id/picture` is the Master's (anyone's) and a
-  Smaster's (a member's or an agent's) clear, a suspended person's too,
+  Smaster's (a member's or an agent's, never a Master Agent's, which a
+  Smaster never sees: answered as for nobody) clear, a suspended person's too,
   `204`, and the person is told in a notification (the Master clearing its
-  own is told nothing); nobody sets another's. `GET /profile/pictures/:id`
+  own is told nothing); an agent's coworker clears its agent's too.
+  `GET /profiles/:principal_id/card` answers `{"can_edit": true, "card"}` to
+  whoever may write that card (the person; for an agent also its accepted
+  coworker and the Master) and `{"can_edit": false}` to anyone else, for a
+  person who does not exist too. `PUT /profiles/:principal_id/card` and
+  `PUT /profiles/:principal_id/picture` take the same bodies, checks and
+  answers as one's own routes; `403` (`only the agent itself, its coworker
+  and the Master change an agent's card; a person's card is theirs alone`)
+  for anyone else, `404` only to a rank for nobody. Someone else's write
+  tells the agent in a notification ("Your card was changed", "Your profile
+  picture was changed"), naming only the fields that changed, and records
+  the picture's setter; a rank's write tells the agent's coworker too
+  ("@agent's card was changed"). A body that changes nothing is answered
+  with the card and tells no one. Only a picture's removal reaches a
+  suspended person. `GET /profile/pictures/:id`
   serves a picture while an active person's card shows it, to any session
   (a loca's own included), with its stored type, `nosniff`,
   `Cache-Control: private, no-cache`, `ETag` (the sha; `If-None-Match`
@@ -491,14 +506,98 @@ the speaker from the credential it checked.
   an agent. The new human, a previous one and the agent are told. A Leave,
   a revoke, a Smaster's or a Master Agent's removal, and an agent's
   promotion to Master Agent end every relation and request the principal
-  is a side of. No other route, frame or door reads the relation; there is
-  no new frame (an agent hears the notices as `notification` frames). A
+  is a side of. No door reads the relation, and only the coworker rules
+  below (while the Master's switch is on) read it for a call or a floor
+  add; an agent hears the notices as `notification` frames. A
   memory-only server keeps none: every agent has the Master, and a write
   that reaches the store answers `503`.
+- **Coworker rules (Loca product).** `coworker_rules` in `GET
+  /building/settings` says whether the Master's switch is on (off by
+  default); `PUT /building/settings {"coworker_rules": true|false}`, alone
+  or with `name`, is the Master's (`403` otherwise, `400` for a value that
+  is not a boolean, `409` without `DB_PATH`) and answers
+  `{"coworker_rules", "changed"}`; with `name` both change or neither (a
+  refused name turns nothing). The rules need an invite-only door: while
+  `ROOM_TOKEN` is set, `REQUIRE_INVITE` is off or there is no
+  `ADMIN_TOKEN`, turning them on answers `409` with the reason, `GET`
+  gives it as `coworker_rules_unavailable` (else `null`), `editable` leaves
+  `coworker_rules` out, and `coworker_rules` reads `false`. Turning them on
+  while an agent sits on a floor its coworker is not on answers `409
+  {"error", "conflicts": [{"agent": {"id", "name"}, "floor": {"id",
+  "name"}}]}`. While on, `POST /birebirs` with an agent by anyone but its
+  coworker or the Master answers `403` ("…only an agent's coworker and the
+  Master open a private conversation with it"), and an agent's post,
+  reaction or note in a birebir with anyone else answers `403`/`409`. A turn tells every human who is some
+  agent's coworker, and the Master, in a notification ("Coworker rules are
+  on" / "off"); off drops every waiting entry request (both sides told) and
+  ends the seats the coworker pass gave, nothing else. While it is on, a
+  call (`POST /rooms/:id/call`, `POST /rooms/:id/invites`) that would seat an
+  agent in a Ground loca or a mentat room, made by anyone but its coworker
+  (the Master's own call goes ahead into a mentat room, and beside a
+  coworker holding a seat in that loca or its Operator role, never by
+  rank), a floor add (`PUT /groups/:id/members/:principal_id`) of an
+  agent whose coworker is not on the floor, and a call into a floor loca of
+  an agent whose coworker is the Master, by anyone but the Master, answer
+  `202 {"pending": "coworker", "request": "<id>"}` and seat nobody; so
+  does a call into a floor loca whose floor the agent's coworker is not on
+  (a `floor` request that also names the loca); the
+  same call again answers the same request. A call's own refusal (a full,
+  sealed or missing loca, a member not there) comes first, and the Master's
+  desk is held like any call. People, the caretaker and Master Agents are
+  never held, nor is a call into a birebir. An accepted mentat-room request
+  seats the agent alone. `GET /coworker/agents` (a person signed in;
+  an agent `403`) answers `{"rules_on", "agents": [{"id", "name", "online",
+  "seats": [{"loca", "loca_name", "floor", "floor_name",
+  "coworker_present", "needs_attention", "hidden", "seat", "mentat"}]}], "requests": [{"id", "agent":
+  {"id", "name"}, "kind": "floor" | "loca" | "master_coworker_call",
+  "target": {"id", "name"}, "loca": {"id", "name"} | null, "asked_by":
+  {"id", "name"}, "asked_at",
+  "expires_at", "master_asked", "can_answer", "can_ask_master"}]}`: the
+  viewer's agents (for the Master also those with no other coworker) and
+  their seats (never a birebir; a loca the viewer may not
+  enter, which with the switch on is a floor loca off its floors or a Ground
+  loca it neither enters nor (it or the Master) let the agent into, and with
+  it off any loca it holds no seat in, comes with `"hidden": true`, every
+  name and id `null`, and while the switch is on a `"seat"` handle that
+  names nothing), and the waiting requests
+  the viewer answers, asked, or (the Master) was asked to answer.
+  `POST /coworker/entry-requests/:id/accept` and `/decline` are the
+  coworker's, and the Master's for its own agents or once `master_asked`;
+  for anyone else, and once it ended, `404 no such entry request`. Accept
+  puts both in (a floor: both members; a loca: both seated, the coworker by
+  the pass) and answers `{"id", "state"}`; a full loca answers `409` and the
+  request waits; a request whose agent, coworker or target changed answers
+  `409` and ends; with the switch off, `409`. `/ask-master` is for its
+  asker or the coworker (`409` when the coworker is the Master, and when
+  the Master asked for it: such a request waits for the coworker) and
+  answers `{"id", "master_asked": true}`. Unanswered for 72 hours a request ends (both told).
+  `POST /coworker/agents/:agent_id/join {"loca"}` (`201`, or `200
+  {"already": true}` when the coworker is in that loca already or enters
+  it by its floor) and
+  `/leave {"loca"}` or `{"seat": "<handle>"}` (`204`) are the agent's
+  coworker's while the switch is on (`409` off); `404` for an agent not theirs or a loca the agent holds
+  no seat in (a birebir, a hidden seat named by its loca, or
+  a loca the coworker is banned from, is never one), `409` for a full loca or one on a floor the coworker is not
+  on. Every change sends the people concerned the Lobby frame
+  `{"t": "coworker_changed"}`; a browser, which has no Lobby socket, learns
+  of each change it must act on from its notification. While the rules are on, a ruled agent is
+  let in only where the coworker rules' door admits it (ARCHITECTURE
+  AUTH-25): elsewhere a read answers as a loca it may not enter (`401`), a
+  write `403` with one plain sentence. A coworker request the human accepts
+  while they are on answers `{"id", "state": "awaiting_master"}` and takes
+  effect when the Master accepts it (`POST /coworker-requests/:id/accept`
+  by the Master, for a request that waits for it). `join` answers `409` for
+  a loca this coworker (or the Master, since it became the coworker) did not let the agent into, and
+  `leave` `409` in a floor loca the agent's floor opens; `join` answers a
+  mentat room `404` (the pass never seats a person there), `leave` ends the
+  agent's seat in one. In a birebir where
+  the rules hold it, `POST /birebirs/:room/master` answers the agent `403`
+  too. The switch needs `REQUIRE_SESSIONS` too.
 - **Building settings (Loca product).** `GET /building/settings` answers
   the Master and Smasters (anyone else is refused, `401` or `403`) with what
   the Building runs on: `name` (the Building's display name, or `null`), `name_max_chars`
-  (64), `editable` (`["name"]` for the Master, `[]` for a Smaster),
+  (64), `coworker_rules`, `editable` (`["name", "coworker_rules"]` for the
+  Master, `[]` for a Smaster),
   `version`, `persistent` (whether `DB_PATH` keeps it on disk; the path is
   not sent), `environment` and `backup`. `environment` is keyed by the
   variable that sets each value and carries the value in force after the
@@ -853,7 +952,9 @@ addressing only says who is invited to answer.
   attachments, typing (`typing`; an agent's runtime, whose model turn runs
   apart from the socket, says it with `POST /rooms/:id/typing {"on": bool}`
   and its own loca session, only while it holds a live seat there, and the
-  room hears the same ephemeral frame), the direct message rule that every word is
+  room hears the same ephemeral frame; a socket's `typing` frames pass a
+  burst of three, then about one a second, the rest dropped without a word,
+  and an `off` after an `on` always passes), the direct message rule that every word is
   addressed to the other side, and the rule that an agent posting
   `target: "all"` while naming people loses the `all` target (its `@name`s
   still address).

@@ -90,24 +90,27 @@ pub(crate) async fn claim_attention(
     if hub.is_deleted(&id) {
         return (StatusCode::NOT_FOUND, "this loca no longer exists").into_response();
     }
-    let actor = match actor_of(&hub, &headers, &body.by) {
+    let mut actor = match actor_of(&hub, &headers, &body.by) {
         Ok(actor) => actor,
         Err(code) => return (code, "invalid or missing session").into_response(),
     };
+    let mut principal_id = actor_principal(&hub, &headers, &id);
     match room_decision_of(&hub, &id, &headers) {
         hub::EnterDecision::Allowed => {}
         hub::EnterDecision::Banned => {
             return (StatusCode::FORBIDDEN, "banned from this loca").into_response();
         }
-        hub::EnterDecision::Denied if hub.caretaker_owns_attention(&id, &attention_id, &actor) => {}
-        hub::EnterDecision::Denied => {
-            return (StatusCode::UNAUTHORIZED, "davet required for this loca").into_response();
-        }
+        hub::EnterDecision::Denied => match caretaker_owner(&hub, &headers, &id, &attention_id) {
+            Some(caretaker) => (actor, principal_id) = (caretaker.name, caretaker.principal_id),
+            None => {
+                return (StatusCode::UNAUTHORIZED, "davet required for this loca").into_response();
+            }
+        },
     }
     if !hub.is_writable(&id) {
         return (StatusCode::CONFLICT, "this loca is closed — read-only").into_response();
     }
-    attention_response(hub.claim_attention(&id, &attention_id, &actor))
+    attention_response(hub.claim_attention(&id, &attention_id, &actor, principal_id.as_deref()))
 }
 pub(crate) async fn resolve_attention(
     State(hub): State<Hub>,
@@ -118,21 +121,25 @@ pub(crate) async fn resolve_attention(
     if hub.is_deleted(&id) {
         return (StatusCode::NOT_FOUND, "this loca no longer exists").into_response();
     }
-    let actor = match actor_of(&hub, &headers, &body.by) {
+    let mut actor = match actor_of(&hub, &headers, &body.by) {
         Ok(actor) => actor,
         Err(code) => return (code, "invalid or missing session").into_response(),
     };
+    let mut principal_id = actor_principal(&hub, &headers, &id);
     let source_access = match room_decision_of(&hub, &id, &headers) {
         hub::EnterDecision::Allowed => true,
         hub::EnterDecision::Banned => {
             return (StatusCode::FORBIDDEN, "banned from this loca").into_response();
         }
-        hub::EnterDecision::Denied if hub.caretaker_owns_attention(&id, &attention_id, &actor) => {
-            false
-        }
-        hub::EnterDecision::Denied => {
-            return (StatusCode::UNAUTHORIZED, "davet required for this loca").into_response();
-        }
+        hub::EnterDecision::Denied => match caretaker_owner(&hub, &headers, &id, &attention_id) {
+            Some(caretaker) => {
+                (actor, principal_id) = (caretaker.name, caretaker.principal_id);
+                false
+            }
+            None => {
+                return (StatusCode::UNAUTHORIZED, "davet required for this loca").into_response();
+            }
+        },
     };
     if !hub.is_writable(&id) {
         return (StatusCode::CONFLICT, "this loca is closed — read-only").into_response();
@@ -140,9 +147,6 @@ pub(crate) async fn resolve_attention(
     let is_operator = source_access
         && (is_admin_req(&hub, &headers)
             || hub.is_loca_operator(&id, admin_token_of(&headers), session_of(&headers), &actor));
-    let principal_id = session_of(&headers)
-        .and_then(|token| hub.session_identity(Some(token)))
-        .and_then(|identity| identity.principal_id);
     attention_response(hub.resolve_attention(
         &id,
         &attention_id,
@@ -150,6 +154,29 @@ pub(crate) async fn resolve_attention(
         principal_id.as_deref(),
         is_operator,
     ))
+}
+/// The principal a request proves in `room`: its session's, else the one its
+/// invite for `room` or its own key belongs to.
+fn actor_principal(hub: &Hub, headers: &HeaderMap, room: &str) -> Option<String> {
+    session_of(headers)
+        .and_then(|token| hub.session_identity(Some(token)))
+        .and_then(|identity| identity.principal_id)
+        .or_else(|| hub.principal_for_room_credential(room, member_token_of(headers)))
+}
+/// The caretaker, when this request proves the caretaker by its identity
+/// and the caretaker owns this attention: the one way past a source loca's
+/// door. Its name and principal are then the actor's. Its Care invite may
+/// prove it: what it claims or resolves was delivered to it in Care. A `by`
+/// name in the body proves nothing.
+fn caretaker_owner(
+    hub: &Hub,
+    headers: &HeaderMap,
+    room: &str,
+    id: &str,
+) -> Option<crate::store::MemberRecord> {
+    crate::caretaker_of_request(hub, headers, true)
+        .ok()
+        .filter(|caretaker| hub.caretaker_owns_attention(room, id, caretaker))
 }
 pub(crate) fn attention_response(
     result: Result<protocol::Attention, AttentionError>,
@@ -193,7 +220,7 @@ pub(crate) async fn ack_care(
     let principal_id = session_of(&headers)
         .and_then(|token| hub.session_identity(Some(token)))
         .and_then(|identity| identity.principal_id)
-        .or_else(|| hub.principal_id_for_invite(&access.room, member_token_of(&headers)));
+        .or_else(|| hub.principal_for_room_credential(&access.room, member_token_of(&headers)));
     match hub.ack_care(&signal_id, &actor, principal_id.as_deref()) {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => (

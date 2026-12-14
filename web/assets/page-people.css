@@ -167,20 +167,35 @@
 #groupsPane .keyform input { flex: 1 1 220px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px; color-scheme: var(--scheme); }
 #groupsPane .grpnotice { font-size: 13px; color: var(--muted); }
-#groupsPane .grplist { gap: 0; border: 1px solid var(--panel2); border-radius: 10px; overflow: hidden; }
-#groupsPane .grplist > .bbempty { padding: 12px 14px; }
-#groupsPane .grpcard { padding: 12px 14px; border: 0; border-radius: 0; background: none; }
-#groupsPane .grpcard + .grpcard { border-top: 1px solid var(--panel2); }
+#groupsPane .grplist, #coworkerPane .grplist { gap: 0; border: 1px solid var(--panel2); border-radius: 10px; overflow: hidden; }
+#groupsPane .grplist > .bbempty, #coworkerPane .grplist > .bbempty { padding: 12px 14px; }
+#groupsPane .grpcard, #coworkerPane .grpcard { padding: 12px 14px; border: 0; border-radius: 0; background: none; }
+#groupsPane .grpcard + .grpcard, #coworkerPane .grplist > * + * { border-top: 1px solid var(--panel2); }
 #groupsPane .grpcard.floorc { border-left: 3px solid var(--floor); }
-#groupsPane .grpname b { font-size: 14px; font-weight: 600; }
+#groupsPane .grpname b, #coworkerPane .grpname b { font-size: 14px; font-weight: 600; }
 #groupsPane .grpowner { color: var(--muted); font-size: 13px; }
-#groupsPane .grplabel { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-#groupsPane .grpmember { padding: 8px 0; border-top: 1px solid var(--panel2); font-size: 14px; }
+#groupsPane .grplabel, #coworkerPane .grplabel { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+#groupsPane .grpmember, #coworkerPane .grpmember { padding: 8px 0; border-top: 1px solid var(--panel2); font-size: 14px; }
 #groupsPane .grpmember .pnamebtn { font-weight: 600; }
 #groupsPane .locachip { padding: 2px 8px; border-radius: 6px; font-size: 13px; }
 #groupsPane .grpaddsearch { height: 34px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 14px;
   color-scheme: var(--scheme); }
 #groupsPane .grpaddopt { font-size: 14px; }
+
+/* Coworker (coworkerrules.js): the Floors list's look, a card per agent, a
+   row per loca it sits in, the requests waiting above them. */
+#coworkerPane .cwlabel { margin: 16px 0 8px; color: var(--txt); font-size: 14px; font-weight: 600; }
+#coworkerPane .cwnotice { color: var(--muted); font-size: 13px; }
+#coworkerPane .cwnotice:empty { display: none; }
+#coworkerPane .cwnotice.bad { color: var(--bad); }
+#coworkerPane .grplist > .grpmember { padding: 10px 14px; }
+#coworkerPane .grplist > .grpmember:first-child { border-top: 0; }
+#coworkerPane .grpmember .pname { flex-wrap: wrap; }
+#coworkerPane .grpmember .pkind { font-size: 13px; }
+#coworkerPane .grpmember.attention { box-shadow: inset 3px 0 0 var(--warn); padding-left: 10px; }
+#coworkerPane .pstatus.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+#coworkerPane .cwtext { color: var(--txt); line-height: 1.45; }
+#coworkerPane .cwmeta { display: block; color: var(--muted); font-size: 12px; }
 
 /* Keys: the generator, then the ledger as a table. */
 #keyLedger .keygenhead { margin: 4px 0 6px; }

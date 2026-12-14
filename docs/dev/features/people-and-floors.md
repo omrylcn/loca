@@ -24,7 +24,7 @@ A floor's founder or the Master adds and removes its people from the floor's car
 - `web/assets/state.js`, `web/assets/sidebar.js`: the sidebar's floor headings and folding; a heading's + (new loca).
 - `web/assets/profile.js`, `web/assets/personsections.js`, `web/assets/coworker.js`: the person card, "Your floors", its Floors and Coworker sections (`docs/protocol.md`, "Coworker").
 - `web/assets/page-people.css`, `web/assets/floors.css`: the People table, floor cards, picker; six floor colours.
-- also uses: `web/assets/personal.css` (floor chips, the picker, floor headings; no page yet)
+- also uses: `web/assets/personal.css` (floor chips, the picker, floor headings; no page yet), `web/assets/coworkerrules.js` (People › Coworker; see `docs/dev/features/coworker-rules.md`)
 
 ## Wire
 - REST: `GET/POST /groups`, `GET/PATCH/DELETE /groups/{id}`, `GET /groups/{id}/log`,
@@ -35,7 +35,7 @@ A floor's founder or the Master adds and removes its people from the floor's car
   closes the person's sockets in its locas; see `docs/protocol-frames.json` for `members` and `kicked`.
 
 ## How a user reaches it
-- A rank presses People in the header: the Members tab lists everyone; the floor chips above filter it.
+- A rank presses People in the header: the Members tab lists everyone; the floor chips above filter it. While the Coworker rules are on, anyone with agents (and the Master) has People › Coworker.
 - People › Floors: type a name, Create floor; on a card, Rename, Archive, Delete, Remove beside a person.
 - On a card, focus "Add a person…": the list opens, typing narrows it, a click (or Enter on a typed match) adds.
 - In the sidebar, locas sit under floor headings; a heading folds, its + opens a new loca on that floor.
