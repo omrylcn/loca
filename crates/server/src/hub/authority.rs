@@ -218,12 +218,11 @@ impl Hub {
         let Some(record) = self.smasters.lock_or_recover().get(principal_id).cloned() else {
             return Ok(None);
         };
-        let agents = self.coworker_agents_of(Some(principal_id));
         let Some(ended) = self.store.remove_smaster(principal_id, (self.now_ms)())? else {
             return Ok(None);
         };
         let removal = self.forget_removed_smaster(principal_id, record.name, &ended);
-        self.coworker_member_left(&agents);
+        self.coworker_member_left();
         Ok(Some(removal))
     }
 

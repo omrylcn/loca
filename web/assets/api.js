@@ -570,7 +570,9 @@ $("connectBtn").onclick = () => doorSignIn();
 // own) when this person may enter it and it is open; else Care if they may
 // enter it; else the first open loca it has a seat in; else none: it is in
 // the Lobby. GET /rooms lists exactly the locas this person may enter, by the
-// same door decision as the socket, so a member is never sent to knock at a
+// same door decision as the socket; My loca is instead confirmed by the
+// authenticated profile, since it is deliberately absent from /rooms.
+// A member is never sent to knock at a
 // door that will not open (Care is the ranks' and caretakers' only: PRINCIPLES
 // "Care"). A closed loca is kept, read-only, and nobody is sent back into it
 // while another is open.
@@ -583,6 +585,8 @@ $("connectBtn").onclick = () => doorSignIn();
 // two people only), so the answer is `undefined`: no door is tried, and
 // land() reads the list again.
 async function landingRoom(wanted) {
+  await ensureMyLoca();
+  if (isMyLoca(wanted)) return wanted;
   let rooms;
   try {
     const r = await fetch(serverBase() + "/rooms", { headers: adminHeaders({}) });

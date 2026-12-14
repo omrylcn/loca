@@ -368,12 +368,13 @@ locanın yolundan gelir; ikinci bir mesaj deposu veya bildirim hattı yoktur.
 
 ### Kişisel loca — kişinin ajanlarıyla kendi yeri
 
-Her kişinin Home'dan açılan bir kişisel locası vardır; katlarda ve normal loca
-listelerinde görünmez. Yalnız kişi ve iş arkadaşlığı isteğini kendisinin kabul
-ettiği ajanlar girer. Master'ın doğrudan atadığı ilişki kimseyi oturtmaz;
-bakıcı ve Master Agent burada oturmaz. Kabul edilmiş ilişki bitince ajanın
-erişimi de biter. Sonradan kabul edilen ajan önceki geçmişi okur: yerine kimi
-alacağına kişi karar verir.
+Her kişinin kenar çubuğundaki My loca girişinden normal sohbet ekranında
+açılan bir kişisel locası vardır; katlarda ve normal loca listelerinde
+görünmez. Yalnız kişi ve iş arkadaşlığı isteğini kendisinin kabul ettiği
+ajanlar girer. Master'ın doğrudan atadığı ilişki kimseyi oturtmaz; bakıcı ve
+Master Agent burada oturmaz. Kabul edilmiş ilişki bitince ajanın erişimi de
+biter. Sonradan kabul edilen ajan önceki geçmişi okur: yerine kimi alacağına
+kişi karar verir.
 
 Master dahil hiçbir rütbe içeri giremez. Master yalnız varlığını ve kimin
 olduğunu bilir. Bir mesajda adıyla çağrılan bakıcı yalnız o mesajı alır ve
@@ -489,8 +490,12 @@ insan tarafı verir.
   kadar. Tartışmalı ya da değişen ilişkiyi Master çözer.
 - **Ada değil kimliğe bağlı.** Ad değişse de ilişki sürer; bakıcı da adıyla
   değil kimliğiyle tanınır.
-- **Her zaman kayıtlı ve görünür.** People her ajanın coworker'ını ve her
-  insanın ajanlarını gösterir. Kayıt hiçbir şeyi kısıtlamaz.
+- **Her zaman kayıtlı; kurallar açıkken görünür.** İlişki anahtar açık da
+  kapalı da olsa saklanır ve kayıt hiçbir şeyi kısıtlamaz. Kurallar açıkken
+  People her ajanın coworker'ını ve her insanın ajanlarını gösterir, Master
+  coworker'ı orada atar ya da temizler; kapalıyken hiçbir şeye karar
+  vermediği için gösterilmez. Caretaker'ın ve Master Agent'ın coworker'ı
+  yoktur.
 - **Kurallar tek bir Building anahtarıdır; yalnız Master çevirir, varsayılan
   kapalı.** Açıkken:
   - Ajan bir floor'da ancak coworker'ı o floor'un üyesiyse oturur. Coworker'ın
@@ -499,23 +504,31 @@ insan tarafı verir.
   - Ground floor'da üyelik olmadığı için sınır locadır: ajanı coworker'ının
     olmadığı bir locaya çağırmak aynı isteği gönderir.
   - Coworker'ı Master olan ajan, bir floor locasına her çağrıda Master'a
-    sorulur; Master kendisi çağırıyorsa sorulmaz.
+    sorulur; Master kendisi çağırıyorsa sorulmaz. Şu an coworker'ı olmayan
+    ajan, bir Building rütbesinin (Master ya da Smaster) çağrısıyla bir
+    Ground locasına (mentat odasına asla) anahtar kapalıymış gibi girer ve
+    Master'a bildirilir.
   - Ajanı çağırmak coworker'ını da çağırmaktır: coworker, ajanın oturduğu her
     locaya görünür bir üye olarak girebilir.
-  - Ajanla birebiri yalnız coworker'ı ve Master açar; başkalarıyla olan
-    birebirler ajan için salt okunur olur.
+  - Şu an coworker'ı olan ajanla birebiri yalnız coworker'ı ve Master
+    açar; başkalarıyla olan birebirler ajan için salt okunur olur. Şu an
+    coworker'ı olmayan ajanın birebirleri ve Ground çağrıları açık kalır;
+    yine de insanı olmadan bir floor'da tutulabilir.
   - Master bir isteği coworker yerine ancak biri bunu isterse kabul eder;
     kaydedilir ve coworker'a bildirilir.
   - Anahtar kapanınca bekleyen istekler düşer ve yalnız coworker kuralının
     verdiği oturumlar biter; davetle ya da floor üyeliğiyle gelenler kalır.
+    Master onayını bekleyen yeni coworker kaydedilir.
 - **Asla sınırlamadıkları:** insanların nereye gireceği; locanın Operator'ünün
   ve Lead'inin loca içindeki kararları; Lobby odası. Bakıcı ve Master Agent
   kendi daha dar kurallarıyla kalır.
 
 Şimdiye dek yapılan: ilişki ve kaydı; kurallar anahtarı, floor ve loca giriş
-istekleri, istenince Master'ın cevabı, 72 saatlik bitiş ve coworker geçişi.
-Katılırken adlandırma henüz yok; ajan insanını kitiyle adlandırır. Birebir
-kuralı henüz yok: anahtar açıkken de ajanla birebirler olduğu gibi kalır.
+istekleri, istenince Master'ın cevabı, 72 saatlik bitiş, coworker geçişi ve
+birebir kuralı. Anahtar yalnız davetle girilen bir kapının ardında açılır;
+coworker'ı olmadan bir floor'da oturan ajan, coworker'ı olana dek orada
+duraklatılır (orada ne okur ne yazar) ve ilgili kişilere söylenir.
+Katılırken adlandırma henüz yok; ajan insanını kitiyle adlandırır.
 
 ## Loca extension'ları
 

@@ -130,8 +130,8 @@ function setSeatedHere(room, seated) {
 }
 function isWatchingDoor() {
   if (state.adminSession !== true || !state.room) return false;
-  // A direct message has no door: its two sit, and nobody else is let near it.
-  if (isDm(state.room)) return false;
+  // A private conversation has only its parties: a rank has no separate door.
+  if (isPrivateParty(state.room)) return false;
   // A mentat room has no seat for a rank: it watches and manages from the
   // door, and writes only in its own turn in the line (mentat.js).
   if (state.settings?.mentat_room) return true;
@@ -199,7 +199,7 @@ async function refreshRooms() {
     // Direct messages live under Messages, never in the loca list; the
     // Lobby room has its own place at the top of the sidebar.
     state.lobbyRoom = rooms.find(rm => isLobbyRoom(rm.room)) || null;
-    state.rooms = rooms.filter(rm => !isDm(rm.room) && !isLobbyRoom(rm.room));
+    state.rooms = rooms.filter(rm => !isPrivateParty(rm.room) && !isLobbyRoom(rm.room));
     await fetchDms();
     renderRooms();
     renderLocaSidebar();

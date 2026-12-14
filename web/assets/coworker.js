@@ -238,24 +238,25 @@ function coworkerSetParts(view) {
   return [row, said];
 }
 
-// While the rules are on, a new coworker takes its agent off every floor
-// the coworker is not on (the server's floors_follow_coworker): the floors
-// this viewer sees that it would leave.
-function coworkerFloorsLeft(agent, human) {
+// While the rules are on, a new coworker leaves its agent paused on every
+// floor the coworker is not on (it stays a member; the server's holds): the
+// floors this viewer sees where it would be paused.
+function coworkerFloorsPaused(agent, human) {
   const on = state.buildingSettings?.coworker_rules === true || cwView?.rules_on === true;
   if (!on || !human) return [];
   const has = (g, id) => (g.members || []).some(m => m.principal_id === id);
   return (state.groups || []).filter(g => has(g, agent) && !has(g, human)).map(g => g.name);
 }
 
-// Before a Set that takes the agent off floors: the floors, and two buttons.
-function coworkerAskLeave(agent, leaves) {
+// Before a Set that leaves the agent paused on floors: the floors, and two
+// buttons.
+function coworkerAskPause(agent, paused) {
   const ask = document.createElement("div");
   ask.id = "personCardCoworkerAsk";
   const text = document.createElement("p");
   text.className = "extnote";
   text.setAttribute("role", "alert");
-  text.textContent = `It will leave the floors ${leaves.join(", ")}, where that person is not.`;
+  text.textContent = `It will be paused on the floors ${paused.join(", ")}, where that person is not.`;
   const row = document.createElement("div");
   row.className = "grpadd";
   const go = document.createElement("button");
@@ -263,7 +264,7 @@ function coworkerAskLeave(agent, leaves) {
   go.className = "btn primary";
   go.dataset.coworkerSet = agent;
   go.dataset.coworkerConfirmed = "1";
-  go.textContent = "Set and leave them";
+  go.textContent = "Set anyway";
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "btn";
@@ -280,10 +281,10 @@ async function setCoworkerFromCard(button) {
   const agent = button.dataset.coworkerSet;
   const select = $("personCardCoworkerPick");
   if (!agent || !select) return;
-  const leaves = coworkerFloorsLeft(agent, select.value);
-  if (leaves.length && !button.dataset.coworkerConfirmed) {
+  const paused = coworkerFloorsPaused(agent, select.value);
+  if (paused.length && !button.dataset.coworkerConfirmed) {
     $("personCardCoworkerAsk")?.remove();
-    $("personCardCoworkerSaid")?.after(coworkerAskLeave(agent, leaves));
+    $("personCardCoworkerSaid")?.after(coworkerAskPause(agent, paused));
     return;
   }
   const gen = state.buildingGen;

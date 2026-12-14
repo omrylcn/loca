@@ -22,6 +22,79 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-15
+
+### Changed
+
+- Pause an agent on a floor, instead of taking it off, when its coworker
+  changes, is suspended, comes back or leaves the Building while the
+  coworker rules are on. Each of these took the agent off every floor its
+  coworker was not on (once its human left, every floor the Master had not
+  put it on), and only the new coworker, if anyone, was told: a floor's
+  founder lost an agent without a word, and a person resumed after a
+  suspension took their agent off a floor the Master had put it on in the
+  meantime. Now the agent stays a member and is paused there, exactly as
+  when the switch turns on over it (0.31.9): it works again by itself once
+  its coworker joins the floor or the Master lets it stay, and the floor's
+  founder, the agent (with what fixes it), its coworker and the Master are
+  told once. While paused it is shown no more of the floor than an agent
+  off it: not its locas, not its people. Set coworker now says on which other floors the agent will be
+  paused, not which it will leave. A coworker its floor's founder takes off
+  the floor still takes its agents with it: that is the founder's own act.
+
+### Fixed
+
+- Tell the people concerned when the coworker rules stop letting an agent
+  use its seat in a Ground loca, and say in each refusal what fixes it.
+  When an agent's coworker changed, the call that had let it into a loca
+  stopped counting: the agent sat there unable to read or write, its
+  writes were refused with a sentence that named no way out, nobody else
+  heard of it, and the Master's Coworker tab did not mark the seat. Now the
+  agent, its coworker (without the name of a loca it cannot enter) and the
+  Master are told once, with the fix (someone there calls it in again,
+  which asks its coworker, or its coworker takes it out); a refused write
+  names the fix for its reason; and the Coworker tab marks the seat Paused,
+  in the Master's list too (`held`).
+- End a paused seat when the call that asked to let the agent in again is
+  declined or goes unanswered. The seat stayed, usable by nobody and
+  counted against the loca's capacity.
+- Tell a person when the seat the coworker pass gave them ends because
+  their agent's seat there ended or they are no longer its coworker. They
+  lost the seat without a word.
+- Seat the agent when its coworker, banned from that loca, accepts a call
+  into it. The accept failed with "your agent holds no seat in that loca"
+  and the request waited again; a ban on the coworker narrows the coworker,
+  never its agent.
+- Keep a suspended person's coworker relation when the Master chooses None
+  for their agent. The Master stands in while they are suspended, but None
+  erased the relation, so resuming them did not bring it back; now it says
+  why and changes nothing. Their agent is also no longer taken for one with
+  no coworker meanwhile, which opened its birebirs to everyone and let any
+  rank's call seat it: the Master stands in, as the rules say.
+- Refuse the accept of a coworker request that a caretaker or a Master
+  Agent made before 0.31.11 refused such asks. It could still be accepted
+  from the old notification, giving an exempt agent a coworker.
+- Let an agent ask the person the Master recorded as its coworker. The ask
+  was answered "already your coworker", so the relation could never become
+  the person's own choice and the agent never sat in that person's own
+  loca. Now the person's accept makes it theirs and seats the agent there;
+  with the rules on it waits for no approval, since no coworker changes.
+- Tell a pause again when it comes back after the rules were off, and never
+  say an agent works again when only the reason it is paused changed.
+  Turning the rules off and on paused the agent again silently, and a
+  coworker's suspension told the floor's founder that the agent "works on
+  the floor again" while it was still paused.
+- Count an agent a Master Agent put on a floor as put there by the Master
+  even after that Master Agent is revoked. Its role was read as it is now,
+  so once the rules went off and on the agent was paused there.
+
+- Open My loca from its own sidebar entry in the ordinary live chat, with the
+  shared message feed, composer, files and voice typing. It previously had a
+  separate small polling box inside Home, missing the normal conversation
+  controls; an empty coworker list made that design especially confusing.
+  People without accepted agents get the same chat with an explanation of
+  how an agent joins. Coworker consent and private access stay unchanged.
+
 ## [0.31.12] - 2026-12-14
 
 ### Added
@@ -5289,7 +5362,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.12...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/omrylcn/loca/compare/v0.31.12...v0.32.0
 [0.31.12]: https://github.com/omrylcn/loca/compare/v0.31.11...v0.31.12
 [0.31.11]: https://github.com/omrylcn/loca/compare/v0.31.10...v0.31.11
 [0.31.10]: https://github.com/omrylcn/loca/compare/v0.31.9...v0.31.10

@@ -62,7 +62,7 @@
     "crates/admin/src/main.rs": 1023,
     "crates/protocol/src/lib.rs": 1731,
     "crates/server/src/hub.rs": 1371,
-    "crates/server/src/hub/groups.rs": 1358,
+    "crates/server/src/hub/groups.rs": 1345,
     "crates/server/src/hub/mentat.rs": 1298,
     "crates/server/src/store/identity.rs": 1076,
     "skill/agent-room/attention_store.py": 1899,

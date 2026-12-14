@@ -286,21 +286,6 @@ impl Hub {
         Some(principals.iter().any(|p| book.has_member(group, p)))
     }
 
-    /// Group locas a viewer may not enter: they never name them in a
-    /// "where is this person" listing. Empty for the Master.
-    pub fn group_locas_hidden_from(&self, viewer: &RequestAuthority) -> HashSet<String> {
-        if viewer.is_master() {
-            return HashSet::new();
-        }
-        let me = viewer.principal_id.as_deref();
-        let book = self.groups.lock_or_recover();
-        book.rooms
-            .iter()
-            .filter(|(_, group)| !me.is_some_and(|me| book.has_member(group, me)))
-            .map(|(room, _)| room.clone())
-            .collect()
-    }
-
     /// The groups this person belongs to (or owns).
     pub fn groups_of_principal(&self, principal: &str) -> Vec<GroupBadge> {
         let book = self.groups.lock_or_recover();
@@ -369,9 +354,10 @@ impl Hub {
         id: &str,
         viewer: &RequestAuthority,
     ) -> Result<(GroupRecord, Vec<String>, Vec<String>), GroupError> {
+        let held = self.floors_held_from(viewer); // a held agent's floor: `floor_view.rs`
         let book = self.groups.lock_or_recover();
         let g = book.groups.get(id).ok_or(GroupError::NotFound)?;
-        if !book.visible_to(g, viewer) {
+        if !book.visible_to(g, viewer) || held.contains(id) {
             return Err(GroupError::NotFound);
         }
         let members = book
@@ -384,11 +370,12 @@ impl Hub {
 
     /// `GET /groups`: every group the viewer may see.
     pub fn groups_for(&self, viewer: &RequestAuthority) -> Vec<GroupView> {
+        let held = self.floors_held_from(viewer); // a held agent's floors: `floor_view.rs`
         let snapshots: Vec<(GroupRecord, Vec<String>, Vec<String>)> = {
             let book = self.groups.lock_or_recover();
             book.groups
                 .values()
-                .filter(|g| book.visible_to(g, viewer))
+                .filter(|g| book.visible_to(g, viewer) && !held.contains(&g.id))
                 .map(|g| {
                     (
                         g.clone(),
@@ -701,7 +688,7 @@ impl Hub {
                     .insert(principal.to_string());
             }
         }
-        self.coworker_floor_added();
+        self.coworker_door_opened();
         self.group_view(id, viewer).map(FloorAdd::Added)
     }
 

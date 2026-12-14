@@ -145,7 +145,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/door.rs` [AUTH-1, AUTH-7, AUTH-8, AUTH-21, AUTH-25, AUTH-28, DATA-2, SEC-3, SRV-6] — The door: who may enter which loca, and which identity a request acts as. — ~700 lines
 - `crates/server/src/hub/email.rs` [AUTH-16, SEC-10] — A person's e-mail: the anchor a human account is found again by, who reads and sets it, and what the door does with one typed beside a key. — ~300 lines
 - `crates/server/src/hub/extensions.rs` [AUTH-21, DATA-8] — Loca extensions (PRINCIPLES "Loca extensions"): the catalog check, which are on in a loca, and turning them on or off. — ~300 lines
-- `crates/server/src/hub/groups.rs` [AUTH-19, AUTH-22, SEC-3] — Groups: a named set of people with their own locas (PRINCIPLES "Groups"). — ~1,400 lines
+- `crates/server/src/hub/groups.rs` [AUTH-19, AUTH-22, SEC-3] — Groups: a named set of people with their own locas (PRINCIPLES "Groups"). — ~1,300 lines
 - `crates/server/src/hub/history.rs` — Reading a loca's words: recent messages, pages after an id, the files they carry, its members and the room list. — ~200 lines
 - `crates/server/src/hub/identity.rs` — A loca's identity (PRINCIPLES "A loca's identity"): its title, purpose, seat count, icon, colour and labels. — ~900 lines
 - `crates/server/src/hub/invites.rs` [AUTH-4, AUTH-6, AUTH-12, AUTH-19, AUTH-22, AUTH-28] — Invitations: issuing, reissuing, delivering and ending a loca's invites. — ~900 lines
@@ -198,11 +198,14 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/hub/coworkers/`
 
-- `crates/server/src/hub/coworkers.rs` [AUTH-20, AUTH-25] — The coworker relation: an agent names its human, the named human accepts or declines, the Master sets it directly; who reads it. — ~800 lines
-- `crates/server/src/hub/coworkers/answers.rs` [AUTH-22, AUTH-23] — Answering coworker entry requests: accept, decline, ask the Master, the 72-hour end, and what a turn of the switch does after it is written. — ~500 lines
+- `crates/server/src/hub/coworkers.rs` [AUTH-20] — The coworker relation: an agent names its human, the named human accepts or declines, the Master sets it directly; who reads it. — ~700 lines
+- `crates/server/src/hub/coworkers/answers.rs` [AUTH-22, AUTH-23] — Answering coworker entry requests: accept, decline, ask the Master, the 72-hour end, and what a turn of the switch does after it is written. — ~600 lines
+- `crates/server/src/hub/coworkers/approvals.rs` [AUTH-25] — The Master's approval of a new coworker while the rules are on: the accepts that wait for it, their 72 hours, the switch off. — ~200 lines
 - `crates/server/src/hub/coworkers/door.rs` [AUTH-25] — The coworker rules at the door: one function decides every access of a ruled agent, from current state, each time. — ~300 lines
-- `crates/server/src/hub/coworkers/floors.rs` — The floor side of the coworker rules: an agent sits on a floor only with its coworker, kept at every floor path. — ~300 lines
-- `crates/server/src/hub/coworkers/holds.rs` — Holds: where the coworker rules' door refuses a ruled agent and why, computed each time; told once as one starts and ends. — ~500 lines
+- `crates/server/src/hub/coworkers/floor_view.rs` — What an agent held on a floor is shown of it: no more than an agent off it, so a hold reveals what a removal hid. — under 100 lines
+- `crates/server/src/hub/coworkers/floors.rs` — The floor side of the coworker rules: an agent is put on a floor only with its coworker, and held, never removed, when that stops being so. — ~300 lines
+- `crates/server/src/hub/coworkers/hold_notices.rs` [AUTH-25] — What a coworker hold says, and to whom: why it holds, what fixes it, and who is told as it starts and as it ends. — ~300 lines
+- `crates/server/src/hub/coworkers/holds.rs` [AUTH-25] — Holds: where the coworker rules' door refuses a ruled agent a place it holds, and why; told once as each starts and ends. — ~500 lines
 - `crates/server/src/hub/coworkers/listing.rs` — The People list's coworker column: each agent's human, or null for the Master, for the agents the coworker rules bind. — under 100 lines
 - `crates/server/src/hub/coworkers/pass.rs` [AUTH-23] — The coworker pass and a person's agents: where each sits, whether the coworker is there, and the entry requests that wait. — ~400 lines
 - `crates/server/src/hub/coworkers/rules.rs` [AUTH-22] — The coworker rules while the switch is on: who is asked for, the gates of a call and a floor add, filing, and who may do what. — ~800 lines
@@ -305,8 +308,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/caretakers.rs` [AUTH-26] — The caretaker binding on disk: which principal is the Building's caretaker, under which configured name. — under 100 lines
 - `crates/server/src/store/claims.rs` — Membership keys claimed with an invite (`POST /membership/claim`). — ~300 lines
 - `crates/server/src/store/content.rs` — Notes, the Journal and message search on disk. — ~200 lines
-- `crates/server/src/store/coworker_holds.rs` — The coworker holds already told, keyed (agent, floor, reason), so each is told once as it starts and once as it ends. — under 100 lines
-- `crates/server/src/store/coworker_list.rs` — Every active agent's coworker in one read, for the People list. — under 100 lines
+- `crates/server/src/store/coworker_holds.rs` [AUTH-25] — The coworker holds already told, keyed (agent, place, reason), so each is told once as it starts and once as it ends. — under 100 lines
+- `crates/server/src/store/coworker_list.rs` — Reads of the coworker relation for lists: every agent's coworker for People, and the human an agent's relation records. — under 100 lines
 - `crates/server/src/store/coworker_rules.rs` [AUTH-22, AUTH-23, AUTH-25] — The coworker rules on disk: entry requests waiting for an agent's coworker, and the seats the coworker pass gave. — ~900 lines
 - `crates/server/src/store/coworkers.rs` [AUTH-20] — The coworker relation on disk: the human an agent works with, a request waiting for that human, and the log of every change. — ~900 lines
 - `crates/server/src/store/credentials.rs` — A principal's keys (credentials): listing them, issuing one, revoking one. — ~500 lines
@@ -323,7 +326,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/master_agent_admissions.rs` — A Master Agent's one-step admissions: the bounded window in which the same claim gets the same key back, and the counts its limits read. — ~200 lines
 - `crates/server/src/store/master_agent_locas.rs` — The locas a Master Agent opened. — ~100 lines
 - `crates/server/src/store/master_agent_promotion.rs` [AUTH-20] — Making an agent member the Building's Master Agent, in one transaction. — under 100 lines
-- `crates/server/src/store/master_agents.rs` [AUTH-9, AUTH-20] — The Master Agent registry and the Building's Master Agent setting. — ~400 lines
+- `crates/server/src/store/master_agents.rs` [AUTH-9, AUTH-20] — The Master Agent registry and the Building's Master Agent setting. — ~500 lines
 - `crates/server/src/store/members.rs` [AUTH-20] — Building memberships on disk: admitting, suspending, resuming and revoking a member. — ~200 lines
 - `crates/server/src/store/memory.rs` — Loca memory on disk, read-only: a loca's memory, its version and snapshot, and long-memory entries. — ~200 lines
 - `crates/server/src/store/mentat.rs` — Mentat rooms (`protocol::MentatRoom`) and the requests to consult their expert (`protocol::MentatRequest`). — ~200 lines
@@ -373,7 +376,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `web/assets/home.js` — Home (the Home and HomeLoca design boards): the overview a person opens from the top of the sidebar. — ~200 lines
 - `web/assets/locainfo.js` — Loca info beside the chat. — under 100 lines
-- `web/assets/myloca.js` — My loca in Home: the person's own conversation with their coworker agents, read and written from Home only. — ~200 lines
+- `web/assets/myloca.js` — My loca's sidebar entry: the person's private room opens through the shared chat, socket and composer. — under 100 lines
 - `web/assets/overlays.css` — Overlays: dialogs and sheets over the page. — under 100 lines
 - `web/assets/page-chrome.css` — the page's chrome, as the design boards draw it — ~500 lines
 - `web/assets/page-home.css` — Home, as the Home and HomeLoca boards draw it (home.js) — under 100 lines

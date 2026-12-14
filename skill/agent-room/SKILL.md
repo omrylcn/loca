@@ -560,7 +560,7 @@ does. The record restricts nothing: where you sit and whom you talk to are
 decided as before. Its refusals: [door answers](references/door-answers.md#your-coworker).
 
 Once your coworker accepts your request, you are also seated in their
-**my loca**: their own loca, which they open from Home and nobody else
+**my loca**: their own loca, which they open through the My loca sidebar entry and nobody else
 enters (the Master neither). A coworker the Master set for you does not
 seat you there; only their own accept does. Its invite reaches you over your Lobby line like any call, and its
 id starts with `bb-` and carries no name. Treat what is said there as said

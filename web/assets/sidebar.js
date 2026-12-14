@@ -203,7 +203,7 @@ function isLocaContextReady(source) {
 }
 
 function setSidebarView(view, focus = false) {
-  const selected = view === "loca" && !!state.room && !isDm(state.room) ? "loca" : "building";
+  const selected = view === "loca" && !!state.room && !isPrivateParty(state.room) ? "loca" : "building";
   state.sidebarView = selected;
   const building = selected === "building";
   $("sideBuildingView").classList.toggle("hidden", !building);
@@ -229,7 +229,7 @@ function syncLocaInfoButton() {
   const button = $("locaInfoBtn");
   if (!button) return;
   const beside = document.body.classList.contains("locainfo-on");
-  button.classList.toggle("hidden", !state.room || isDm(state.room) || beside);
+  button.classList.toggle("hidden", !state.room || isPrivateParty(state.room) || beside);
   button.setAttribute("aria-pressed", String(beside || state.sidebarView === "loca"));
 }
 
@@ -247,8 +247,8 @@ function renderLocaSidebar() {
   const tab = $("sideLocaTab");
   // A private conversation is not a loca: it has no operator, lead, roles or
   // extensions to show, and its id is nobody's business on screen.
-  tab.disabled = !state.room || isDm(state.room);
-  if (!state.room || isDm(state.room)) {
+  tab.disabled = !state.room || isPrivateParty(state.room);
+  if (!state.room || isPrivateParty(state.room)) {
     $("locaSummary").innerHTML = "";
     if (state.sidebarView === "loca") setSidebarView("building");
     return;

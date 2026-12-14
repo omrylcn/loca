@@ -6,8 +6,12 @@
 //! while the switch is on, read in the same store transaction that turning
 //! it off writes in: a seat given after the switch went off is ended at
 //! once. An accept that cannot seat everyone waits again, unless another
-//! request for the same entry waits already. See `rules.rs` for who is
-//! asked and who may answer.
+//! request for the same entry waits already. A request declined or left
+//! unanswered for a loca where its agent already holds a seat the door
+//! refuses ends that seat too: nobody let it in, so it does not keep a
+//! seat it cannot use (D11). A coworker banned from the
+//! loca narrows only the coworker: an accept seats the agent without it
+//! (A10, D17). See `rules.rs` for who is asked and who may answer.
 
 use serde_json::{json, Value};
 
@@ -37,8 +41,32 @@ impl Hub {
         for (to, row) in &told {
             self.announce_notification(std::slice::from_ref(to), row);
         }
+        if matches!(state, EntryState::Declined | EntryState::Expired) {
+            self.end_held_seat(req);
+        }
         self.coworker_changed(&self.entry_humans(req));
         Ok(true)
+    }
+
+    /// `req` was declined or went unanswered: a seat its agent already holds
+    /// in that loca and the door refuses (a call that found it held there,
+    /// D11) ends too. One the door lets it use stays.
+    fn end_held_seat(&self, req: &EntryRequest) {
+        let Some(room) = Self::entry_room(req) else {
+            return;
+        };
+        let held = self.coworker_rules_on()
+            && self.principal_holds_invite(room, &req.agent)
+            && self.seat_hold(room, &req.agent).is_some();
+        if !held {
+            return;
+        }
+        for invite in self.invites_of_principal_in(room, &req.agent) {
+            if let Err(error) = self.revoke_invite_by_hash(&invite.secret_hash) {
+                tracing::warn!(%error, room, "a held seat stayed after its request ended");
+            }
+        }
+        self.coworker_state_changed();
     }
 
     /// The same notice to each of `humans` except `except`.
@@ -172,6 +200,7 @@ impl Hub {
         for (to, row) in &written {
             self.announce_notification(std::slice::from_ref(to), row);
         }
+        self.coworker_door_opened();
         Ok(json!({ "id": req.id.to_string(), "state": "accepted" }))
     }
 
@@ -204,21 +233,26 @@ impl Hub {
         if !self.principal_holds_invite(room, &req.agent) {
             needed.push(req.agent.clone());
         }
-        if self.coworker_takes_pass_seat(req, room) {
-            if let Some(human) = req.coworker.as_deref() {
-                if !self.human_in_loca(room, human) {
-                    needed.push(human.to_string());
-                }
-            }
-        }
+        needed.extend(self.entry_pass_human(req, room).map(str::to_string));
         needed
     }
 
-    /// Does an accepted request seat the coworker too, by the pass: a
-    /// Ground loca request, never into a mentat room (seating a person
-    /// there is its founder's or the Master's decision).
-    fn coworker_takes_pass_seat(&self, req: &EntryRequest, room: &str) -> bool {
-        req.kind == EntryKind::Loca && self.pass_loca(room)
+    /// The coworker an accepted request seats beside its agent by the pass:
+    /// a Ground loca request, never into a mentat room (seating a person
+    /// there is its founder's or the Master's decision), and only a
+    /// coworker not in that loca yet and not banned from it (its ban
+    /// narrows the coworker, never its agent: A10, D17).
+    fn entry_pass_human<'a>(&self, req: &'a EntryRequest, room: &str) -> Option<&'a str> {
+        let human = req.coworker.as_deref()?;
+        let banned = self
+            .store
+            .active_principal(human)
+            .is_some_and(|person| self.is_banned(room, &person.display_name));
+        (req.kind == EntryKind::Loca
+            && self.pass_loca(room)
+            && !banned
+            && !self.human_in_loca(room, human))
+        .then_some(human)
     }
 
     /// Put an accepted request's people where it asked: both on the floor
@@ -258,14 +292,10 @@ impl Hub {
         let Some(room) = Self::entry_room(req) else {
             return Ok(());
         };
-        let mut pass_seat = None;
-        if self.coworker_takes_pass_seat(req, room) {
-            if let Some(human) = req.coworker.as_deref() {
-                if !self.human_in_loca(room, human) {
-                    pass_seat = Some(self.give_pass_seat(room, &req.agent, human)?);
-                }
-            }
-        }
+        let pass_seat = match self.entry_pass_human(req, room) {
+            Some(human) => Some(self.give_pass_seat(room, &req.agent, human)?),
+            None => None,
+        };
         if self.principal_holds_invite(room, &req.agent) {
             return Ok(());
         }
@@ -339,16 +369,21 @@ impl Hub {
     /// End a seat the pass gave, as the switch goes off: the live invite of
     /// the coworker in that loca that still carries the issuer the pass gave
     /// it (a re-issue keeps it; a call by someone else does not), whatever
-    /// the coworker's role became since.
-    pub(in crate::hub) fn end_pass_seat(&self, seat: &PassSeat) {
+    /// the coworker's role became since. Whether a seat ended.
+    pub(in crate::hub) fn end_pass_seat(&self, seat: &PassSeat) -> bool {
+        let mut ended = false;
         for invite in self.invites_of_principal_in(&seat.room, &seat.coworker) {
             if invite.issued_by != seat.issuer {
                 continue;
             }
-            if let Err(error) = self.revoke_invite_by_hash(&invite.secret_hash) {
-                tracing::warn!(%error, room = seat.room, "could not end a coworker pass seat");
+            match self.revoke_invite_by_hash(&invite.secret_hash) {
+                Ok(revoked) => ended |= revoked,
+                Err(error) => {
+                    tracing::warn!(%error, room = seat.room, "could not end a coworker pass seat")
+                }
             }
         }
+        ended
     }
 
     /// `POST /coworker/entry-requests/:id/ask-master`: its asker or the

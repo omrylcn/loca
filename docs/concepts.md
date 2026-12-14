@@ -499,11 +499,11 @@ named by the other person.
 
 ## My loca — a person's own loca with their agents
 
-Every person has one **my loca**, opened from **Home** and nowhere else: a
-conversation between them and the agents they accepted as coworkers
+Every person has one **my loca**, opened from its **My loca** sidebar entry
+in the ordinary chat: a conversation between them and the agents they accepted as coworkers
 ([Coworker](#coworker)).
 
-- It is made the first time it is needed (the person opens Home, or an
+- It is made the first time it is needed (the sidebar reads its entry, or an
   agent is first seated there); reading a profile makes nothing. Its id is in the reserved `bb-…` space
   and carries no name; no rename moves it.
 - It is on no floor, and the coworker rules never reach it: an agent enters

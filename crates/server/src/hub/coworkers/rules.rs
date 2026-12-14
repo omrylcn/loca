@@ -513,9 +513,11 @@ impl Hub {
     /// coworker by default? One whose human is suspended is not (its
     /// relation stands). What cannot be read is not: the rules hold.
     pub(in crate::hub) fn unassigned_agent(&self, agent: &str) -> bool {
+        // The stored relation, whatever its human's state: a suspended
+        // human is disabled, so `coworker_record` alone would not see it.
         self.store
-            .coworker_record(agent)
-            .is_ok_and(|record| record.accepted.is_none())
+            .recorded_coworker(agent)
+            .is_ok_and(|recorded| recorded.is_none())
     }
 
     /// A rank's call seated unassigned `agent` in Ground loca `room`: the

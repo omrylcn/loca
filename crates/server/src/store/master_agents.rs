@@ -337,6 +337,31 @@ impl Store {
         Ok(Some(principal))
     }
 
+    /// Did a Master Agent put `principal` on `floor`: was whoever added it
+    /// a Master Agent at that moment (appointed by then, not yet revoked)?
+    /// The role it had then, not today's: a Master Agent revoked since still
+    /// put it there on the Master's delegation, and one promoted later did
+    /// not. No database: no.
+    pub fn floor_added_by_master_agent(
+        &self,
+        floor: &str,
+        principal: &str,
+    ) -> rusqlite::Result<bool> {
+        let Some(c) = self.conn() else {
+            return Ok(false);
+        };
+        let placed = c
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM group_members g
+                   JOIN master_agents m ON m.principal_id = g.added_by
+                  WHERE g.group_id = ?1 AND g.principal_id = ?2
+                    AND m.appointed_at <= g.added_at
+                    AND (m.revoked_at IS NULL OR m.revoked_at >= g.added_at))",
+            )?
+            .query_row(params![floor, principal], |r| r.get(0));
+        placed
+    }
+
     /// The Master Agent setting as stored; off with no floors when it was
     /// never set (or cannot be read: the feature then stays off).
     pub fn master_agent_setting(&self) -> MasterAgentSetting {

@@ -7,8 +7,8 @@ The coworker pass lets the coworker sit beside its agent in every loca the agent
 
 ## Sub-features
 - The switch: `PUT /building/settings {"coworker_rules"}`, the Master only; on or off tells every coworker and the Master.
-  It turns on only behind an invite-only door (no `ROOM_TOKEN`, `REQUIRE_INVITE=1`, an `ADMIN_TOKEN`), and
-  only when no agent sits on a floor without its coworker (the `409` lists them).
+  It turns on only behind an invite-only door (no `ROOM_TOKEN`, `REQUIRE_INVITE=1`, an `ADMIN_TOKEN`).
+- Holds: what the rules decide never takes an agent out; one without its coworker is paused where it is, told once.
 - Birebirs: while on, only an agent's coworker and the Master open one with it; others are read-only for it.
 - Entry requests: a call into a Ground loca or a mentat room by anyone but the coworker (the Master's own call
   passes into a mentat room, or beside a coworker seated there, never by rank): consent; a floor (or a call into one
@@ -25,7 +25,7 @@ The coworker pass lets the coworker sit beside its agent in every loca the agent
 - `crates/server/src/hub/coworkers/answers.rs`: answers, ask-master, expiry, what a turn of the switch does.
 - `crates/server/src/hub/coworkers/pass.rs`: `GET /coworker/agents` (seats, `needs_attention`) and the pass.
 - `crates/server/src/hub/coworkers/door.rs`: the one door for every access of a ruled agent (`coworker_door`);
-  a socket keeps its answer per coworker epoch (`DoorMemo`).
+  a socket keeps its answer per coworker epoch (`DoorMemo`). Its refusals: `holds.rs`, told by `hold_notices.rs`.
 - `crates/server/src/ws/wanted.rs`: a socket asks the door only for the frames it will send.
 - `crates/server/src/hub/invites.rs` `call_member_to_room`: the one call; its own refusals first, then the gate.
 - `crates/server/src/store/coworker_rules.rs`: `coworker_entry_requests` and `coworker_pass_seats`.
@@ -47,7 +47,7 @@ The coworker pass lets the coworker sit beside its agent in every loca the agent
   when Ask the Master is offered).
 
 ## How to drive it in a test
-- Server: `crates/server/tests/ws/coworker_rules.rs` (also `coworker_door.rs`, `coworker_consent.rs`, `coworker_unassigned.rs`), a module of `crates/server/tests/ws_roundtrip.rs`. Helpers:
+- Server: `crates/server/tests/ws/coworker_rules.rs` (also `coworker_door.rs`, `coworker_consent.rs`, `coworker_unassigned.rs`, `coworker_pause.rs`, `coworker_dead_ends.rs`), a module of `crates/server/tests/ws_roundtrip.rs`. Helpers:
   `building`, `member` (session, principal id and key), `smaster`, `make_coworker`, `switch`, `loca`, `call_in`,
   `agents`, `entry`, `titles`. Run: `cargo test -p server --test ws_roundtrip coworker_rules::`
 - Hub, on a moved clock: `crates/server/src/hub/tests/coworker_entry.rs`, `crates/server/src/hub/tests/coworker_switch.rs`,

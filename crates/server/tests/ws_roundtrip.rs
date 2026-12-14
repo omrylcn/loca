@@ -1827,6 +1827,8 @@ mod claims;
 mod content;
 #[path = "ws/coworker_consent.rs"]
 mod coworker_consent;
+#[path = "ws/coworker_dead_ends.rs"]
+mod coworker_dead_ends;
 #[path = "ws/coworker_door.rs"]
 mod coworker_door;
 #[path = "ws/coworker_listing.rs"]

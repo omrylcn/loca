@@ -32,7 +32,7 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use crate::store::{AccessRecord, Place, MASTER_GRANT, UNASSIGNED_GRANT};
+use crate::store::{AccessRecord, CoworkerNotice, PassSeat, Place, MASTER_GRANT, UNASSIGNED_GRANT};
 use crate::sync::RecoverMutex;
 
 use super::super::{Hub, SessionIdentity};
@@ -185,11 +185,16 @@ impl Hub {
             .filter_map(|(member, room)| {
                 let principal = self.member_principal(&member)?;
                 self.ruled_agent(&principal)?;
-                // A seat in a floor loca of a floor someone other than the
-                // Master put it on is no prior: it is held there
-                // (`holds.rs`) until it has its coworker there.
+                // A seat in a floor loca is prior only for an agent whose
+                // coworker is the Master and that sits on that floor by the
+                // Master's hand. One beside its human sits there by the
+                // human (review 4, M1, as for floors): kept as prior, it
+                // would open that loca once its coworker became the Master
+                // (a human who left, D6), though it is held on the floor.
                 if let Some(floor) = self.group_of(&room) {
-                    if self.floor_not_the_masters(&floor, &principal) {
+                    if !matches!(self.coworker_of_agent(&principal), Ok(None))
+                        || self.floor_not_the_masters(&floor, &principal)
+                    {
                         return None;
                     }
                 }
@@ -251,23 +256,30 @@ impl Hub {
 
     /// Keep the records true to what is held now: a pass seat ends when its
     /// agent no longer sits there or its coworker changed (and only then is
-    /// its record dropped); a grant or prior record goes when its seat or
-    /// floor has ended. Called at the same events, and by the sweep.
+    /// its record dropped), and its human is told why (D15); a grant or
+    /// prior record goes when its seat or floor has ended. Called at the
+    /// same events, and by the sweep.
     pub(in crate::hub) fn reconcile_coworker_records(&self) {
+        let mut told = Vec::new();
         for seat in self.store.pass_seats().unwrap_or_default() {
             let current = self.coworker_of_agent(&seat.agent).ok().flatten();
-            let stands = self.principal_holds_invite(&seat.room, &seat.agent)
-                && current.as_deref() == Some(seat.coworker.as_str());
-            if !stands {
-                self.end_pass_seat(&seat);
-                if let Err(error) =
-                    self.store
-                        .forget_pass_seat(&seat.room, &seat.coworker, Some(&seat.issuer))
-                {
-                    tracing::warn!(%error, "a pass seat's record stayed");
-                }
+            let agent_there = self.principal_holds_invite(&seat.room, &seat.agent);
+            let still_its = current.as_deref() == Some(seat.coworker.as_str());
+            if agent_there && still_its {
+                continue;
+            }
+            let ended = self.end_pass_seat(&seat);
+            if let Err(error) =
+                self.store
+                    .forget_pass_seat(&seat.room, &seat.coworker, Some(&seat.issuer))
+            {
+                tracing::warn!(%error, "a pass seat's record stayed");
+            }
+            if ended {
+                told.push(self.pass_seat_ended(&seat, still_its));
             }
         }
+        self.tell_now(&told);
         for record in self.store.coworker_access_records().unwrap_or_default() {
             if !self.access_record_holds(&record) {
                 if let Err(error) = self.store.forget_coworker_access(&record) {
@@ -275,6 +287,27 @@ impl Hub {
                 }
             }
         }
+    }
+
+    /// What the human of a pass seat that just ended is told: where, and
+    /// why (its agent no longer sits there, or it is no longer its coworker).
+    fn pass_seat_ended(&self, seat: &PassSeat, still_its: bool) -> CoworkerNotice {
+        let agent = self
+            .store
+            .active_principal(&seat.agent)
+            .map(|p| p.display_name)
+            .unwrap_or_default();
+        let loca = self.loca_label(&seat.room);
+        let why = if still_its {
+            format!("@{agent} no longer sits there, and the seat was yours only beside it.")
+        } else {
+            format!("You are no longer @{agent}'s coworker, and the seat was yours only as its coworker.")
+        };
+        super::notice(
+            &seat.coworker,
+            format!("Your seat in the loca {loca} ended"),
+            format!("The coworker pass gave you that seat beside @{agent}. {why}"),
+        )
     }
 
     fn access_record_holds(&self, record: &AccessRecord) -> bool {

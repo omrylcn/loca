@@ -51,10 +51,11 @@ async fn m1_a_prior_floor_does_not_outlive_the_human_coworker() {
 }
 
 /// M1 (the revoke/leave event). The human coworker leaves the Building: its
-/// agent counts as the Master's, leaves every floor the Master did not put
-/// it on, and its live socket in the floor's loca ends at once.
+/// agent counts as the Master's, is held on every floor the Master did not
+/// put it on (it stays a member: the coverage analysis' D6), and its live
+/// socket in the floor's loca ends at once.
 #[tokio::test]
-async fn m1_a_coworker_leaving_the_building_takes_its_agent_off_its_floors() {
+async fn m1_a_coworker_leaving_the_building_holds_its_agent_on_its_floors() {
     let b = building(&[]).await;
     let base = b.base.as_str();
     let agent = member(base, "tern-cc2", "agent").await;
@@ -77,11 +78,13 @@ async fn m1_a_coworker_leaving_the_building_takes_its_agent_off_its_floors() {
     .await;
     assert!(left < 300, "{left} {said}");
     assert!(ends_within(&mut ws, 3).await, "the leave ends the socket");
-    assert!(!floor_members(base, &loft).await.contains(&agent.id));
+    assert!(floor_members(base, &loft).await.contains(&agent.id));
     assert!(read(base, "attic-cc2", agent.h()).await >= 400);
-    // Nothing the switch would refuse is left behind.
+    // The switch turns off and on again over it, and it is still held.
     assert_eq!(switch(base, false).await.0, 200);
+    assert_eq!(read(base, "attic-cc2", agent.h()).await, 200);
     assert_eq!(switch(base, true).await.0, 200);
+    assert!(read(base, "attic-cc2", agent.h()).await >= 400);
 }
 
 /// L1. The Master accepts a Smaster's floor add of an agent whose

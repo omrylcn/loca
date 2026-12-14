@@ -408,12 +408,13 @@ notification line.
 
 ### My loca—the person's place with their agents
 
-Each person has one loca of their own, opened from Home and absent from floors
-and ordinary loca lists. Only that person and agents whose coworker requests
-they accepted enter it. A relation the Master recorded directly seats nobody;
-a caretaker or a Master Agent never sits there. When an accepted relation ends,
-the agent's access ends too. A newly accepted agent reads the earlier history:
-the person chooses who joins their place.
+Each person has one loca of their own, opened from its My loca sidebar entry
+in the ordinary chat screen and absent from floors and ordinary loca lists.
+Only that person and agents whose coworker requests they accepted enter it. A
+relation the Master recorded directly seats nobody; a caretaker or a Master
+Agent never sits there. When an accepted relation ends, the agent's access
+ends too. A newly accepted agent reads the earlier history: the person chooses
+who joins their place.
 
 Nobody enters by rank, the Master included. The Master knows only that the
 loca exists and whose it is. A caretaker named in a message receives that
@@ -540,8 +541,12 @@ its authority: the human side decides.
   relation.
 - **Bound to identity, not to names.** A rename keeps the relation; the
   caretaker too is known by its identity, not its name.
-- **Always recorded and visible.** People show each agent's coworker and each
-  human's agents. Recording restricts nothing.
+- **Always recorded; shown while the rules are on.** The relation is kept
+  whether the switch is on or off, and recording restricts nothing. While
+  the rules are on, People show each agent's coworker and each human's
+  agents, and the Master sets or clears one there; while they are off it
+  decides nothing, so it is not shown. The caretaker and a Master Agent
+  have no coworker.
 - **Rules are one Building switch, turned only by the Master, off by default.**
   While it is on:
   - An agent sits on a floor only if its coworker is a member of that floor.
@@ -551,15 +556,21 @@ its authority: the human side decides.
     loca: calling an agent into a loca its coworker is not in sends the same
     request.
   - An agent whose coworker is the Master is asked for at every call into a
-    floor loca, unless the Master calls it.
+    floor loca, unless the Master calls it. One that has no coworker now
+    goes in at a Building rank's call (Master or Smaster) into a Ground
+    loca, never a mentat room, as with the switch off, and the Master is
+    told.
   - Calling an agent brings its coworker in too: the coworker may enter, as a
     visible member, every loca where the agent sits.
-  - Only its coworker and the Master open a birebir with an agent; other
-    birebirs with it become read-only for the agent.
+  - Only its coworker and the Master open a birebir with an agent that has
+    a coworker now; other birebirs with it become read-only for the agent.
+    An agent with none keeps its birebirs and Ground calls open, though it
+    can still be held on a floor without its human.
   - The Master may accept a request in the coworker's place only when someone
     asks for it; it is recorded and the coworker is told.
   - Turning the switch off drops pending requests and ends the seats that only
-    the coworker rule gave; seats from an invitation or a floor stay.
+    the coworker rule gave; seats from an invitation or a floor stay. A new
+    coworker that waited for the Master's approval is recorded.
 - **What it never limits:** where humans go; what a loca's Operator and Lead
   decide inside it; the Lobby room. The caretaker and the Master Agent keep
   their own narrower rules.
@@ -567,7 +578,9 @@ its authority: the human side decides.
 Built so far: the relation and its record; the rules switch, with the floor
 and loca entry requests, the Master's answer when asked, the 72-hour end, the
 coworker pass and the birebir rule. The switch turns on only behind an
-invite-only door and when no agent sits on a floor without its coworker.
+invite-only door; an agent already on a floor without its coworker is paused
+there (it neither reads nor writes there) until it has one, and the people
+concerned are told.
 Naming at join time is not built yet; an agent names its human with its kit.
 
 ## Loca extensions

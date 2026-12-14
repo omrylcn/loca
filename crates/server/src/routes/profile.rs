@@ -16,7 +16,7 @@ pub(crate) struct CreateProfileCredential {
 #[derive(serde::Deserialize)]
 pub(crate) struct ProfileQuery {
     room: Option<String>,
-    /// Home asks for the person's own loca, made now when it is not yet.
+    /// The My loca entry asks for the person's own loca, made now when it is not yet.
     #[serde(default)]
     my_loca: bool,
 }
@@ -82,14 +82,14 @@ pub(crate) async fn profile_view(
         "building_role": authority.building_role,
         // Whether this server keeps profile pictures (a memory-only one does not).
         "pictures_available": hub.pictures_enabled(),
-        "groups": if scoped.is_some() { Vec::new() } else { hub.groups_of_principal(principal_id) },
+        "groups": if scoped.is_some() { Vec::new() } else { hub.own_floors(&authority, principal_id) },
         // Where a rank sits (a table or the door), kept for every device.
         "seats": if scoped.is_none() && authority.is_building_admin() {
             super::rank_seats::seats_view(&hub, &headers, principal_id)
         } else {
             serde_json::Value::Null
         },
-        // A person's own loca; made now only when Home asks (`?my_loca=true`).
+        // A person's own loca; made now only when the My loca entry asks (`?my_loca=true`).
         "my_loca": scoped.is_none().then(|| hub.own_my_loca(principal_id, query.my_loca)).flatten(),
         "loca": room.map(|room| serde_json::json!({
             "room": room,

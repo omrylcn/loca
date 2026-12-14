@@ -131,15 +131,16 @@ async fn the_switch_turns_on_and_pauses_an_agent_without_its_coworker_on_the_flo
         .iter()
         .any(|n| n == master_name));
 
-    // A second turn of the switch tells nobody again, and the door still
-    // refuses: no prior record was taken for it at either turn.
+    // Off, it works there; on again, the door still refuses (no prior
+    // record was taken for it at either turn), and that pause, a new one,
+    // is told again (the 0.31.9 review, LOW: it was told only once).
     assert_eq!(switch(base, false).await.0, 200);
     assert_eq!(read(base, "attic-cp1", agent.h()).await, 200);
     assert_eq!(switch(base, true).await.0, 200);
     assert!(read(base, "attic-cp1", agent.h()).await >= 400);
-    assert_eq!(count(base, deputy.h(), paused_title).await, 1);
-    assert_eq!(count(base, MASTER, paused_title).await, 1);
-    assert_eq!(count(base, agent.h(), own_title).await, 1);
+    assert_eq!(count(base, deputy.h(), paused_title).await, 2);
+    assert_eq!(count(base, MASTER, paused_title).await, 2);
+    assert_eq!(count(base, agent.h(), own_title).await, 2);
 
     // The Master sets a coworker who is on the floor: the agent works
     // again by itself, and it and its coworker are told, once.

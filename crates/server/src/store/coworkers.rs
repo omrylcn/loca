@@ -65,6 +65,15 @@ pub struct CoworkerRow {
     pub decided_at: Option<u64>,
 }
 
+impl CoworkerRow {
+    /// Did its human choose it: the agent asked and that human accepted,
+    /// rather than the Master recording it directly?
+    pub fn chosen_by_its_human(&self) -> bool {
+        self.asked_by == self.agent_principal
+            && self.decided_by.as_deref() == Some(self.human_principal.as_str())
+    }
+}
+
 /// An agent's rows: its current human, and the request waiting, if any.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CoworkerRecord {
@@ -457,7 +466,12 @@ impl Store {
             return Ok(None);
         };
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if row_of(&tx, agent, "accepted")?.is_some_and(|row| row.human_principal == human) {
+        // The person chose it already. A relation the Master recorded
+        // directly may still be asked for: the person's accept makes it
+        // their own choice (it seats the agent in their own loca).
+        if row_of(&tx, agent, "accepted")?
+            .is_some_and(|row| row.human_principal == human && row.chosen_by_its_human())
+        {
             return Ok(Some(Asked::Already));
         }
         let pending = stored_row_of(&tx, agent, "pending")?;
