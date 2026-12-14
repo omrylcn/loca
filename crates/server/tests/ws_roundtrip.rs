@@ -1905,6 +1905,8 @@ mod moderation_kit;
 mod notifications;
 #[path = "ws/operator_handover.rs"]
 mod operator_handover;
+#[path = "ws/other_loca_session.rs"]
+mod other_loca_session;
 #[path = "ws/person_keys.rs"]
 mod person_keys;
 #[path = "ws/picture_bytes.rs"]

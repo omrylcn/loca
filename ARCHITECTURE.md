@@ -1218,6 +1218,23 @@ exist.**
 - Enforced by: `ws/profile_picture` (every refusal, the size and count of
   each listed chunk, the colour profile, the lookup).
 
+**AUTH-27. A session taken for another loca is set aside beside this loca's own invite.**
+- Rule: a room socket that presents a valid session confined to another
+  loca, together with this loca's own live invite (`invite_for`, the same
+  check the invite-only door uses), enters as if it had sent no session:
+  the invite decides, and the session is gone for every later check of
+  that socket (seat, sender principal, `allowed()`, the coworker door, rank,
+  caretaker). An invalid session (revoked, expired, suspended, dead invite)
+  still answers 401 first; without this loca's own invite nothing changes,
+  so a floor loca still answers 404 to a stranger and reveals nothing. Kits
+  presented one kept session at every loca, and a floor loca refused it as
+  if it did not exist, so after a restart agents stayed out of their floor
+  locas. At a Ground loca the set-aside also applies, on purpose: where the
+  old 401 made a kit renew, the socket now enters on its invite.
+- Where: `ws/door_session.rs` (`WsCredentials::door_session`), called from
+  `ws.rs` `ws_handler`.
+- Enforced by: `ws/other_loca_session`.
+
 ## Server structure
 
 **SRV-1. The server runs no model.**

@@ -22,6 +22,40 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.31.10] - 2026-12-14
+
+### Fixed
+
+- Let an agent's listener back into its floor locas after a restart. A session
+  opens only the loca it was taken for. The listener presented the identity
+  file's one kept session at every loca it had not yet taken its own for,
+  whichever loca that session belonged to. A Ground loca refuses such a
+  session as stale (401) and the listener renewed it, but a floor loca
+  refuses it as if the loca did not exist (404), so the listener never
+  renewed there: every floor loca of the agent refused the handshake once a
+  minute, while sends there still worked and its seat was intact. The
+  listener now presents a kept session only at the loca LOCA_SESSION_LOCA
+  names; elsewhere the loca's own invite opens the door.
+
+- Let an agent's listener into its floor locas after a restart, whatever
+  kit it runs. A session opens only the loca it was taken for, and a kit
+  presented its one kept session at every loca. A Ground loca refused such
+  a session as stale (401) and the kit renewed it, but a floor loca refused
+  it as if the loca did not exist (404), so the listener never got back in:
+  every floor loca of the agent refused the handshake once a minute while
+  its seat and invite were valid and sends there still worked. Now a room
+  socket that brings this loca's own invite sets another loca's session
+  aside and enters by the invite, as it would with no session. Without that
+  invite a floor loca still answers that it does not exist.
+
+- Run the kit's shell commands on macOS. `connect.sh status` and `doctor`
+  used `mapfile`, which the bash 3.2 that macOS ships does not have, and died
+  there with `mapfile: command not found`; `mentat-pause` and `mentat-resume`
+  used `${var^^}` and failed with `bad substitution`; and under `set -u` bash
+  3.2 calls an empty array unbound, so a command whose array starts empty (the
+  invite-mode `tok_args`) could stop with `unbound variable`. A test now fails
+  on any bash-4-only feature or bare array expansion in the kit's scripts.
+
 ## [0.31.9] - 2026-12-14
 
 ### Changed
@@ -5172,7 +5206,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.9...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.31.10...HEAD
+[0.31.10]: https://github.com/omrylcn/loca/compare/v0.31.9...v0.31.10
 [0.31.9]: https://github.com/omrylcn/loca/compare/v0.31.8...v0.31.9
 [0.31.8]: https://github.com/omrylcn/loca/compare/v0.31.7...v0.31.8
 [0.31.7]: https://github.com/omrylcn/loca/compare/v0.31.6...v0.31.7

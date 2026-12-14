@@ -336,7 +336,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/ws/`
 
-- `crates/server/src/ws.rs` [AUTH-25, DATA-1, SEC-1, SEC-4] — The room WebSocket: `GET /ws`, its credentials and filters, the per-connection session loop and the frames it sends. — ~900 lines
+- `crates/server/src/ws.rs` [AUTH-25, AUTH-27, DATA-1, SEC-1, SEC-4] — The room WebSocket: `GET /ws`, its credentials and filters, the per-connection session loop and the frames it sends. — ~900 lines
+- `crates/server/src/ws/door_session.rs` [AUTH-27] — The session a room socket enters with: one taken for another loca is set aside when this loca's own invite came with it. — under 100 lines
 - `crates/server/src/ws/turns.rs` [PROTO-10] — A session's side of its turn detector: the time it tells it, the wake-up it asks for, delivering the turn it closes. — ~200 lines
 - `crates/server/src/ws/wanted.rs` [AUTH-25] — Which room frames a socket wants: its filter, its loca and its turn detector decide, before the door is asked. — ~200 lines
 

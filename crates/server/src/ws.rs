@@ -8,6 +8,7 @@ use crate::{
     WebSocket, WebSocketUpgrade, WsMessage, SEC_WEBSOCKET_PROTOCOL,
 };
 
+mod door_session;
 mod turns;
 mod wanted;
 use turns::SessionTurns;
@@ -56,7 +57,7 @@ pub(crate) async fn ws_handler(
             .into_response();
     }
     let legacy = legacy_ws_query_auth();
-    let credentials = WsCredentials {
+    let mut credentials = WsCredentials {
         admin: websocket_credential(&headers, "loca.admin.")
             .or_else(|| legacy.then(|| q.get("admin").cloned()).flatten()),
         invite: websocket_credential(&headers, "loca.room.")
@@ -68,10 +69,10 @@ pub(crate) async fn ws_handler(
 
     // Resolve the session FIRST: it is a way in on its own (the browser holds one and no
     // invite), so judging the door before reading it would turn every seated operator away.
-    let session_identity = hub.session_identity(credentials.session.as_deref());
-    if credentials.session.is_some() && session_identity.is_none() {
-        return (StatusCode::UNAUTHORIZED, "invalid session token").into_response();
-    }
+    let session_identity = match credentials.door_session(&hub, &room) {
+        Ok(identity) => identity,
+        Err(refusal) => return refusal.into_response(),
+    };
     // A closed Building answers an id that names nothing and a direct message or
     // group loca this caller may not enter alike, decided here, together,
     // before anything else reads the id, after the same work whichever is

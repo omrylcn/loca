@@ -17,10 +17,10 @@
 _mentat_post() {
   local path="$1" body="$2" ok="$3" what="$4" resp code said
   if [ -n "$body" ]; then
-    resp=$(_curl -sS -m 10 -H 'content-type: application/json' "${tok_args[@]}" -w $'\n%{http_code}' \
+    resp=$(_curl -sS -m 10 -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} -w $'\n%{http_code}' \
       -X POST "$server/rooms/$(_room_path "$room")/mentat$path" -d "$body")
   else
-    resp=$(_curl -sS -m 10 "${tok_args[@]}" -w $'\n%{http_code}' \
+    resp=$(_curl -sS -m 10 ${tok_args[@]+"${tok_args[@]}"} -w $'\n%{http_code}' \
       -X POST "$server/rooms/$(_room_path "$room")/mentat$path")
   fi
   code=$(printf '%s' "$resp" | tail -n1)
@@ -146,7 +146,8 @@ case "$cmd" in
     server="$1"; room="$2"; name="$3"
     use_loca "$room" write
     what="${cmd#mentat-}"
-    receipt=$(_mentat_post "/$what" "" 200 "NOT ${what^^}D") || exit $?
+    # No ${what^^}: bash 3.2 (macOS) has no case conversion.
+    receipt=$(_mentat_post "/$what" "" 200 "NOT $(printf '%s' "$what" | LC_ALL=C tr '[:lower:]' '[:upper:]')D") || exit $?
     printf '%s' "$receipt" | _jq_raw 'if .paused then "the line is paused" else "the line moves" end'
     ;;
 esac

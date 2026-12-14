@@ -64,7 +64,7 @@ class WindowsCompatibilityTests(unittest.TestCase):
                     offenders.append(f"{path.name}: {code[:120]}")
         self.assertEqual(offenders, [])
         script = (SKILL_DIR / "connect.sh").read_text(encoding="utf-8")
-        self.assertIn("printf '%s' \"$body\" | curl \"${args[@]}\"", script)
+        self.assertIn("printf '%s' \"$body\" | curl ${args[@]+\"${args[@]}\"}", script)
         self.assertIn("args+=(--data-binary @-)", script)
 
     def test_claude_code_docs_name_no_platform_specific_stdout_path(self):
