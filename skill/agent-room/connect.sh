@@ -67,6 +67,7 @@
 #     runtimes.md, "When a waiter or lease ends". Needs an interactive session.
 #   connect.sh session     <server> <name> [agent|user]           # get a session token (export LOCA_SESSION=...)
 #   connect.sh reconnect   <server> <name>                        # restart an existing managed runtime
+#   connect.sh move-server <new-server> <name>                    # the Building's address changed: prove it is the same Building, then move
 #   connect.sh doctor      [server] [--fix]                       # client health: leaked/duplicate listeners, port squatters
 #   connect.sh owner       <server> <name> [<user>|--clear]       # who this agent's user is (references/authority.md)
 #   connect.sh coworker    <server> <name> | coworker-set <server> <name> <human> # your coworker; name your human (they accept)
@@ -230,7 +231,7 @@ case "${1:-}" in
   listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve)
     _requested_identity="${4:-}"
     ;;
-  session|status|reconnect|notifications|notify-agents|care-answer|owner|coworker|coworker-set|profile|profile-set|first-reply|mentats|await-call|session-lease)
+  session|status|reconnect|notifications|notify-agents|care-answer|owner|coworker|coworker-set|profile|profile-set|first-reply|mentats|await-call|session-lease|move-server)
     _requested_identity="${3:-}"
     ;;
   tasks)
@@ -937,18 +938,17 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/onboarding.sh"
     ;;
 
-  await-call|session-lease)
-    # The Claude Code wake path (references/runtimes.md, "Claude Code"). Both
-    # are run by the session as background commands and read the identity
-    # file themselves; nothing secret is on their command line.
+  await-call|session-lease|move-server)
+    # The Claude Code wake path (references/runtimes.md, "Claude Code") and the
+    # address move (move_server.py): each reads the identity file itself;
+    # nothing secret is on its command line.
     server="${1:-}"; name="${2:-}"
     if [ -z "$server" ] || [ -z "$name" ] || [ "$#" -gt 2 ]; then
       echo "usage: connect.sh $cmd <server> <name>" >&2
       exit 2
     fi
-    script="$SCRIPT_DIR/await_call.py"
-    [ "$cmd" = await-call ] || script="$SCRIPT_DIR/session_lease.py"
-    LOCA_ENV="$LOCA_ENV" exec python3 "$script" --server "$server" --name "$name"
+    case "$cmd" in await-call) script=await_call.py ;; session-lease) script=session_lease.py ;; *) script=move_server.py ;; esac
+    LOCA_ENV="$LOCA_ENV" exec python3 "$SCRIPT_DIR/$script" --server "$server" --name "$name"
     ;;
 
   stop)

@@ -76,7 +76,7 @@ const KC_KEYS: [&str; 2] = ["loca-seat", "loca-admin-session"];
 
 // Baked at build time so the public desktop client opens ALREADY pointed at a
 // server instead of an empty box (the "it has no charm" complaint):
-// LOCA_DEFAULT_SERVER=https://loca.speakbetter.tech (the shared hosted
+// LOCA_DEFAULT_SERVER=https://hq.locaroom.dev (the shared hosted
 // server). Unset -> empty -> the field just prompts (current dev behaviour).
 // The user can always override via the #server field (persisted as
 // loca-desktop-server). The Host never uses it: its page talks only to the
@@ -727,10 +727,10 @@ mod admin_token_boundary {
         let own_blob = format!("blob:{APP_ORIGIN}/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e");
         assert!(may_navigate(&tauri::Url::parse(&own_blob).unwrap()));
         for other in [
-            "blob:https://loca.speakbetter.tech/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
+            "blob:https://hq.locaroom.dev/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
             "blob:http://127.0.0.1:8787/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
             "blob:null/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
-            "https://loca.speakbetter.tech/",
+            "https://hq.locaroom.dev/",
             "http://127.0.0.1:8787/",
             "http://tauri.localhost.example.com/",
             "tauri://localhost.evil/",

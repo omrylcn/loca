@@ -71,7 +71,7 @@ pub(crate) use attention::{
     ack_care, claim_attention, create_attention, list_attentions, report_runtime_health,
     resolve_attention,
 };
-pub(crate) use building_settings::{get_building_settings, put_building_settings};
+pub(crate) use building_settings::{get_building_settings, public_server, put_building_settings};
 pub(crate) use care_reply::answer_summons;
 pub(crate) use content::{
     append_long_memory, caretaker_memory, create_note, delete_note, get_journal, get_loca_memory,

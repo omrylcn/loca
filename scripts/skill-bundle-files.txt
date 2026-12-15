@@ -51,6 +51,7 @@ skill/agent-room/listen_replying.py
 skill/agent-room/listen_state.py
 skill/agent-room/listen_ws.py
 skill/agent-room/monitor_listener.py
+skill/agent-room/move_server.py
 skill/agent-room/notification_state.py
 skill/agent-room/orchestrator_queue.py
 skill/agent-room/portable_lock.py

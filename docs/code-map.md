@@ -534,6 +534,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/listen_state.py` — The listener's state between frames: cursor, room sessions, membership claim, and each loca's invite and seat, on disk and in memory. — ~500 lines
 - `skill/agent-room/listen_ws.py` — The listener's WebSocket client (stdlib only): the handshake and its refusals, frame reading, and per-socket send locks. — ~200 lines
 - `skill/agent-room/monitor_listener.py` — Retired: the Claude Code Monitor bridge. — under 100 lines
+- `skill/agent-room/move_server.py` — Move one agent identity to its Building's new address once the old address vouches for the new one. — ~300 lines
 - `skill/agent-room/notification_state.py` — Bounded recipient-only Building announcement cache, separate from room work. — ~300 lines
 - `skill/agent-room/orchestrator_queue.py` — Durable turn inbox reader for session-scoped Loca orchestrators. — ~400 lines
 - `skill/agent-room/portable_lock.py` — Small cross-platform advisory file locks for Loca's local runtimes. — under 100 lines
