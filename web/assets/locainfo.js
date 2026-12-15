@@ -1,10 +1,9 @@
 "use strict";
 // Loca info beside the chat. On a screen wide enough for three columns, This Loca — who answers for the
 // loca, who is at the table, calling someone in — stands on the right of the
-// chat instead of behind the sidebar's second tab, and the sidebar keeps
-// Your Locas. It is the same panel (the same elements, moved), so everything
-// that draws or reads it keeps working; narrower screens keep the two
-// sidebar tabs.
+// chat, and the sidebar keeps Your Locas. It is the same panel (the same
+// elements, moved), so everything that draws or reads it keeps working;
+// narrower, the header's Info puts it in the sidebar's place (sidebar.js).
 
 const LOCA_INFO_WIDE = window.matchMedia("(min-width: 1400px)");
 

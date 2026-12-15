@@ -408,8 +408,9 @@ notification line.
 
 ### My loca—the person's place with their agents
 
-Each person has one loca of their own, opened from its My loca sidebar entry
-in the ordinary chat screen and absent from floors and ordinary loca lists.
+Each person has one loca of their own. It is their Home: the sidebar's Home
+entry opens it on its Overview, with its own chat beside it in the ordinary
+chat screen, and it is absent from floors and ordinary loca lists.
 Only that person and agents whose coworker requests they accepted enter it. A
 relation the Master recorded directly seats nobody; a caretaker or a Master
 Agent never sits there. When an accepted relation ends, the agent's access

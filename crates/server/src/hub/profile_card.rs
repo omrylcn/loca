@@ -371,25 +371,6 @@ impl Hub {
         self.store.people_by_name()
     }
 
-    /// Record which principal the door verified for a seat, before it joins:
-    /// the principal its messages are attributed to. `None` (an open door,
-    /// the root key) leaves the seat with its plain name.
-    pub fn prove_seat(&self, room: &str, identity: &str, principal_id: Option<&str>) {
-        let mut rooms = self.rooms.lock_or_recover();
-        let Some(r) = rooms.get_mut(room) else {
-            return;
-        };
-        match principal_id {
-            Some(principal) => {
-                r.seat_principals
-                    .insert(identity.to_string(), principal.to_string());
-            }
-            None => {
-                r.seat_principals.remove(identity);
-            }
-        }
-    }
-
     /// The caller sets its own full name and icon. The body names no person:
     /// the principal is the authenticated caller's. Any unknown field or
     /// refused value rejects the whole body and changes nothing. Every loca

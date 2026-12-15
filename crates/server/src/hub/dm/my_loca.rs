@@ -94,7 +94,7 @@ impl Hub {
 
     /// What a person's own session reads of its loca (`GET /profile`,
     /// `my_loca`): the room, and the agents that sit there with them. It is
-    /// made now only when `make` (the My loca entry asks): a plain profile read changes
+    /// made now only when `make` (the Home entry asks): a plain profile read changes
     /// nothing. `None` for anyone but a person, and for one not made yet.
     pub fn own_my_loca(&self, owner: &str, make: bool) -> Option<Value> {
         let room = if make {

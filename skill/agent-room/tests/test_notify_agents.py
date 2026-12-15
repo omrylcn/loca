@@ -6,11 +6,11 @@ import json
 import os
 import subprocess
 import tempfile
-import time
 import unittest
 import urllib.request
 from pathlib import Path
 
+from e2e_waits import wait_healthy
 from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, request_json
 
 ADMIN = "notify-agents-admin"
@@ -40,15 +40,7 @@ class NotifyAgentsEndToEndTests(unittest.TestCase):
         self.server_log = (self.root / "server.log").open("ab")
         self.server = subprocess.Popen([str(SERVER_BIN)], cwd=REPO_ROOT, env=env,
                                        stdout=self.server_log, stderr=subprocess.STDOUT)
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                if request_json(f"{self.base}/health").get("ok") is True:
-                    break
-            except Exception:
-                if time.monotonic() > deadline:
-                    self.fail("room-server did not become healthy")
-                time.sleep(0.05)
+        wait_healthy(self.base, self.server, self.root / "server.log")
 
     def tearDown(self):
         if self.server.poll() is None:

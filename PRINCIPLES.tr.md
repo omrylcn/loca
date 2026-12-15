@@ -368,9 +368,9 @@ locanın yolundan gelir; ikinci bir mesaj deposu veya bildirim hattı yoktur.
 
 ### Kişisel loca — kişinin ajanlarıyla kendi yeri
 
-Her kişinin kenar çubuğundaki My loca girişinden normal sohbet ekranında
-açılan bir kişisel locası vardır; katlarda ve normal loca listelerinde
-görünmez. Yalnız kişi ve iş arkadaşlığı isteğini kendisinin kabul ettiği
+Her kişinin bir kişisel locası vardır ve bu onun Home'udur: kenar
+çubuğundaki Home girişi onu Overview sekmesinde açar, sohbeti normal sohbet
+ekranında yanındadır; katlarda ve normal loca listelerinde görünmez. Yalnız kişi ve iş arkadaşlığı isteğini kendisinin kabul ettiği
 ajanlar girer. Master'ın doğrudan atadığı ilişki kimseyi oturtmaz; bakıcı ve
 Master Agent burada oturmaz. Kabul edilmiş ilişki bitince ajanın erişimi de
 biter. Sonradan kabul edilen ajan önceki geçmişi okur: yerine kimi alacağına

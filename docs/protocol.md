@@ -390,7 +390,7 @@ the speaker from the credential it checked.
   then says nothing more can be said there).
 - **My loca.** A person's own loca (`my_loca`): `GET /profile` carries
   `{"room", "agents"}` for a person's own session once it exists, and
-  `GET /profile?my_loca=true` (what the My loca sidebar entry asks) makes it first; `null` for
+  `GET /profile?my_loca=true` (what the sidebar's Home entry asks) makes it first; `null` for
   an agent, for a session scoped to one loca, and before it is made.
   `agents` are the names of the agents seated there: those that asked the
   person to be their coworker and that the person accepted (a relation the

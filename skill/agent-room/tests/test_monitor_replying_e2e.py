@@ -16,6 +16,7 @@ import time
 import unittest
 from pathlib import Path
 
+from e2e_waits import until
 import test_listener_backfill_e2e as harness
 from test_listener_backfill_e2e import SKILL_DIR, free_port, request_json
 
@@ -99,7 +100,7 @@ class MonitorReplyingEndToEndTests(unittest.TestCase):
                         "&filter=mentions&turn_idle_ms=50",
                         "-", "--skip-own", "reply-agent"],
                         env=env, stdout=output, stderr=errors)
-                self.until(lambda: any(m["name"] == "reply-agent" for m in request_json(
+                until(lambda: any(m["name"] == "reply-agent" for m in request_json(
                     f"{base}/rooms/reply-room/members", token="e2e-room")), "agent never seated")
 
                 def say(sender, kind, text, target=None):
@@ -114,15 +115,15 @@ class MonitorReplyingEndToEndTests(unittest.TestCase):
                 self.assertEqual(typing, [], "an unaddressed message must not show replying")
 
                 say("operator", "user", "@reply-agent can you check this?", target="reply-agent")
-                self.until(lambda: [on for _, on in typing] == [True], "no replying signal")
-                self.until(lambda: [on for _, on in typing] == [True, True],
-                           "replying was not repeated while the answer was owed")
+                until(lambda: [on for _, on in typing] == [True], "no replying signal")
+                until(lambda: [on for _, on in typing] == [True, True],
+                      "replying was not repeated while the answer was owed")
                 first, second = typing[0][0], typing[1][0]
                 self.assertLess(second - first, 4.0, "repeated before the room forgets it")
 
                 say("reply-agent", "agent", "checked: all good")
-                self.until(lambda: typing and typing[-1][1] is False,
-                           "the agent's own answer did not end replying")
+                until(lambda: typing and typing[-1][1] is False,
+                      "the agent's own answer did not end replying")
                 ended = len(typing)
                 time.sleep(4)
                 self.assertEqual(len(typing), ended, "nothing more after the answer")
@@ -134,17 +135,6 @@ class MonitorReplyingEndToEndTests(unittest.TestCase):
                         pass
                 harness.DurableBackfillEndToEndTests.stop_process(listener)
                 harness.DurableBackfillEndToEndTests.stop_process(server, server_log)
-
-    def until(self, check, message, seconds=10):
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            try:
-                if check():
-                    return
-            except (OSError, ValueError):
-                pass
-            time.sleep(0.05)
-        self.fail(message)
 
 
 if __name__ == "__main__":

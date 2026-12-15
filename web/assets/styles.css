@@ -90,8 +90,8 @@
   body.locked .side { width: min(420px, 92vw); height: auto; max-height: 92vh; border: 1px solid var(--line);
     border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.55); }
   body.locked .rooms, body.locked .newroom, body.locked .online, body.locked .whoami,
-  body.locked .sideviewtabs, body.locked .sideview { display: none; }
-  body.auth-pending .conn, body.auth-pending .sideviewtabs,
+  body.locked .sideview { display: none; }
+  body.auth-pending .conn,
   body.auth-pending .sideview, body.auth-pending .main { visibility: hidden; }
   body.auth-pending .doorline { display: block; }
   body.locked .side h1 button { display: none; }

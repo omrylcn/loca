@@ -1,14 +1,15 @@
 "use strict";
-// Home (the Home and HomeLoca design boards): the overview a person opens
-// from the top of the sidebar. Their locas, with who is there, what is new
-// and the last line said; what is unread and who named them; the newest
-// announcement; and the tasks given to them in the loca they came from.
+// Home's Overview tab: the person's locas at a glance, what is unread, the newest announcement and their tasks.
+// It follows the Home and HomeLoca design boards: each loca with who is
+// there, what is new and the last line said; unread by where, and who named
+// them; tasks in the open loca.
 //
-// Home is not a room. It opens no socket and has no composer: the loca that
-// was open stays connected behind it (its unread count goes on counting, as
-// on any other tab), and leaving Home goes back to that loca, on the tab it
-// was on. Sign-in never lands here (api.js landingRoom): the person opens
-// Home, the page does not.
+// Home is the person's own loca (myloca.js): the sidebar's Home entry opens
+// it on this Overview, its first tab, beside My loca (its chat), Files and
+// Notes. Without a loca of its own (an agent, or before the profile is read)
+// Home is the Overview alone, which opens no socket: the loca that was open
+// stays connected behind it, and leaving Home goes back there, on the tab it
+// was on. Sign-in never lands on the Overview (api.js landingRoom).
 //
 // Everything on it is what the page already holds, and Home asks the server
 // for nothing:
@@ -22,20 +23,39 @@
 //     request per loca, so Home does not list them.
 
 let homeReturnTab = "chat";
+// The loca that was open when Home moved into my loca: its card is first,
+// as "Continue". It belongs to whoever is signed in now.
+let homeCameFrom = null;   // { gen, room, tasks }
+function homeContinueRoom() {
+  if (!isMyLoca(state.room)) return state.room;
+  return homeCameFrom && !buildingStale(homeCameFrom.gen) ? homeCameFrom.room : null;
+}
 
 function homeOpen() { return state.tab === "home"; }
 
 function openHome() {
+  setMobileSidebar(false);
+  const mine = myLocaRoom();
+  if (mine) {
+    if (state.room !== mine) {
+      homeCameFrom = { gen: state.buildingGen, room: state.room,
+        tasks: homeTasksRead(state.room) ? homeHeldTasks(state.room) : null };
+      joinRoom(mine);
+    }
+    if (!homeOpen()) switchTab("home");
+    return;
+  }
   if (homeOpen()) return;
   homeReturnTab = state.tab || "chat";
-  setMobileSidebar(false);
   switchTab("home");
 }
 
-// Back to the loca that was open, on the tab it was on; a tab its loca has
-// switched off since is no longer there, and Chat is.
+// Off the Overview: in my loca to its chat; otherwise back to the loca that
+// was open, on the tab it was on (a tab its loca has switched off since is
+// no longer there, and Chat is).
 function leaveHome() {
   if (!homeOpen()) return;
+  if (isMyLoca(state.room)) { switchTab("chat"); return; }
   let back = homeReturnTab && homeReturnTab !== "home" ? homeReturnTab : "chat";
   const tab = document.querySelector(`.tabs [data-tab="${back}"]`);
   if (back !== "people" && (!tab || tab.classList.contains("hidden"))) back = "chat";
@@ -66,7 +86,16 @@ function clearHome() {
     el.innerHTML = "";
   }
   $("homeSub").textContent = "";
+  homeCameFrom = null;
+  // Nobody lands on the Overview: the next sign-in opens a loca's chat.
+  if (homeOpen()) switchTab("chat");
 }
+
+// Continue is the loca Home moved out of; my loca entered any other way
+// (a notification, a search) has none.
+document.addEventListener("loca-view", () => {
+  if (!isMyLoca(state.room)) homeCameFrom = null;
+});
 
 function homeGreeting(now = new Date()) {
   const hour = now.getHours();
@@ -96,8 +125,9 @@ function homePresence(rm) {
 function homeRooms() {
   const listed = orderedSidebarRooms(state.rooms || []);
   const rank = new Map(listed.map((rm, i) => [rm.room, i]));
+  const back = homeContinueRoom();
   return [...listed].sort((a, b) =>
-    Number(b.room === state.room) - Number(a.room === state.room)
+    Number(b.room === back) - Number(a.room === back)
     || homeUnread(b.room) - homeUnread(a.room)
     || rank.get(a.room) - rank.get(b.room));
 }
@@ -105,7 +135,7 @@ function homeRooms() {
 function homeCardHtml(rm) {
   const unread = homeUnread(rm.room);
   const mentions = homeMentions(rm.room);
-  const current = rm.room === state.room;
+  const current = rm.room === homeContinueRoom();
   const kicker = current ? "Continue"
     : isRankHome(rm.room) ? "Care"
     : rm.group ? rm.group : "Ground floor";
@@ -184,24 +214,32 @@ function renderHomeNotifs() {
 
 // The tasks given to this person in the loca that was open: the only tasks
 // the page has read. Shown once that loca's list is in, and only where the
-// Loca Board is on.
-function renderHomeTasks() {
-  const room = state.room;
-  const shown = !!room && !isDm(room) && !isLobbyRoom(room)
-    && typeof extensionOn === "function" && extensionOn("board") && isLocaContextReady("goals");
-  $("homeTasks").classList.toggle("hidden", !shown);
-  if (!shown) return;
+// Loca Board is on. In my loca they are the ones held when Home moved in
+// (openHome), and a row opens that loca.
+const HOME_TASK_ORDER = { taken: 0, review: 1, open: 2 };
+function homeTasksRead(room) {
+  return !!room && !isDm(room) && !isLobbyRoom(room) && !isMyLoca(room)
+    && extensionOn("board") && isLocaContextReady("goals");
+}
+function homeHeldTasks(room) {
   const mine = t => t.assigned_principal && state.principalId
     ? t.assigned_principal === state.principalId
     : t.assigned_to === state.name;
-  const order = { taken: 0, review: 1, open: 2 };
-  const held = Object.values(state.tasks || {})
-    .filter(t => t.room === room && order[t.status] !== undefined && t.assigned_to && mine(t))
-    .sort((a, b) => order[a.status] - order[b.status] || a.id - b.id);
+  return Object.values(state.tasks || {})
+    .filter(t => t.room === room && HOME_TASK_ORDER[t.status] !== undefined && t.assigned_to && mine(t))
+    .sort((a, b) => HOME_TASK_ORDER[a.status] - HOME_TASK_ORDER[b.status] || a.id - b.id);
+}
+function renderHomeTasks() {
+  const inMine = isMyLoca(state.room);
+  const room = inMine ? homeContinueRoom() : state.room;
+  const held = inMine ? (room && homeCameFrom.tasks) : homeTasksRead(room) && homeHeldTasks(room);
+  $("homeTasks").classList.toggle("hidden", !held);
+  if (!held) return;
+  const ref = t => inMine ? `data-home-room="${esc(room)}"` : `data-task-ref="${Number(t.id)}"`;
   $("homeTasksTitle").textContent = `Your tasks in ${roomLabel(room)}`;
   setHomeHtml($("homeTaskList"), held.length
     ? `<ul class="homelist">${held.map(t =>
-        `<li><button type="button" class="homerow" data-task-ref="${Number(t.id)}">` +
+        `<li><button type="button" class="homerow" ${ref(t)}>` +
           `<span class="homerowname">#${Number(t.id)} ${esc(t.title)}</span>` +
           `<span class="homerownote">${esc(TLABEL[t.status] || t.status)}</span>` +
         `</button></li>`).join("")}</ul>`
@@ -220,8 +258,10 @@ function renderHome() {
   renderHomeTasks();
 }
 
+// Home always opens on the Overview. Without my loca the entry toggles the
+// Overview, as the only way back to the loca behind it.
 $("homeLink").addEventListener("click", () => {
-  if (homeOpen()) { setMobileSidebar(false); leaveHome(); } else openHome();
+  if (!myLocaRoom() && homeOpen()) { setMobileSidebar(false); leaveHome(); } else openHome();
 });
 
 $("homePanel").addEventListener("click", (e) => {

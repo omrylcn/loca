@@ -33,7 +33,7 @@ test("This Loca and the Manage list call the board Loca Board", async ({ browser
   const page = await masterPage(browser, request);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => extensionOn("board"))).toBe(true);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   const block = page.locator("#locaSummary .locaext");
   await expect(block.locator(".extchip", { hasText: "Loca Board" })).toHaveCount(1);
   await expect(block).not.toContainText("Task board");

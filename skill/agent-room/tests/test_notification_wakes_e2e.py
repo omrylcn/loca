@@ -11,10 +11,10 @@ import os
 import sqlite3
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
+from e2e_waits import WAIT_SECONDS, until
 import test_listener_backfill_e2e as harness
 from test_listener_backfill_e2e import SKILL_DIR, REPO_ROOT, free_port, request_json
 
@@ -25,17 +25,6 @@ class NotificationWakeEndToEndTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         harness.DurableBackfillEndToEndTests.setUpClass()
-
-    def until(self, check, message):
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            try:
-                if check():
-                    return
-            except (OSError, sqlite3.Error, ValueError):
-                pass
-            time.sleep(0.05)
-        self.fail(message)
 
     def test_a_notification_wakes_a_lobby_agent_once_and_is_not_repeated(self):
         server = listener = None
@@ -81,13 +70,13 @@ class NotificationWakeEndToEndTests(unittest.TestCase):
                         cwd=REPO_ROOT, env={**os.environ, "LOCA_ENV": str(env_file)}, stdout=output, stderr=errors)
                     # In the Lobby, seated nowhere: nothing else could carry it.
                     first = post("kit update")
-                    self.until(lambda: recovered(first), "the notification was not recovered")
-                    self.until(lambda: len(lines()) == 1, "a Building notification did not wake the Monitor")
+                    until(lambda: recovered(first), "the notification was not recovered")
+                    until(lambda: len(lines()) == 1, "a Building notification did not wake the Monitor")
                     wake = lines()[0]
                     self.assertEqual(wake["t"], "notification")
                     self.assertEqual([n["id"] for n in wake["notification_context"]["items"]], [first])
                     self.assertEqual(wake["notification_context"]["items"][0]["title"], "kit update")
-                    self.until(lambda: len(records()) == 1, "the durable runtime got no notification delivery")
+                    until(lambda: len(records()) == 1, "the durable runtime got no notification delivery")
                     delivery = records()[0]
                     self.assertEqual(delivery["priority"], "notification")
                     self.assertEqual(delivery["room"], "")
@@ -96,23 +85,23 @@ class NotificationWakeEndToEndTests(unittest.TestCase):
 
                     # A second one wakes again, with only itself.
                     second = post("second")
-                    self.until(lambda: len(lines()) == 2, "the second notification did not wake the Monitor")
+                    until(lambda: len(lines()) == 2, "the second notification did not wake the Monitor")
                     self.assertEqual([n["id"] for n in lines()[1]["notification_context"]["items"]], [second])
 
                     # A room turn after them does not repeat what was shown.
                     request_json(f"{base}/rooms/wake-room/call", method="POST", admin_token="e2e-admin", body={"name": "wake-agent"})
-                    self.until(lambda: any(m["name"] == "wake-agent" for m in request_json(
+                    until(lambda: any(m["name"] == "wake-agent" for m in request_json(
                         f"{base}/rooms/wake-room/members", admin_token="e2e-admin")), "room listener did not join")
                     request_json(f"{base}/rooms/wake-room/messages", method="POST", admin_token="e2e-admin",
                         body={"sender": "operator", "sender_type": "user", "target": "wake-agent", "text": "hello"})
-                    self.until(lambda: len(lines()) == 3, "the room turn did not reach Monitor stdout")
+                    until(lambda: len(lines()) == 3, "the room turn did not reach Monitor stdout")
                     self.assertNotIn("notification_context", lines()[2])
                     self.assertEqual(shown(), [first, second], "each notice is shown exactly once")
 
                     # Delivering is not reading: the server still says unread.
                     listed = subprocess.run(["bash", str(SKILL_DIR / "connect.sh"), "notifications", base, "wake-agent"],
                         cwd=REPO_ROOT, env={**os.environ, "LOCA_ENV": str(env_file)},
-                        capture_output=True, text=True, timeout=10)
+                        capture_output=True, text=True, timeout=WAIT_SECONDS)
                     self.assertEqual(listed.returncode, 0, listed.stderr)
                     self.assertTrue(all(not n["read"] for n in json.loads(listed.stdout)["notifications"]))
             finally:

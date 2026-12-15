@@ -303,7 +303,7 @@
 #notifPanel { width: min(460px, calc(100vw - 16px)); border-radius: 14px; background: var(--panel); font-family: inherit;
   font-size: 14px; color: var(--txt); }
 #notifPanel .notifhead { gap: 8px; padding: 14px 12px 14px 18px; }
-#notifPanel .notifhead h2 { gap: 8px; font-size: 17px; font-weight: 600; }
+#notifPanel .notifhead h2 { column-gap: 8px; font-size: 17px; font-weight: 600; }
 #notifPanel .notifhead h2 svg { color: var(--muted); }
 #notifPanel .notifcount { color: var(--muted); font-size: 12px; }
 #notifPanel .btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel);

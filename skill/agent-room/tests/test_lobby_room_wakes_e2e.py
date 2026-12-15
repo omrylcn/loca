@@ -18,6 +18,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+from e2e_waits import WAIT_SECONDS, until
 import test_listener_backfill_e2e as harness
 from test_listener_backfill_e2e import SKILL_DIR, REPO_ROOT, free_port, request_json
 
@@ -83,17 +84,6 @@ class LobbyRoomWakeEndToEndTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         harness.DurableBackfillEndToEndTests.setUpClass()
-
-    def until(self, check, message, seconds=10):
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            try:
-                if check():
-                    return
-            except (OSError, ValueError):
-                pass
-            time.sleep(0.05)
-        self.fail(message)
 
     @staticmethod
     def texts(event):
@@ -163,7 +153,7 @@ class LobbyRoomWakeEndToEndTests(unittest.TestCase):
                          "-", "--skip-own", "lobby-agent",
                          "--cursor", str(cursor), "--turn-log", str(inbox)],
                         cwd=REPO_ROOT, env=env, stdout=output, stderr=errors)
-                self.until(lambda: any(m["name"] == "lobby-agent" for m in request_json(
+                until(lambda: any(m["name"] == "lobby-agent" for m in request_json(
                     f"{base}/rooms/lobby/members", admin_token="e2e-admin")),
                     "the listener did not enter the Lobby room")
 
@@ -177,20 +167,20 @@ class LobbyRoomWakeEndToEndTests(unittest.TestCase):
                 # Named: one delivery, room `lobby`, in the durable turn log and
                 # on Monitor stdout alike.
                 asked = say(speaker_session, "deniz", "@lobby-agent can you check the build?")
-                self.until(lambda: len(records()) == 1, "@lobby-agent did not wake the agent")
+                until(lambda: len(records()) == 1, "@lobby-agent did not wake the agent")
                 delivery = records()[0]
                 self.assertEqual(delivery["room"], "lobby")
                 self.assertEqual(delivery["identity"], "lobby-agent")
                 self.assertEqual(delivery["delivery_id"], f"lobby:{asked['id']}")
                 self.assertEqual(self.texts(delivery["event"]),
                                  ["@lobby-agent can you check the build?"])
-                self.until(lambda: len(lines()) == 1, "the Lobby turn did not reach Monitor stdout")
+                until(lambda: len(lines()) == 1, "the Lobby turn did not reach Monitor stdout")
                 self.assertEqual(self.texts(lines()[0]), ["@lobby-agent can you check the build?"])
 
                 # A rank's `@all` calls everyone, the agent included.
                 called = say(master_session, "master", "@all standup in five")
                 self.assertEqual(called.get("target"), "all")
-                self.until(lambda: len(records()) == 2, "a rank's @all did not wake the agent")
+                until(lambda: len(records()) == 2, "a rank's @all did not wake the agent")
                 self.assertEqual(self.texts(records()[1]["event"]), ["@all standup in five"])
 
                 # The agent answers in the Lobby with connect.sh send: the
@@ -199,7 +189,7 @@ class LobbyRoomWakeEndToEndTests(unittest.TestCase):
                     ["bash", str(SKILL_DIR / "connect.sh"), "send", base, "lobby",
                      "lobby-agent", "deniz", "build is green"],
                     cwd=REPO_ROOT, env={**env, "LOCA_OP_ID": "lobby-reply-1"},
-                    capture_output=True, text=True, timeout=20)
+                    capture_output=True, text=True, timeout=WAIT_SECONDS)
                 self.assertEqual(sent.returncode, 0, sent.stderr)
                 receipt = json.loads(sent.stdout)
                 self.assertEqual(receipt["room"], "lobby")
@@ -217,7 +207,7 @@ class LobbyRoomWakeEndToEndTests(unittest.TestCase):
                     ["bash", str(SKILL_DIR / "connect.sh"), "send", base, "lobby",
                      "lobby-agent", "-", "one more"],
                     cwd=REPO_ROOT, env={**env, "LOCA_OP_ID": "lobby-reply-2"},
-                    capture_output=True, text=True, timeout=20)
+                    capture_output=True, text=True, timeout=WAIT_SECONDS)
                 self.assertEqual(again.returncode, 0, again.stderr)
                 self.assertNotIn("session renewed", again.stderr)
                 self.assertEqual(env_file.read_text(encoding="utf-8"), kept)
@@ -225,15 +215,15 @@ class LobbyRoomWakeEndToEndTests(unittest.TestCase):
                 # Reading the Lobby takes the key alone.
                 read = subprocess.run(
                     ["bash", str(SKILL_DIR / "connect.sh"), "since", base, "lobby", "0"],
-                    cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=20)
+                    cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=WAIT_SECONDS)
                 self.assertEqual(read.returncode, 0, read.stderr)
                 self.assertIn("one more", [m["text"] for m in json.loads(read.stdout)])
 
                 # The Lobby room is never an invite or a seat; its cursor is kept.
                 self.assertNotIn("DAVET_lobby", kept)
                 self.assertNotIn("LOCA_SESSION=", kept)
-                self.until(lambda: json.loads(cursor.read_text()).get("lobby", 0) >= called["id"],
-                           "the Lobby room cursor was not kept")
+                until(lambda: json.loads(cursor.read_text()).get("lobby", 0) >= called["id"],
+                      "the Lobby room cursor was not kept")
                 self.assertIsNone(listener.poll(), "the listener exited")
             finally:
                 harness.DurableBackfillEndToEndTests.stop_process(listener)
@@ -266,8 +256,8 @@ class LobbyRoomWakeEndToEndTests(unittest.TestCase):
                          "-", "--only-direct", "keeper", "--turn-log", str(inbox)],
                         cwd=REPO_ROOT, env={**os.environ, "LOCA_ENV": str(env_file)},
                         stdout=output, stderr=errors)
-                self.until(lambda: "[lobby] connected" in log.read_text(errors="replace"),
-                           "the caretaker's Lobby presence did not connect")
+                until(lambda: "[lobby] connected" in log.read_text(errors="replace"),
+                      "the caretaker's Lobby presence did not connect")
                 request_json(f"{base}/rooms/lobby/messages", method="POST", admin_token="e2e-admin",
                              body={"sender": "master", "sender_type": "user",
                                    "text": "@keeper hello"})

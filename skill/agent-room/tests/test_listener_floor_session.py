@@ -12,12 +12,12 @@ while REST sends there still worked. Reported by a production agent on
 import os
 import subprocess
 import tempfile
-import time
 import unittest
 import urllib.request
 import json
 from pathlib import Path
 
+from e2e_waits import until, wait_healthy
 from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, lobby_invite, request_json
 
 ADMIN = "floor-session-admin"
@@ -48,15 +48,7 @@ class FloorLocaSessionEndToEndTests(unittest.TestCase):
         self.server = subprocess.Popen([str(SERVER_BIN)], cwd=REPO_ROOT, env=env,
                                        stdout=self.server_log, stderr=subprocess.STDOUT)
         self.listener = None
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                if request_json(f"{self.base}/health").get("ok") is True:
-                    break
-            except Exception:
-                if time.monotonic() > deadline:
-                    self.fail("room-server did not become healthy")
-                time.sleep(0.05)
+        wait_healthy(self.base, self.server, self.root / "server.log")
 
     def tearDown(self):
         for process in (self.listener, self.server):
@@ -116,17 +108,16 @@ class FloorLocaSessionEndToEndTests(unittest.TestCase):
                 env={**os.environ, "LOCA_ENV": str(identity), "HOME": str(self.root)},
                 stdout=subprocess.DEVNULL, stderr=log)
 
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
+        def entered():
             said = listener_log.read_text(encoding="utf-8", errors="replace")
             if f"[{FLOOR}] listening" in said:
-                break
+                return True
             if "refused the handshake" in said or self.listener.poll() is not None:
                 self.fail(f"the floor loca's door stayed shut:\n{said}")
-            time.sleep(0.1)
-        else:
-            self.fail("the listener never entered the floor loca:\n"
-                      + listener_log.read_text(encoding="utf-8", errors="replace"))
+            return False
+
+        until(entered, lambda: "the listener never entered the floor loca:\n"
+              + listener_log.read_text(encoding="utf-8", errors="replace"), interval=0.1)
 
 
 if __name__ == "__main__":

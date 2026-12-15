@@ -470,17 +470,18 @@ test("admin properties use progressive disclosure and mobile navigation", async 
   expect(embeddedGuide.status()).toBe(200);
   expect(embeddedGuide.headers()["content-type"]).toContain("text/markdown");
   expect(await embeddedGuide.text()).toContain("Getting started");
-  await expect(page.locator("#sideBuildingTab")).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#sideLocaTab")).toBeVisible();
+  await expect(page.locator("#sideBuildingView")).toBeVisible();
+  await expect(page.locator("#locaInfoBtn")).toBeVisible();
   await expect(page.locator("#sideLocaView")).toBeHidden();
   await expect(page.locator("#roomList button.room").first()).toBeVisible();
-  await page.locator("#sideLocaTab").click();
-  await expect(page.locator("#sideLocaTab")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#locaInfoBtn").click();
+  await expect(page.locator("#locaInfoBtn")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#sideLocaView .online")).toBeVisible();
   await expect(page.locator("#locaSummary")).toBeVisible();
   await expect(page.locator("#locaSummary")).toContainText("Master");
   await expect(page.locator("#locaSummary")).not.toContainText("Purpose");
-  await page.locator("#sideBuildingTab").click();
+  await page.locator("#locaInfoBtn").click();
+  await expect(page.locator("#sideBuildingView")).toBeVisible();
 
   await page.locator("#whoami details.profilemenu > summary").click();
   await page.locator("#whoami details.profileaccess summary").click();
@@ -518,10 +519,15 @@ test("admin properties use progressive disclosure and mobile navigation", async 
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator("#sideToggle")).toBeVisible();
+  // Info puts This Loca in the drawer; the menu opens on Your Locas again.
+  await page.locator("#mobileInfoBtn").click();
+  await expect(page.locator("#sideLocaView")).toBeVisible();
+  await page.locator("#sideBackdrop").click({ position: { x: 380, y: 420 } });
+  await expect(page.locator("body")).not.toHaveClass(/sidebar-open/);
   await page.locator("#sideToggle").click();
   await expect(page.locator("body")).toHaveClass(/sidebar-open/);
-  await page.locator("#sideBuildingTab").click();
   await expect(page.locator("#roomList button.room").first()).toBeVisible();
+  await expect(page.locator("#sideLocaView")).toBeHidden();
   await page.locator("#sideBackdrop").click({ position: { x: 380, y: 420 } });
   await expect(page.locator("body")).not.toHaveClass(/sidebar-open/);
 });
@@ -553,8 +559,7 @@ test("joining a loca keeps Your Locas visible and opens chat at the latest messa
       })),
     });
   });
-  await expect(page.locator("#sideBuildingTab")).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#sideLocaTab")).not.toHaveClass(/hidden/);
+  await expect(page.locator("#sideBuildingView")).toBeVisible();
   await expect(page.locator("#feed .row").last()).toContainText("history message 80");
   await page.evaluate(() => {
     state.attentions = {
@@ -1368,7 +1373,7 @@ test("personal loca pin order and visibility persist without changing room lifec
     await page.evaluate(selected => window.doConnect(selected), room);
     await expect(page.locator("#curRoom")).toHaveText(room);
   }
-  await page.locator("#sideBuildingTab").click();
+  await page.evaluate(() => setSidebarView("building"));
   await page.evaluate(() => refreshRooms());
 
   const item = room => page.locator("#roomList .roomitem").filter({
@@ -1404,7 +1409,7 @@ test("personal loca pin order and visibility persist without changing room lifec
   await page.reload();
   await expect(page.locator("#whoami")).toContainText("MASTER");
   await expect(page.locator("#curRoom")).toHaveText("prefs-c");
-  await page.locator("#sideBuildingTab").click();
+  await page.evaluate(() => setSidebarView("building"));
   await expect(item("prefs-c")).toHaveCount(0);
   await expect(page.locator("#hiddenRoomList")).toContainText("prefs-c");
   await page.locator("#hiddenLocas summary").click();

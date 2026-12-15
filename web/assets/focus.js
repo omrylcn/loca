@@ -330,9 +330,12 @@ async function clearWait(name) {
 }
 
 /* ---- tabs ---- */
-// The views that are not a loca's: the Building (People) and Home (home.js).
-// The loca that was open stays connected behind them.
-function isBuildingView(tab = state.tab) { return tab === "people" || tab === "home"; }
+// The views that are not a loca's: the Building (People), and Home's Overview
+// where there is no my loca to hold it (home.js). The loca that was open
+// stays connected behind them. In my loca the Overview is one of its tabs.
+function isBuildingView(tab = state.tab) {
+  return tab === "people" || (tab === "home" && !isMyLoca(state.room));
+}
 // A key shown once lives only in the slot it is shown in: never in `state`,
 // never drawn again by a refresh. It goes on "I've sent it", on a tab switch,
 // on sign-out and when someone else signs in.
@@ -354,9 +357,8 @@ function switchTab(tab) {
   const main = document.querySelector(".main");
   main.classList.toggle("global", global);
   main.classList.toggle("homeview", tab === "home");
-  // Home and People belong to no loca: This Loca has nothing to show there,
-  // so the sidebar keeps Your Locas and its two tabs step aside.
-  document.body.classList.toggle("buildingview-on", global);
+  // The Building view belongs to no loca: This Loca has nothing to show
+  // there, so the sidebar keeps Your Locas.
   if (global && state.sidebarView === "loca") setSidebarView("building");
   if (tab === "home") {
     $("curRoom").textContent = "Home";
@@ -366,6 +368,7 @@ function switchTab(tab) {
   } else {
     $("curRoom").textContent = roomLabel(state.room);
   }
+  $("tabOverview").classList.toggle("active", tab === "home");
   $("tabChat").classList.toggle("active", tab === "chat");
   $("tabNotes").classList.toggle("active", tab === "notes");
   $("tabTasks").classList.toggle("active", tab === "tasks");
@@ -402,8 +405,6 @@ function switchTab(tab) {
   $("filesPanel").classList.toggle("hidden", tab !== "files");
   $("peoplePanel").classList.toggle("hidden", tab !== "people");
   $("homePanel").classList.toggle("hidden", tab !== "home");
-  $("homeLink")?.classList.toggle("active", tab === "home");
-  $("homeLink")?.setAttribute("aria-current", tab === "home" ? "page" : "false");
   if (tab === "tasks") { $("tasksDot").classList.remove("on"); renderTasks(); }
   if (tab === "board") { $("boardDot").classList.remove("on"); renderTasks(); }
   if (tab === "journal") { $("journalDot").classList.remove("on"); fetchJournal(); }

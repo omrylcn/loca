@@ -16,6 +16,7 @@ import time
 import unittest
 from pathlib import Path
 
+from e2e_waits import until, wait_healthy
 from test_listener_backfill_e2e import SERVER_BIN, free_port
 from test_session_expiry_e2e import call, master
 
@@ -66,16 +67,7 @@ class RefusedDoorEndToEndTests(unittest.TestCase):
             stderr=subprocess.STDOUT,
         )
         self.addCleanup(self.stop, server)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            try:
-                if call(self.base, "/health")[0] == 200:
-                    break
-            except OSError:
-                pass
-            time.sleep(0.05)
-        else:
-            self.fail("room-server did not become healthy")
+        wait_healthy(self.base, server, self.root / "server.log")
         master(self.base, "/rooms", {"name": "solo"})
 
     @staticmethod
@@ -138,22 +130,22 @@ class RefusedDoorEndToEndTests(unittest.TestCase):
         self.assertEqual(status, 200)
         return sorted(m["name"] for m in members if m.get("online", True))
 
-    def wait_seated(self, name, timeout, log_path):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if name in self.seated():
-                return
-            time.sleep(0.2)
-        self.fail(
-            f"{name} was not seated within {timeout}s:\n"
-            + log_path.read_text(errors="replace")
+    def wait_seated(self, name, log_path, timeout=None):
+        # The server is already up: a refused or failed members read is its
+        # failure, said at once, not a seat that is still coming.
+        until(
+            lambda: name in self.seated(),
+            lambda: f"{name} was not seated:\n" + log_path.read_text(errors="replace"),
+            timeout=timeout,
+            interval=0.2,
+            not_yet=(),
         )
 
     def test_a_full_loca_is_said_once_and_asked_again_less_often(self):
         first, _, first_log = self.listener("holder-a")
-        self.wait_seated("holder-a", 10, first_log)
+        self.wait_seated("holder-a", first_log)
         _second, _, second_log = self.listener("holder-b")
-        self.wait_seated("holder-b", 10, second_log)
+        self.wait_seated("holder-b", second_log)
 
         worker, out, worker_log = self.listener("worker")
         # Long enough for four attempts at the old fixed two-second retry.
@@ -177,7 +169,7 @@ class RefusedDoorEndToEndTests(unittest.TestCase):
         # A seat is freed: the listener takes it by itself, without anyone
         # restarting it.
         self.stop(first)
-        self.wait_seated("worker", 20, worker_log)
+        self.wait_seated("worker", worker_log, timeout=20)
 
 
 if __name__ == "__main__":

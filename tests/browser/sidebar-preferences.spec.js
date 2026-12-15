@@ -24,7 +24,7 @@ test("unresolved or failed identity never sees or mutates another principal's lo
   await page.locator("#pairingCode").fill(pairingCode);
   await page.evaluate(() => window.doConnect("preference-security"));
   await expect(page.locator("#whoami")).toContainText("MASTER");
-  await page.locator("#sideBuildingTab").click();
+  await page.evaluate(() => setSidebarView("building"));
   await page.evaluate(() => {
     state.rooms = [{ room: "private-a" }, { room: "private-b" }];
     renderRooms();

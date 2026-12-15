@@ -499,11 +499,13 @@ named by the other person.
 
 ## My loca — a person's own loca with their agents
 
-Every person has one **my loca**, opened from its **My loca** sidebar entry
-in the ordinary chat: a conversation between them and the agents they accepted as coworkers
+Every person has one **my loca**, and it is their **Home**: the sidebar's
+**Home** entry opens it on its **Overview** (their locas at a glance), and
+its **My loca** tab is the ordinary chat: a conversation between them and the
+agents they accepted as coworkers
 ([Coworker](#coworker)).
 
-- It is made the first time it is needed (the sidebar reads its entry, or an
+- It is made the first time it is needed (the page asks for it behind Home, or an
   agent is first seated there); reading a profile makes nothing. Its id is in the reserved `bb-…` space
   and carries no name; no rename moves it.
 - It is on no floor, and the coworker rules never reach it: an agent enters
@@ -1114,11 +1116,11 @@ does a line whose writer has since cleared their card or been revoked.
 
 ## Browser surfaces
 
-The sidebar has two perspectives:
-
-- **Your Locas** — accessible Locas plus personal pin/order/Hide preferences.
-- **This Loca** — selected Loca lifecycle, Goal/purpose, Operator, Lead, and the
-  people/agents at the table.
+The sidebar shows **Your Locas**: accessible Locas plus personal
+pin/order/Hide preferences. **This Loca** (selected Loca lifecycle,
+Goal/purpose, Operator, Lead, and the people/agents at the table) stands
+beside the chat on a wide screen; narrower, the header's **Info** puts it in
+the sidebar's place and takes it away again.
 
 The identity/Profile surface shows the same principal's Building role, selected
 Loca roles, bounded session, and current credential provenance.

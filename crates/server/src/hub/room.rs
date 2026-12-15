@@ -91,6 +91,21 @@ impl Hub {
         max
     }
 
+    /// Tests: a seat whose principal nobody verified (as `join_proven` with
+    /// `None`).
+    #[cfg(test)]
+    #[must_use]
+    pub fn join(
+        &self,
+        room: &str,
+        identity: &str,
+        name: &str,
+        kind: SenderType,
+        session: u64,
+    ) -> bool {
+        self.join_proven(room, identity, name, kind, session, None)
+    }
+
     /// Seat a member. Returns false when the loca is full — the caller must
     /// refuse the connection.
     ///
@@ -100,14 +115,22 @@ impl Hub {
     /// identity can overflow the loca. Agent reconnects and identity renames
     /// replace the previous holder. Same-name human readers coexist. This is
     /// what makes two operator screens ONE person instead of two seats.
+    ///
+    /// It records, under the same lock, which principal the
+    /// door verified for the seat (`None`: an open door or the root key; the seat
+    /// keeps its plain name). One step, so the last leave of an older
+    /// connection on this seat cannot fall between the proof and the join
+    /// and wipe the proof: the seat then sat in the roster with no principal,
+    /// no profile and no task badge until it reconnected.
     #[must_use]
-    pub fn join(
+    pub fn join_proven(
         &self,
         room: &str,
         identity: &str,
         name: &str,
         kind: SenderType,
         session: u64,
+        principal: Option<&str>,
     ) -> bool {
         // A join to a deleted loca does not resurrect it — the master must open
         // it again first (which clears the tombstone). Refuse the seat.
@@ -127,6 +150,15 @@ impl Hub {
         };
         if !r.members.contains_key(identity) && r.members.len() >= seats {
             return false;
+        }
+        match principal {
+            Some(principal) => {
+                r.seat_principals
+                    .insert(identity.to_string(), principal.to_string());
+            }
+            None => {
+                r.seat_principals.remove(identity);
+            }
         }
         let additional_human_reader =
             r.members
@@ -180,7 +212,7 @@ impl Hub {
         true
     }
 
-    /// Deregister one connection (`session`, as given to `join`) on
+    /// Deregister one connection (`session`, as given to `join_proven`) on
     /// disconnect; frees the seat when none of its connections is left. A
     /// connection a newer one evicted is no longer listed, so its leave, in
     /// whatever order it comes, does not touch the seat.

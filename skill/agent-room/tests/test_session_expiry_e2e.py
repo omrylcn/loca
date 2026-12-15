@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from e2e_waits import wait_healthy
 from test_listener_backfill_e2e import SERVER_BIN, free_port, lobby_invite
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -127,16 +128,7 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
             stderr=subprocess.STDOUT,
         )
         self.addCleanup(self.stop, self.server)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            try:
-                if call(self.base, "/health")[0] == 200:
-                    break
-            except OSError:
-                pass
-            time.sleep(0.05)
-        else:
-            self.fail("room-server did not become healthy")
+        wait_healthy(self.base, self.server, self.root / "server.log")
         self.member = master(self.base, "/members", {"name": "worker", "kind": "agent"})
         self.home = self.root / "home"
         (self.home / ".loca").mkdir(parents=True)

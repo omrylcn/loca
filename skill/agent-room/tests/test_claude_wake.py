@@ -22,6 +22,7 @@ sys.path.insert(0, str(SKILL_DIR))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import claude_wake  # noqa: E402
+from e2e_waits import until  # noqa: E402
 
 NAME = "worker"
 
@@ -45,13 +46,8 @@ class HealthServer(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-def wait_for(predicate, timeout=10.0, what="condition"):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.02)
-    raise AssertionError(f"timed out waiting for {what}")
+def wait_for(predicate, timeout=None, what="condition"):
+    until(predicate, f"timed out waiting for {what}", timeout=timeout, interval=0.02, not_yet=())
 
 
 def envelope(room, last_id, priority="direct_user", text="hello", sender_type="user"):

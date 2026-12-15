@@ -44,7 +44,7 @@ async function boardWith(request, room, statuses) {
 async function openManage(page, room) {
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => extensionOn("board"))).toBe(true);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #extManageOpen").click();
   await expect(page.locator("#extManage")).toBeVisible();
 }

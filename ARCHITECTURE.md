@@ -1273,14 +1273,17 @@ exist.**
 - Enforced by: `ws/other_loca_session`.
 
 **AUTH-28. A person's own loca seats only the agents that person accepted; nobody enters it by rank.**
-- Web: its My loca sidebar entry uses the shared chat, WebSocket and composer,
-  not a second transcript or send form in Home. The profile supplies its exact
+- Web: the sidebar's Home entry is its only entry: it opens it on the
+  Overview tab, and its My loca tab is the shared chat, WebSocket and
+  composer, not a second transcript or send form. Without one (an agent)
+  Home is the Overview alone. The profile supplies its exact
   room id, so the client distinguishes it from a two-party birebir; a reload
   restores it only from that authenticated profile. Pair and personal rooms
   share `isPrivateParty`: their parties have no rank door, operator controls,
   lead picker or loca-management panel. The entry script loads before login
   bootstrap. Browser proof: `tests/browser/my-loca.spec.js` (desktop, phone,
-  no accepted agent, delayed script and both ranks on a wide screen).
+  no accepted agent, delayed script and both ranks on a wide screen) and
+  `tests/browser/home.spec.js` (Overview, My loca tab, Continue, no own loca).
 - Rule: a person's own loca (my loca) has the id
   `hashed_id("bb-", "my|<person>")` in the reserved direct message space.
   Its door admits its person, and an agent only while it holds the invite

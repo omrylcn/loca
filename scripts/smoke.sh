@@ -68,17 +68,22 @@ code() {
   fi
 }
 
+# wait_server: until the server answers /health, at once if it exits, and at
+# most SMOKE_WAIT_SECONDS (30): a loaded gate can take seconds to start it, and
+# a healthy server is not kept waiting, so this is no speed check.
 wait_server() {
-  for _ in $(seq 1 50); do
+  local deadline=$((SECONDS + ${SMOKE_WAIT_SECONDS:-30}))
+  while :; do
     if ! kill -0 "$SRV_PID" 2>/dev/null; then
       printf 'server exited during startup:\n' >&2
       tail -40 "$LOG" >&2
       return 1
     fi
-    curl -s "$B/health" >/dev/null 2>&1 && return 0
+    curl -s --max-time 5 "$B/health" >/dev/null 2>&1 && return 0
+    [ "$SECONDS" -lt "$deadline" ] || break
     sleep 0.1
   done
-  printf 'server did not become healthy on %s\n' "$B" >&2
+  printf 'server did not become healthy on %s within %ss\n' "$B" "${SMOKE_WAIT_SECONDS:-30}" >&2
   tail -40 "$LOG" >&2
   return 1
 }

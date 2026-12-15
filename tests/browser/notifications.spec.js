@@ -79,6 +79,26 @@ async function openMember(browser, request, name) {
   return { page, token };
 }
 
+// The panel's head: its title, count and buttons each in a box of their own,
+// none lying over another, all inside the panel.
+async function expectHeadApart(panel) {
+  const parts = panel.locator(".notifhead h2 > span:not([hidden]), .notifhead > button");
+  const boxes = await parts.evaluateAll(els => els.map(el => {
+    const r = el.getBoundingClientRect();
+    return { name: el.textContent.trim() || el.getAttribute("aria-label"), l: r.left, r: r.right, t: r.top, b: r.bottom };
+  }));
+  const outer = await panel.evaluate(el => el.getBoundingClientRect().toJSON());
+  expect(boxes.length).toBeGreaterThanOrEqual(4);
+  for (const [i, a] of boxes.entries()) {
+    expect(a.l, `${a.name} inside the panel`).toBeGreaterThanOrEqual(outer.left);
+    expect(a.r, `${a.name} inside the panel`).toBeLessThanOrEqual(outer.right);
+    for (const b of boxes.slice(i + 1)) {
+      const overlap = a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+      expect(overlap, `${a.name} and ${b.name} overlap`).toBe(false);
+    }
+  }
+}
+
 async function notify(request, headers, title, audience, body = "") {
   const r = await request.post("/notifications", { headers, data: { title, body, audience } });
   expect(r.status()).toBe(201);
@@ -102,6 +122,23 @@ test("a member's bell shows the Master's notification; the panel lists it and re
   await page.locator("#notifBell").click();
   const panel = page.locator("#notifPanel");
   await expect(panel).toBeVisible();
+  await expect(panel.locator(".notifcount")).toHaveText("1 unread");
+  await expectHeadApart(panel);
+  // A 400 px panel (wider fonts than this browser's need that much): the
+  // count drops under the title and the buttons keep the title's row, so
+  // they do not jump when the count comes and goes.
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 416, height: wide.height });
+  await expectHeadApart(panel);
+  const titleBox = await panel.locator(".notifheadname").boundingBox();
+  for (const button of await panel.locator(".notifhead > button").all()) {
+    const box = await button.boundingBox();
+    expect(box.y, "a head button on the title's row").toBeLessThan(titleBox.y + titleBox.height);
+  }
+  // A phone: what does not fit takes a second row.
+  await page.setViewportSize({ width: 360, height: wide.height });
+  await expectHeadApart(panel);
+  await page.setViewportSize(wide);
   const item = panel.locator(".notifitem", { hasText: "Water off at noon" });
   await expect(item).toHaveClass(/unread/);
   await expect(item.locator(".notifmeta")).toContainText("Master");
@@ -121,8 +158,12 @@ test("a member's bell shows the Master's notification; the panel lists it and re
   await notify(request, MASTER, "Third", { all: true });
   await expect(page.locator("#notifBadge")).toHaveText("2", TICK);
   await expect(panel.locator(".notifitem.unread")).toHaveCount(2);
-  await panel.locator("[data-notif-readall]").click();
+  const readAll = panel.locator("[data-notif-readall]");
+  const before = await readAll.boundingBox();
+  await readAll.click();
   await expect(page.locator("#notifBadge")).toBeHidden();
+  await expect(panel.locator(".notifcount")).toBeHidden();
+  expect((await readAll.boundingBox()).y, "Mark all read stays where it was").toBe(before.y);
   await expect(panel.locator(".notifitem.unread")).toHaveCount(0);
   // Read state is the server's: a reload keeps it.
   await page.keyboard.press("Escape");
@@ -162,6 +203,9 @@ test("a new notification shakes the bell until the bell is opened; the next one 
 });
 
 test("a Smaster's composer offers only its own groups; the Master's offers everyone", async ({ browser, request }) => {
+  // Three sign-ins, each waiting for the page's 5 s health tick to show the
+  // bell: about 19 s in a passing gate, 30 s in a loaded one.
+  test.setTimeout(60_000);
   const kaanInfo = await rankSession(request, "ntf-kaan");
   const otherInfo = await rankSession(request, "ntf-other");
   const loneInfo = await rankSession(request, "ntf-lone");
