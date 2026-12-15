@@ -16,7 +16,7 @@ pub(crate) struct CreateProfileCredential {
 #[derive(serde::Deserialize)]
 pub(crate) struct ProfileQuery {
     room: Option<String>,
-    /// The My loca entry asks for the person's own loca, made now when it is not yet.
+    /// The sidebar's Home entry asks for the person's own loca, made now when it is not yet.
     #[serde(default)]
     my_loca: bool,
 }
@@ -89,7 +89,7 @@ pub(crate) async fn profile_view(
         } else {
             serde_json::Value::Null
         },
-        // A person's own loca; made now only when the My loca entry asks (`?my_loca=true`).
+        // A person's own loca; made now only when the Home entry asks (`?my_loca=true`).
         "my_loca": scoped.is_none().then(|| hub.own_my_loca(principal_id, query.my_loca)).flatten(),
         "loca": room.map(|room| serde_json::json!({
             "room": room,

@@ -10,13 +10,6 @@
   .side > .lobby { flex: 0 0 auto; }
   .side > .rooms { flex: 0 1 auto; min-height: 60px; max-height: 38vh; }
   .side > .online { flex: 1 1 auto; min-height: 150px; max-height: none; }
-  .sideviewtabs { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr;
-    gap: 3px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .sideviewtabs button { border: 1px solid transparent; border-radius: 7px; padding: 6px 8px;
-    background: transparent; color: var(--muted); font: 700 10px var(--mono); cursor: pointer; }
-  .sideviewtabs button:hover:not(:disabled) { color: var(--txt); background: var(--panel2); }
-  .sideviewtabs button.active { color: var(--accent2); border-color: var(--line); background: var(--panel2); }
-  .sideviewtabs button:disabled { opacity: .38; cursor: not-allowed; }
   .sideview { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   .buildingview .rooms { flex: 1 1 auto; min-height: 60px; max-height: none; }
   .buildingview .newroom, .buildingview .lobby { flex: 0 0 auto; }

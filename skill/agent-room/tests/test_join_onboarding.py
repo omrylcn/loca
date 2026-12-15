@@ -675,6 +675,7 @@ class RefusedNameTest(unittest.TestCase):
     MASTER = "refused-name-e2e-master"
 
     def setUp(self):
+        from e2e_waits import wait_healthy
         from test_listener_backfill_e2e import SERVER_BIN, free_port
 
         if not SERVER_BIN.is_file():
@@ -692,15 +693,7 @@ class RefusedNameTest(unittest.TestCase):
         server = subprocess.Popen([str(SERVER_BIN)], cwd=SKILL_DIR.parents[1],
                                   env=env, stdout=log, stderr=subprocess.STDOUT)
         self.addCleanup(reap, server)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            try:
-                with urllib.request.urlopen(self.base + "/health", timeout=2):
-                    break
-            except OSError:
-                time.sleep(0.05)
-        else:
-            self.fail("room-server did not become healthy")
+        wait_healthy(self.base, server, root / "server.log")
         self.home = root / "home"
         (self.home / ".loca").mkdir(parents=True)
 

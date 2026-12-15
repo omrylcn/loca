@@ -8,6 +8,8 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+from e2e_waits import WAIT_SECONDS, until, wait_healthy
+
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SKILL_DIR.parents[1]
@@ -34,7 +36,7 @@ def request_json(url, *, method="GET", token=None, admin_token=None, body=None):
     return json.loads(payload.decode()) if payload else None
 
 
-def lobby_invite(base, membership, room, timeout=10):
+def lobby_invite(base, membership, room, timeout=WAIT_SECONDS):
     """The invite for `room` as the agent holding `membership` receives it:
     over its own Lobby socket, the only place a server gives an agent's
     invite. Reads `called` frames until the one for `room`, within `timeout`
@@ -98,24 +100,12 @@ class DurableBackfillEndToEndTests(unittest.TestCase):
             stdout=handle,
             stderr=subprocess.STDOUT,
         )
-        deadline = time.monotonic() + 10
-        health = f"http://127.0.0.1:{port}/health"
-        while time.monotonic() < deadline:
-            if process.poll() is not None:
-                handle.close()
-                self.fail(
-                    "room-server exited during boot:\n"
-                    + log.read_text(encoding="utf-8", errors="replace")
-                )
-            try:
-                if request_json(health).get("ok") is True:
-                    return process, handle
-            except Exception:
-                time.sleep(0.05)
-        process.terminate()
-        process.wait(timeout=3)
-        handle.close()
-        self.fail("room-server did not become healthy")
+        try:
+            wait_healthy(f"http://127.0.0.1:{port}", process, log)
+        except AssertionError:
+            handle.close()
+            raise
+        return process, handle
 
     @staticmethod
     def stop_process(process, handle=None):
@@ -229,14 +219,13 @@ class DurableBackfillEndToEndTests(unittest.TestCase):
                     stderr=log_handle,
                 )
 
-                deadline = time.monotonic() + 20
-                while time.monotonic() < deadline:
+                def checkpointed():
                     try:
                         state = json.loads(cursor.read_text(encoding="utf-8"))
                     except (FileNotFoundError, json.JSONDecodeError):
                         state = {}
                     if state.get("reviewer") == expected_ids[-1]:
-                        break
+                        return True
                     if listener.poll() is not None:
                         self.fail(
                             "listener exited during backfill:\n"
@@ -244,12 +233,13 @@ class DurableBackfillEndToEndTests(unittest.TestCase):
                                 encoding="utf-8", errors="replace"
                             )
                         )
-                    time.sleep(0.05)
-                else:
-                    self.fail(
-                        "listener did not checkpoint the complete durable gap:\n"
-                        + listener_log.read_text(encoding="utf-8", errors="replace")
-                    )
+                    return False
+
+                until(
+                    checkpointed,
+                    lambda: "listener did not checkpoint the complete durable gap:\n"
+                    + listener_log.read_text(encoding="utf-8", errors="replace"),
+                )
 
                 self.stop_process(listener, log_handle)
                 listener = None

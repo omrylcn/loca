@@ -232,7 +232,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/hub/profile_card/`
 
-- `crates/server/src/hub/profile_card.rs` [AUTH-24] — A person's optional full name and profile icon: what they are shown as, never who they are. — ~500 lines
+- `crates/server/src/hub/profile_card.rs` [AUTH-24] — A person's optional full name and profile icon: what they are shown as, never who they are. — ~400 lines
 - `crates/server/src/hub/profile_card/picture.rs` [AUTH-24] — A person's uploaded profile picture: checked by the allowlist, set and cleared by its writers (`writers.rs`), cleared by the ranks. — ~200 lines
 - `crates/server/src/hub/profile_card/seats.rs` — A rank's seats: in which locas a Master or Smaster sits at the table and in which they watch from the door. — ~100 lines
 - `crates/server/src/hub/profile_card/writers.rs` [AUTH-24] — Who may write whose card and picture: the one place it is decided (ARCHITECTURE AUTH-24). — ~300 lines
@@ -374,11 +374,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### Page frame: sidebar, Home, search, loca header
 
-- `web/assets/home.js` — Home (the Home and HomeLoca design boards): the overview a person opens from the top of the sidebar. — ~200 lines
+- `web/assets/home.js` — Home's Overview tab: the person's locas at a glance, what is unread, the newest announcement and their tasks. — ~300 lines
 - `web/assets/locainfo.js` — Loca info beside the chat. — under 100 lines
-- `web/assets/myloca.js` — My loca's sidebar entry: the person's private room opens through the shared chat, socket and composer. — under 100 lines
+- `web/assets/myloca.js` — My loca, the room behind Home: the person's own loca opens through the shared chat, socket and composer. — under 100 lines
 - `web/assets/overlays.css` — Overlays: dialogs and sheets over the page. — under 100 lines
-- `web/assets/page-chrome.css` — the page's chrome, as the design boards draw it — ~500 lines
+- `web/assets/page-chrome.css` — the page's chrome, as the design boards draw it — ~400 lines
 - `web/assets/page-home.css` — Home, as the Home and HomeLoca boards draw it (home.js) — under 100 lines
 - `web/assets/panels.css` — The side panels: notes and tasks, and the Loca Board. — ~200 lines
 - `web/assets/room.css` — A loca's header: its name, its tabs and the Properties inspector. — ~100 lines

@@ -3,11 +3,12 @@ const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
 
-// Home (the Home and HomeLoca boards): the overview a person opens from the
-// top of the sidebar. It is not a room: it opens no socket and has no
-// composer, the loca that was open stays connected behind it, and leaving
-// Home goes back there. Sign-in never lands on it (member-landing.spec.js
-// keeps where a sign-in lands).
+// Home is the person's own loca (my loca): the sidebar's Home entry opens it
+// on its Overview tab (the Home and HomeLoca boards), beside My loca (its
+// chat), Files and Notes. Without a loca of its own (an agent) Home is the
+// Overview alone: no socket, no composer, the loca that was open stays
+// connected behind it and leaving Home goes back there. Sign-in never lands
+// on the Overview (member-landing.spec.js keeps where a sign-in lands).
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -26,7 +27,9 @@ async function invite(request, room, name) {
   expect(invited.ok(), await invited.text()).toBeTruthy();
 }
 
-test("Home shows each loca with what is new and who named you, and leaves back to the loca that was open", async ({ page, request }) => {
+test("without a loca of its own, Home is the Overview alone and leaves back to the loca that was open", async ({ page, request }) => {
+  await page.route("**/profile?my_loca=true", route =>
+    route.fulfill({ status: 200, json: { my_loca: null, principal: { kind: "agent" } } }));
   const tag = Date.now().toString(36);
   const rooms = [`home-a-${tag}`, `home-b-${tag}`];
   const member = `home-ana-${tag}`, agent = `home-bot-${tag}`;
@@ -116,7 +119,113 @@ test("Home shows each loca with what is new and who named you, and leaves back t
   expect(await page.evaluate(() => state.tab)).toBe("chat");
 });
 
-test("the Building view still opens beside Home, and leaving Home returns to it", async ({ page, request }) => {
+test("a person's Home is their own loca: the Overview first, then My loca, its chat", async ({ page, request }) => {
+  const tag = Date.now().toString(36);
+  const rooms = [`homeml-a-${tag}`, `homeml-b-${tag}`];
+  const member = `homeml-ana-${tag}`, agent = `homeml-bot-${tag}`;
+  await provisionRooms(request, rooms);
+  const key = await admit(request, member);
+  for (const room of rooms) await invite(request, room, member);
+  // A task given to the member in the first loca, where the Loca Board is on
+  // (it needs a Lead: the member).
+  const led = await request.post(`/rooms/${rooms[0]}/lead`, { headers: MASTER, data: { lead: member } });
+  expect(led.ok(), await led.text()).toBeTruthy();
+  const board = await request.put(`/rooms/${rooms[0]}/extensions/board`, { headers: MASTER });
+  expect(board.ok(), await board.text()).toBeTruthy();
+  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
+  const master = await (await request.post("/sessions", {
+    headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" },
+  })).json();
+  const given = await request.post(`/rooms/${rooms[0]}/tasks`, {
+    headers: { "x-session-token": master.session_token },
+    data: { title: `review the plan ${tag}`, by: "x", assigned_to: member },
+  });
+  expect(given.ok(), await given.text()).toBeTruthy();
+  const agentKey = await admit(request, agent, "agent");
+  await invite(request, rooms[1], agent);
+  const botInvite = await agentInvite(test.info().project.use.baseURL, agentKey, rooms[1]);
+  const session = await (await request.post("/sessions", {
+    headers: { "x-room-token": botInvite }, data: { name: agent, kind: "agent" },
+  })).json();
+
+  await page.goto("/");
+  await page.locator("#entryKind").selectOption("human");
+  await page.locator("#name").fill(member);
+  await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
+  await page.locator("#connectBtn").click();
+  await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+  const [landed, other] = rooms;
+  await page.evaluate(room => joinRoom(room), landed);
+  await expect.poll(() => page.evaluate(() => state.room)).toBe(landed);
+  await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+  await expect.poll(() => page.evaluate(room => room in state.readCursors, other)).toBe(true);
+  await expect.poll(() => page.evaluate(() => extensionOn("board") && isLocaContextReady("goals"))).toBe(true);
+  // In an ordinary loca the tab bar is the loca's own.
+  await expect(page.locator("#tabOverview")).toBeHidden();
+  await expect(page.locator("#tabChat")).toHaveText("Chat");
+  await expect(page.locator("#homeLink")).not.toHaveClass(/active/);
+
+  const said = await request.post(`/rooms/${other}/messages`, {
+    headers: { "x-session-token": session.session_token },
+    data: { sender: agent, sender_type: "agent", text: `@${member} the plan is ready` },
+  });
+  expect(said.ok(), await said.text()).toBeTruthy();
+  await expect.poll(() => page.evaluate(room => state.unread[room], other), { timeout: 20_000 }).toBe(1);
+
+  // Home: my loca, on the Overview.
+  await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
+  await page.locator("#homeLink").click();
+  await expect.poll(() => page.evaluate(() => isMyLoca(state.room))).toBe(true);
+  await expect(page.locator("#homePanel")).toBeVisible();
+  await expect(page.locator("#tabOverview")).toBeVisible();
+  await expect(page.locator("#tabOverview")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#tabChat")).toHaveText("My loca");
+  await expect(page.locator("#homeLink")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#curRoom")).toHaveText("Home");
+  await expect(page.locator("#composer")).toBeHidden();
+  await expect(page.locator(".main")).not.toHaveClass(/global/);
+  await expect(page.locator("#roomNote")).toBeHidden();
+  // The loca left behind is first, as Continue; the other with its news.
+  await expect(page.locator("#homeLocas .homecard").first()).toHaveAttribute("data-home-room", landed);
+  await expect(page.locator(`#homeLocas [data-home-room="${landed}"] .homekicker`)).toHaveText("Continue");
+  const card = page.locator(`#homeLocas [data-home-room="${other}"]`);
+  await expect(card.locator(".homenew")).toHaveText("1 new");
+  await expect(card.locator(".homementioned")).toHaveText("@ you");
+  // The tasks held in the loca left behind; a row goes back there.
+  await expect(page.locator("#homeTasks")).toBeVisible();
+  await expect(page.locator("#homeTasksTitle")).toHaveText(`Your tasks in ${landed}`);
+  const taskRow = page.locator("#homeTaskList .homerow", { hasText: `review the plan ${tag}` });
+  await expect(taskRow).toHaveAttribute("data-home-room", landed);
+
+  // My loca, the tab: the ordinary chat; Home stays the current entry.
+  await page.locator("#tabChat").click();
+  await expect(page.locator("#homePanel")).toBeHidden();
+  await expect(page.locator("#composer")).toBeVisible();
+  await expect(page.locator("#roomNote")).toContainText("Only you read this");
+  await expect(page.locator("#homeLink")).toHaveAttribute("aria-current", "page");
+  const note = `my own line ${tag}`;
+  await page.locator("#msg").fill(note);
+  await page.locator("#sendBtn").click();
+  await expect(page.locator("#feed")).toContainText(note);
+  // Home again opens the Overview, from any tab of it.
+  await page.locator("#homeLink").click();
+  await expect(page.locator("#homePanel")).toBeVisible();
+  expect(await page.evaluate(() => state.tab)).toBe("home");
+
+  // A card opens its loca, in its chat; the tab bar is that loca's again.
+  await card.click();
+  await expect.poll(() => page.evaluate(() => state.room)).toBe(other);
+  await expect(page.locator("#homePanel")).toBeHidden();
+  await expect(page.locator("#feed")).toContainText("the plan is ready");
+  await expect(page.locator("#tabOverview")).toBeHidden();
+  await expect(page.locator("#tabChat")).toHaveText("Chat");
+  await expect(page.locator("#homeLink")).toHaveAttribute("aria-current", "false");
+  expect(await page.evaluate(() => state.tab)).toBe("chat");
+  await expect(page.locator("#myLocaLink")).toHaveCount(0);
+});
+
+test("the Building view opens beside Home, Home comes back from it, and Continue goes back to Care", async ({ page, request }) => {
   // A Master session in the browser, through the real pairing door, in Care.
   const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
   await page.goto("/");
@@ -126,9 +235,11 @@ test("the Building view still opens beside Home, and leaving Home returns to it"
   await expect(page.locator("#whoami")).toContainText("MASTER");
   await expect.poll(() => page.evaluate(() => state.room)).toBe("iye");
   await expect(page.locator("#tabPeople")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
 
   await page.locator("#homeLink").click();
   await expect(page.locator("#homePanel")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => isMyLoca(state.room))).toBe(true);
   await expect(page.locator(`#homeLocas [data-home-room="iye"] .homekicker`)).toHaveText("Continue");
 
   await page.locator("#tabPeople").click();
@@ -139,7 +250,8 @@ test("the Building view still opens beside Home, and leaving Home returns to it"
 
   await page.locator("#homeLink").click();
   await expect(page.locator("#homePanel")).toBeVisible();
-  await page.locator("#homeLink").click();
-  await expect(page.locator("#peoplePanel")).toBeVisible();
-  expect(await page.evaluate(() => [state.tab, state.room])).toEqual(["people", "iye"]);
+  await expect(page.locator("#peoplePanel")).toBeHidden();
+  await expect(page.locator("#curRoom")).toHaveText("Home");
+  await page.locator(`#homeLocas [data-home-room="iye"]`).click();
+  await expect.poll(() => page.evaluate(() => [state.tab, state.room])).toEqual(["chat", "iye"]);
 });

@@ -69,7 +69,6 @@ body.locainfo-on { grid-template-columns: 300px minmax(0, 1fr) 300px; }
 body.locainfo-on .locainfo { display: block; grid-column: 3; grid-row: 1 / -1; height: 100vh;
   overflow-y: auto; background: var(--bg); border-left: 1px solid var(--line); padding: 16px 14px;
   box-sizing: border-box; }
-body.locainfo-on .side .sideviewtabs { display: none; }
 body.locainfo-on .locainfo .sideview { display: block; }
 
 /* ── the composer of the redesign: one line ──────────────────────────────

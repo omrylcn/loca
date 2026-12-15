@@ -92,7 +92,7 @@ test("Enter straight through opens the same loca as before; the panel sets descr
   await expect(page.locator("#roomMark")).toHaveAttribute("data-loca-color", "sky");
   await expect(page.locator("#roomDesc")).toHaveText("Ship release 14 without losing a word.");
   // This Loca shows the identity; labels are not badges.
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   const block = page.locator("#locaSummary .locaident");
   await expect(block.locator(".locadesc")).toHaveText("Ship release 14 without losing a word.");
   await expect(block.locator(".localabel")).toHaveText(["backend", "q4"]);
@@ -123,7 +123,7 @@ test("the same panel edits from This Loca; a refused save keeps the draft and sh
   const page = await masterPage(browser, request);
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   const open = page.locator("#locaSummary #identityOpen");
   await expect(open).toHaveText("Edit");
   await open.click();
@@ -158,7 +158,7 @@ test("the same panel edits from This Loca; a refused save keeps the draft and sh
   expect(journal.map(entry => entry.text)).toContain("identity: description changed; colour green; labels ops");
 
   // A new loca after an edit starts from the create panel again.
-  await page.locator("#sideBuildingTab").click();
+  await page.evaluate(() => setSidebarView("building"));
   await page.locator("#newRoomBtn").click();
   await expect(page.locator("#extCreateTitle")).toHaveText("Open a new loca");
   await expect(page.locator("#extCreateName")).toBeEnabled();
@@ -186,7 +186,7 @@ test("a participant reads the identity and cannot change it", async ({ browser, 
   await reader.evaluate((room) => window.doConnect(room), room);
   await expect(reader.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
-  await reader.locator("#sideLocaTab").click();
+  await reader.evaluate(() => setSidebarView("loca"));
   await expect(reader.locator("#locaSummary .locadesc")).toHaveText("For reading.");
   await expect(reader.locator("#locaSummary .localabel")).toHaveText(["docs"]);
   const view = reader.locator("#locaSummary #identityOpen");
@@ -271,7 +271,7 @@ test("the identity panel closes and empties when its session ends, open or still
   let page = await masterPage(browser, request);
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #identityOpen").click();
   await expect(page.locator("#extCreate")).toBeVisible();
   await expect(page.locator("#locaDesc")).toHaveValue("Only for this table.");
@@ -285,7 +285,7 @@ test("the identity panel closes and empties when its session ends, open or still
   page = await masterPage(browser, request);
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await expect(page.locator("#locaSummary #identityOpen")).toBeVisible();
   let release;
   const held = new Promise(resolve => { release = resolve; });
@@ -307,7 +307,7 @@ test("the identity panel of one loca does not stay open over another", async ({ 
   const page = await masterPage(browser, request);
   await page.evaluate(() => joinRoom("id-here"));
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #identityOpen").click();
   await expect(page.locator("#locaDesc")).toHaveValue("This one.");
   await page.evaluate(() => joinRoom("id-there"));
@@ -350,7 +350,7 @@ test("a title is the name people see; the id stays the address and keeps pins an
   await page.keyboard.press("Escape");
 
   // This Loca › Loca identity: the name is the id, the title its own field.
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #identityOpen").click();
   await expect(page.locator("#extCreateName")).toHaveValue(room);
   await expect(page.locator("#locaTitleField")).toBeVisible();
@@ -367,7 +367,7 @@ test("a title is the name people see; the id stays the address and keeps pins an
   await expect(page.locator("#curRoom")).toHaveAttribute("title", `id: ${room}`);
   await expect(page.locator("#locaSummary .locasummaryhead b")).toHaveText("Release Fifteen");
   await expect(page.locator("#locaSummary .locasummaryhead .locaid")).toHaveText(`id ${room}`);
-  await page.locator("#sideBuildingTab").click();
+  await page.evaluate(() => setSidebarView("building"));
   const row = page.locator("#roomList .room", { has: page.locator(".rname", { hasText: /^Release Fifteen$/ }) });
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute("title", `Release Fifteen\nid: ${room}\nShip it.`);
@@ -379,7 +379,7 @@ test("a title is the name people see; the id stays the address and keeps pins an
   await expect(page.locator("#curRoom")).toHaveText("Release Fifteen");
 
   // An edit that does not touch the title does not send it, and it stays.
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #identityOpen").click();
   await expect(page.locator("#locaTitle")).toHaveValue("Release Fifteen");
   await page.locator("#locaDesc").fill("Ship it soon.");
@@ -399,7 +399,7 @@ test("a title is the name people see; the id stays the address and keeps pins an
   await expect(page.locator("#roomList .rname", { hasText: /^Release Fifteen$/ })).toHaveCount(1);
 
   // Cleared, the id shows again.
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #identityOpen").click();
   await page.locator("#locaTitle").fill("");
   await page.locator("#extCreateSubmit").click();

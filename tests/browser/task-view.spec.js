@@ -100,7 +100,7 @@ test("task #N in chat and a roster badge open the task; a bystander is offered n
   await expect(carol.locator("#taskReassign")).toHaveCount(0);
   await carol.locator("#taskViewClose").click();
   // The badge bob wears in the roster, under This Loca.
-  await carol.locator("#sideLocaTab").click();
+  await carol.evaluate(() => setSidebarView("loca"));
   const badge = carol.locator("#onlineList .omem", { hasText: `${room}-bob` }).locator(".tasktag");
   await expect(badge).toHaveText(`#${id}`);
   await badge.click();

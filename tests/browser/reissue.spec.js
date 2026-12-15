@@ -29,7 +29,7 @@ async function openRoom(page, request) {
   await page.evaluate((room) => joinRoom(room), ROOM);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(ROOM);
   // The call list lives in the This Loca view.
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await expect(page.locator("#callBtn")).toBeVisible();
 }
 

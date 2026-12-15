@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,6 +16,7 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR))
 
 import kit_version  # noqa: E402
+from e2e_waits import until
 import test_listener_backfill_e2e as harness  # noqa: E402
 
 KIT = (SKILL_DIR / "VERSION").read_text(encoding="utf-8").strip()
@@ -219,17 +219,6 @@ class ListenerSendsItsVersionEndToEnd(unittest.TestCase):
     def setUpClass(cls):
         harness.DurableBackfillEndToEndTests.setUpClass()
 
-    def until(self, check, message, timeout=15):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                if check():
-                    return
-            except (OSError, ValueError):
-                pass
-            time.sleep(0.05)
-        self.fail(message)
-
     def test_the_listener_sends_this_kits_version(self):
         server = listener = server_log = None
         with tempfile.TemporaryDirectory() as tmp:
@@ -264,21 +253,21 @@ class ListenerSendsItsVersionEndToEnd(unittest.TestCase):
                          f"ws://127.0.0.1:{port}/ws?room=&name=kit-agent&type=agent", "-"],
                         cwd=harness.REPO_ROOT, env=env, stdout=subprocess.DEVNULL, stderr=errors)
                     # In the Lobby, seated nowhere.
-                    self.until(lambda: resident()["online"] and resident().get("kit_version") == KIT,
-                               "the Lobby socket did not carry the kit version:\n"
-                               + (root / "listener.log").read_text(errors="replace"))
+                    until(lambda: resident()["online"] and resident().get("kit_version") == KIT,
+                          lambda: "the Lobby socket did not carry the kit version:\n"
+                          + (root / "listener.log").read_text(errors="replace"))
                     self.assertEqual(resident()["locas"], [])
                     # Called into a loca: the seat carries it too.
                     harness.request_json(f"{base}/rooms/kit-room/call", method="POST",
                                          admin_token=admin, body={"name": "kit-agent"})
-                    self.until(lambda: (seat() or {}).get("kit_version") == KIT,
-                               "the seat did not carry the kit version:\n"
-                               + (root / "listener.log").read_text(errors="replace"))
+                    until(lambda: (seat() or {}).get("kit_version") == KIT,
+                          lambda: "the seat did not carry the kit version:\n"
+                          + (root / "listener.log").read_text(errors="replace"))
                     harness.DurableBackfillEndToEndTests.stop_process(listener)
                     listener = None
                     # Gone with the connection.
-                    self.until(lambda: "kit_version" not in resident() and seat() is None,
-                               "the kit version outlived the listener")
+                    until(lambda: "kit_version" not in resident() and seat() is None,
+                          "the kit version outlived the listener")
             finally:
                 if listener is not None:
                     harness.DurableBackfillEndToEndTests.stop_process(listener)

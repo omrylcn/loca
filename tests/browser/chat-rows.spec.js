@@ -61,7 +61,7 @@ test("each message wears its writer's face and its address, in every theme", asy
 
 // On a wide screen in the redesign themes, This Loca stands on the right of
 // the chat and the sidebar keeps Your Locas; narrower, or in another theme,
-// it goes back behind the sidebar's second tab.
+// it goes back to the sidebar, where the header's Info opens it.
 test("This Loca stands beside the chat on a wide screen, in every theme", async ({ browser, request }) => {
   await provisionRooms(request, [ROOM]);
   const page = await masterPage(browser, request);
@@ -72,17 +72,16 @@ test("This Loca stands beside the chat on a wide screen, in every theme", async 
   await expect(panel).toBeVisible();
   await expect(panel.locator("#sideLocaView #onlineList")).toHaveCount(1);
   await expect(page.locator("#sideBuildingView")).toBeVisible();
-  await expect(page.locator(".sideviewtabs")).toBeHidden();
+  await expect(page.locator("#locaInfoBtn")).toBeHidden();
   const [main, right] = [await page.locator("main.main").boundingBox(), await panel.boundingBox()];
   expect(right.x).toBeGreaterThanOrEqual(main.x + main.width - 1);
   expect(right.x + right.width).toBeLessThanOrEqual(1501);
 
-  // Narrower: back in the sidebar, behind its tab.
+  // Narrower: back in the sidebar, where the header's Info opens it.
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(panel).toBeHidden();
   await expect(page.locator("#sidebar #sideLocaView")).toHaveCount(1);
-  await expect(page.locator(".sideviewtabs")).toBeVisible();
-  await page.locator("#sideLocaTab").click();
+  await page.locator("#locaInfoBtn").click();
   await expect(page.locator("#sideLocaView")).toBeVisible();
 
   // Wide again, in the older Dark theme: beside the chat as well.

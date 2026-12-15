@@ -59,6 +59,10 @@ async function writeNote(request, session, room, note) {
 }
 
 test("a direct message keeps Notes for its two people: shown beside Chat and Files, written alike, seen live", async ({ browser, request }) => {
+  // Three pages, a reload and some 150 steps, each awaited by its own
+  // expectation: about 10 s in a passing gate, 30 s in a loaded one. This is
+  // the budget of the whole walk, not a wait of any one step.
+  test.setTimeout(60_000);
   const tag = tagOf();
   const a = `notes-dm-a-${tag}`, b = `notes-dm-b-${tag}`, loca = `notes-dm-loca-${tag}`;
   await provisionRooms(request, [loca]);

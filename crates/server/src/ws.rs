@@ -407,14 +407,12 @@ pub(crate) async fn ws_session(
     let (mut sink, mut stream) = socket.split();
     let (mut rx, history) = hub.subscribe(&room);
     let mut replayed_care_ids = std::collections::HashSet::new();
-    if !watch_only {
-        hub.prove_seat(&room, &identity, sender_principal.as_deref());
-    }
     let kit_log = kit.as_ref().map(ToString::to_string);
     let _kit = (!watch_only)
         .then(|| hub.note_seat_kit_version(&room, &identity, session_id, kit))
         .flatten();
-    if !watch_only && !hub.join(&room, &identity, &name, kind, session_id) {
+    let principal = sender_principal.as_deref();
+    if !watch_only && !hub.join_proven(&room, &identity, &name, kind, session_id, principal) {
         // The loca is full. Say so rather than dropping silently — and the
         // door stays open for watchers, who take no seat.
         tracing::info!(%room, %name, "loca full — refused");

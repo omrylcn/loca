@@ -1,4 +1,5 @@
-// My loca uses the ordinary live chat and composer, including when no agent has joined yet.
+// My loca, behind Home, uses the ordinary live chat and composer (its My loca
+// tab), including when no agent has joined yet. Home is its only entry.
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 
@@ -55,9 +56,13 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     expect(mine.agents).toEqual([agent]);
     const page = await signIn(browser, person, personKey, viewport);
     if (viewport.width < 760) await page.locator("#sideToggle").click();
-    await page.getByRole("button", { name: "My loca", exact: true }).click();
-    await expect(page.locator("#curRoom")).toHaveText("My loca");
+    await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
+    await page.locator("#homeLink").click();
+    await page.locator("#tabChat").click();
+    await expect(page.locator("#curRoom")).toHaveText("Home");
     await expect(page.locator("#homePanel")).toBeHidden();
+    await expect(page.locator("#tabChat")).toHaveText("My loca");
+    await expect(page.locator("#myLocaLink")).toHaveCount(0);
     await expect(page.locator("#feed")).toBeVisible();
     await expect(page.locator("#msg")).toBeVisible();
     await expect(page.locator("#dmBar")).toBeHidden();
@@ -88,12 +93,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       await page.evaluate(() => ensureMyLoca());
       return nulled;
     }).toBeGreaterThan(0);
-    await expect(page.locator("#curRoom")).toHaveText("My loca");
+    await expect(page.locator("#curRoom")).toHaveText("Home");
     await expect(page.locator("#roomNote")).toContainText(`@${agent}`);
     expect(await page.evaluate(() => isDm(state.room))).toBe(false);
     await page.unroute("**/profile?my_loca=true");
     await page.reload();
-    await expect(page.locator("#curRoom")).toHaveText("My loca");
+    await expect(page.locator("#curRoom")).toHaveText("Home");
     await expect(page.locator("#feed")).toContainText("The report is ready.");
     await expect(page.locator("#dmBar")).toBeHidden();
     expect(page.errors).toEqual([]);
@@ -120,9 +125,12 @@ test("without a coworker My loca still has the normal chat; failed metadata retr
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await page.getByRole("button", { name: "My loca", exact: true }).click({ timeout: 15000 });
+  // Home opens my loca once a later read has found it (the first failed).
+  await expect.poll(() => page.evaluate(() => !!myLocaRoom()), { timeout: 15000 }).toBe(true);
+  await page.locator("#homeLink").click();
+  await page.locator("#tabChat").click();
   await expect(page.locator("#msg")).toBeVisible();
-  await expect(page.locator("#curRoom")).toHaveText("My loca");
+  await expect(page.locator("#curRoom")).toHaveText("Home");
   await expect(page.locator("#roomNote")).toContainText("No agents yet");
   await page.locator("#msg").fill("My own note.");
   await page.locator("#sendBtn").click();
@@ -190,7 +198,9 @@ for (const rank of ["Master", "Smaster"]) {
     }
     try {
       expect(await page.evaluate(() => state.adminSession)).toBe(true);
-      await page.getByRole("button", { name: "My loca", exact: true }).click();
+      await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
+      await page.locator("#homeLink").click();
+      await page.locator("#tabChat").click();
       await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
       await expect(page.locator("#msg")).toBeEnabled();
       expect(await page.evaluate(() => state.ws.url)).not.toContain("watch=1");
@@ -199,7 +209,7 @@ for (const rank of ["Master", "Smaster"]) {
       await expect(page.locator("#adminToggle")).toBeHidden();
       await expect(page.locator("#adminbar")).not.toHaveClass(/on/);
       await expect(page.locator("#leadSelect")).toBeHidden();
-      await expect(page.locator("#sideLocaTab")).toBeDisabled();
+      await expect(page.locator(".sideviewtabs")).toHaveCount(0);
       await expect(page.locator("#sideLocaView")).toBeHidden();
       await expect(page.locator("#locaInfoBtn")).toBeHidden();
       await expect(page.locator("body")).not.toHaveClass(/locainfo-on/);

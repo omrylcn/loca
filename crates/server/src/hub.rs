@@ -185,7 +185,7 @@ struct Room {
     members: HashMap<String, (String, SenderType, std::collections::HashSet<u64>)>,
     /// seat identity -> the principal the door verified for it (the same id
     /// its messages are attributed to). Only such a seat wears that person's
-    /// full name and icon (`Hub::prove_seat`); a seat taken by typing a name
+    /// full name and icon (`Hub::join_proven`); a seat taken by typing a name
     /// has no entry and shows its plain name.
     seat_principals: HashMap<String, String>,
     /// seat identity -> (the connection that sent it, the kit version it

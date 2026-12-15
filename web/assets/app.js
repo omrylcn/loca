@@ -196,9 +196,12 @@ document.querySelectorAll("#adminbar details.propertygroup").forEach(group => {
     });
   });
 });
-$("sideToggle").onclick = () => setMobileSidebar(
-  !document.body.classList.contains("sidebar-open"),
-);
+// The menu opens on Your Locas; This Loca is the header's Info.
+$("sideToggle").onclick = () => {
+  const open = !document.body.classList.contains("sidebar-open");
+  if (open) setSidebarView("building");
+  setMobileSidebar(open);
+};
 $("sideBackdrop").onclick = () => setMobileSidebar(false);
 // Captured, so it runs before a dialog's own Escape closes it: Escape over a
 // dialog closes the dialog only, and the sheet under it stays.

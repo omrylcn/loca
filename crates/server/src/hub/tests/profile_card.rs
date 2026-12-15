@@ -205,8 +205,7 @@ fn an_avatar_colour_and_shape_are_saved_announced_and_a_bad_one_changes_nothing(
     let principal = ada.principal_id.clone().unwrap();
     let mut rx = hub.subscribe("ops").0;
     let seat = format!("mb:{}", ada.id);
-    hub.prove_seat("ops", &seat, Some(&principal));
-    assert!(hub.join("ops", &seat, "ada", SenderType::User, 1));
+    assert!(hub.join_proven("ops", &seat, "ada", SenderType::User, 1, Some(&principal)));
     let saved = hub
         .update_profile_card(
             &principal,
@@ -307,10 +306,22 @@ fn two_people_with_one_full_name_stay_two_and_an_open_door_seat_borrows_no_card(
     }
     let mut rx = hub.subscribe("ops").0;
     let (ada_seat, bo_seat) = (format!("mb:{}", ada.id), format!("mb:{}", bo.id));
-    hub.prove_seat("ops", &ada_seat, Some(&ada_principal));
-    assert!(hub.join("ops", &ada_seat, "ada", SenderType::User, 1));
-    hub.prove_seat("ops", &bo_seat, Some(&bo_principal));
-    assert!(hub.join("ops", &bo_seat, "bo", SenderType::Agent, 2));
+    assert!(hub.join_proven(
+        "ops",
+        &ada_seat,
+        "ada",
+        SenderType::User,
+        1,
+        Some(&ada_principal)
+    ));
+    assert!(hub.join_proven(
+        "ops",
+        &bo_seat,
+        "bo",
+        SenderType::Agent,
+        2,
+        Some(&bo_principal)
+    ));
     let roster = last_roster(&mut rx).expect("a roster frame");
     assert_eq!(roster.len(), 2, "two people, not one");
     for name in ["ada", "bo"] {
@@ -336,8 +347,7 @@ fn two_people_with_one_full_name_stay_two_and_an_open_door_seat_borrows_no_card(
     // A seat whose principal the door did not verify (typed at an open
     // door) wears the plain name, even under the same label.
     let mut open = hub.subscribe("open").0;
-    hub.prove_seat("open", "name:ada", None);
-    assert!(hub.join("open", "name:ada", "ada", SenderType::User, 3));
+    assert!(hub.join_proven("open", "name:ada", "ada", SenderType::User, 3, None));
     let roster = last_roster(&mut open).expect("a roster frame");
     assert_eq!(entry(&roster, "ada").card.full_name, None);
     assert_eq!(entry(&roster, "ada").card.icon, None);
@@ -405,4 +415,65 @@ fn every_field_the_card_route_sets_is_a_field_of_the_card() {
         .collect();
     rest.sort();
     assert_eq!(rest, vec!["picture"], "only the upload sets these");
+}
+
+#[test]
+fn a_reconnect_keeps_the_seat_proven_when_the_old_connection_leaves_last() {
+    let temp = tempfile::tempdir().unwrap();
+    let store =
+        Arc::new(Store::open(Some(temp.path().join("reseat.db").to_str().unwrap())).unwrap());
+    let hub = critical_restart_hub(store, "root");
+    let bo = hub.admit_member("bo", "user", "master").unwrap();
+    let principal = bo.principal_id.clone().unwrap();
+    let seat = format!("mb:{}", bo.id);
+    let mut rx = hub.subscribe("ops").0;
+    assert!(hub.join_proven("ops", &seat, "bo", SenderType::User, 1, Some(&principal)));
+    // The new connection's door has verified the principal; the old
+    // connection's leave lands before the new one takes the seat. The proof
+    // and the seat are one step, so the leave cannot wipe the proof.
+    hub.leave("ops", &seat, 1);
+    assert!(hub.join_proven("ops", &seat, "bo", SenderType::User, 2, Some(&principal)));
+    let roster = last_roster(&mut rx).expect("a roster frame");
+    assert_eq!(
+        entry(&roster, "bo").principal_id.as_deref(),
+        Some(principal.as_str()),
+        "the seat keeps the principal the door verified"
+    );
+
+    // The old connection's leave landing after the new one took the seat:
+    // an agent's new connection evicts the old one, so its late leave frees
+    // nothing; a second human reader leaves the seat with the other reader.
+    let agent = hub.admit_member("cy", "agent", "master").unwrap();
+    let agent_principal = agent.principal_id.clone().unwrap();
+    let agent_seat = format!("mb:{}", agent.id);
+    assert!(hub.join_proven(
+        "ops",
+        &agent_seat,
+        "cy",
+        SenderType::Agent,
+        3,
+        Some(&agent_principal)
+    ));
+    assert!(hub.join_proven(
+        "ops",
+        &agent_seat,
+        "cy",
+        SenderType::Agent,
+        4,
+        Some(&agent_principal)
+    ));
+    hub.leave("ops", &agent_seat, 3);
+    assert!(hub.join_proven("ops", &seat, "bo", SenderType::User, 5, Some(&principal)));
+    hub.leave("ops", &seat, 2);
+    let roster = last_roster(&mut rx).expect("a roster frame");
+    assert_eq!(
+        entry(&roster, "cy").principal_id.as_deref(),
+        Some(agent_principal.as_str()),
+        "an evicted connection's late leave keeps the proof"
+    );
+    assert_eq!(
+        entry(&roster, "bo").principal_id.as_deref(),
+        Some(principal.as_str()),
+        "one reader leaving keeps the other reader's proof"
+    );
 }

@@ -156,7 +156,7 @@ test("after Lounge every field stays editable, and what is sent is what the fiel
 
   // The identity panel of an existing loca has no preset, and nothing of a
   // Lounge left on the create panel.
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #identityOpen").click();
   await expect(page.locator("#extCreateTitle")).toHaveText("Loca identity");
   await expect(page.locator("#locaPreset")).toBeHidden();

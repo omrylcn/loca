@@ -12,6 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
+from e2e_waits import WAIT_SECONDS, until, wait_healthy
 from test_listener_backfill_e2e import REPO_ROOT, SERVER_BIN, SKILL_DIR, free_port, request_json
 
 ADMIN = "role-e2e-admin"
@@ -41,15 +42,7 @@ class RoleContextEndToEndTests(unittest.TestCase):
         self.server_log = (self.root / "server.log").open("ab")
         self.server = subprocess.Popen([str(SERVER_BIN)], cwd=REPO_ROOT, env=env,
                                        stdout=self.server_log, stderr=subprocess.STDOUT)
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                if request_json(f"{self.base}/health").get("ok") is True:
-                    break
-            except Exception:
-                if time.monotonic() > deadline:
-                    self.fail("room-server did not become healthy")
-                time.sleep(0.05)
+        wait_healthy(self.base, self.server, self.root / "server.log")
         self.listener = None
         self.listener_log = None
 
@@ -94,7 +87,7 @@ class RoleContextEndToEndTests(unittest.TestCase):
         threading.Thread(target=lambda: [lines.put(line) for line in self.listener.stdout],
                          daemon=True).start()
 
-        def next_line(timeout=10):
+        def next_line(timeout=WAIT_SECONDS):
             try:
                 return json.loads(lines.get(timeout=timeout))
             except queue.Empty:
@@ -111,10 +104,8 @@ class RoleContextEndToEndTests(unittest.TestCase):
         def ids(context, key):
             return [card["id"] for card in context[key]]
 
-        deadline = time.monotonic() + 10
-        while "listening" not in (self.root / "listener.log").read_text(errors="replace"):
-            self.assertLess(time.monotonic(), deadline, "listener never connected")
-            time.sleep(0.05)
+        until(lambda: "listening" in (self.root / "listener.log").read_text(errors="replace"),
+              "listener never connected")
 
         # The first turn says what is switched on here; the next one nothing.
         first = turn_with("first")["role_context"]

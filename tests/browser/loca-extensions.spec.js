@@ -82,7 +82,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   // loca's operators (Wait and Reminder are core).
   await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Journal"]);
 
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   const block = page.locator("#locaSummary .locaext");
   await expect(block.locator(".extchip")).toHaveText(["Notes", "Journal"]);
   await expect(block.locator("#extManageOpen")).toHaveText("Manage");
@@ -132,7 +132,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await expect(reader.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
   await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal", "Loca Wiki"]);
-  await reader.locator("#sideLocaTab").click();
+  await reader.evaluate(() => setSidebarView("loca"));
   await expect(reader.locator("#locaSummary .extchip")).toHaveText(["Journal", "Loca Wiki", "Live"]);
   await expect(reader.locator("#extManageOpen")).toHaveText("View");
   await reader.locator("#extManageOpen").click();
@@ -182,7 +182,7 @@ test("settings that could not be read turn no extension on: no tabs, no extensio
     expect.soft(asked).toEqual([]);
     expect.soft(await page.evaluate(() => [isLocaContextReady("settings"), currentExtensions()])).toEqual([false, null]);
     await expect(page.locator("#liveToggle")).toBeHidden();
-    await page.locator("#sideLocaTab").click();
+    await page.evaluate(() => setSidebarView("loca"));
     await expect(page.locator("#locaSummary .extchip")).toHaveCount(0);
     await expect(page.locator("#locaSummary .extnone")).toHaveText("Loading…");
 
@@ -255,7 +255,7 @@ test("the tabs come from the server's catalog, even when it arrives after the lo
   expect(await page.evaluate(() => currentExtensions())).toEqual(["notes", "focus"]);
   // Until the catalog says which tab is whose, the page does not guess.
   expect(await visibleTabs(page)).toEqual(["Chat", "Files"]);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await expect(page.locator("#locaSummary .extnone")).toHaveText("Loading…");
 
   release();
@@ -285,7 +285,7 @@ test("a catalog that could not be read is asked for again, and the tabs appear w
   // The first attempt has failed: no tab is guessed, and This Loca waits.
   await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
   expect(await visibleTabs(page)).toEqual(["Chat", "Files"]);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   await expect(page.locator("#locaSummary .extnone")).toHaveText("Loading…");
 
   // The server answers again: the page asks on its own, with no navigation.
@@ -314,7 +314,7 @@ test("a catalog that stays unreadable is asked for a few times, then This Loca s
     await route.abort();
   });
   await page.evaluate((room) => joinRoom(room), room);
-  await page.locator("#sideLocaTab").click();
+  await page.evaluate(() => setSidebarView("loca"));
   const unavailable = page.locator("#locaSummary #extUnavailable");
   await expect(unavailable).toHaveText("Could not load the extension list.", { timeout: 15_000 });
   // The first attempt and three more, each the catalog and the loca's view

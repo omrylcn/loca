@@ -430,7 +430,7 @@ function renderNotifPanel() {
   // reach changed; what was typed is kept then.
   // The head is drawn again only for the full view; its count and Mark all
   // read change in place, so a key resting on them keeps its focus.
-  paintNotifPart(panel, "head", `<div class="notifhead"><h2 tabindex="-1">${NOTIF_BELL_SMALL}<span>Notifications</span>` +
+  paintNotifPart(panel, "head", `<div class="notifhead"><h2 tabindex="-1"><span class="notifheadname">${NOTIF_BELL_SMALL}Notifications</span>` +
       `<span class="notifcount"></span></h2>` +
       (n.full ? "" : `<button type="button" class="btn notifopenall" data-notif-full>Open all</button>`) +
       `<button type="button" class="btn" data-notif-readall>Mark all read</button>` +

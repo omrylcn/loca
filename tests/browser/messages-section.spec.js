@@ -88,8 +88,7 @@ test("inside a conversation nothing presents it as a loca", async ({ browser, re
   const a = await openAsMember(browser, "ms-nl-a", aKey);
   const conversation = await openConversation(a, "ms-nl-b");
   // No This Loca view: a conversation has no operator, lead, role or id to show.
-  await expect(a.locator("#sideLocaTab")).toBeDisabled();
-  await expect(a.locator("#sideLocaTab")).toHaveAttribute("aria-selected", "false");
+  await expect(a.locator("#locaInfoBtn")).toBeHidden();
   await a.evaluate(() => setSidebarView("loca"));
   await expect(a.locator("#sideLocaView")).toBeHidden();
   await expect(a.locator("#locaSummary")).not.toContainText(conversation);
@@ -104,7 +103,7 @@ test("inside a conversation nothing presents it as a loca", async ({ browser, re
   await expect(a.locator("#feed")).not.toContainText("nothing said yet");
   // A loca is a loca again after it.
   await a.evaluate(room => joinRoom(room), room);
-  await expect(a.locator("#sideLocaTab")).toBeEnabled();
+  await expect(a.locator("#locaInfoBtn")).toBeVisible();
   await expect(a.locator("#subStatus")).toContainText("at the table");
   await a.context().close();
 });

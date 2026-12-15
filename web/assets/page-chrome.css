@@ -52,14 +52,6 @@ body:not(.locked) .side h1 #helpBtn { width: 24px; height: 24px; flex: 0 0 auto;
 body:not(.locked) .side h1 #tabPeople:not(.hidden) ~ #helpBtn,
 body:not(.locked) .side h1 .notifbell:not(.hidden) ~ #helpBtn { margin-left: 0; }
 
-/* Your Locas | This Loca: a quiet switch under the brand. */
-body:not(.locked) .side .sideviewtabs { margin: 0 14px 14px; padding: 3px; gap: 3px; border: 1px solid color-mix(in srgb, var(--line) 70%, var(--bg));
-  border-radius: 9px; background: transparent; }
-body:not(.locked) .side .sideviewtabs button { padding: 5px 8px; border: 0; border-radius: 6px; color: var(--muted);
-  font-family: inherit; font-size: 13px; font-weight: 500; }
-body:not(.locked) .side .sideviewtabs button.active { color: var(--txt); background: var(--panel);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--txt) 10%, transparent); }
-
 /* Your Locas: the Lobby, each floor's locas, Messages; 18px between them. */
 /* One list that scrolls as a whole: the floors, then Messages right after
    them; the new-loca bar and the Lobby drawer keep to the foot while there
@@ -263,7 +255,7 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
 .top .goalbar button { height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent;
   color: var(--muted); font-family: inherit; font-size: 12px; cursor: pointer; }
 .top .goalbar button:hover, .top .goalbar button:focus-visible { border-color: var(--muted); color: var(--txt); }
-/* Info: This Loca, beside the chat or behind the sidebar's second tab. */
+/* Info: This Loca, beside the chat or in the sidebar's place. */
 .top .infobtn { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
 .top .infobtn:hover, .top .infobtn:focus-visible { border-color: var(--muted); }
@@ -451,5 +443,3 @@ body.lobby-in-room #sideBuildingView > #lobbyBox { display: none !important; }
 #sideLocaView > #lobbyBox { height: auto !important; margin: 16px 0 0; border-top: 1px solid var(--line); }
 #sideLocaView > #lobbyBox .lobbyresize { display: none; }
 
-/* Home and People belong to no loca: no "This Loca" tab there (focus.js). */
-body.buildingview-on .side .sideviewtabs { display: none; }

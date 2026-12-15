@@ -1,27 +1,30 @@
 "use strict";
-// My loca's sidebar entry: the person's private room opens through the shared chat, socket and composer.
+// My loca, the room behind Home: the person's own loca opens through the shared chat, socket and composer.
 let myLoca = null;
 let myLocaRead = null;
 let myLocaNone = false;
 let myLocaGen = state.buildingGen;
 
-(function buildMyLocaLink() {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "homelink hidden";
-  button.id = "myLocaLink";
-  button.textContent = "My loca";
-  button.setAttribute("aria-current", "false");
-  button.setAttribute("aria-controls", "feed");
-  button.addEventListener("click", () => {
-    if (!myLoca) return;
-    setMobileSidebar(false);
-    joinRoom(myLoca.room);
-  });
-  $("homeLink").after(button);
+// Home's own first tab, shown only in my loca (renderHomeLink). It is no
+// extension's (`data-core`, as Files): extensions.js leaves it alone.
+(function buildOverviewTab() {
+  const tab = document.createElement("button");
+  tab.className = "tab hidden";
+  tab.id = "tabOverview";
+  tab.type = "button";
+  tab.dataset.tab = "home";
+  tab.dataset.core = "1";
+  tab.setAttribute("role", "tab");
+  tab.setAttribute("aria-selected", "false");
+  tab.setAttribute("aria-controls", "homePanel");
+  tab.textContent = "Overview";
+  $("tabChat").before(tab);
+  tab.addEventListener("click", () => switchTab("home"));
 })();
 
 function isMyLoca(room) { return myLocaGen === state.buildingGen && !!myLoca && room === myLoca.room; }
+// The room Home opens, once it is known for whoever is signed in now.
+function myLocaRoom() { return myLocaGen === state.buildingGen && myLoca ? myLoca.room : null; }
 
 function myLocaWhoText() {
   const agents = myLoca?.agents || [];
@@ -30,12 +33,15 @@ function myLocaWhoText() {
     : "Only you read this. No agents yet: accept an agent's coworker request to bring it here.";
 }
 
-function renderMyLocaLink() {
-  const link = $("myLocaLink");
-  const active = isMyLoca(state.room) && !isBuildingView();
-  link.classList.toggle("hidden", !myLoca);
-  link.classList.toggle("active", active);
-  link.setAttribute("aria-current", active ? "page" : "false");
+// In my loca the tab bar is Home's: Overview first, and Chat is called My loca.
+// The Home entry is current on every tab of it, and on the Overview alone.
+function renderHomeLink() {
+  const mine = isMyLoca(state.room);
+  const active = state.tab === "home" || (mine && !isBuildingView());
+  $("tabOverview").classList.toggle("hidden", !mine);
+  $("tabChat").textContent = mine ? "My loca" : "Chat";
+  $("homeLink").classList.toggle("active", active);
+  $("homeLink").setAttribute("aria-current", active ? "page" : "false");
 }
 
 // Room refresh reads the entry; a failed read is retried by the next refresh.
@@ -61,14 +67,14 @@ async function loadMyLoca(gen) {
   // A transient store failure can return null; it cannot turn a known personal room into a pair.
   if (profile.my_loca) myLoca = profile.my_loca;
   myLocaNone = !myLoca && profile.principal?.kind === "agent";
-  renderMyLocaLink();
+  renderHomeLink();
   if (isMyLoca(state.room)) {
     if (!isBuildingView()) $("curRoom").textContent = roomLabel(state.room);
     renderDmBar();
   }
 }
 
-document.addEventListener("loca-view", renderMyLocaLink);
+document.addEventListener("loca-view", renderHomeLink);
 document.addEventListener("loca-building-cleared", clearMyLoca);
 
 // No metadata or pending read crosses an account or Building change.
@@ -77,5 +83,5 @@ function clearMyLoca() {
   myLoca = null;
   myLocaRead = null;
   myLocaNone = false;
-  renderMyLocaLink();
+  renderHomeLink();
 }

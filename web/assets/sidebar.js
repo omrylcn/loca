@@ -209,22 +209,13 @@ function setSidebarView(view, focus = false) {
   $("sideBuildingView").classList.toggle("hidden", !building);
   // Beside the chat (locainfo.js) This Loca is always shown.
   $("sideLocaView").classList.toggle("hidden", building && !document.body.classList.contains("locainfo-on"));
-  for (const [button, active] of [
-    [$("sideBuildingTab"), building],
-    [$("sideLocaTab"), !building],
-  ]) {
-    button.setAttribute("aria-selected", String(active));
-    button.tabIndex = active ? 0 : -1;
-    button.classList.toggle("active", active);
-  }
-  if (focus) (building ? $("sideBuildingTab") : $("sideLocaTab")).focus();
+  if (focus && !building) $("sideLocaView").focus({ preventScroll: true });
   syncLocaInfoButton();
 }
 
-/// The header's Info button: shown in a loca where This Loca is the
-/// sidebar's second tab, pressed while that tab is in view. Beside the chat
-/// on a wide screen This Loca is always in view, and the button had nothing
-/// to do: it is not shown there.
+/// The header's Info button: shown in a loca where This Loca goes in the
+/// sidebar's place, pressed while it is there. Not shown where This Loca
+/// stands beside the chat on a wide screen.
 function syncLocaInfoButton() {
   const button = $("locaInfoBtn");
   if (!button) return;
@@ -244,10 +235,8 @@ function renderLocaSidebar() {
   syncLocaInfoButton();
   // The Lobby room has no table: whoever is in it is here now.
   $("onlineLabel").textContent = isLobbyRoom(state.room) ? "HERE NOW" : "AT THE TABLE";
-  const tab = $("sideLocaTab");
   // A private conversation is not a loca: it has no operator, lead, roles or
   // extensions to show, and its id is nobody's business on screen.
-  tab.disabled = !state.room || isPrivateParty(state.room);
   if (!state.room || isPrivateParty(state.room)) {
     $("locaSummary").innerHTML = "";
     if (state.sidebarView === "loca") setSidebarView("building");
@@ -413,17 +402,6 @@ async function fetchLocaSidebar() {
   renderLocaSidebar();
 }
 
-function sidebarTabKeydown(event) {
-  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-  event.preventDefault();
-  const wantLoca = event.key === "ArrowRight" || event.key === "End";
-  setSidebarView(wantLoca && state.room ? "loca" : "building", true);
-}
-
-$("sideBuildingTab").onclick = () => setSidebarView("building");
-$("sideLocaTab").onclick = () => setSidebarView("loca");
-$("sideBuildingTab").onkeydown = sidebarTabKeydown;
-$("sideLocaTab").onkeydown = sidebarTabKeydown;
 $("roomList").onclick = roomPreferenceClick;
 $("hiddenRoomList").onclick = roomPreferenceClick;
 setSidebarView("building");
@@ -452,8 +430,8 @@ $("mobileInfoBtn")?.addEventListener("click", () => {
 });
 // Info (LocaHeader board) toggles This Loca. On a wide screen it stands on
 // the right already (locainfo.js): Info brings it to the eye and to the
-// keyboard. Narrower, it is the sidebar's second tab: Info opens it, and
-// again goes back to Your Locas.
+// keyboard. Narrower, Info puts it in the sidebar's place, and again goes
+// back to Your Locas.
 $("locaInfoBtn")?.addEventListener("click", () => {
   if (document.body.classList.contains("locainfo-on")) {
     const panel = $("locaInfo");

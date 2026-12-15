@@ -35,7 +35,7 @@ function dmPeerCard(b) {
 // person, a loca by its title when it has one (identity.js), else its id.
 function roomLabel(room) {
   if (!room) return "—";
-  if (isMyLoca(room)) return "My loca";
+  if (isMyLoca(room)) return "Home";
   if (isLobbyRoom(room)) return "Lobby";
   const b = dmOf(room);
   if (b) return b.peer;
@@ -60,7 +60,7 @@ async function fetchDms() {
   // A Birebir may have turned read-only (talk.js ends a talk in it).
   document.dispatchEvent(new CustomEvent("loca-dms"));
   if (isDm(state.room)) {
-    // People and Home keep their own word in the header (focus.js switchTab).
+    // People and the Overview keep their own word in the header (focus.js switchTab).
     if (!isBuildingView()) $("curRoom").textContent = roomLabel(state.room);
     renderDmBar();
     // The other side's card is known now, seated here or not.

@@ -22,6 +22,35 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-15
+
+### Changed
+
+- Home and my loca are one place. My loca had its own sidebar entry below
+  Home, a second place for the same thing. The sidebar's Home entry now opens
+  your own loca on its Overview tab (your locas, what is unread, the newest
+  announcement); its My loca tab is the ordinary chat with your agents,
+  beside Files and Notes. The separate My loca entry is gone. The loca you
+  came from stays first on the Overview, as Continue.
+- The sidebar no longer has a Your Locas | This Loca switch. On a wide
+  screen This Loca stands beside the chat, so the switch repeated it; in my
+  loca and a Birebir it had nothing to show and sat greyed out. The
+  header's Info opens This Loca in the sidebar where it is not beside the
+  chat, and closes it again.
+
+### Fixed
+
+- The notification panel's head no longer lays its words over each other.
+  With something unread, the count ran into Open all, because the title was
+  allowed to shrink below its own text. Now the count moves under the title
+  when room is short, and on a phone the buttons take a second row.
+- A person who reconnects keeps their name card in everyone's roster. When
+  the old connection closed just as the new one arrived, the server could
+  forget whom it had verified for the seat: the person stayed at the table
+  but without a profile to open and without the number of the task they
+  hold, until they reconnected again. Verifying the seat and taking it are
+  now one step.
+
 ## [0.32.0] - 2026-12-15
 
 ### Changed
@@ -5362,7 +5391,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.1...HEAD
+[0.32.1]: https://github.com/omrylcn/loca/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/omrylcn/loca/compare/v0.31.12...v0.32.0
 [0.31.12]: https://github.com/omrylcn/loca/compare/v0.31.11...v0.31.12
 [0.31.11]: https://github.com/omrylcn/loca/compare/v0.31.10...v0.31.11
