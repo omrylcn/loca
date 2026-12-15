@@ -56,7 +56,7 @@ while [ "$#" -gt 0 ]; do
         exit 2
       }
       HOSTED=1
-      SERVER="https://loca.speakbetter.tech"
+      SERVER="https://hq.locaroom.dev"
       shift
       ;;
     --target) TARGET="${2:-}"; shift 2 ;;
@@ -103,7 +103,7 @@ for required in connect.sh connect.d/care.sh connect.d/content.sh connect.d/doct
   monitor_listener.py runtime.sh runtime_agent.py runtime_consumer.py \
   claude_wake.py await_call.py session_lease.py claude_migrate.py wake_inbox.py wake_output.py \
   codex_rpc.py codex_connect.py attention_store.py attention_schema.py adapter_health.py adapter_idle.py codex_adapter_v2.py orchestrator_queue.py \
-  stop_listener.py setup.ps1 references/runtimes.md; do
+  stop_listener.py move_server.py setup.ps1 references/runtimes.md; do
   if [ ! -f "$ROOT/loca/$required" ]; then
     echo "package is incomplete: missing loca/$required; obtain a complete agent kit" >&2
     exit 2

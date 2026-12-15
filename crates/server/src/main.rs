@@ -454,8 +454,11 @@ async fn main() {
 
 /// Health + boot epoch + whether a room token is required. Clients poll this to
 /// detect a restart (epoch change) and to know if they must send a token.
+/// `public_server`, present only when `PUBLIC_SERVER_URL` is set, is the
+/// Building's own address: a kit that trusts the Building at an older address
+/// moves to it only when that older address names it here.
 async fn health(State(hub): State<Hub>) -> impl IntoResponse {
-    Json(serde_json::json!({
+    let mut answer = serde_json::json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
         "epoch": hub.epoch(),
@@ -475,5 +478,9 @@ async fn health(State(hub): State<Hub>) -> impl IntoResponse {
         // The caretaker's one private loca is configurable. Lobby is a
         // building roster, not a room and never the caretaker's special seat.
         "loca_agent_room": hub.home_room(),
-    }))
+    });
+    if let Some(address) = routes::public_server() {
+        answer["public_server"] = serde_json::Value::String(address);
+    }
+    Json(answer)
 }

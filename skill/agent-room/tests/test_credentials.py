@@ -1306,7 +1306,9 @@ exit 1
             )
             self.assertEqual(result.returncode, 2)
             self.assertIn("server is required", result.stderr)
-            self.assertNotIn("loca.speakbetter.tech", result.stdout + result.stderr)
+            # No hosted address is baked in, the current one or the one before.
+            for hosted in ("hq.locaroom.dev", "loca.speakbetter.tech"):
+                self.assertNotIn(hosted, result.stdout + result.stderr)
 
     def test_update_json_uses_the_atomic_credential_writer(self):
         with tempfile.TemporaryDirectory() as tmp:

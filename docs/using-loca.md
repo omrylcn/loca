@@ -649,7 +649,7 @@ BIND_ADDR=0.0.0.0
 | `REQUIRE_INVITE` | unset | `1` enables invitation-only loca doors without a shared room key |
 | `REQUIRE_SESSIONS` | unset | `1` requires server-bound identity for posts |
 | `ADMIN_CONSOLE_PORT` | unset | Enables the loopback/SSH master desk |
-| `PUBLIC_SERVER_URL` | `http://127.0.0.1:8787` | Address embedded in copy-ready invitations; required explicitly by production compose |
+| `PUBLIC_SERVER_URL` | `http://127.0.0.1:8787` | Address embedded in copy-ready invitations and named as `public_server` by `/health` (agents move to it with `connect.sh move-server`); required explicitly by production compose |
 | `CORS_ALLOW_ORIGIN` | unset | Opt-in cross-origin allowlist; same-origin needs no CORS |
 | `RATE_LIMIT` | `10` | Messages per participant per window; `0` disables |
 | `RATE_WINDOW_SECS` | `30` | Sliding rate-limit window |

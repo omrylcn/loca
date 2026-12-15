@@ -1,7 +1,8 @@
 //! Building settings on the real binary: the ranks read what the Building
 //! runs on, under each environment variable's name with the value in force;
 //! only the Master names the Building; the name survives a restart; a
-//! memory-only Building refuses to pretend it kept one.
+//! memory-only Building refuses to pretend it kept one; `/health` names the
+//! Building's public address only when the operator set one.
 use serde_json::json;
 
 use super::*;
@@ -189,4 +190,39 @@ async fn a_memory_only_building_does_not_pretend_to_keep_a_name() {
     assert_eq!(status, 409, "{answer}");
     let (_, view) = send(&base, "GET", Some(master), None).await;
     assert_eq!(view["name"], Value::Null);
+}
+
+#[tokio::test]
+async fn health_names_the_public_address_only_when_it_is_set() {
+    let health = |port: u16| async move {
+        reqwest::get(format!("http://127.0.0.1:{port}/health"))
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+    let (port, _guard) = spawn_server_env(
+        ROOT,
+        &[(
+            "PUBLIC_SERVER_URL",
+            "  https://hq.example.test  ".to_string(),
+        )],
+    )
+    .await;
+    assert_eq!(
+        health(port).await["public_server"],
+        "https://hq.example.test"
+    );
+
+    for unset in [None, Some("   ")] {
+        let env: Vec<(&str, String)> = unset
+            .map(|value| ("PUBLIC_SERVER_URL", value.to_string()))
+            .into_iter()
+            .collect();
+        let (port, _guard) = spawn_server_env(ROOT, &env).await;
+        let answer = health(port).await;
+        assert_eq!(answer["ok"], true);
+        assert!(answer.get("public_server").is_none(), "{answer}");
+    }
 }

@@ -78,12 +78,14 @@ def env_key_id(key):
     return key.upper() if _CASE_INSENSITIVE_ENV else key
 
 
-def update_env_values(path, updates):
+def update_env_values(path, updates, keep_copy=None):
     """Atomically update one identity file under a cross-process lock.
 
     ``None`` deletes a key.  Every Python listener thread and every shell
     helper goes through this function, so a Lobby call, session renewal, and
     release cannot overwrite each other's credentials with stale snapshots.
+    ``keep_copy`` names a new file (mode 600, never overwritten) that receives
+    the file exactly as it was, inside the same lock, before it is replaced.
     """
     if not isinstance(updates, dict) or not updates:
         return
@@ -106,6 +108,8 @@ def update_env_values(path, updates):
                 existing = handle.read().splitlines()
         except FileNotFoundError:
             existing = []
+        if keep_copy:
+            _write_copy(path, keep_copy)
 
         # Ownership guard (inside the lock): never let one identity's write
         # clobber a file that already belongs to a different LOCA_NAME. This turns
@@ -182,6 +186,15 @@ def update_env_values(path, updates):
             except FileNotFoundError:
                 pass
         os.close(lock_fd)
+
+
+def _write_copy(path, copy_path):
+    """Copy ``path`` byte for byte to the new file ``copy_path`` (mode 600)."""
+    fd = os.open(copy_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as out, open(path, "rb") as source:
+        out.write(source.read())
+        out.flush()
+        os.fsync(out.fileno())
 
 
 def _main():

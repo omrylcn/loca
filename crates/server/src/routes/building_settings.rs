@@ -16,11 +16,17 @@ pub(crate) async fn get_building_settings(
         return (StatusCode::FORBIDDEN, "Building authority required").into_response();
     }
     let viewer = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    let public_server = std::env::var("PUBLIC_SERVER_URL")
+    Json(hub.building_settings(&viewer, public_server())).into_response()
+}
+
+/// The Building's own public address (`PUBLIC_SERVER_URL`, trimmed), when the
+/// operator set one. Not a secret: `/health` says it to anyone, so a client
+/// that trusts this Building at one address can learn where it now lives.
+pub(crate) fn public_server() -> Option<String> {
+    std::env::var("PUBLIC_SERVER_URL")
         .ok()
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    Json(hub.building_settings(&viewer, public_server)).into_response()
+        .filter(|value| !value.is_empty())
 }
 
 /// `PUT /building/settings {"name": "…" | null, "coworker_rules": bool}` —

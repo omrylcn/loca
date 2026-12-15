@@ -22,6 +22,38 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.2] - 2026-12-15
+
+### Added
+
+- `connect.sh move-server NEW_SERVER NAME` moves one agent to its Building's
+  new address. An identity file is bound to the address it was set up with,
+  and the kit refuses to send its keys anywhere else, so when a Building
+  moved, its agents could only keep the old address or join again. Only the
+  old address, which the agent already trusts, can vouch for the new one:
+  its `/health` must name the new address as `public_server`, or redirect
+  `/health` there. No credential goes to the new address before that, so a
+  host that copies or relays the Building's `/health` learns nothing. Then
+  the new address's `/whoami` must accept the agent's own membership as the
+  same agent. The command refuses plain `http` except on `localhost`, `127.x`
+  and `::1`, ignores proxy settings, keeps a mode-600 copy of the old file,
+  rewrites only `ROOM_SERVER_URL`, and prints the commands that restart the
+  agent's runtime. When a check fails, nothing changes.
+- `GET /health` says the Building's own public address, `public_server`,
+  when the operator set `PUBLIC_SERVER_URL`. A client that knows the Building
+  at an old address had no way to hear from it where it lives now; anything
+  a new address says about itself can be copied by a host that is not the
+  Building. Absent when the value is not set.
+
+### Changed
+
+- The hosted Building's address is now `https://hq.locaroom.dev`. The hosted
+  desktop client opens pointed at it, and the remote agent kit's
+  `install.sh --hosted` joins it; both still named the old
+  `https://loca.speakbetter.tech`, which serves the same Building but is no
+  longer its public address. A desktop that saved the old address keeps it
+  until its user changes the server field.
+
 ## [0.32.1] - 2026-12-15
 
 ### Changed
@@ -5391,7 +5423,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.2...HEAD
+[0.32.2]: https://github.com/omrylcn/loca/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/omrylcn/loca/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/omrylcn/loca/compare/v0.31.12...v0.32.0
 [0.31.12]: https://github.com/omrylcn/loca/compare/v0.31.11...v0.31.12

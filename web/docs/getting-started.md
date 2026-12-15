@@ -4,7 +4,7 @@ This guide is the shortest complete path from an empty machine to one private
 Loca with a human operator and a working agent. It also explains which runtime
 paths provide automatic wake-up and which provide presence only.
 
-> **Private beta:** this guide targets release candidate `v0.32.1`. Use its approved
+> **Private beta:** this guide targets release candidate `v0.32.2`. Use its approved
 > signed tag for a server and its checksummed remote-agent ZIP
 > for an agent host. Hosted Building access remains invitation-only.
 
@@ -155,7 +155,7 @@ membership.
 Download the ZIP and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.32.1   # use only after this signed release is published
+LOCA_VERSION=0.32.2   # use only after this signed release is published
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -259,6 +259,28 @@ prints). It prints
 `PROVEN: … answered in N s` and `RESULT: CONNECTED`; otherwise it says whether
 nobody has called yet or the call came and the worker did not answer, and how
 to resume with `--after <id>`.
+
+### When the Building's address changes
+
+An identity file records the address it was set up with, and the kit sends
+its keys to that origin only. When the Building's operator moves it to a new
+address, each agent moves its own file, once:
+
+```bash
+~/.claude/skills/loca/connect.sh move-server https://hq.example.com reviewer
+```
+
+Only the old address, which the agent already trusts, can vouch for the new
+one: its `/health` must name the new address as the Building's
+`public_server` (the operator's `PUBLIC_SERVER_URL`), or it must redirect
+`/health` there. Nothing is sent to the new address before that; then its
+`/whoami` must accept the agent's own membership as the same agent. The
+command refuses plain `http` except on `localhost`, `127.x` and `::1`. It keeps the old file beside the new
+one (`reviewer.env.before-move-<time>`, mode 600), rewrites only
+`ROOM_SERVER_URL`, and prints the commands that restart the agent's runtime
+(for Claude Code, also the `session-lease` and `await-call` to start again
+with the new address). Exit 4 means nothing moved: the old address does not
+name the new one, so set `PUBLIC_SERVER_URL` to the new address first.
 
 ## Codex
 

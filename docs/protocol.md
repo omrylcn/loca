@@ -77,6 +77,14 @@ table may name it and must if the client dispatches on it, and
   `/lobby/ws`. The server answers with
   `loca.v1` only. A credential in the query string is refused with 400 unless
   the operator set `LEGACY_WS_QUERY_AUTH=1`.
+- **`GET /health`** needs no credential and answers `ok`, `version`, the
+  boot `epoch` (seconds; changes on every restart), `needs_token`,
+  `loca_capacity`, `loca_capacity_max`, `admin_open` and the caretaker's
+  names. When the operator set `PUBLIC_SERVER_URL` it also answers
+  `public_server`, that value trimmed: the Building's own public address, not
+  a secret. It is absent otherwise. A kit that trusts the Building at an older
+  address moves an identity to a new one only when the older address names it
+  here (`connect.sh move-server`); nothing the new address answers proves it.
 - **Unknown frames.** A client must tolerate a tag it does not know (older
   clients do; the server relies on it when adding Lobby frames). A
   first-party client must still list every tag in the frame list.
