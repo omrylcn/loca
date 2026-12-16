@@ -434,3 +434,62 @@ test("after the page lets a person go, the bell opens a whole panel for whoever 
   await expect(panel.locator("#notifTitle")).toHaveValue("");
   await master.context().close();
 });
+
+for (const width of [1280, 390]) {
+  test(`release notes open in place at ${width}px and keep the selected version`, async ({ browser, request }) => {
+    const { page } = await openMember(browser, request, `release-${width}-${Date.now()}`);
+    await page.setViewportSize({ width, height: 844 });
+    const title = `Loca 0.32.2 is out ${Date.now()}`;
+    await notify(request, MASTER, title, { all: true }, "Read https://github.com/omrylcn/loca/releases/tag/v0.32.2");
+    await page.evaluate(() => openNotifPanel());
+    const item = page.locator(".notifitem").filter({ hasText: title });
+    await item.getByRole("button", { name: title, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Loca 0.32.2 — Release notes" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".markdown")).toContainText("0.32.2");
+    await expect(dialog.locator(".markdown")).not.toContainText("[0.32.3]");
+    expect(page.context().pages()).toHaveLength(1);
+    const box = await dialog.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(item.getByRole("button", { name: title, exact: true })).toBeFocused();
+    await page.context().close();
+  });
+}
+
+test("release toast opens its notes; unavailable notes retain the announcement and a safe release link", async ({ browser, request }) => {
+  const { page } = await openMember(browser, request, `release-toast-${Date.now()}`);
+  await page.evaluate(() => pollNotifications());
+  const title = `Loca 99.1.0 is out ${Date.now()}`;
+  await notify(request, MASTER, title, { all: true }, "Future announcement https://github.com/omrylcn/loca/releases/tag/v99.1.0");
+  await page.evaluate(() => pollNotifications());
+  await page.locator("#notifToast .notiftoastopen").click();
+  const dialog = page.getByRole("dialog", { name: "Loca 99.1.0 — Release notes" });
+  await expect(dialog).toContainText("Future announcement");
+  await expect(dialog).toContainText("not included in this server");
+  await expect(dialog.getByRole("link", { name: "View release on GitHub" })).toHaveAttribute("href", "https://github.com/omrylcn/loca/releases/tag/v99.1.0");
+  await dialog.getByRole("button", { name: "Close release notes" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.context().close();
+});
+
+test("release notes document is local Markdown and a failed load is visible without rendering announcement HTML", async ({ browser, request }) => {
+  const response = await request.get("/assets/changelog.md");
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("text/markdown");
+  expect(await response.text()).toContain("## [0.32.3]");
+  const { page } = await openMember(browser, request, `release-error-${Date.now()}`);
+  const title = `Loca release ${Date.now()}`;
+  await notify(request, MASTER, title, { all: true }, '<img src=x onerror="window.badNotice=true"> https://github.com/omrylcn/loca/releases/tag/v0.32.2');
+  await page.route("**/assets/changelog.md", route => route.fulfill({ status: 503, body: "fixture unavailable" }));
+  await page.evaluate(() => openNotifPanel());
+  await page.locator(".notifitem").filter({ hasText: title }).getByRole("button", { name: title, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Loca 0.32.2 — Release notes" });
+  await expect(dialog).toContainText("Could not load release notes");
+  await expect(dialog.locator("img")).toHaveCount(0);
+  expect(await page.evaluate(() => window.badNotice)).toBeUndefined();
+  await page.keyboard.press("Escape");
+  await page.context().close();
+});

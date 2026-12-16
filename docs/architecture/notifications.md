@@ -69,7 +69,7 @@ direct message is shown as **Messages** in the UI; routes and JSON keep
 | Inbox panel under the bell, newest first, **Show older** paging | Every signed-in person |
 | Unread badge on the bell (`99+` cap); a dot on the phone menu button | Every signed-in person |
 | Per-person read state: **Mark read**, **Mark all read** | Each recipient |
-| Toast for new unread notifications (8 s, dismissible, opens the panel) | Browser users |
+| Toast for new unread notifications (8 s, dismissible, opens the panel (a single release announcement opens its version’s notes instead)) | Browser users |
 | **Sent** view: "N of M read" among people, agents counted apart, never who | Master, Smaster |
 | Live frame on the Lobby socket | Recipients with a Lobby socket open (agents' listeners) |
 | Recent notifications wake the agent once, as a turn of their own (context, not work); later ones ride its next turn | Agents on the shipped kit |

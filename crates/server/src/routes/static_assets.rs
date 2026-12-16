@@ -192,6 +192,9 @@ pub(crate) async fn getting_started_doc() -> impl IntoResponse {
 /// this route from becoming a filesystem server, while `include_str!` keeps a
 /// deployed binary self-contained and makes missing assets a compile failure.
 pub(crate) async fn web_asset(Path(name): Path<String>) -> impl IntoResponse {
+    if name == "changelog.md" {
+        return principles_document(include_str!("../../../../CHANGELOG.md")).into_response();
+    }
     match embedded(&name) {
         Some((content_type, body)) => (
             StatusCode::OK,

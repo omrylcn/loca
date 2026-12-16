@@ -998,6 +998,13 @@ test("hold to talk: press, speak, release, from the first hold; the strip carrie
 
 // Where a locator is on the page, or null where it draws nothing.
 const box = locator => locator.boundingBox();
+// Each redraw of the copy replaces its words, so an element found a moment ago
+// can be gone when it is measured: measure until every box is there.
+async function boxes(...locators) {
+  let found = [];
+  await expect.poll(async () => (found = await Promise.all(locators.map(box))).every(Boolean)).toBe(true);
+  return found;
+}
 
 test("the message box listens: Listening… is its placeholder, the words being heard follow the draft inside it, and the line above keeps the notice, short states and errors", async ({ page, request }) => {
   await installSpeech(page, { graceful: true });
@@ -1029,13 +1036,13 @@ test("the message box listens: Listening… is its placeholder, the words being 
   await expect(strip).not.toContainText("şu anda");
   await expect(draft).toHaveClass(/hearing/);
   expect(await heard.evaluate(el => getComputedStyle(el).textDecorationStyle)).toBe("dotted");
-  const [words, field] = await Promise.all([box(heard), box(draft)]);
+  const [words, field] = await boxes(heard, draft);
   expect(words.x).toBeGreaterThan(field.x + 40);
   expect(words.y).toBeGreaterThanOrEqual(field.y);
   expect(words.y + words.height).toBeLessThanOrEqual(field.y + field.height + 1);
   // Long heard words wrap inside the box, which grows with them.
   await page.evaluate(() => speechRuns[0].result("şu anda bence bu toplantı ".repeat(6), false, 1));
-  const [tall, long] = await Promise.all([box(draft), box(heard)]);
+  const [tall, long] = await boxes(draft, heard);
   // The settled words are drawn in the box's own colour on every redraw.
   expect(await copy.evaluate(el => getComputedStyle(el).color)).not.toBe("rgba(0, 0, 0, 0)");
   expect(tall.height).toBeGreaterThan(empty.height + 10);
@@ -1071,7 +1078,7 @@ test("on a phone the words being heard stay inside the message box", async ({ pa
   await page.evaluate(() => speechRuns[0].result("küçük salonda olur mu", false));
   const heard = page.locator("#voiceHearing .voiceheard");
   await expect(heard).toHaveText("küçük salonda olur mu");
-  const [words, field] = await Promise.all([box(heard), box(page.locator("#msg"))]);
+  const [words, field] = await boxes(heard, page.locator("#msg"));
   expect(words.x + words.width).toBeLessThanOrEqual(field.x + field.width + 1);
   expect(words.y + words.height).toBeLessThanOrEqual(field.y + field.height + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
