@@ -4,8 +4,8 @@
 >
 > 1. **Web** — Loca's primary, universal product. Installs nothing, runs
 >    everywhere, connects to the shared hosted server. What the operators use.
-> 2. **Desktop (client)** — a native window that ships **pre-pointed at the
->    shared hosted server** (no URL to type — see the baked `LOCA_DEFAULT_SERVER`
+> 2. **Desktop (client)** — a native window that asks for its Building's
+>    address once (a private build can bake one with `LOCA_DEFAULT_SERVER`,
 >    below), plus native OS notifications and OS-keychain credentials. Same
 >    shared rooms as web, just as a real app. For non-developer users who want a
 >    a downloadable, unsigned installer (see Phase 4).
@@ -48,8 +48,8 @@ Tauri window  ──loads──▶  web/ (the same web UI, bundled)
 - **Phase 0 — Setup** (this commit): `desktop/` crate + Tauri scaffold that bundles
   `web/` as the frontend. No workspace change (self-contained crate).
 - **Phase 1 — Thin wrapper (MVP):** window loads the bundled web UI; persist the
-  server URL, and — for the public build — **bake a default server** so the app
-  opens already connected instead of showing an empty box. The compile-time
+  server URL; a private build may **bake a default server** so the app opens
+  already connected (public builds bake none). The compile-time
   `LOCA_DEFAULT_SERVER` (see `main.rs`) seeds the `#server` field when nothing is
   saved; `#server` becomes an advanced override rather than a first-run chore.
 - **Phase 2 — Credential storage (SECURITY-CRITICAL, the maintainer review gate):**

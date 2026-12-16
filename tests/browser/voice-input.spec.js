@@ -937,7 +937,7 @@ test("the person's own Stop keeps the words still being recognised; a browser th
   await page.locator("#voiceStart").click();
   expect(await page.evaluate(() => [speechRuns[0].stopped, speechRuns[0].aborted])).toEqual([true, false]);
   await expect(page.locator("#msg")).toHaveValue("ilk cümle son sözlerim");
-  await expect(page.locator("#voiceStatus")).toContainText("Listening ended");
+  await expect(page.locator("#voiceStatus")).toHaveText("Stopped. Review your text, then send.");
   await expect(page.locator("#voiceHeard")).toHaveText("");
   // An engine that takes the stop and never ends: a second Stop ends it.
   await page.locator("#voiceStart").click();
@@ -969,11 +969,10 @@ test("hold to talk: press, speak, release, from the first hold; the strip carrie
     await expect(page.locator("#voiceLive")).toContainText("Listening…");
     await expect(page.locator("#voiceLive")).toContainText("may send audio");
     await page.evaluate(() => { speechRuns[0].result("bas konuş", false); speechRuns[0].pending = "bas konuş çalışıyor"; });
-    await expect(page.locator("#voiceLiveHeard")).toHaveText("bas konuş");
-    // The heard words are on their own line, below the status sentence.
-    const status = await page.locator("#voiceLiveStatus").boundingBox();
-    const heard = await page.locator("#voiceLiveHeard").boundingBox();
-    expect(heard.y).toBeGreaterThanOrEqual(status.y + status.height - 1);
+    // The words being heard follow the draft inside the box, not the line above it.
+    await expect(page.locator("#voiceHearing .voiceheard")).toHaveText("bas konuş");
+    await expect(page.locator("#voiceLive")).not.toContainText("bas konuş");
+    await expect(page.locator("#voiceBtn")).toHaveClass(/holding/);
     await expect(page.locator("#msg")).toHaveValue("yazdım");
   });
   expect(await page.evaluate(() => [speechRuns[0].stopped, speechRuns[0].aborted])).toEqual([true, false]);
@@ -990,11 +989,133 @@ test("hold to talk: press, speak, release, from the first hold; the strip carrie
   await page.waitForTimeout(800);
   await page.locator("#voiceBtn").click();
   await expect(page.locator("#voicePanel")).toBeHidden();
-  await expect(page.locator("#voiceLive")).toBeVisible();
+  await expect(page.locator("#voiceLive")).toHaveAttribute("data-kind", "listening");
   await expect(page.locator("#voiceLive")).not.toContainText("may send audio");
   expect(await page.evaluate(() => speechRuns.length)).toBe(2);
   const me = await page.evaluate(() => state.principalId);
   expect(await noticed(page)).toEqual([me, "pr_someone_else"]);
+});
+
+// Where a locator is on the page, or null where it draws nothing.
+const box = locator => locator.boundingBox();
+
+test("the message box listens: Listening… is its placeholder, the words being heard follow the draft inside it, and the line above keeps the notice, short states and errors", async ({ page, request }) => {
+  await installSpeech(page, { graceful: true });
+  await seated(page, request);
+  const strip = page.locator("#voiceLive"), copy = page.locator("#voiceHearing"), draft = page.locator("#msg");
+  const heard = copy.locator(".voiceheard");
+  await page.locator("#voiceBtn").click();
+  // First use: above the box, under the address line, only the notice.
+  await expect(strip).toHaveAttribute("data-kind", "note");
+  await expect(strip).toContainText("may send audio");
+  expect((await box(strip.locator(".voicesaid"))).width).toBeLessThanOrEqual(1);
+  const [address, line, composer] = await Promise.all([box(page.locator("#addressLine")), box(strip), box(page.locator("#composer"))]);
+  expect(line.y).toBeGreaterThanOrEqual(address.y + address.height - 1);
+  expect(line.y + line.height).toBeLessThanOrEqual(composer.y + 1);
+  // "Listening…" is the box's placeholder; the microphone is a stop square.
+  await expect(copy).toBeVisible();
+  await expect(copy).toHaveText("Listening…");
+  await expect(page.locator("#voiceBtn .voicestopmark")).toBeVisible();
+  await expect(page.locator("#voiceBtn > svg")).toBeHidden();
+  const empty = await box(draft);
+  // Settled words are the draft; the half-heard ones follow them in the box.
+  await page.evaluate(() => {
+    speechRuns[0].result("Tamam, başka aklıma gelen bir şey yok.");
+    speechRuns[0].result("şu anda bence", false, 1);
+  });
+  await expect(draft).toHaveValue("Tamam, başka aklıma gelen bir şey yok.");
+  await expect(heard).toHaveText("şu anda bence");
+  await expect(copy).toHaveText("Tamam, başka aklıma gelen bir şey yok. şu anda bence\u200b");
+  await expect(strip).not.toContainText("şu anda");
+  await expect(draft).toHaveClass(/hearing/);
+  expect(await heard.evaluate(el => getComputedStyle(el).textDecorationStyle)).toBe("dotted");
+  const [words, field] = await Promise.all([box(heard), box(draft)]);
+  expect(words.x).toBeGreaterThan(field.x + 40);
+  expect(words.y).toBeGreaterThanOrEqual(field.y);
+  expect(words.y + words.height).toBeLessThanOrEqual(field.y + field.height + 1);
+  // Long heard words wrap inside the box, which grows with them.
+  await page.evaluate(() => speechRuns[0].result("şu anda bence bu toplantı ".repeat(6), false, 1));
+  const [tall, long] = await Promise.all([box(draft), box(heard)]);
+  // The settled words are drawn in the box's own colour on every redraw.
+  expect(await copy.evaluate(el => getComputedStyle(el).color)).not.toBe("rgba(0, 0, 0, 0)");
+  expect(tall.height).toBeGreaterThan(empty.height + 10);
+  expect(long.y + long.height).toBeLessThanOrEqual(tall.y + tall.height + 1);
+  // The person's Stop writes the last words and says so above the box.
+  await page.evaluate(() => Object.assign(speechRuns[0], { pending: "şu anda bence iyi", pendingIndex: 1 }));
+  await page.locator("#voiceBtn").click();
+  await expect(draft).toHaveValue("Tamam, başka aklıma gelen bir şey yok. şu anda bence iyi");
+  await expect(page.locator("#voiceLiveStatus")).toHaveText("Stopped. Review your text, then send.");
+  await expect(copy).toBeHidden();
+  await expect(draft).not.toHaveClass(/hearing/);
+  await expect(page.locator("#voiceBtn > svg")).toBeVisible();
+  expect((await box(draft)).height).toBeLessThan(tall.height);
+  // A later use shows nothing above the box while it listens.
+  await page.locator("#voiceBtn").click();
+  await expect(strip).toHaveAttribute("data-kind", "listening");
+  expect((await box(strip)).height).toBeLessThanOrEqual(1);
+  // An error: after a red mark, the words kept, the microphone back.
+  await page.evaluate(() => speechRuns[1].fail("network"));
+  await expect(strip).toHaveAttribute("data-kind", "error");
+  await expect(strip).toContainText("could not connect");
+  expect(await strip.evaluate(el => getComputedStyle(el, "::before").content)).toBe('"!"');
+  await expect(page.locator("#voiceBtn > svg")).toBeVisible();
+  await expect(draft).toHaveValue("Tamam, başka aklıma gelen bir şey yok. şu anda bence iyi");
+});
+
+test("on a phone the words being heard stay inside the message box", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installSpeech(page);
+  await seated(page, request);
+  await page.locator("#msg").fill("Toplantı saat üçte");
+  await page.locator("#voiceBtn").click();
+  await page.evaluate(() => speechRuns[0].result("küçük salonda olur mu", false));
+  const heard = page.locator("#voiceHearing .voiceheard");
+  await expect(heard).toHaveText("küçük salonda olur mu");
+  const [words, field] = await Promise.all([box(heard), box(page.locator("#msg"))]);
+  expect(words.x + words.width).toBeLessThanOrEqual(field.x + field.width + 1);
+  expect(words.y + words.height).toBeLessThanOrEqual(field.y + field.height + 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#voiceHearing")).toBeHidden();
+  await expect(page.locator("#msg")).toHaveValue("Toplantı saat üçte");
+});
+
+test("the words being heard keep in step with the message box: its look, its size, its scrolling and a selection they replace", async ({ page, request }) => {
+  await installSpeech(page, { graceful: true });
+  await seated(page, request);
+  const copy = page.locator("#voiceHearing"), draft = page.locator("#msg");
+  const look = () => page.evaluate(() => {
+    const box = $("msg"), layer = $("voiceHearing");
+    return { box: [getComputedStyle(box).fontSize, box.clientWidth + "px"], copy: [getComputedStyle(layer).fontSize, layer.style.width] };
+  });
+  // A selection: the words take its place, so what it held is not drawn.
+  await draft.fill("Toplantı saat üçte");
+  await draft.evaluate(el => { el.focus(); el.setSelectionRange(9, 13); });
+  await page.locator("#voiceBtn").click();
+  await page.evaluate(() => speechRuns[0].result("dört", false));
+  await expect(copy).toHaveText("Toplantı dört üçte\u200b");
+  // The look changes, or the box narrows, with no new words: the copy follows.
+  const before = await look();
+  await page.evaluate(() => applyAppearance({ ...currentAppearance(), font_size: "larger" }));
+  await expect.poll(look).toEqual(expect.objectContaining({ copy: (await look()).box }));
+  await page.evaluate(() => { $("msg").parentElement.style.paddingRight = "240px"; });
+  await expect.poll(async () => { const now = await look(); return now.copy[1] === now.box[1] && now.box[1] !== before.box[1]; }).toBe(true);
+  expect((await look()).copy[0]).not.toBe(before.copy[0]);
+  // A long draft scrolled up while listening shows its top, not the end.
+  await page.evaluate(() => speechRuns[0].fail("network"));
+  await draft.fill(Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n"));
+  await draft.evaluate(el => { el.setSelectionRange(el.value.length, el.value.length); el.scrollTop = el.scrollHeight; });
+  await page.locator("#voiceBtn").click();
+  await expect.poll(() => page.evaluate(() => speechRuns.length)).toBe(2);
+  await page.evaluate(() => speechRuns[1].result("son sözler", false));
+  await expect(copy.locator(".voiceheard")).toHaveText("son sözler");
+  await expect.poll(() => copy.evaluate(el => el.scrollTop)).toBeGreaterThan(50);
+  await draft.evaluate(el => { el.scrollTop = 0; });
+  await expect.poll(() => copy.evaluate(el => el.scrollTop)).toBe(0);
+  // New words while it is scrolled up leave it where the person put it.
+  await page.evaluate(() => speechRuns[1].result("son sözler bunlar", false));
+  await expect(copy.locator(".voiceheard")).toHaveText("son sözler bunlar");
+  expect(await copy.evaluate(el => el.scrollTop)).toBe(0);
 });
 
 test("a first hold let go while the browser asks for the microphone says to allow it and hold again", async ({ page, request }) => {
@@ -1025,7 +1146,7 @@ for (const permissions of ["none", "throws"]) {
     await installMicrophone(page, { permissions });
     await seated(page, request);
     await holdButton(page);
-    await expect(page.locator("#voiceLiveStatus")).toContainText("Listening ended");
+    await expect(page.locator("#voiceLiveStatus")).toHaveText("Stopped. Review your text, then send.");
     await expect(page.locator("#voiceLiveStatus")).not.toContainText("Allow the microphone");
     expect(await page.evaluate(() => speechRuns[0].stopped)).toBe(true);
   });

@@ -1907,6 +1907,8 @@ mod mentat;
 mod moderation_kit;
 #[path = "ws/my_loca.rs"]
 mod my_loca;
+#[path = "ws/my_loca_agents.rs"]
+mod my_loca_agents;
 #[path = "ws/notifications.rs"]
 mod notifications;
 #[path = "ws/operator_handover.rs"]

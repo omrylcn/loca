@@ -1,9 +1,10 @@
 "use strict";
-// The voice typing meters: the live trace above the message box (#voiceLive)
-// and the level bar of the voice typing panel. While dictation listens they
-// move with the microphone; otherwise the bar lies flat and grey
-// (docs/using-loca.md "Voice typing"). With
-// reduced motion the strip shows the five stepped bars instead of the trace.
+// The voice typing meters: the live trace in the microphone button and the level bar of the voice typing panel.
+// While dictation listens they move with the microphone (the trace is a row
+// of dots where nothing is heard, or nothing can be measured); otherwise the
+// button is the microphone again and the bar lies flat and grey
+// (docs/using-loca.md "Voice typing"). With reduced motion the button shows
+// five stepped bars instead of the trace.
 //
 // The browser's speech recognition gives a page no sound to measure, so this
 // opens its own microphone stream for the analyser alone (callwave.js
@@ -12,8 +13,8 @@
 // the microphone itself: it opens the stream only when the Permissions API
 // says the microphone is granted (recognition's own prompt grants it); with
 // no such answer it opens nothing, and after a refusal it does not ask again
-// on this page. Then the strip and the panel are exactly as they would be
-// without it. Nothing here can stop recognition: a stream that fails to open
+// on this page. Then the button keeps its row of dots and the panel's bar
+// lies flat. Nothing here can stop recognition: a stream that fails to open
 // or ends only leaves the bar flat.
 //
 // It does not change voice.js: it follows the microphone button's
@@ -29,10 +30,10 @@
 
   function paint(value) {
     const stepped = still();
-    canvas.classList.toggle("hidden", stepped || value === null);
-    bars.classList.toggle("hidden", !stepped || value === null);
-    if (!stepped && value !== null) callWave.draw(canvas, trace);
-    if (stepped && value !== null) {
+    canvas.classList.toggle("hidden", stepped || !on);
+    bars.classList.toggle("hidden", !stepped || !on);
+    if (on && !stepped) callWave.draw(canvas, trace);
+    if (on && stepped) {
       const heights = callSignals.bars(history);
       bars.querySelectorAll("i").forEach((bar, i) => bar.style.setProperty("--h", (heights[i] ?? 0).toFixed(2)));
     }

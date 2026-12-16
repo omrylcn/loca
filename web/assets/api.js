@@ -570,8 +570,9 @@ $("connectBtn").onclick = () => doorSignIn();
 // own) when this person may enter it and it is open; else Care if they may
 // enter it; else the first open loca it has a seat in; else none: it is in
 // the Lobby. GET /rooms lists exactly the locas this person may enter, by the
-// same door decision as the socket; My loca is instead confirmed by the
-// authenticated profile, since it is deliberately absent from /rooms.
+// same door decision as the socket; My loca is confirmed by the
+// authenticated profile, and its row in /rooms (Home's count) is never a
+// loca to land in.
 // A member is never sent to knock at a
 // door that will not open (Care is the ranks' and caretakers' only: PRINCIPLES
 // "Care"). A closed loca is kept, read-only, and nobody is sent back into it
@@ -596,7 +597,8 @@ async function landingRoom(wanted) {
   const open = room => rooms.some(rm => rm.room === room && !rm.archived);
   if (open(wanted)) return wanted;
   if (open(state.homeRoom)) return state.homeRoom;
-  const locas = rooms.filter(rm => !isDm(rm.room) && !isLobbyRoom(rm.room));
+  // Not a conversation and not my loca (listed for Home's count): Home opens it.
+  const locas = rooms.filter(rm => !isPrivateParty(rm.room) && !isLobbyRoom(rm.room));
   const first = orderedSidebarRooms(locas.filter(rm => !rm.archived))[0]
     || orderedSidebarRooms(locas)[0] || locas[0];
   if (first) return first.room;

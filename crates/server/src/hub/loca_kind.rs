@@ -19,13 +19,15 @@
 //! source and an exhaustive door arm. The private door reads every ownership
 //! record before dispatching; each private seat rule then admits its parties.
 //! SeatSource owns invitation provenance and capacity; the personal party is
-//! decided by `my_loca_seat`, shared by reconciliation and the door.
+//! decided by `sits_in_my_loca` (the coworker seat rule `my_loca_seat` and
+//! the person's own adds, told apart by `OwnSeat`), shared by
+//! reconciliation and the door.
 
 mod policy;
 #[cfg(test)]
 mod tests;
 
-pub use policy::{ExtensionSet, Founding, KindPolicy, Removal, SeatSource};
+pub use policy::{ExtensionSet, Founding, KindPolicy, OwnSeat, Removal, SeatSource};
 
 use super::{ChatMode, Hub, RecoverMutex, Room};
 use crate::store::Store;
@@ -139,7 +141,7 @@ impl Hub {
     }
 
     /// Private seating admits an invite only through its own source: the pair's
-    /// agent call, or an agent accepted by the owner of a personal loca.
+    /// agent call, or an agent accepted or added by the owner of a personal loca.
     pub(in crate::hub) fn private_seat_invite_allowed(
         &self,
         room: &str,

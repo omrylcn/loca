@@ -199,8 +199,10 @@ impl Hub {
     ) -> rusqlite::Result<bool> {
         let turned = self.turn_member_suspension(reference, suspended, reason)?;
         // A suspended human counts as no coworker, a resumed one as one
-        // again: the coworker rules' door follows (out of the invite lock).
+        // again: the coworker rules' door follows (out of the invite lock),
+        // and so do the people's own locas (a suspended person's adds end).
         if turned {
+            self.reconcile_my_locas();
             self.coworker_member_turned();
         }
         Ok(turned)

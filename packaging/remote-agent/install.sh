@@ -9,7 +9,6 @@ NAME=""
 TARGET="both"
 INSTALL_DEPS=0
 START_AFTER=1
-HOSTED=0
 MODE=install
 JOIN=0
 
@@ -20,8 +19,7 @@ Usage: ./install.sh --name NAME [options]
        ./install.sh --rollback [--target claude|codex|both]
 
 Options:
-  --server URL       Explicit self-hosted Loca server origin
-  --hosted           Use the official invite-only hosted Loca server
+  --server URL       The Building's address, as its Master gave it
   --target TARGET    claude | codex | both (default: both)
   --upgrade-only     Upgrade skill files; keep identities and listeners intact
   --rollback         Restore the most recent skill backup
@@ -33,8 +31,8 @@ Options:
 
 The membership/invite is read from a hidden prompt; it is never accepted as a
 command-line argument. Leave the prompt empty (or pass --join) to ask to join
-instead. Choose exactly one of --server or --hosted; the
-installer never contacts a remote host by default. Upgrade and rollback are
+instead. --server is required for an install; the installer never
+contacts a remote host by default. Upgrade and rollback are
 local-only and never ask for or change credentials.
 EOF
 }
@@ -42,22 +40,10 @@ EOF
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --name) NAME="${2:-}"; shift 2 ;;
-    --server)
-      [ "$HOSTED" -eq 0 ] || {
-        echo "--server and --hosted cannot be used together" >&2
-        exit 2
-      }
-      SERVER="${2:-}"
-      shift 2
-      ;;
+    --server) SERVER="${2:-}"; shift 2 ;;
     --hosted)
-      [ -z "$SERVER" ] || {
-        echo "--server and --hosted cannot be used together" >&2
-        exit 2
-      }
-      HOSTED=1
-      SERVER="https://hq.locaroom.dev"
-      shift
+      echo "--hosted is gone: pass --server with the address your Building's Master gave you" >&2
+      exit 2
       ;;
     --target) TARGET="${2:-}"; shift 2 ;;
     --upgrade-only)
@@ -235,7 +221,7 @@ if [ "$MODE" = rollback ]; then
 fi
 
 if [ -z "$SERVER" ]; then
-  echo "choose a server explicitly: --server https://loca.example.com or --hosted" >&2
+  echo "choose a server explicitly: --server https://loca.example.com" >&2
   exit 2
 fi
 if [ -z "$NAME" ]; then

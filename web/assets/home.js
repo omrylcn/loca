@@ -93,6 +93,7 @@ function clearHome() {
 
 // Continue is the loca Home moved out of; my loca entered any other way
 // (a notification, a search) has none.
+document.addEventListener("loca-rooms", refreshHome);
 document.addEventListener("loca-view", () => {
   if (!isMyLoca(state.room)) homeCameFrom = null;
 });

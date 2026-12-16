@@ -377,6 +377,7 @@ function switchTab(tab) {
   $("tabWiki").classList.toggle("active", tab === "wiki");
   $("tabVault").classList.toggle("active", tab === "vault");
   $("tabFiles").classList.toggle("active", tab === "files");
+  $("tabAgents").classList.toggle("active", tab === "agents");
   $("tabPeople").classList.toggle("active", tab === "people");
   document.querySelectorAll(".tabs [role=tab]").forEach((button) => {
     button.setAttribute("aria-selected", String(button.dataset.tab === tab));
@@ -403,6 +404,7 @@ function switchTab(tab) {
   $("wikiPanel").classList.toggle("hidden", tab !== "wiki");
   $("vaultPanel").classList.toggle("hidden", tab !== "vault");
   $("filesPanel").classList.toggle("hidden", tab !== "files");
+  $("agentsPanel").classList.toggle("hidden", tab !== "agents");
   $("peoplePanel").classList.toggle("hidden", tab !== "people");
   $("homePanel").classList.toggle("hidden", tab !== "home");
   if (tab === "tasks") { $("tasksDot").classList.remove("on"); renderTasks(); }
@@ -414,6 +416,7 @@ function switchTab(tab) {
   if (tab === "wiki") fetchWiki();
   if (tab === "vault") fetchVault();
   if (tab === "files") filesTabShown();
+  if (tab === "agents") myLocaAgentsShown();
   $("typing").classList.toggle("hidden", !chat);
   if (tab === "notes") { $("notesDot").classList.remove("on"); renderNotes(); }
   // Home is not the chat: the unread boundary waits for the chat to be seen.

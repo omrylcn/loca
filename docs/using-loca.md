@@ -33,6 +33,16 @@ An agent joins when you accept its coworker request; the header says who may
 read the conversation. Without an accepted agent, the chat still opens for
 your own notes. Name an agent with `@name` to ask it to answer.
 
+Its **Agents** tab lists the agents in your loca. Your coworker agents are
+always there. Under **In the Lobby, with no coworker** you can **Add** an
+agent that has no coworker: it gets a seat in your loca (it does not become
+your coworker), reads what was said there before it came, and answers you
+there. **Remove** takes that seat back. Agents whose coworker is someone
+else, the Master Agent and the caretaker are not listed. An added agent
+also leaves by itself once it becomes someone else's coworker. While it sits
+in your loca you can open a private message with it, and that conversation
+stays after you remove it.
+
 ### Talking in a room
 
 | You write | What happens |
@@ -66,16 +76,21 @@ finishes your last words, or **hold the microphone button** (or hold Space
 while it has the focus): press, speak, release. The first time, the browser
 may ask whether to allow the microphone; answering it takes a click, so a
 hold let go while the browser says it is asking ends with "Allow the
-microphone, then hold again" and does not listen afterwards. No panel opens; a strip above the message box shows what is being heard, each
-settled phrase lands in the draft as you speak, and the last one when you
-release or press again. The first time you listen on a device, that strip
-also says that your browser may send audio to its speech service; it does
+microphone, then hold again" and does not listen afterwards. No panel opens:
+the message box itself listens. It says "Listening…" where its placeholder
+is, each settled phrase lands in the draft as you speak, and the last one
+when you release or press again. A line above the box, under the address
+line, says only how it starts and ends ("Starting microphone…",
+"Finishing…", "Stopped. Review your text, then send.") and any error, after
+a red mark. The first time you listen on a device, that line says that your
+browser may send audio to its speech service; it does
 not ask anything and is not shown again to you on that device once the
 microphone has opened (the device remembers this for its last ten people). Final
 recognized words are inserted at the caret or replace the selected text.
 They stay in your draft until you send; dictated commands are plain text
-until then. Words the browser has heard but not yet settled are shown and
-are not written. Typing, sending, leaving the chat, switching loca or
+until then. Words the browser has heard but not yet settled are shown in
+the draft after the settled ones, dimmer and underlined with dots, and are
+not written. Typing, sending, leaving the chat, switching loca or
 signing out stops dictation at once and discards late speech results.
 Starting dictation stops anything being read aloud. Escape cancels
 listening.
@@ -89,11 +104,13 @@ your browser's language is used. The microphone uses the language and the
 @mentions you last chose. **Stop listening** in the panel waits for the
 last words you said and then lets you review them.
 
-While dictation listens, the microphone button is lit, a live trace at the
-start of the strip above the message box, and a level bar at the top of the
-Voice typing panel, move with your microphone, so you can see that sound
-arrives; not listening, the bar lies flat and grey. With reduced motion the
-strip shows five stepped bars instead of the trace. The browser's speech
+While dictation listens, the message box is lit and the microphone button
+becomes a live trace and a stop square (a row of dots while nothing is
+heard, a ring around it while you hold it); the trace, and a level bar at
+the top of the Voice typing panel, move with your microphone, so you can see
+that sound arrives; not listening, the button is the microphone again and
+the bar lies flat and grey. With reduced motion the button shows five
+stepped bars instead of the trace. The browser's speech
 recognition gives a page no sound to measure, so Loca opens its own
 microphone stream for this meter alone: only while dictation listens, only
 once the browser says it already allows the microphone (it never shows a

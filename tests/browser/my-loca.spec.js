@@ -228,3 +228,39 @@ for (const rank of ["Master", "Smaster"]) {
     }
   });
 }
+
+test("Home counts my loca's unread words while you are in another loca", async ({ browser, request }) => {
+  const { provisionRooms } = require("./support/building");
+  const t = tag();
+  const person = `ml-finch-${t}`, agent = `ml-heron-${t}`, other = `ml-elsewhere-${t}`;
+  await provisionRooms(request, [other]);
+  const personKey = await admit(request, person, "user");
+  const agentKey = await admit(request, agent, "agent");
+  const agentH = await sessionOf(request, agentKey, agent, "agent");
+  const personH = await sessionOf(request, personKey, person, "user");
+  await askAndAccept(request, agentH, personH, person);
+  expect((await request.post(`/rooms/${other}/invites`, { headers: MASTER, data: { name: person } })).ok()).toBeTruthy();
+  const mine = (await (await request.get("/profile?my_loca=true", { headers: personH })).json()).my_loca;
+  const page = await signIn(browser, person, personKey);
+  await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
+  await page.evaluate(room => joinRoom(room), other);
+  await expect(page.locator("#curRoom")).toHaveText(new RegExp(other));
+  // Nothing new yet: the read point is where the person first saw my loca.
+  await expect.poll(() => page.evaluate(room => room in state.readCursors, mine.room), { timeout: 20000 }).toBe(true);
+  await expect(page.locator("#homeLinkUnread")).toBeHidden();
+  for (const text of ["The summary is ready.", "And the gate is green."]) {
+    const said = await request.post(`/rooms/${encodeURIComponent(mine.room)}/messages`,
+      { headers: agentH, data: { sender: agent, sender_type: "agent", text } });
+    expect(said.ok()).toBeTruthy();
+  }
+  await expect(page.locator("#homeLinkUnread")).toHaveText("2", { timeout: 20000 });
+  await expect(page.locator("#homeLink")).toHaveClass(/has-unread/);
+  // Reading it in my loca's chat clears the count.
+  await page.locator("#homeLink").click();
+  await page.locator("#tabChat").click();
+  await expect(page.locator("#feed")).toContainText("And the gate is green.");
+  await expect(page.locator("#homeLinkUnread")).toBeHidden();
+  await expect(page.locator("#homeLink")).not.toHaveClass(/has-unread/);
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});

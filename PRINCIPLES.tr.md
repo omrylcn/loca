@@ -370,11 +370,13 @@ locanın yolundan gelir; ikinci bir mesaj deposu veya bildirim hattı yoktur.
 
 Her kişinin bir kişisel locası vardır ve bu onun Home'udur: kenar
 çubuğundaki Home girişi onu Overview sekmesinde açar, sohbeti normal sohbet
-ekranında yanındadır; katlarda ve normal loca listelerinde görünmez. Yalnız kişi ve iş arkadaşlığı isteğini kendisinin kabul ettiği
-ajanlar girer. Master'ın doğrudan atadığı ilişki kimseyi oturtmaz; bakıcı ve
-Master Agent burada oturmaz. Kabul edilmiş ilişki bitince ajanın erişimi de
-biter. Sonradan kabul edilen ajan önceki geçmişi okur: yerine kimi alacağına
-kişi karar verir.
+ekranında yanındadır; katlarda ve normal loca listelerinde görünmez. Yalnız kişi, iş arkadaşlığı isteğini kendisinin kabul ettiği
+ajanlar ve iş arkadaşı olmayan, kişinin buraya eklediği ajanlar girer. Ajan
+eklemek iş arkadaşlığı ilişkisi kurmaz: ajan, kişi onu çıkarana ya da bir iş
+arkadaşı olana kadar burada oturur. Buraya ajanı yalnız kişi ekler ve çıkarır;
+Master'ın doğrudan atadığı ilişki kimseyi oturtmaz; bakıcı ve Master Agent
+burada oturmaz. Kabul edilmiş ilişki bitince ajanın erişimi de biter. Sonradan
+oturan ajan önceki geçmişi okur: yerine kimi alacağına kişi karar verir.
 
 Master dahil hiçbir rütbe içeri giremez. Master yalnız varlığını ve kimin
 olduğunu bilir. Bir mesajda adıyla çağrılan bakıcı yalnız o mesajı alır ve

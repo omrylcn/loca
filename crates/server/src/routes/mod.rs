@@ -30,6 +30,7 @@ mod master_agent;
 mod members;
 mod membership;
 mod mentat;
+mod my_loca_agents;
 mod notifications;
 mod operators;
 mod profile;
@@ -133,6 +134,7 @@ pub(crate) use mentat::{
     list_mentats, mentat_refusal, merge_mentat_request, open_mentat_request, pause_mentat_line,
     put_mentat, resume_mentat_line, withdraw_mentat_request,
 };
+pub(crate) use my_loca_agents::{add_my_loca_agent, my_loca_agents, remove_my_loca_agent};
 pub(crate) use notifications::{
     list_notifications, notification_audiences_route, notification_recipients_route,
     read_all_notifications_route, read_notification_route, send_notification_route,

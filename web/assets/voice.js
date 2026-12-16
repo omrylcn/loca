@@ -1,16 +1,121 @@
 // Optional, browser-provided dictation. Audio is never captured by Loca;
 // browsers may use their own online speech service (said in the panel, and
-// once in the strip above the message box the first time a person listens).
+// once in the line above the message box the first time a person listens).
 // Recognition only edits the current draft. It never sends or runs commands.
 //
 // A tap starts/stops inline, or hold to talk, from the first use; only the
-// settings chevron opens the panel with language and recipients.
+// settings chevron opens the panel with language and recipients. The message
+// box itself listens: "Listening…" where its placeholder is, the words being
+// heard inside the draft (voiceInDraft), the microphone button showing the
+// sound and a stop square; the line above it keeps only the first notice,
+// short states and errors.
+
+// The words heard but not settled, in the draft where they will land: after
+// the settled ones, dimmer and underlined, never written. A textarea cannot
+// style a run of its own text, so a copy of the box (#voiceHearing) lies over
+// it while they show, the box's own text hidden under it; the caret and the
+// editing stay the box's. With an empty draft and nothing heard yet, the copy
+// says "Listening…" in the placeholder's colour (the box's own placeholder,
+// which other parts of the app set, is left alone).
+const voiceInDraft = (() => {
+  const input = $("msg"), layer = $("voiceHearing");
+  const COPIED = ["font", "letterSpacing", "wordSpacing", "textTransform", "textIndent", "tabSize", "lineHeight",
+    "direction", "color", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"];
+  // { at, to, heard, waiting }: the part of the draft the words replace (a
+  // selection, or the caret when at === to), the words, and whether the box
+  // is listening; null when nothing is drawn.
+  let shown = null, grown = false;
+  // Whether the copy shows the end of the heard words: it does while the
+  // box is scrolled to its end, and follows the box once the person scrolls
+  // it up.
+  let following = true;
+  const atEnd = () => input.scrollTop + input.clientHeight >= input.scrollHeight - 2;
+  // The copy takes the box's size and look again when the box changes size
+  // (the sidebar opens, the window narrows) or the look changes (theme, font
+  // size: applyAppearance sets them on <html>), not only on new words.
+  let pending = 0;
+  const redraw = () => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; if (shown) render(); }); };
+  const resized = window.ResizeObserver ? new ResizeObserver(redraw) : null;
+  const restyled = new MutationObserver(redraw);
+  let watching = false;
+  function watch(on) {
+    if (on === watching) return;
+    watching = on;
+    if (!on) { resized?.disconnect(); restyled.disconnect(); return; }
+    resized?.observe(input);
+    restyled.observe(document.documentElement, { attributes: true });
+  }
+  function hide() {
+    const was = !layer.classList.contains("hidden");
+    watch(false);
+    layer.classList.add("hidden");
+    layer.replaceChildren();
+    input.classList.remove("hearing");
+    // The copy may have made the box taller: it fits its own words again.
+    if (was && grown) { grown = false; autoGrow(); }
+  }
+  function render() {
+    if (!layer || !input) return;
+    const draft = input.value;
+    const waiting = !!shown?.waiting && !draft && !shown.heard;
+    if (!shown || (!shown.heard && !waiting)) { hide(); return; }
+    // The box's own colours, read while its text is not hidden.
+    input.classList.remove("hearing");
+    const style = getComputedStyle(input);
+    for (const key of COPIED) layer.style[key] = style[key];
+    if (waiting) {
+      const words = document.createElement("span");
+      words.textContent = "Listening…";
+      words.style.color = getComputedStyle(input, "::placeholder").color;
+      layer.replaceChildren(words);
+    } else {
+      // What the settled words will make of the draft: the part before the
+      // selection, the words, and the part after it.
+      const at = Math.min(shown.at, draft.length), to = Math.min(Math.max(shown.to ?? at, at), draft.length);
+      const before = draft.slice(0, at), after = draft.slice(to);
+      const heard = document.createElement("span");
+      heard.className = "voiceheard";
+      heard.textContent = shown.heard;
+      // Spaced as the settled words will be (heard() in wireVoiceInput); a
+      // last empty line of the draft is a line here too.
+      layer.replaceChildren(before + (before && !/\s$/.test(before) ? " " : ""), heard,
+        (after && !/^\s|^[,.!?;:]/.test(after) ? " " : "") + after + "\u200b");
+    }
+    // Shown again: it follows the end if the box is scrolled to its end.
+    if (layer.classList.contains("hidden")) following = atEnd();
+    layer.classList.remove("hidden");
+    input.classList.add("hearing");
+    watch(true);
+    // Words that wrap past the box make it taller, as typing would, up to the
+    // box's own limit (autoGrow in app.js); past it the end stays in view.
+    layer.style.height = "auto";
+    layer.style.width = input.clientWidth + "px";
+    const needed = layer.scrollHeight;
+    if (needed > input.clientHeight) {
+      input.style.height = Math.min(needed, window.innerHeight * 0.4) + "px";
+      grown = true;
+    }
+    layer.style.left = input.offsetLeft + input.clientLeft + "px";
+    layer.style.top = input.offsetTop + input.clientTop + "px";
+    layer.style.width = input.clientWidth + "px";
+    layer.style.height = input.clientHeight + "px";
+    const heard = layer.querySelector(".voiceheard");
+    const end = heard ? heard.offsetTop + heard.offsetHeight + parseFloat(style.paddingBottom) : 0;
+    layer.scrollTop = following ? Math.max(input.scrollTop, end - layer.clientHeight) : input.scrollTop;
+  }
+  input?.addEventListener("scroll", () => { if (shown) { following = atEnd(); render(); } });
+  window.addEventListener("resize", () => { if (shown) render(); });
+  return {
+    draw(next) { shown = next; render(); },
+  };
+})();
+
 (function wireVoiceInput() {
   const input = $("msg"), button = $("voiceBtn"), panel = $("voicePanel");
   const settings = $("voiceSettingsBtn");
   const start = $("voiceStart"), language = $("voiceLanguage"), status = $("voiceStatus");
-  const live = $("voiceLive"), liveStatus = $("voiceLiveStatus"), liveHeard = $("voiceLiveHeard"), heardLine = $("voiceHeard");
-  if (!input || !button || !panel || !settings || !start || !language || !status || !live || !liveStatus || !liveHeard || !heardLine) return;
+  const live = $("voiceLive"), liveStatus = $("voiceLiveStatus"), heardLine = $("voiceHeard");
+  if (!input || !button || !panel || !settings || !start || !language || !status || !live || !liveStatus || !heardLine) return;
   const LANGUAGE_KEY = "loca-voice-language", NOTICE_KEY = "loca-voice-notice";
   const HOLD_MS = 300, HOLD_CLICK_MS = 700, FINISH_MS = 4000, LINGER_MS = 4000;
   const stored = key => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
@@ -38,9 +143,14 @@
     return !!state.room && state.tab === "chat" && !input.disabled
       && !document.body.classList.contains("locked") && !panel.closest(".composer.hidden");
   }
-  function draw(message) {
+  // `kind`: "note", "error" (after a red mark) or "listening", which the
+  // line above the box only says to a screen reader, showing `notice` (the
+  // first use's) if there is one.
+  function draw(message, kind = "note", notice = "") {
     const listening = !!active;
     button.classList.toggle("listening", listening);
+    button.classList.toggle("holding", listening && holding);
+    button.classList.toggle("finishing", !!active?.finishing);
     button.setAttribute("aria-pressed", String(listening));
     button.setAttribute("aria-label", listening ? "Stop voice typing" : "Voice typing");
     button.title = listening ? "Stop voice typing" : "Voice typing: tap to start, or hold to talk";
@@ -48,40 +158,49 @@
     start.disabled = !!unavailable;
     language.disabled = listening || !!unavailable;
     if (message) status.textContent = message;
-    if (!listening) drawHeard("");
-    drawLive(message);
+    if (!listening) heardLine.textContent = "";
+    drawInDraft();
+    drawLive(message, kind, notice);
   }
-  // A hold has no panel, so its state is shown in a strip above the message
-  // box: what is being heard, then how it ended, then nothing.
+  // Inline (a tap or a hold) there is no panel: the line above the box says
+  // how it starts and how it ended, then nothing.
   function hideLive() {
     clearTimeout(lingerTimer);
     liveOn = false;
     live.classList.add("hidden");
     liveStatus.textContent = "";
-    liveHeard.textContent = "";
   }
-  function drawLive(message) {
+  function drawLive(message, kind, notice) {
     if (!liveOn) return;
     clearTimeout(lingerTimer);
-    if (message) liveStatus.textContent = message;
+    if (message) {
+      live.dataset.kind = kind === "listening" && notice ? "note" : kind;
+      if (kind === "listening") {
+        const said = document.createElement("span");
+        said.className = "voicesaid";
+        said.textContent = "Listening… ";
+        liveStatus.replaceChildren(said, notice);
+      } else liveStatus.textContent = message;
+    }
     live.classList.remove("hidden");
     if (!active) lingerTimer = setTimeout(hideLive, LINGER_MS);
   }
-  // Words the browser has heard but not settled: shown, never written, and
-  // not announced (a screen reader would repeat each half-heard word).
-  function drawHeard(heard) {
-    heardLine.textContent = heard;
-    liveHeard.textContent = heard;
+  // Words the browser has heard but not settled: shown in the draft (and the
+  // panel), never written, and not announced (a screen reader would repeat
+  // each half-heard word).
+  function drawInDraft() {
+    const run = active;
+    voiceInDraft.draw(run ? { at: run.from, to: run.to, heard: run.heard || "", waiting: !!run.started && !run.finishing } : null);
   }
   // Invalidate first: even an abort callback delivered synchronously or a late
   // final result from a previous recording cannot edit the next draft.
-  function stop(message = "Stopped. Review your text, then send.") {
+  function stop(message = "Stopped. Review your text, then send.", kind = "note") {
     const previous = active;
     active = null;
     holding = false;
     if (!previous) hideLive();
     if (previous) { clearTimeout(previous.finishTimer); previous.recognition.abort(); }
-    draw(message);
+    draw(message, kind);
   }
   // The person's own Stop keeps the words still being recognised: the
   // recogniser's stop() returns a last result, where its abort() throws
@@ -113,10 +232,10 @@
   }
   function begin({ hold = false } = {}) {
     if (active) { finish(); return; }
-    if (unavailable) { draw(unavailable); return; }
-    if (window.locaAudioCall?.microphone()) { draw("Mute your microphone in the call to use voice typing."); return; }
-    if (locaTalk.listening()) { draw("Press Mute in the call to use voice typing."); return; }
-    if (!editable()) { draw("Open a loca's chat before starting voice typing."); return; }
+    if (unavailable) { draw(unavailable, "error"); return; }
+    if (window.locaAudioCall?.microphone()) { draw("Mute your microphone in the call to use voice typing.", "error"); return; }
+    if (locaTalk.listening()) { draw("Press Mute in the call to use voice typing.", "error"); return; }
+    if (!editable()) { draw("Open a loca's chat before starting voice typing.", "error"); return; }
     window.cancelSpeechOutput?.();
     window.locaVoiceRecipients?.refresh();
     window.locaVoiceRecipients?.apply();
@@ -127,7 +246,7 @@
       recipients: window.locaVoiceRecipients?.snapshot(),
     };
     try { run.recognition = locaRecognizer.open({ start: started, result: heard, error: failed, end: ended }); }
-    catch { draw("Voice typing is unavailable in this browser. You can still type."); return; }
+    catch { draw("Voice typing is unavailable in this browser. You can still type.", "error"); return; }
     // Whether the browser already allows the microphone: a hold let go
     // before listening started is then only short, not waiting for an answer.
     navigator.permissions?.query({ name: "microphone" }).then(answer => { run.permission = answer.state; }, () => { run.permission = ""; });
@@ -138,11 +257,12 @@
       if (run.early) { run.recognition.abort(); return; }
       if (!current(run)) return;
       run.started = true;
-      // The first time this person listens on this device, the strip (or
-      // the panel, which always shows it) carries the service notice.
-      const notice = liveOn && !noticeSeen() ? " " + ($("voiceDisclosure")?.textContent || "") : "";
+      // The first time this person listens on this device, the line above
+      // the box (or the panel, which always shows it) carries the service
+      // notice.
+      const notice = liveOn && !noticeSeen() ? $("voiceDisclosure")?.textContent || "" : "";
       window.locaSpeechMemory?.markNotice(NOTICE_KEY, state.principalId);
-      draw((hold ? "Listening…" : "Listening… Speak, then stop and review your text.") + notice);
+      draw(hold ? "Listening…" : "Listening… Speak, then stop and review your text.", "listening", notice);
     }
     // Interim words are only shown, never written: the draft changes when
     // the browser settles a phrase.
@@ -160,11 +280,14 @@
           run.draft = input.value;
         } finally { inserting = false; }
       }
-      if (active === run) drawHeard(interim.slice(-160));
+      if (active !== run) return;
+      run.heard = interim.slice(-160);
+      heardLine.textContent = run.heard;
+      drawInDraft();
     }
     function failed(code) {
       if (!current(run)) return;
-      stop(locaRecognizer.errorText(code) || "Voice typing stopped. Try again or type your message.");
+      stop(locaRecognizer.errorText(code) || "Voice typing stopped. Try again or type your message.", "error");
     }
     function ended() {
       if (active !== run) return;
@@ -172,12 +295,13 @@
       clearTimeout(run.finishTimer);
       active = null;
       holding = false;
-      draw("Listening ended. Review your text, then send.");
+      // The person's own Stop, or the browser ending on its own.
+      draw(run.finishing ? "Stopped. Review your text, then send." : "Listening ended. Review your text, then send.");
       if (holdAgain && holdDown) { holdAgain = false; holdBegin(); }
     }
     draw("Starting microphone…");
     try { run.recognition.start(); }
-    catch { stop("Could not start voice typing. Check browser microphone permissions or type your message."); }
+    catch { stop("Could not start voice typing. Check browser microphone permissions or type your message.", "error"); }
   }
 
   // Hold to talk. Where dictation is unavailable a hold is an ordinary
