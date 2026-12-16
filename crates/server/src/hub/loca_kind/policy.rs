@@ -10,7 +10,8 @@
 use super::LocaKind;
 
 /// The source of a loca's seats. Invitation provenance and capacity read this;
-/// a personal party is the owner and agents accepted through `my_loca_seat`.
+/// a personal party is the owner, the agents accepted through `my_loca_seat`
+/// and the agents the owner added (`OwnSeat`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeatSource {
     /// Everyone in the Building, by membership: no invitations, no seat
@@ -22,10 +23,33 @@ pub enum SeatSource {
     Group,
     /// The two people of a conversation.
     Pair,
-    /// The person and only the agents that person accepted as coworkers.
+    /// The person, the agents that person accepted as coworkers and the
+    /// agents with no coworker that person added.
     Own,
     /// Nobody: the door refuses everyone (a reserved id).
     Nobody,
+}
+
+/// Why an agent holds a seat in a person's own loca. It is written as the
+/// seat's invite issuer (`issued_by`), so the door, the reconciliation and
+/// the person's list tell the two apart, after a restart too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnSeat {
+    /// The agent asked and the person accepted it as coworker (`my_loca_seat`).
+    Coworker,
+    /// The person added an agent that has no coworker; no relation is made
+    /// (`my_loca_added`).
+    Added,
+}
+
+impl OwnSeat {
+    /// The issuer its invite carries.
+    pub const fn issuer(self) -> &'static str {
+        match self {
+            OwnSeat::Coworker => "my-loca",
+            OwnSeat::Added => "my-loca:added",
+        }
+    }
 }
 
 /// Which extensions a loca has.

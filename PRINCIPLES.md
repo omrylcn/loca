@@ -411,10 +411,13 @@ notification line.
 Each person has one loca of their own. It is their Home: the sidebar's Home
 entry opens it on its Overview, with its own chat beside it in the ordinary
 chat screen, and it is absent from floors and ordinary loca lists.
-Only that person and agents whose coworker requests they accepted enter it. A
+Only that person, agents whose coworker requests they accepted, and agents
+with no coworker that the person added there enter it. Adding an agent makes
+no coworker relation: the agent sits there until the person removes it or it
+has a coworker. Nobody but the person adds or removes an agent there, and a
 relation the Master recorded directly seats nobody; a caretaker or a Master
 Agent never sits there. When an accepted relation ends, the agent's access
-ends too. A newly accepted agent reads the earlier history: the person chooses
+ends too. A newly seated agent reads the earlier history: the person chooses
 who joins their place.
 
 Nobody enters by rank, the Master included. The Master knows only that the

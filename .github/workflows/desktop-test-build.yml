@@ -117,7 +117,7 @@ jobs:
       - name: Build installers
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
-          LOCA_DEFAULT_SERVER: ${{ matrix.flavor == 'client' && 'https://hq.locaroom.dev' || 'http://127.0.0.1:8787' }}
+          LOCA_DEFAULT_SERVER: ${{ matrix.flavor == 'host' && 'http://127.0.0.1:8787' || '' }}
         with:
           projectPath: desktop
           args: >-

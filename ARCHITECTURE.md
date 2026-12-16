@@ -1272,7 +1272,7 @@ exist.**
   `ws.rs` `ws_handler`.
 - Enforced by: `ws/other_loca_session`.
 
-**AUTH-28. A person's own loca seats only the agents that person accepted; nobody enters it by rank.**
+**AUTH-28. A person's own loca seats only the agents that person accepted or added; nobody enters it by rank.**
 - Web: the sidebar's Home entry is its only entry: it opens it on the
   Overview tab, and its My loca tab is the shared chat, WebSocket and
   composer, not a second transcript or send form. Without one (an agent)
@@ -1281,14 +1281,19 @@ exist.**
   restores it only from that authenticated profile. Pair and personal rooms
   share `isPrivateParty`: their parties have no rank door, operator controls,
   lead picker or loca-management panel. The entry script loads before login
-  bootstrap. Browser proof: `tests/browser/my-loca.spec.js` (desktop, phone,
-  no accepted agent, delayed script and both ranks on a wide screen) and
-  `tests/browser/home.spec.js` (Overview, My loca tab, Continue, no own loca).
+  bootstrap. Its Agents tab, shown only there, lists the agents seated and
+  those the person may add, and adds and removes through the routes below.
+  Browser proof: `tests/browser/my-loca.spec.js` (desktop, phone,
+  no accepted agent, delayed script and both ranks on a wide screen),
+  `tests/browser/home.spec.js` (Overview, My loca tab, Continue, no own loca)
+  and `tests/browser/my-loca-agents.spec.js` (the Agents tab: add, listed,
+  remove, absent elsewhere).
 - Rule: a person's own loca (my loca) has the id
   `hashed_id("bb-", "my|<person>")` in the reserved direct message space.
-  Its door admits its person, and an agent only while it holds the invite
-  the seat rule gave it and the seat rule, asked again at that entry, still
-  seats it there. The seat rule (`my_loca_seat`) seats an active agent in
+  Its door admits its person, and an agent only while it holds an invite
+  there and the rule (`sits_in_my_loca`), asked again at that entry, still
+  seats it there: the coworker seat rule or the person's add. The coworker
+  seat rule (`my_loca_seat`) seats an active agent in
   its coworker's loca only when the relation is one the person chose: the
   agent asked and the person accepted (`asked_by` is the agent and
   `decided_by` the person; under the coworker rules the Master's approval of
@@ -1300,17 +1305,40 @@ exist.**
   relation (`ruled_agent`, the coworker rules' exemption). Every coworker
   change and the sweep follow the rule: a seat it no longer gives ends with
   its invite and socket, and a Master override seats the agent in nobody's
-  loca. Nobody enters by rank, the Master included; the Master sees only
+  loca. The add rule (`my_loca_addable`): the person, active and not
+  suspended, adds to their own loca (`POST /profile/my-loca/agents/:agent_id`,
+  a route that names no loca, so it reaches only the caller's own) an active
+  agent that has no accepted coworker relation and is neither the caretaker
+  nor a Master Agent (a suspended agent's principal is disabled). The add
+  makes no relation; it mints the seat's invite through the one invite path
+  with the issuer `OwnSeat::Added` ("my-loca:added"), delivered over the
+  agent's Lobby line like a call, so the seat's source survives a restart.
+  The seat holds while the add rule does (`my_loca_added`): an added agent
+  that gains a coworker elsewhere leaves at that coworker change, and a
+  suspension or resume reconciles the people's locas at once, so a
+  suspended person's adds end and stay ended. When the person accepts an
+  agent they added as coworker, the seat becomes the coworker seat (its
+  issuer is rewritten, `adopt_added_seat`), so when that relation ends the
+  add does not seat the agent again. Only the person removes it (`DELETE
+  /profile/my-loca/agents/:agent_id`), which ends that invite as the agent's
+  own leave does; a coworker agent is not removed there. An agent may be
+  added to several people's locas. The list (`GET /profile/my-loca/agents`)
+  shows any person every agent with no coworker, its online state and kit
+  version, more than the Birebir candidates show; the Lobby already shows
+  who is online. While an added agent and its person share the loca's
+  table, either may open a Birebir with the other (`shares_a_table`), and
+  that Birebir stays after the agent is removed, as one does after any
+  shared loca ends. Nobody enters by rank, the Master included; the Master sees only
   that it exists and whose it is (`GET /building/birebirs`, `"my_loca":
   true`), and everyone else gets the answer a missing loca gives. No call
-  or invite reaches it but the seat rule's own. It keeps a direct
+  or invite reaches it but the seat rule's own and the person's add. It keeps a direct
   message's fence (conversation and Notes) and the coworker rules' gates do
   not reach it. A reminder from it is never relayed to Care, by its kind;
   a caretaker named there is called alone and answers there without a
   seat.
 - Known and accepted: a newly seated agent reads everything said there
   before it came, Notes included. It is the person's own place and the
-  person accepted that agent; the person decides who sits there, and a
+  person accepted or added that agent; the person decides who sits there, and a
   later change of coworker takes the agent out again. The door's work is
   not equal for a made loca and an id that names nothing (the seat rule is
   read only for a made one), and the id derives from a principal id a
@@ -1319,8 +1347,10 @@ exist.**
 - Why: a place the Master could seat an agent in would let the Master read
   a person's words through an agent it holds the key of; and an agent the
   person never accepted, or a Building role, must not sit beside them.
-- Where: `hub/dm/my_loca.rs` (`my_loca_seat`, `my_loca_door`,
-  `reconcile_my_locas`, `my_loca_invite_allowed`), `hub/door.rs`
+- Where: `hub/dm/my_loca.rs` (`my_loca_seat`, `sits_in_my_loca`,
+  `my_loca_door`, `reconcile_my_locas`, `my_loca_invite_allowed`),
+  `hub/dm/my_loca_agents.rs` (`my_loca_addable`, `my_loca_added`, add and
+  remove), `hub/loca_kind/policy.rs` (`OwnSeat`), `routes/my_loca_agents.rs`, `hub/door.rs`
   (`private_door`), `hub/invites.rs`, `store/my_loca.rs`,
   `routes/dm.rs` (`dm_fence`), `hub/attention/scheduler.rs` and
   `hub/attention/owner.rs` (no relay to Care).
@@ -1329,6 +1359,11 @@ exist.**
   `ws/my_loca::a_caretaker_and_a_master_agent_never_sit_in_a_persons_loca`,
   `ws/my_loca::a_master_override_unseats_the_agent_and_seats_it_nowhere_else`,
   `ws/my_loca::the_coworker_rules_never_hold_an_agent_out_of_its_persons_loca`,
+  `ws/my_loca_agents::a_person_adds_an_agent_with_no_coworker_and_removes_it`,
+  `ws/my_loca_agents::only_a_person_adds_and_only_an_agent_with_no_coworker`,
+  `ws/my_loca_agents::an_added_agent_leaves_when_it_finds_a_coworker_elsewhere`,
+  `ws/my_loca_agents::an_add_the_person_then_accepted_ends_with_the_relation`,
+  `ws/my_loca_agents::suspension_ends_an_add`,
   `ws/authority_matrix::authority_matrix` (its my loca kind: every route,
   every caller; only its person enters, everyone else is answered as for
   an id that names nothing);

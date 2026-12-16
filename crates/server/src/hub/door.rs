@@ -377,7 +377,9 @@ impl Hub {
                 credential_authority,
                 invited.as_deref(),
             )),
-            LocaKind::Own => PrivateDoor::Private(self.my_loca_door(room, &principals)),
+            LocaKind::Own => {
+                PrivateDoor::Private(self.my_loca_door(room, my_loca.as_deref(), &principals))
+            }
             LocaKind::Group => PrivateDoor::Private(self.group_door(
                 room,
                 credential_authority,

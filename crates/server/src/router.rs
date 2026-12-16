@@ -3,18 +3,19 @@
 use axum::routing::{delete, patch, post, put};
 
 use crate::routes::{
-    accept_coworker, accept_entry_request, ack_admission, admit_into_loca, answer_summons,
-    approve_key_claim, ask_coworker, ask_master_for_entry, ban_fence, clear_own_profile_picture,
-    clear_profile_picture_of, coworker_agents, coworker_of, coworker_pass_join,
-    coworker_pass_leave, coworker_stay, decline_coworker, decline_entry_request, delete_mentat,
-    door_claim, end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
-    get_profile_card_of, get_profile_picture, give_new_key_route, join_mentat_request,
-    list_master_agents, list_mentats, master_agent_fence, merge_mentat_request,
-    open_mentat_request, own_coworker, own_email, pause_mentat_line, people_emails,
-    put_master_agent_setting, put_mentat, put_profile_card_of, put_profile_picture,
-    put_profile_picture_of, put_profile_seats, refuse_key_claim, resume_mentat_line,
-    revoke_master_agent_route, set_coworker_of, set_own_email, set_person_email,
-    withdraw_door_claim, withdraw_mentat_request, PICTURE_BODY_LIMIT,
+    accept_coworker, accept_entry_request, ack_admission, add_my_loca_agent, admit_into_loca,
+    answer_summons, approve_key_claim, ask_coworker, ask_master_for_entry, ban_fence,
+    clear_own_profile_picture, clear_profile_picture_of, coworker_agents, coworker_of,
+    coworker_pass_join, coworker_pass_leave, coworker_stay, decline_coworker,
+    decline_entry_request, delete_mentat, door_claim, end_mentat_consultation,
+    get_master_agent_setting, get_mentat, get_mentat_history, get_profile_card_of,
+    get_profile_picture, give_new_key_route, join_mentat_request, list_master_agents, list_mentats,
+    master_agent_fence, merge_mentat_request, my_loca_agents, open_mentat_request, own_coworker,
+    own_email, pause_mentat_line, people_emails, put_master_agent_setting, put_mentat,
+    put_profile_card_of, put_profile_picture, put_profile_picture_of, put_profile_seats,
+    refuse_key_claim, remove_my_loca_agent, resume_mentat_line, revoke_master_agent_route,
+    set_coworker_of, set_own_email, set_person_email, withdraw_door_claim, withdraw_mentat_request,
+    PICTURE_BODY_LIMIT,
 };
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
@@ -178,6 +179,11 @@ pub(crate) fn router(hub: Hub) -> Router {
             post(coworker_pass_leave),
         )
         .route("/profile/seats", put(put_profile_seats))
+        .route("/profile/my-loca/agents", get(my_loca_agents))
+        .route(
+            "/profile/my-loca/agents/{agent_id}",
+            post(add_my_loca_agent).delete(remove_my_loca_agent),
+        )
         // A picture's bytes lift the body cap to the picture's own.
         .route(
             "/profile/picture",

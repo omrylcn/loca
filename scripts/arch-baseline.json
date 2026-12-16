@@ -70,7 +70,7 @@
     "skill/agent-room/connect.sh": 1007,
     "skill/agent-room/listen.py": 1980,
     "web/assets/profile.js": 1176,
-    "web/index.html": 1294
+    "web/index.html": 1293
   },
   "functions_8plus_params": {
     "crates/server/src/hub/room.rs::set_settings": 19,
@@ -98,7 +98,7 @@
     "crates/server/src/hub/sessions.rs::create_session_scoped": 196,
     "crates/server/src/hub/work/task.rs::update_task_as": 171,
     "crates/server/src/main.rs::main": 305,
-    "crates/server/src/router.rs::router": 372,
+    "crates/server/src/router.rs::router": 377,
     "crates/server/src/routes/content.rs::post_message": 123,
     "crates/server/src/routes/lobby.rs::lobby_ws_session": 168,
     "crates/server/src/store.rs::open_at": 339,
@@ -409,7 +409,7 @@
     "web/assets/search.js": 1,
     "web/assets/sidebar.js": 4,
     "web/assets/socket.js": 3,
-    "web/assets/state.js": 3,
+    "web/assets/state.js": 2,
     "web/assets/theme.js": 1
   }
 }

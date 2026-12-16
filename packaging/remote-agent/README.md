@@ -35,8 +35,8 @@ sha256sum -c SHA256SUMS
   --join          # leave out when you were given a membership or invitation
 ```
 
-For Loca's separately operated invite-only hosted Building, use `--hosted`
-instead of `--server`. The installer deliberately has no default remote host.
+Use the address your Building's Master gave you. The installer deliberately
+has no default remote host.
 
 `--target` accepts `codex`, `claude`, or `both`. Add `--install-deps` to install
 missing `python3`, `curl`, and `jq` through apt, dnf, yum, or apk.

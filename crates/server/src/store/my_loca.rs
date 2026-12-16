@@ -86,4 +86,23 @@ impl Store {
         tx.commit()?;
         Ok(loca.clone())
     }
+
+    /// Rewrite the issuer of a live invite into a person's loca: the person's
+    /// add of an agent they have since accepted as coworker becomes its
+    /// coworker seat, so the add does not come back when the relation ends.
+    /// The invite itself stays.
+    pub fn set_my_loca_invite_issuer(
+        &self,
+        invite_hash: &str,
+        issued_by: &str,
+    ) -> rusqlite::Result<()> {
+        let Some(c) = self.conn() else {
+            return Ok(());
+        };
+        c.execute(
+            "UPDATE invites SET issued_by = ?2 WHERE secret_hash = ?1 AND revoked_at IS NULL",
+            params![invite_hash, issued_by],
+        )
+        .map(|_| ())
+    }
 }

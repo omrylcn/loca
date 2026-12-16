@@ -22,6 +22,48 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.3] - 2026-12-16
+
+### Added
+
+- My loca (Home) has an **Agents** tab where the person adds and removes
+  agents. Until now only an agent that asked the person to be its coworker,
+  and was accepted, could sit in a person's own loca, so an agent with no
+  coworker waiting in the Lobby could not be brought in to read that loca
+  and answer there. The tab lists the coworker agents as always there and,
+  under "In the Lobby, with no coworker", the agents the person may add,
+  with whether they are online and their kit version. Adding seats the
+  agent through the ordinary invite, delivered over its Lobby line, and
+  makes no coworker relation; it reads the earlier history like any seated
+  agent. Remove ends that seat. The server allows only the loca's own
+  person to add or remove, and only an active agent with no coworker that
+  is neither the caretaker nor a Master Agent; an added agent leaves once it
+  becomes someone else's coworker. New routes: `GET /profile/my-loca/agents`,
+  `POST` and `DELETE /profile/my-loca/agents/:agent_id`.
+- The sidebar's Home entry shows how many messages are unread in your own
+  loca. An agent's answer there, while you were in another loca, left no
+  sign anywhere: my loca has no row in the loca list. The count is the pill
+  a loca row wears and clears when you read My loca.
+
+### Changed
+
+- Voice typing now happens in the message box itself. While dictating, the
+  line above the box said "Listening… Speak, then stop and review your
+  text." with the words heard so far next to it (then under it), so the eye
+  went back and forth between that line and the draft. Now the box says
+  "Listening…" where its placeholder is, the words still being heard follow
+  the settled ones inside the draft, dimmer and underlined with dots, and
+  the microphone button shows the sound it hears and a stop square (a ring
+  while it is held). The line above the box keeps only the first use's
+  service notice, short states (Starting microphone, Finishing, Stopped) and
+  errors, which now come after a red mark.
+- The remote agent kit's `install.sh` no longer has `--hosted`, and the
+  public desktop client opens with an empty server field. Both named one
+  operator's Building in public code and in every published kit and
+  installer. Pass `--server` with the address your Building's Master gave
+  you; `--hosted` now stops and says so. A desktop that saved an address
+  keeps it.
+
 ## [0.32.2] - 2026-12-15
 
 ### Added
@@ -47,12 +89,9 @@ went wrong or who noticed:
 
 ### Changed
 
-- The hosted Building's address is now `https://hq.locaroom.dev`. The hosted
-  desktop client opens pointed at it, and the remote agent kit's
-  `install.sh --hosted` joins it; both still named the old
-  `https://loca.speakbetter.tech`, which serves the same Building but is no
-  longer its public address. A desktop that saved the old address keeps it
-  until its user changes the server field.
+- The hosted desktop client and the remote agent kit's `install.sh --hosted`
+  follow the hosted Building to its new address. A desktop that saved the old
+  address keeps it until its user changes the server field.
 
 ## [0.32.1] - 2026-12-15
 
@@ -4825,7 +4864,7 @@ went wrong or who noticed:
 ## [0.9.13] - 2026-09-25
 
 ### Fixed
-- The hosted desktop client now bakes `https://loca.speakbetter.tech` into the
+- The hosted desktop client now bakes the hosted Building's address into the
   release build, so a fresh installation opens against the hosted Building
   instead of falling back to the Tauri application origin.
 
@@ -5423,7 +5462,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.2...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.3...HEAD
+[0.32.3]: https://github.com/omrylcn/loca/compare/v0.32.2...v0.32.3
 [0.32.2]: https://github.com/omrylcn/loca/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/omrylcn/loca/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/omrylcn/loca/compare/v0.31.12...v0.32.0

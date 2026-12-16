@@ -2,7 +2,7 @@
    The sidebar's Home entry and the Home view in the main area. Loaded after
    page-chrome.css. Plain selectors (no nesting: the desktop's WebKitGTK may
    not read it) and theme tokens only, so every theme draws it in its own
-   colours. Rules are scoped under #homePanel and the sidebar entry. */
+   colours. Rules are scoped under #homePanel, #agentsPanel and the sidebar entry. */
 
 /* ---- the sidebar entry, above the Lobby -------------------------------- */
 .side .homelink { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 100%; margin: 0 0 10px;
@@ -14,6 +14,11 @@
 .side .homelink:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .side .homelink.active { background: var(--panel); box-shadow: inset 3px 0 0 var(--brand, var(--accent)); font-weight: 600; }
 .side .homelink.active svg { color: var(--txt); }
+/* My loca's unread count: the same ink pill a loca row wears (page-chrome.css). */
+.side .homelink .unreadbadge { margin-left: auto; min-width: 22px; height: 20px; padding: 0 8px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--txt); color: var(--panel); font-size: 12px; font-weight: 600; line-height: 20px; }
+.side .homelink.has-unread .homelinkname { font-weight: 600; }
 
 /* ---- the header while Home is open: no loca's status line or goal ------ */
 .main.homeview .top .substatus,
@@ -85,3 +90,26 @@
   #homePanel .hometitle { font-size: 24px; }
   #homePanel .homecards, #homePanel .homecols { grid-template-columns: 1fr; }
 }
+
+/* ---- my loca's Agents tab (mylocaagents.js) ----------------------------- */
+#agentsPanel .mlagents { max-width: 720px; margin: 0 auto; padding: 8px 0 24px; color: var(--txt); }
+#agentsPanel .mlagentstitle { margin: 0 0 6px; font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--txt); }
+#agentsPanel .mlagentslead { margin: 0 0 18px; max-width: 64ch; font-size: 14px; line-height: 1.5; color: var(--muted); }
+#agentsPanel .mlagentssub { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--txt); }
+#agentsPanel .mlagentslist { margin: 0 0 22px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+#agentsPanel .mlagentrow, #agentsPanel .mlagentsempty { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: var(--panel); }
+#agentsPanel .mlagentrow + .mlagentrow { border-top: 1px solid var(--line); }
+#agentsPanel .mlagentsempty { color: var(--muted); font-size: 14px; }
+#agentsPanel .mlagentmark { flex: 0 0 14px; color: var(--agent); }
+#agentsPanel .mlagentwho { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+#agentsPanel .mlagentname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--txt); }
+#agentsPanel .mlagentsub { font-size: 12.5px; color: var(--muted); }
+#agentsPanel .mlagentkeep { flex: 0 0 auto; font-size: 12.5px; color: var(--dim); }
+#agentsPanel .mlagentbtn { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2);
+  color: var(--txt); font-family: inherit; font-size: 13px; cursor: pointer; }
+#agentsPanel .mlagentbtn.add { color: var(--accent); }
+#agentsPanel .mlagentbtn:hover { border-color: var(--muted); }
+#agentsPanel .mlagentbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#agentsPanel .mlagentbtn:disabled { opacity: .55; cursor: default; }
+#agentsPanel .mlagentsnote { margin: 0; font-size: 12.5px; color: var(--dim); }
+#agentsPanel .mlagentsstatus { margin: 12px 0 0; min-height: 1.4em; font-size: 13px; color: var(--muted); }

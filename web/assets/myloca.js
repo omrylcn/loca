@@ -22,6 +22,27 @@ let myLocaGen = state.buildingGen;
   tab.addEventListener("click", () => switchTab("home"));
 })();
 
+// Home's Agents tab, after Notes, shown only in my loca: who sits there,
+// and the agents with no coworker the person may add (mylocaagents.js).
+(function buildAgentsTab() {
+  const tab = document.createElement("button");
+  tab.className = "tab hidden";
+  tab.id = "tabAgents";
+  tab.type = "button";
+  tab.dataset.tab = "agents";
+  tab.dataset.core = "1";
+  tab.setAttribute("role", "tab");
+  tab.setAttribute("aria-selected", "false");
+  tab.setAttribute("aria-controls", "agentsPanel");
+  tab.textContent = "Agents";
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.setAttribute("aria-hidden", "true");
+  tab.appendChild(dot);
+  $("tabNotes").after(tab);
+  tab.addEventListener("click", () => switchTab("agents"));
+})();
+
 function isMyLoca(room) { return myLocaGen === state.buildingGen && !!myLoca && room === myLoca.room; }
 // The room Home opens, once it is known for whoever is signed in now.
 function myLocaRoom() { return myLocaGen === state.buildingGen && myLoca ? myLoca.room : null; }
@@ -30,18 +51,34 @@ function myLocaWhoText() {
   const agents = myLoca?.agents || [];
   return agents.length
     ? `Private · only you and ${agents.map(a => "@" + a).join(", ")} read this.`
-    : "Only you read this. No agents yet: accept an agent's coworker request to bring it here.";
+    : "Only you read this. No agents yet: accept an agent's coworker request, or add one on the Agents tab.";
 }
 
-// In my loca the tab bar is Home's: Overview first, and Chat is called My loca.
+// The Home entry's count: my loca's unread words, as a loca row shows its own.
+const homeUnreadBadge = (() => {
+  const badge = document.createElement("span");
+  badge.className = "unreadbadge hidden";
+  badge.id = "homeLinkUnread";
+  $("homeLink").append(badge);
+  return badge;
+})();
+
+// In my loca the tab bar is Home's: Overview first, Chat called My loca, and Agents.
 // The Home entry is current on every tab of it, and on the Overview alone.
 function renderHomeLink() {
   const mine = isMyLoca(state.room);
   const active = state.tab === "home" || (mine && !isBuildingView());
   $("tabOverview").classList.toggle("hidden", !mine);
+  $("tabAgents").classList.toggle("hidden", !mine);
   $("tabChat").textContent = mine ? "My loca" : "Chat";
   $("homeLink").classList.toggle("active", active);
   $("homeLink").setAttribute("aria-current", active ? "page" : "false");
+  const room = myLocaRoom();
+  const unread = room ? Number(state.unread[room] || 0) : 0;
+  homeUnreadBadge.classList.toggle("hidden", !unread);
+  homeUnreadBadge.textContent = unread > 99 ? "99+" : String(unread || "");
+  homeUnreadBadge.title = unread ? `${unread} unread in your loca` : "";
+  $("homeLink").classList.toggle("has-unread", !!unread);
 }
 
 // Room refresh reads the entry; a failed read is retried by the next refresh.
@@ -75,6 +112,7 @@ async function loadMyLoca(gen) {
 }
 
 document.addEventListener("loca-view", renderHomeLink);
+document.addEventListener("loca-rooms", renderHomeLink);
 document.addEventListener("loca-building-cleared", clearMyLoca);
 
 // No metadata or pending read crosses an account or Building change.

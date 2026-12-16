@@ -109,6 +109,7 @@ pub(crate) const WEB_THREADS: &str = include_str!("../../../../web/assets/thread
 pub(crate) const WEB_THREADS_STYLES: &str = include_str!("../../../../web/assets/threads.css");
 pub(crate) const WEB_HOME: &str = include_str!("../../../../web/assets/home.js");
 pub(crate) const WEB_MY_LOCA: &str = include_str!("../../../../web/assets/myloca.js");
+pub(crate) const WEB_MY_LOCA_AGENTS: &str = include_str!("../../../../web/assets/mylocaagents.js");
 pub(crate) const WEB_ADDRESSING_STYLES: &str =
     include_str!("../../../../web/assets/addressing.css");
 pub(crate) const WEB_CHATSURFACE_STYLES: &str =
@@ -307,6 +308,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "threads.css" => Some(("text/css; charset=utf-8", WEB_THREADS_STYLES)),
         "home.js" => Some(("text/javascript; charset=utf-8", WEB_HOME)),
         "myloca.js" => Some(("text/javascript; charset=utf-8", WEB_MY_LOCA)),
+        "mylocaagents.js" => Some(("text/javascript; charset=utf-8", WEB_MY_LOCA_AGENTS)),
         "addressing.css" => Some(("text/css; charset=utf-8", WEB_ADDRESSING_STYLES)),
         "chatsurface.css" => Some(("text/css; charset=utf-8", WEB_CHATSURFACE_STYLES)),
         "page-chrome.css" => Some(("text/css; charset=utf-8", WEB_PAGE_CHROME_STYLES)),

@@ -121,8 +121,7 @@
     <div class="devnote jrerr hidden" id="hostProvisionError" role="alert"></div>
     <!-- Your Locas, or This Loca where the header's Info puts it (sidebar.js). -->
     <section class="sideview buildingview" id="sideBuildingView" aria-label="Your locas">
-      <!-- Home: the person's own loca, on its Overview tab (home.js, myloca.js);
-           without one (an agent) the Overview alone, which opens no socket. -->
+      <!-- Home: the person's own loca, on its Overview tab (home.js, myloca.js); an agent's is the Overview alone. -->
       <button type="button" class="homelink" id="homeLink" aria-current="false" aria-controls="homePanel"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span class="homelinkname">Home</span></button>
       <!-- Filters the locas and Messages below by name as one types (sidebar.js). -->
       <div class="sidesearch" role="search">
@@ -359,6 +358,7 @@
       <button id="evictedUse" type="button" title="Take the seat back here; the other one steps out">Use it here</button>
     </div>
     <div class="addressline" id="addressLine" aria-live="polite">To everyone · nobody is asked to answer</div>
+    <!-- Voice typing's short states, its errors and its first notice, between the address line and the box (voice.js). --><p class="voicelive hidden" id="voiceLive"><span id="voiceLiveStatus" role="status" aria-live="polite"></span></p>
     <div class="composer" id="composer">
       <select id="target" title="who should reply"></select>
       <span class="composerchip hidden" id="composerChip"></span>
@@ -369,7 +369,7 @@
         <button type="button" class="ctl tool" id="emojiBtn" title="emoji" aria-label="Emoji" aria-haspopup="true" aria-expanded="false" aria-controls="emojiPop"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
         <button type="button" class="ctl tool" id="formatBtn" title="formatting (Ctrl+B, Ctrl+I, Ctrl+E, Ctrl+K)" aria-label="Formatting" aria-haspopup="true" aria-expanded="false" aria-controls="formatPop">Aa</button>
         <!-- The microphone and its settings are one control: the chevron opens #voicePanel. -->
-        <span class="voicegroup"><button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-pressed="false" aria-controls="voiceLive"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><button type="button" class="ctl tool voicesettings" id="voiceSettingsBtn" title="Microphone and dictation settings" aria-label="Voice typing settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 12 24" width="10" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 10 3.5 3.5 3.5-3.5"/></svg></button></span>
+        <span class="voicegroup"><button type="button" class="ctl tool" id="voiceBtn" title="Voice typing" aria-label="Voice typing" aria-pressed="false" aria-controls="voiceLive"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><canvas class="call-wave hidden" id="voiceLiveWave" aria-hidden="true"></canvas><span class="call-bars small hidden" id="voiceLiveBars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="voicestopmark" aria-hidden="true"></span></button><button type="button" class="ctl tool voicesettings" id="voiceSettingsBtn" title="Microphone and dictation settings" aria-label="Voice typing settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="voicePanel"><svg viewBox="0 0 12 24" width="10" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 10 3.5 3.5 3.5-3.5"/></svg></button></span>
       </span>
       <section class="composerpop voicepanel hidden" id="voicePanel" role="dialog" aria-labelledby="voiceTitle">
         <div class="voicehead"><strong id="voiceTitle">Voice typing</strong><button type="button" id="voiceClose" aria-label="Close voice typing">✕</button></div>
@@ -388,8 +388,6 @@
         <button type="button" id="voiceStart" aria-describedby="voiceDisclosure voiceStatus">Start listening</button>
         <p id="voiceHoldHint">Tap the microphone to start or stop, or hold to talk; it uses the language and @mentions chosen here. Review your words, then Send.</p>
       </section>
-      <!-- Hold to talk has no panel: what is heard, and how it ended, shows here (voice.js). -->
-      <p class="voicelive hidden" id="voiceLive"><canvas class="call-wave small hidden" id="voiceLiveWave" aria-hidden="true"></canvas><span class="call-bars small hidden" id="voiceLiveBars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="voiceLiveStatus" role="status" aria-live="polite"></span> <span id="voiceLiveHeard" aria-hidden="true"></span></p>
       <div class="composerpop emojipop hidden" id="emojiPop" role="dialog" aria-label="Emoji"></div>
       <div class="composerpop formatpop hidden" id="formatPop" role="toolbar" aria-label="Formatting">
         <button type="button" data-format="bold" title="bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
@@ -401,7 +399,7 @@
         <button type="button" data-format="quote" title="quote" aria-label="Quote">&gt;&nbsp;quote</button>
         <button type="button" data-format="link" title="link (Ctrl+K)" aria-label="Link">link</button>
       </div>
-      <textarea id="msg" rows="1" placeholder="Message, @ to address someone"></textarea>
+      <div class="voicehearing hidden" id="voiceHearing" aria-hidden="true"></div><textarea id="msg" rows="1" placeholder="Message, @ to address someone"></textarea>
       <button class="send" id="sendBtn">send</button>
       <button class="ctl stop" id="stopBtn" data-tip="Stop agents" data-tip-detail="Every agent at this table stops what it is doing now.">Stop agents</button>
     </div>
@@ -1241,6 +1239,7 @@
 <script src="/assets/continuity.js"></script>
 <script src="/assets/notes.js"></script>
 <script src="/assets/files.js"></script>
+<script src="/assets/mylocaagents.js"></script>
 <script src="/assets/memory.js"></script>
 <script src="/assets/wiki.js"></script>
 <script src="/assets/vault.js"></script>

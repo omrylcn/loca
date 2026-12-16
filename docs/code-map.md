@@ -213,7 +213,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/server/src/hub/dm/`
 
 - `crates/server/src/hub/dm.rs` [AUTH-21, AUTH-25, PROTO-10, SEC-3] — Direct message: a private loca for exactly two people (PRINCIPLES "Birebir"). — ~700 lines
-- `crates/server/src/hub/dm/my_loca.rs` [AUTH-28] — My loca: each person's own loca, where only they and the agents they accepted as coworkers enter. — ~200 lines
+- `crates/server/src/hub/dm/my_loca.rs` [AUTH-28] — My loca: each person's own loca, where only they, the agents they accepted as coworkers and the agents they added enter. — ~300 lines
+- `crates/server/src/hub/dm/my_loca_agents.rs` [AUTH-28] — My loca's agents: the person adds an agent with no coworker to their own loca and removes it again. — ~300 lines
 
 ### `crates/server/src/hub/free_keys/`
 
@@ -223,7 +224,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/server/src/hub/loca_kind/`
 
 - `crates/server/src/hub/loca_kind.rs` [AUTH-8, AUTH-12, SRV-6] — A loca's kind, ownership lookup, policy and seat source, decided in one layer. — ~300 lines
-- `crates/server/src/hub/loca_kind/policy.rs` [AUTH-13, SRV-6] — What each kind of loca allows: one row per kind, a field per question the server asks of a kind. — ~300 lines
+- `crates/server/src/hub/loca_kind/policy.rs` [AUTH-13, AUTH-28, SRV-6] — What each kind of loca allows: one row per kind, a field per question the server asks of a kind. — ~300 lines
 
 ### `crates/server/src/hub/master_agent/`
 
@@ -276,6 +277,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/membership.rs` [AUTH-1, AUTH-14] — Membership over HTTP: `whoami`, claiming a membership key with an invite, acknowledging the claim, and leaving the Building. — ~300 lines
 - `crates/server/src/routes/mentat.rs` — Mentat rooms over HTTP (`hub/mentat.rs`). — ~300 lines
 - `crates/server/src/routes/mod.rs` — The HTTP handlers, one module per domain, and the request extraction and authorization they share. — ~200 lines
+- `crates/server/src/routes/my_loca_agents.rs` [AUTH-28] — The Agents tab of a person's own loca: list its agents and those the person may add, add one, remove one. — under 100 lines
 - `crates/server/src/routes/notifications.rs` — Notifications HTTP (docs/concepts.md "Notifications"): read my own, send one, mark read, and review what I sent. — ~200 lines
 - `crates/server/src/routes/operators.rs` [AUTH-18] — A loca's Operator seat over HTTP: who holds it and who opened the loca, appointing, handing over and revoking. — ~200 lines
 - `crates/server/src/routes/profile.rs` — A person's own profile: the profile view and card, reading preferences, and the profile's own credentials. — ~400 lines
@@ -332,7 +334,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/mentat.rs` — Mentat rooms (`protocol::MentatRoom`) and the requests to consult their expert (`protocol::MentatRequest`). — ~200 lines
 - `crates/server/src/store/messages.rs` [DATA-2, DATA-5, PROTO-10] — Messages on disk: saving a message (and the wait it wakes), reactions, and finding one by its operation id. — ~400 lines
 - `crates/server/src/store/migrations.rs` [PROTO-7, SEC-2] — Upgrading an older database while the store opens: added columns, rebuilt tables, scrubbed secrets and owed checkpoints. — ~800 lines
-- `crates/server/src/store/my_loca.rs` [AUTH-28] — My loca: one private loca per person, with the agents that person accepted as coworkers. — under 100 lines
+- `crates/server/src/store/my_loca.rs` [AUTH-28] — My loca: one private loca per person, with the agents that person accepted as coworkers. — ~100 lines
 - `crates/server/src/store/notifications.rs` [AUTH-11, SRV-5] — Notifications: a Building-level announcement sent to people. — ~500 lines
 - `crates/server/src/store/operators.rs` [AUTH-3, AUTH-18, SRV-5] — Loca Operators on disk: opening a loca with its Operator, appointing one, handing the seat over, and who may appoint. — ~400 lines
 - `crates/server/src/store/profile_card.rs` — A person's optional full name and profile icon, kept on the principal row so they follow the person to every loca and session. — ~300 lines
@@ -376,10 +378,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `web/assets/home.js` — Home's Overview tab: the person's locas at a glance, what is unread, the newest announcement and their tasks. — ~300 lines
 - `web/assets/locainfo.js` — Loca info beside the chat. — under 100 lines
-- `web/assets/myloca.js` — My loca, the room behind Home: the person's own loca opens through the shared chat, socket and composer. — under 100 lines
+- `web/assets/myloca.js` — My loca, the room behind Home: the person's own loca opens through the shared chat, socket and composer. — ~100 lines
+- `web/assets/mylocaagents.js` — My loca's Agents tab: the agents in the person's own loca, and the agents with no coworker they may add or remove. — ~100 lines
 - `web/assets/overlays.css` — Overlays: dialogs and sheets over the page. — under 100 lines
 - `web/assets/page-chrome.css` — the page's chrome, as the design boards draw it — ~400 lines
-- `web/assets/page-home.css` — Home, as the Home and HomeLoca boards draw it (home.js) — under 100 lines
+- `web/assets/page-home.css` — Home, as the Home and HomeLoca boards draw it (home.js) — ~100 lines
 - `web/assets/panels.css` — The side panels: notes and tasks, and the Loca Board. — ~200 lines
 - `web/assets/room.css` — A loca's header: its name, its tabs and the Properties inspector. — ~100 lines
 - `web/assets/search.css` — Building-wide search (search.js) — under 100 lines
@@ -419,8 +422,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/speech.js` [CALL-7, WEB-5] — Optional browser read-aloud. — ~600 lines
 - `web/assets/speech-text.js` — Speech text (docs/using-loca.md "Talking in a room"): the pure functions between a chat message and a voice. — ~200 lines
 - `web/assets/voice.css` — Voice typing stays with the draft and uses the composer's existing popover. — under 100 lines
-- `web/assets/voice.js` [WEB-5] — Optional, browser-provided dictation. — ~300 lines
-- `web/assets/voicemeter.js` — The voice typing meters: the live trace above the message box (#voiceLive) and the level bar of the voice typing panel. — ~100 lines
+- `web/assets/voice.js` [WEB-5] — Optional, browser-provided dictation. — ~400 lines
+- `web/assets/voicemeter.js` — The voice typing meters: the live trace in the microphone button and the level bar of the voice typing panel. — ~100 lines
 - `web/assets/voicerecipients.js` — The microphone's addressees are ordinary, visible mentions in the draft. — ~200 lines
 
 ### Audio calls

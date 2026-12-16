@@ -147,9 +147,24 @@ pub(crate) async fn list_rooms(State(hub): State<Hub>, headers: HeaderMap) -> im
     // You see the locas you may enter — no more. An invite opens one loca, so it
     // lists one; the master (or building key) reaches the building, so it lists
     // all. This uses the same door decision as every other room-scoped read.
-    // A person's own loca is opened from Home alone, never from this list.
+    // A person's own loca is listed to that person alone, for its unread
+    // count on Home (the web never shows it among the locas); nobody else's,
+    // the Master's view included, is listed.
     let reach = caller_reach(&hub, &headers);
-    Json(hub.room_summaries_for(|room| hub.loca_kind(room) != hub::LocaKind::Own && reach(room)))
+    let own = own_loca_of(&hub, &headers);
+    Json(hub.room_summaries_for(|room| {
+        (hub.loca_kind(room) != hub::LocaKind::Own || own.as_deref() == Some(room)) && reach(room)
+    }))
+}
+/// The caller's own loca id, for a Building login (a session scoped to one
+/// loca has none here).
+fn own_loca_of(hub: &Hub, headers: &HeaderMap) -> Option<String> {
+    let session = hub.session_identity(session_of(headers));
+    if session.as_ref().is_some_and(|s| s.loca.is_some()) {
+        return None;
+    }
+    let authority = hub.resolve_authority(admin_token_of(headers), session_of(headers));
+    authority.principal_id.as_deref().map(Hub::my_loca_room_id)
 }
 /// The caller's door, decided per loca: whether the credentials on this
 /// request may enter `room`. The credentials are resolved once; each loca is

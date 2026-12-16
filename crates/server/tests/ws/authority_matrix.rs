@@ -812,6 +812,29 @@ const ROWS: &[Row] = &[
         &[],
     )
     .merits(),
+    // PRINCIPLES "My loca": a person adds an agent with no coworker to
+    // their own loca and removes it; an agent has no loca of its own. Each
+    // route names no loca, so a caller reaches only their own. The target
+    // is the spare agent, which has no coworker: each person adds it to
+    // their own loca, and removing one they did not add is turned down on
+    // its merits (409).
+    row(
+        "GET /profile/my-loca/agents",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    ),
+    row(
+        "POST /profile/my-loca/agents/:agent_id",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .iso(PerCaller),
+    row(
+        "DELETE /profile/my-loca/agents/:agent_id",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .merits(),
     // PRINCIPLES "Identity, login, and authority": "one principal may have
     // many credentials"; DESIGN "Profile": credential create/list/revoke.
     row("GET /profile/credentials", Rule::Profile, &[]),

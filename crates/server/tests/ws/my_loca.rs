@@ -5,9 +5,9 @@
 //! called there by name and never sits there. Names are invented per test.
 use super::*;
 
-const MASTER: &str = "my-loca-master-key";
+pub(super) const MASTER: &str = "my-loca-master-key";
 
-async fn send(
+pub(super) async fn send(
     method: reqwest::Method,
     url: String,
     headers: &[(&str, &str)],
@@ -29,13 +29,13 @@ async fn send(
     )
 }
 
-fn sess(token: &str) -> [(&str, &str); 1] {
+pub(super) fn sess(token: &str) -> [(&str, &str); 1] {
     [("x-session-token", token)]
 }
 
-const ADMIN: [(&str, &str); 1] = [("x-admin-token", MASTER)];
+pub(super) const ADMIN: [(&str, &str); 1] = [("x-admin-token", MASTER)];
 
-async fn session(base: &str, header: (&str, &str), name: &str, kind: &str) -> String {
+pub(super) async fn session(base: &str, header: (&str, &str), name: &str, kind: &str) -> String {
     let (status, v) = send(
         reqwest::Method::POST,
         format!("{base}/sessions"),
@@ -48,7 +48,7 @@ async fn session(base: &str, header: (&str, &str), name: &str, kind: &str) -> St
 }
 
 /// A member's key and a session signed in with it.
-async fn member(base: &str, name: &str, kind: &str) -> (String, String) {
+pub(super) async fn member(base: &str, name: &str, kind: &str) -> (String, String) {
     let (status, v) = send(
         reqwest::Method::POST,
         format!("{base}/members"),
@@ -76,7 +76,7 @@ async fn smaster(base: &str, name: &str) -> String {
     session(base, ("x-admin-token", &key), name, "user").await
 }
 
-async fn profile(base: &str, session: &str) -> Value {
+pub(super) async fn profile(base: &str, session: &str) -> Value {
     let (status, v) = send(
         reqwest::Method::GET,
         format!("{base}/profile"),
@@ -89,7 +89,7 @@ async fn profile(base: &str, session: &str) -> Value {
 }
 
 /// What Home reads: the profile, with the person's own loca made if it was not yet.
-async fn home(base: &str, session: &str) -> Value {
+pub(super) async fn home(base: &str, session: &str) -> Value {
     let (status, v) = send(
         reqwest::Method::GET,
         format!("{base}/profile?my_loca=true"),
@@ -128,7 +128,7 @@ async fn master_clears_coworker(base: &str, agent: &str) {
 
 /// The agent signed in as `agent` asks the person named `person` to be its
 /// coworker: the answer's status and the request's id, when one was made.
-async fn ask(base: &str, agent: &str, person: &str) -> (u16, Option<String>) {
+pub(super) async fn ask(base: &str, agent: &str, person: &str) -> (u16, Option<String>) {
     let (status, v) = send(
         reqwest::Method::PUT,
         format!("{base}/profile/coworker"),
@@ -142,7 +142,7 @@ async fn ask(base: &str, agent: &str, person: &str) -> (u16, Option<String>) {
 /// `agent` asks `person` (signed in as `person_session`) and the person
 /// accepts: a relation the person chose. While the coworker rules are on
 /// the accept waits for the Master, who approves it.
-async fn ask_and_accept(base: &str, agent: &str, person_session: &str, person: &str) {
+pub(super) async fn ask_and_accept(base: &str, agent: &str, person_session: &str, person: &str) {
     let (status, id) = ask(base, agent, person).await;
     assert_eq!(status, 202, "the ask to {person}");
     let id = id.expect("a waiting request");
@@ -168,7 +168,7 @@ async fn ask_and_accept(base: &str, agent: &str, person_session: &str, person: &
 
 /// `who` (by `headers`) reads `room` as it reads an id that names nothing:
 /// it is not in, and learns nothing, not even that the loca exists.
-async fn shut_out(base: &str, room: &str, headers: &[(&str, &str)], who: &str) {
+pub(super) async fn shut_out(base: &str, room: &str, headers: &[(&str, &str)], who: &str) {
     let nothing = format!("{}{}", "bb-", "0".repeat(32));
     for part in ["messages", "notes"] {
         let (status, here) = send(
@@ -194,7 +194,7 @@ async fn shut_out(base: &str, room: &str, headers: &[(&str, &str)], who: &str) {
     }
 }
 
-async fn read(base: &str, room: &str, headers: &[(&str, &str)]) -> (u16, Value) {
+pub(super) async fn read(base: &str, room: &str, headers: &[(&str, &str)]) -> (u16, Value) {
     send(
         reqwest::Method::GET,
         format!("{base}/rooms/{room}/messages"),
@@ -204,7 +204,13 @@ async fn read(base: &str, room: &str, headers: &[(&str, &str)]) -> (u16, Value) 
     .await
 }
 
-async fn say(base: &str, room: &str, headers: &[(&str, &str)], who: &str, text: &str) -> u16 {
+pub(super) async fn say(
+    base: &str,
+    room: &str,
+    headers: &[(&str, &str)],
+    who: &str,
+    text: &str,
+) -> u16 {
     let (status, _) = send(
         reqwest::Method::POST,
         format!("{base}/rooms/{room}/messages"),
@@ -215,11 +221,11 @@ async fn say(base: &str, room: &str, headers: &[(&str, &str)], who: &str, text: 
     status
 }
 
-fn has_text(v: &Value, text: &str) -> bool {
+pub(super) fn has_text(v: &Value, text: &str) -> bool {
     v.to_string().contains(text)
 }
 
-async fn building(db: &std::path::Path) -> (u16, ServerGuard) {
+pub(super) async fn building(db: &std::path::Path) -> (u16, ServerGuard) {
     spawn_server_env(
         MASTER,
         &[
@@ -319,7 +325,8 @@ async fn a_persons_loca_admits_them_and_their_agents_and_nobody_else() {
         "a Smaster joined it over a socket"
     );
 
-    // Nor is it in its person's own list of locas: Home opens it.
+    // Its person's own list carries it, for Home's unread count (the web
+    // shows it under Home alone); the loop above showed nobody else's does.
     let (_, listed) = send(
         reqwest::Method::GET,
         format!("{base}/rooms"),
@@ -327,7 +334,10 @@ async fn a_persons_loca_admits_them_and_their_agents_and_nobody_else() {
         None,
     )
     .await;
-    assert!(!has_text(&listed, &room), "{listed}");
+    let rows = listed.as_array().expect("a list");
+    let mine: Vec<_> = rows.iter().filter(|r| r["room"] == room.as_str()).collect();
+    assert_eq!(mine.len(), 1, "{listed}");
+    assert!(mine[0]["last_id"].as_u64().unwrap_or(0) > 0, "{listed}");
 
     // The Master knows it exists and whose it is; a Smaster does not.
     let (status, overview) = send(
@@ -556,7 +566,7 @@ async fn the_coworker_rules_never_hold_an_agent_out_of_its_persons_loca() {
     }
 }
 
-async fn principal_id(base: &str, session: &str) -> String {
+pub(super) async fn principal_id(base: &str, session: &str) -> String {
     profile(base, session).await["principal"]["id"]
         .as_str()
         .unwrap()

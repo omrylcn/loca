@@ -200,7 +200,7 @@
   ],
   "web_features": [
     {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "sendpost", "session", "socket", "clipboard"]},
-    {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "myloca", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
+    {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "myloca", "mylocaagents", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
     {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
     {"feature": "Chat", "stems": ["chat", "chatsurface", "chatprofiles", "msgactions", "feed", "composer", "addressing", "threads", "caretaker"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},

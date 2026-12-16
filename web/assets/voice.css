@@ -11,16 +11,34 @@
 .voicepanel #voiceHoldHint { color: var(--muted); font-size: 12px; margin-bottom: 0; }
 /* Hold to talk: a long press must not select text or open a touch menu. */
 #voiceBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.voicelive { position: absolute; bottom: calc(100% + 6px); left: 8px; right: 8px; z-index: 29; margin: 0;
-  padding: 8px 12px; font-size: 13px; line-height: 1.4; color: var(--txt); background: var(--panel2);
-  border: 1px solid var(--accent); border-radius: 8px; overflow-wrap: anywhere; }
-.voicelive.hidden { display: none; }
-/* The words being heard sit on their own line under the status, never
-   beside the sentence that says what to do. */
-#voiceLiveHeard { font-style: italic; }
-#voiceLiveHeard:not(:empty) { display: block; margin-top: 4px; }
+/* The message box listens (docs/using-loca.md "Voice typing"). Above it,
+   under the address line and in line with its words, one quiet line holds
+   only what the box cannot say: the first use's notice, a short state
+   (Starting, Finishing, Stopped) and errors, these after a red mark.
+   "Listening…" is the box's own placeholder, so this line only says it to a
+   screen reader. */
+.voicelive { display: flex; gap: 6px; align-items: flex-start; margin: 4px 30px 0; padding: 0;
+  font-size: 12px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+:root:not([data-layout="classic"]) .voicelive { margin: 0 38px 6px; }
+@media (max-width: 760px) { :root[data-layout="classic"] .voicelive { margin: 4px 18px 0; } }
+.voicelive.hidden, .voicelive:has(+ .composer.hidden) { display: none; }
+.voicelive[data-kind="listening"], .voicelive .voicesaid { position: absolute; width: 1px; height: 1px; margin: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.voicelive[data-kind="error"]::before { content: "!"; flex: none; display: grid; place-items: center; width: 14px; height: 14px;
+  margin-top: 2px; border-radius: 50%; background: var(--bad); color: var(--panel); font: 700 10px/1 var(--font-sans, sans-serif); }
+.voicelive[data-kind="error"] { color: var(--txt); }
+/* While it listens the box is lit; the words it is still hearing follow the
+   settled ones in the draft, dimmer and underlined (voice.js draws them in
+   a copy of the box laid over it, the box's own text hidden under it). */
+.composer:has(#voiceBtn.listening) { border-color: var(--accent); }
+.voicehearing { position: absolute; z-index: 1; margin: 0; border: 0; box-sizing: border-box; overflow: hidden;
+  pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; }
+.voicehearing .voiceheard { color: var(--dim); text-decoration: underline dotted; text-decoration-thickness: 1px;
+  text-underline-offset: 3px; }
+.composer textarea#msg.hearing { color: transparent; caret-color: var(--txt); }
+.composer textarea#msg.hearing::placeholder { color: transparent; }
 .voicepanel button:disabled { opacity: .65; cursor: default; }
-.composer button.tool.listening { color: var(--accent2); background: var(--panel2); border-color: var(--accent); }
+.composer button.tool.listening { color: var(--accent); background: var(--panel2); border-color: var(--accent); }
 .voicepanel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .voicepanel fieldset { min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 .voicepanel legend { color: var(--muted); padding: 0 5px; }
@@ -36,11 +54,17 @@
 :root:not([data-layout="classic"]) .composer .voicegroup { order: 5; }
 .composer .voicegroup button.tool { border: 0; border-radius: 7px 0 0 7px; }
 .composer .voicegroup button.tool.voicesettings { order: 5; min-width: 14px; width: 16px; padding: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; color: var(--muted); }
-.composer .voicegroup:has(.listening) { border-color: var(--accent); }
-/* Dictation hears you: the live trace (or stepped bars) at the strip's
-   start, and the panel's level bar (voicemeter.js). */
-.voicelive .call-wave, .voicelive .call-bars { display: inline-block; margin-right: 8px; vertical-align: -3px; }
-.voicelive .call-bars { display: inline-flex; }
+/* Listening, the microphone becomes the sound it hears (the trace, or five
+   stepped bars with reduced motion: voicemeter.js) and a stop square; while
+   the last words are written the square goes; a hold rings it. */
+.composer .voicegroup:has(.listening) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--panel2); }
+.composer .voicegroup:has(.holding) { box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); }
+.composer .voicegroup:has(.finishing) { box-shadow: none; }
+#voiceBtn .call-wave { width: 26px; height: 16px; }
+#voiceBtn .voicestopmark { display: none; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+#voiceBtn.listening { display: inline-flex; align-items: center; gap: 6px; padding: 0 7px 0 9px; }
+#voiceBtn.listening svg { display: none; }
+#voiceBtn.listening:not(.finishing) .voicestopmark { display: block; }
 .voicelevel { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--muted); }
 .voicelevel svg { flex: none; }
 .voicelevel.on { color: var(--accent); }

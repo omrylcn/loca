@@ -74,10 +74,10 @@ const KC_SERVICE: &str = "tech.speakbetter.loca.desktop";
 const KC_SERVICE: &str = "tech.speakbetter.loca.desktop.standalone";
 const KC_KEYS: [&str; 2] = ["loca-seat", "loca-admin-session"];
 
-// Baked at build time so the public desktop client opens ALREADY pointed at a
-// server instead of an empty box (the "it has no charm" complaint):
-// LOCA_DEFAULT_SERVER=https://hq.locaroom.dev (the shared hosted
-// server). Unset -> empty -> the field just prompts (current dev behaviour).
+// Baked at build time so a client built for one Building opens ALREADY pointed
+// at it: LOCA_DEFAULT_SERVER=https://loca.example.com. The public release
+// builds leave it empty, so the field prompts: a public binary names no
+// Building.
 // The user can always override via the #server field (persisted as
 // loca-desktop-server). The Host never uses it: its page talks only to the
 // server it started (standalone::page_server), so a baked address such as
@@ -727,10 +727,10 @@ mod admin_token_boundary {
         let own_blob = format!("blob:{APP_ORIGIN}/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e");
         assert!(may_navigate(&tauri::Url::parse(&own_blob).unwrap()));
         for other in [
-            "blob:https://hq.locaroom.dev/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
+            "blob:https://loca.example.com/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
             "blob:http://127.0.0.1:8787/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
             "blob:null/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
-            "https://hq.locaroom.dev/",
+            "https://loca.example.com/",
             "http://127.0.0.1:8787/",
             "http://tauri.localhost.example.com/",
             "tauri://localhost.evil/",

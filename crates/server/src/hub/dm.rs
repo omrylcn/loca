@@ -10,6 +10,9 @@ use protocol::{Message, SenderType, ServerFrame};
 use std::sync::atomic::Ordering;
 
 mod my_loca;
+mod my_loca_agents;
+
+pub use my_loca_agents::MyLocaAgentError;
 
 use super::{Hub, LocaKind, Room, SessionIdentity};
 use crate::store::Dm;

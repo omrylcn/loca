@@ -194,6 +194,11 @@ async function refreshRooms() {
     const rooms = await r.json();
     if (buildingStale(gen)) return;
     ensureReadCursors();
+    // My loca is in the list (for Home's count); it must be known before the
+    // counts, or it would be taken for a conversation just opened. Once known,
+    // fetchDms below reads it again as before.
+    if (!myLocaRoom() && !myLocaNone) await ensureMyLoca();
+    if (buildingStale(gen)) return;
     await updateUnreadCounts(rooms);
     if (buildingStale(gen)) return;
     // Direct messages live under Messages, never in the loca list; the
@@ -479,8 +484,9 @@ function renderRooms() {
   }
   renderHiddenRooms();
   renderDmList();
-  // Home shows the same summaries, counts and last lines (home.js).
-  if (typeof refreshHome === "function") refreshHome();
+  // Home shows the same summaries, counts and last lines (home.js), and its
+  // sidebar entry my loca's unread count (myloca.js).
+  document.dispatchEvent(new CustomEvent("loca-rooms"));
 }
 
 function ensureReadCursors() {
@@ -526,6 +532,9 @@ async function updateUnreadCounts(rooms) {
     const room = rm.room;
     const latest = Number(rm.last_id || 0);
     state.roomLatest[room] = latest;
+    // A private room seen first while my loca is still unknown (its read
+    // failed) may be either: left uncounted until the next refresh knows.
+    if (!(room in state.readCursors) && known && isPrivateParty(room) && !myLocaRoom() && !myLocaNone) return;
     if (!(room in state.readCursors) && known && isDm(room)) {
       // A conversation that appears now was just opened: everything said in
       // it is new, the first word included, and is counted below.

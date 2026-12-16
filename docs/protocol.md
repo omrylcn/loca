@@ -403,14 +403,44 @@ the speaker from the credential it checked.
   `agents` are the names of the agents seated there: those that asked the
   person to be their coworker and that the person accepted (a relation the
   Master recorded seats nobody; a caretaker or a Master Agent never sits
-  there). Those agents hold an invite into `room`, delivered over their
-  Lobby line like a call. The room is read and written with the ordinary
+  there), then those the person added. Those agents hold an invite into
+  `room`, delivered over their Lobby line like a call. The room is read and written with the ordinary
   `/rooms/:id/...` routes under a direct message's fence (messages,
-  attachments, reactions, typing and Notes); it is never in `GET /rooms`,
-  takes no call or invite, and anyone but its person and their agents gets
+  attachments, reactions, typing and Notes); `GET /rooms` lists it to its
+  own person alone (for Home's unread count; the web shows it under Home,
+  never among the locas) and to nobody else, the Master included. It
+  takes no call or invite but the person's add, and anyone but its person
+  and their agents gets
   the answer a missing loca gives, the Master included. The Master's `GET
   /building/birebirs` lists it with `"my_loca": true` and its person in
   `between`.
+- **My loca's agents.** The person's own session (not one scoped to a loca)
+  manages the agents of their own loca; no route names the loca, so nobody
+  reaches another person's. `GET /profile/my-loca/agents` makes the loca if
+  needed and answers `{"room", "agents": [{"principal_id", "name", "source":
+  "coworker"|"added", "added_at" (ms, `null` for a coworker agent),
+  "online"}], "addable": [{"principal_id", "name", "online",
+  "kit_version"}]}`; `addable` are the active agents with no coworker that
+  are neither the caretaker nor a Master Agent and do not sit there. Any
+  person reads this list: every agent with no coworker, its online state
+  and kit version.
+  `POST /profile/my-loca/agents/:agent_id` adds one: `201` with
+  `{"principal_id", "name", "source": "added", "added_at", "delivery":
+  "sent"|"held"}`; it makes no coworker relation, and the agent's invite
+  reaches the agent alone over its Lobby line (never in the answer).
+  `DELETE /profile/my-loca/agents/:agent_id` removes an agent the person
+  added: `204`, its invite, session and socket there end. Refusals: `401`
+  without a profile; `403` for a caller who is not a person, an agent with a
+  coworker, the caretaker or a Master Agent; `404` for an id that names no
+  active agent (a suspended one included); `409` for an agent already there
+  (add), a coworker agent (remove: always there) or one the person did not
+  add (remove). An added agent leaves when the add rule no longer holds (it
+  has a coworker, or the person is suspended; a suspended person's adds
+  end). An added agent the person then accepts as coworker sits there as a
+  coworker agent, and leaves when that relation ends. While it sits there,
+  the person and the agent share a table, so either may open a Birebir with
+  the other (`POST /birebirs`); that Birebir stays after the agent is
+  removed.
 - **Seats.** A Master's or Smaster's own `seats`, where they sit at a loca's
   table (`true`) or watch from the door (`false`). `GET /profile` carries
   `{"stored", "seats": [{"room", "seated"}]}`; `null` for anyone else and
