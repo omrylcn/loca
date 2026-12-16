@@ -42,6 +42,7 @@ function notifSignedIn() {
 
 function notifReset() {
   const n = state.notif;
+  closeNotifRelease();
   Object.assign(n, {
     principal: notifIdentity(), loaded: false, denied: false, items: [], unread: 0, more: false,
     newest: 0, catchup: null, audiences: null, sent: null, view: "inbox", ring: false,
@@ -278,10 +279,68 @@ async function fetchNotifSent() {
   } catch (e) { if (!buildingStale(gen)) state.notif.sent = []; }
 }
 
+// Only an official, fully delimited release address identifies release notes.
+function notifReleaseVersion(notice) {
+  return String(notice.body || "").match(/(?:^|[\s(])https:\/\/github\.com\/omrylcn\/loca\/releases\/tag\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?=$|[\s).,])/m)?.[1] || "";
+}
+
+let notifReleaseReader = null;
+function closeNotifRelease() {
+  const view = notifReleaseReader;
+  if (!view) return;
+  notifReleaseReader = null;
+  view.dialog.close();
+  view.dialog.remove();
+  const focus = view.focus?.isConnected && view.focus.getClientRects().length ? view.focus : document.querySelector(`[data-notif-release="${view.id}"]`) || $("notifBell");
+  focus?.focus();
+}
+
+async function openNotifRelease(notice) {
+  const version = notifReleaseVersion(notice);
+  if (!version) return;
+  closeNotifRelease();
+  const dialog = document.createElement("dialog");
+  dialog.className = "notifreleasereader";
+  dialog.setAttribute("aria-label", `Loca ${version} — Release notes`);
+  dialog.innerHTML = `<header><h2>Loca ${esc(version)} <small>Release notes</small></h2><button type="button" class="iconbtn" aria-label="Close release notes">×</button></header>` +
+    '<p class="releaseannouncement"></p><div role="status">Loading release notes…</div><div class="markdown"></div>' +
+    `<footer><a href="https://github.com/omrylcn/loca/releases/tag/v${esc(version)}" target="_blank" rel="noopener noreferrer">View release on GitHub</a></footer>`;
+  dialog.querySelector(".releaseannouncement").textContent = notice.body || "";
+  const view = { dialog, id: notice.id, focus: document.activeElement };
+  notifReleaseReader = view;
+  dialog.querySelector("button").onclick = closeNotifRelease;
+  dialog.addEventListener("close", () => { if (notifReleaseReader === view) closeNotifRelease(); });
+  dialog.addEventListener("keydown", e => { if (e.key === "Escape") e.stopPropagation(); });
+  dialog.addEventListener("click", e => {
+    const box = dialog.getBoundingClientRect();
+    if (e.target === dialog && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) closeNotifRelease();
+  });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  if (notice.id) markNotifRead(notice.id);
+  try {
+    const response = await requestReleaseHistory();
+    if (!response.ok) throw new Error(`release history (${response.status})`);
+    const history = await response.text();
+    if (notifReleaseReader !== view) return;
+    const sections = history.split(/(?=^## \[)/m);
+    const notes = sections.find(section => section.startsWith(`## [${version}]`));
+    dialog.querySelector('[role="status"]').textContent = notes ? "" : "These release notes are not included in this server yet. You can read the announcement above or view the release on GitHub.";
+    if (notes) dialog.querySelector(".markdown").innerHTML = renderMarkdown(notes.trim());
+  } catch (error) {
+    if (notifReleaseReader === view) dialog.querySelector('[role="status"]').textContent = "Could not load release notes. You can still read the announcement above or view the release on GitHub.";
+  }
+}
+document.addEventListener("loca-locked", closeNotifRelease);
+document.addEventListener("loca-building-cleared", closeNotifRelease);
+
 function notifItemHtml(x) {
   const unread = !x.read;
+  const title = notifReleaseVersion(x)
+    ? `<button type="button" class="notiftitle notifrelease" data-notif-release="${x.id}">${esc(x.title)}</button>`
+    : `<b class="notiftitle">${esc(x.title)}</b>`;
   return `<li class="notifitem${unread ? " unread" : ""}" data-notif="${x.id}">` + NOTIF_ANNOUNCE_ICON +
-    `<div class="notifmain"><div class="notifitemhead"><b class="notiftitle">${esc(x.title)}</b>` +
+    `<div class="notifmain"><div class="notifitemhead">${title}` +
       (unread ? `<button type="button" class="btn notifmark" data-notif-read="${x.id}" aria-label="Mark ${esc(x.title)} read">Mark read</button>` : "") +
     `</div>` +
     (x.body ? `<p class="notifbody">${esc(x.body)}</p>` : "") + notifActionHtml(x) +
@@ -577,6 +636,11 @@ function onNotifPanelClick(e) {
   const t = e.target.closest("button, summary");
   if (!t) return;
   if (t.matches("summary")) { state.notif.composeOpen = !t.parentElement.open; return; }
+  if (t.dataset.notifRelease) {
+    const notice = state.notif.items.find(x => x.id === Number(t.dataset.notifRelease));
+    if (notice) openNotifRelease(notice);
+    return;
+  }
   if (t.dataset.notifClose !== undefined) { closeNotifPanel(); $("notifBell").focus(); return; }
   if (t.dataset.notifFull !== undefined) { openNotifFull(); return; }
   if (t.dataset.notifReadall !== undefined) { markAllNotifRead(); return; }
@@ -638,6 +702,7 @@ function showNotifToast(fresh, whole = false) {
     document.body.appendChild(toast);
   }
   const first = fresh[0];
+  toast.releaseNotice = fresh.length === 1 && notifReleaseVersion(first) ? first : null;
   const more = fresh.length > 1 ? `<small>and ${fresh.length - 1} more</small>` : "";
   toast.innerHTML =
     `<button type="button" class="notiftoastopen" data-notif-toast-open>` +
@@ -658,7 +723,10 @@ function onNotifToastClick(e) {
   const t = e.target.closest("button");
   if (!t) return;
   hideNotifToast();
-  if (t.dataset.notifToastOpen !== undefined) openNotifPanel();
+  if (t.dataset.notifToastOpen !== undefined) {
+    const notice = $("notifToast").releaseNotice;
+    if (notice) openNotifRelease(notice); else openNotifPanel();
+  }
 }
 
 $("notifBell").addEventListener("click", (e) => { e.stopPropagation(); toggleNotifPanel(); });
@@ -667,7 +735,7 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("pointerdown", (e) => {
   if (!state.notif.open) return;
-  if (e.target.closest("#notifPanel, #notifBell, #notifToast")) return;
+  if (e.target.closest("#notifPanel, #notifBell, #notifToast, .notifreleasereader")) return;
   closeNotifPanel();
 });
 window.addEventListener("resize", () => { if (state.notif.open) placeNotifPanel(); });

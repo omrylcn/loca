@@ -22,6 +22,16 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.4] - 2026-12-16
+
+### Added
+
+- Release announcements open their version's notes in a dismissible in-app
+  reader, from the notification title or its arrival toast. Previously the
+  announcement was only plain text and reading the changes meant leaving
+  the app. The server embeds the public changelog; unavailable notes keep
+  the announcement visible and offer the official release page.
+
 ## [0.32.3] - 2026-12-16
 
 ### Added
@@ -5462,7 +5472,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.3...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.4...HEAD
+[0.32.4]: https://github.com/omrylcn/loca/compare/v0.32.3...v0.32.4
 [0.32.3]: https://github.com/omrylcn/loca/compare/v0.32.2...v0.32.3
 [0.32.2]: https://github.com/omrylcn/loca/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/omrylcn/loca/compare/v0.32.0...v0.32.1

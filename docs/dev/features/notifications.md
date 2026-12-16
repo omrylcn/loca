@@ -2,14 +2,14 @@
 
 ## What it is
 A one-way, plain-text announcement from the Master, a Smaster or the caretaker to people and agents.
-It lives in no loca, takes no reply, and its audience is frozen at send time (one receipt each).
-The full behaviour, limits and errors are in `docs/architecture/notifications.md`.
+It lives in no loca, takes no reply, and freezes its audience at send time; limits and errors: `docs/architecture/notifications.md`.
 
 ## Sub-features
 - Bell in the sidebar header with an unread badge (`99+` cap); it shakes until opened.
 - Panel: Inbox (Today, Earlier, Show older), Mark read, Mark all read, a toast for new ones.
 - Composer (New notification): Everyone, floors, the ranks or every agent, by rank.
 - Sent view: "N of M read" among people, agents apart, and whom each one reached.
+- Release announcements: title or toast opens that version in a native dialog; notes come from the embedded changelog.
 - Home card with the latest notification; the e-mail notice's profile button.
 - Desktop notifications in a browser (Profile → Desktop notifications): who, never the words.
 - Agents: the Lobby `notification` frame as a hint, one wake with the recovered ones.
@@ -24,10 +24,11 @@ The full behaviour, limits and errors are in `docs/architecture/notifications.md
 - `web/assets/page-chrome.css`: the bell's place; `web/assets/api.js`: the 5 s health tick that calls the poll.
 - `desktop/src-tauri/src/shims/notify.js`, `desktop/src-tauri/src/main.rs`: Loca Desktop's OS notifications.
 - `skill/agent-room/notification_state.py`: the kit's bounded cache and once-only wake.
-- also uses: `web/assets/page-people.css` (the panel; see `docs/dev/features/people-and-floors.md`),
+- also uses: `web/assets/session.js`, `crates/server/src/routes/static_assets.rs` (local release history); `web/assets/page-people.css` (the panel; see `docs/dev/features/people-and-floors.md`),
   `web/assets/personal.css` (the bell and its shake; no page yet)
 
 ## Wire
+- Public `GET /assets/changelog.md`: embedded public Markdown; no credentials, no external requests.
 - REST: `GET /notifications` (`since`, `before`, `limit`, `order`), `POST /notifications`,
   `GET /notifications/sent`, `GET /notifications/audiences`, `POST /notifications/read-all`,
   `POST /notifications/{id}/read`, `GET /notifications/{id}/recipients`
@@ -36,7 +37,7 @@ The full behaviour, limits and errors are in `docs/architecture/notifications.md
 
 ## How a user reaches it
 - Any signed-in person: the bell beside the Building name; on a phone, Notifications in the bottom bar.
-- A new one: the badge rises, a toast shows for 8 s, the bell shakes until the panel opens.
+- A new one: badge, 8 s toast, bell shakes until opened. Release title/toast opens its notes.
 - Master or Smaster: bell → New notification → tick Everyone or floors → Send; then the Sent tab.
 - Profile → Desktop notifications → Show on the desktop (browser only, asks for permission).
 
@@ -65,6 +66,5 @@ The full behaviour, limits and errors are in `docs/architecture/notifications.md
 - The poll drains new ones a page per tick and keeps its lower watermark until done; a failed page must not skip ids.
 - A browser test waits on the 5 s tick: use a 15 s timeout, not the default.
 - Loca Desktop shows only mention, attention and reminder kinds; a Building notification ("notice") never reaches it.
-- The frame is built once (`notification_frame`); a hand-built copy drifts and loses fields such as `id`.
 - Reaching (`delivered_at`, the recipient's client fetched it) is not reading; an agent never marks read.
 - The browser suite raises `NOTIFICATION_RATE_LIMIT` to 1000 (`playwright.config.js`); only the 429 test meets the limit.

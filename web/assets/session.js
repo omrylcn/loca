@@ -28,6 +28,11 @@ function requestJson(method, path, body) {
   });
 }
 
+// Public release history, embedded in the server; no credential is needed.
+function requestReleaseHistory() {
+  return fetch(`${serverBase()}/assets/changelog.md`, { credentials: "omit" });
+}
+
 // What a page says when a call, an invite or a floor add answers 202: the
 // coworker rules hold it, an entry request waits for the agent's coworker
 // or the Master (`waits_for`), and nothing was done yet. Every place that
