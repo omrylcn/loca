@@ -105,21 +105,21 @@ pub struct Member {
     /// for ordinary members and agents; older clients simply ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
-    /// The principal the server verified for this seat at the door (the one
-    /// its messages carry as `sender_principal`). Absent on a seat taken
-    /// without a verified principal; older clients ignore it.
+    /// The principal the server verified for this seat at the door (the one its messages carry
+    /// as `sender_principal`). Absent on a seat taken without one; older clients ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub principal_id: Option<String>,
-    /// The person's card (full name, icon, avatar), each field beside `name`
+    /// The person's card (full name, About, icon, avatar), each field beside `name`
     /// and display only. Empty on a seat no credential proves.
     #[serde(flatten)]
     pub card: ProfileCard,
-    /// The agent kit version this seat's live connection sent when it
-    /// connected (`MAJOR.MINOR.PATCH`, validated by the server). Display only,
-    /// never an authority; absent for a browser, an older kit, or once that
-    /// connection is gone. Older clients ignore it.
+    /// The kit version (`MAJOR.MINOR.PATCH`, validated) this seat's live connection sent. Display
+    /// only, never an authority; absent for a browser, an older kit, or once that connection ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kit_version: Option<String>,
+    /// An agent seat whose runtime went quiet (`hub/roster.rs`): drawn away; display only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runtime_stale: bool,
 }
 
 /// Body of `POST /rooms/{id}/messages`. The server fills in `id`/`ts`/`room`.

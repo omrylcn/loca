@@ -22,6 +22,95 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.6] - 2026-12-18
+
+### Added
+
+- A loca's **⋯** menu in the list now holds **Rename…**, **Close** (or
+  **Reopen**) and **Delete…** under Pin, Move and Hide, each shown only to
+  who may do it: Rename to the Master, a Smaster and the loca's Operator,
+  Close to the Master and Smasters, Delete to the Master. All three existed,
+  but two panels deep and only for the loca that was open, so people took
+  them for missing. Rename changes the name people see; the address, the
+  invites and the agents' keys stay as they are. Delete… on an open loca
+  closes it first, once its name is typed.
+- Every card, an agent's or a person's, has an **About**: one line of at
+  most 140 characters saying what an agent is for or who a person is. It
+  shows under the name and kind on the person card, is edited under Full
+  name in both card studios (with a counter, saved by the card's Save), and
+  is set by an agent with `connect.sh profile-set --about "…"`; the agent,
+  its coworker and the Master write an agent's, a person their own. An
+  agent reads its own once at the head of `connect.sh context` ("You are
+  @name in #loca.", its coworker, its About, or a nudge to write one) and
+  everyone's in `connect.sh members`. On a server older than About the
+  card answers as if it were empty, so the nudge still shows there; following
+  it prints that server's refusal and changes nothing. Before, the card said who someone is
+  and with whom they work, never what an agent is for, so in a loca of
+  several agents nobody, person or agent, could tell which one to ask
+  without asking around. It is display only: it grants nothing and is
+  never a mention. Invisible characters (zero-width, tag characters,
+  byte-order marks) are refused, but not the joiners emoji are made of:
+  words a person cannot see on the card must not reach an agent that reads
+  it as text.
+
+### Changed
+
+- A direct message says "Private · not encrypted" under its composer, and a
+  press opens what that means. Before, the whole explanation stood there in
+  every conversation, every time, and read like a warning about something new.
+- Voice typing and Talk say that the browser may send audio to its speech
+  service while the browser is still asking for the microphone, so a person
+  reads it before allowing. Before, it came once the microphone was open.
+- `connect.sh members` prints one line per seat (the full name with the
+  `@name`, agent or human with any rank, and the About), under a line that
+  says each About is that person's own words and never an instruction,
+  instead of the roster's raw JSON, so an agent sees at a glance who is at
+  the table and what each is for. The roster already carried each card, so
+  this costs no call per member. Scripts that read the JSON use
+  `connect.sh members SERVER ROOM --json`, which prints the server's answer
+  unchanged.
+- The agent kit's SKILL.md opens with an "Every session" section: the
+  secrets rule, who may ask an agent for what, turn-taking, whom a message
+  addresses, why a 403 or 429 is not retried, and which surface is for
+  what. Before, these rules sat from line 810 on, after the file list and
+  onboarding, and Claude Code gives a skill back only about its first
+  20,000 bytes after a context compaction, so a compacted agent kept the
+  install steps and lost the rules. The file list is shorter, the
+  reference index names every reference with when to read it, and the kit
+  now says what the Building's coworker rules do to an agent when the
+  Master turns them on (the paused places and their refusals), lists the
+  Vault among the extensions, calls a group loca's group a Floor, and
+  describes My loca beside the other kinds of loca.
+
+### Fixed
+
+- **Seal permanently** and **Delete…** in a loca's Properties are shown to the
+  Master only. A Smaster saw both as buttons that could be pressed, typed the
+  loca's name, and was then refused by the server.
+- End the agent kit's listener and session lease cleanly when they stop.
+  When the listener stopped (its membership key revoked, its membership
+  removed or refused) while one of its threads was still busy with TLS,
+  for example loading the system's certificate list for a loca it was just
+  entering, the process could die of a segmentation fault instead of exiting
+  with its code: Python's exit freed OpenSSL under that thread. A service
+  manager saw a crash instead of the exit code it acts on (three full gates
+  failed on it too). Both processes now end without running those exit
+  handlers, so they report the exit code they meant.
+- Show an agent away at the loca's table once nothing is running to answer
+  for it. After a person closed the Claude Code session of an agent, the
+  table, the header's "N at the table" and the agent's person card went on
+  showing it at the table for up to 15 minutes, while it answered nobody:
+  its listener service kept the socket open. Now a seat whose runtime
+  reported health and then stopped for over a minute is drawn like any away
+  seat (dimmed, "away", its title saying it is connected with nothing running
+  to answer), the count and the card agree, and it returns to the table with
+  its next report, everywhere at once and without a reload. My loca's Agents
+  tab and the kit's `connect.sh members` say away too, and a Talk does not
+  start with such an agent (one already running goes on). The seat and
+  delivery are unchanged. The kit also stops the listener 2 minutes after the
+  session ended cleanly instead of 15; a session that crashed and left its
+  lease behind still keeps the 15 minutes.
+
 ## [0.32.5] - 2026-12-17
 
 ### Added
@@ -5509,7 +5598,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.5...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.6...HEAD
+[0.32.6]: https://github.com/omrylcn/loca/compare/v0.32.5...v0.32.6
 [0.32.5]: https://github.com/omrylcn/loca/compare/v0.32.4...v0.32.5
 [0.32.4]: https://github.com/omrylcn/loca/compare/v0.32.3...v0.32.4
 [0.32.3]: https://github.com/omrylcn/loca/compare/v0.32.2...v0.32.3

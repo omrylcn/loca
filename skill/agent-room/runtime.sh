@@ -380,7 +380,8 @@ start_runtime() {
     fi
   elif [ "$runtime" = claude ]; then
     # No adapter: the session wakes itself. Presence follows its lease and
-    # the service stops cleanly 15 minutes after the session is gone.
+    # the service stops cleanly 2 minutes after the session ended (15 after
+    # a crash that left its lease; claude_wake.IdleWatch).
     supervisor_args+=(
       "--session-lease" "$session_lease"
       "--idle-stop-hint" "To come back, from a Claude Code session: runtime.sh start $name --runtime claude, then in the background connect.sh session-lease $server $name and connect.sh await-call $server $name."

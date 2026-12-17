@@ -278,7 +278,7 @@ class LobbySeatTests(unittest.TestCase):
                 values[key[len("DAVET_"):]] = LABELS.get(value, "<unknown value>")
         return values
 
-    def run_listener(self, building, timeout=40, overrides=None, turn_log=None):
+    def run_listener(self, building, timeout=40, overrides=None, turn_log=None, prelude=""):
         url = building.origin.replace("http://", "ws://") + (
             "/ws?room=&name=worker&type=agent"
         )
@@ -291,12 +291,14 @@ class LobbySeatTests(unittest.TestCase):
         }
         # Run the real listener with a shorter deferred seat check; the
         # production value is a module constant, not an environment knob.
+        # It ends the way listen.py's __main__ does (exit_after).
         runner = (
             "import sys; sys.path.insert(0, sys.argv[1]); import listen; "
             f"listen.SEAT_REPORT_GRACE_SECONDS = {SEAT_REPORT_GRACE_SECONDS}; "
             + "".join(f"listen.{k} = {v!r}; " for k, v in (overrides or {}).items())
-            +             "sys.argv = sys.argv[1:]; sys.argv[0] = 'listen.py'; "
-            "raise SystemExit(listen.main())"
+            + prelude
+            + "sys.argv = sys.argv[1:]; sys.argv[0] = 'listen.py'; "
+            "listen.exit_after(listen.main)"
         )
         result = subprocess.run(
             [sys.executable, "-c", runner, str(SKILL_DIR), url, str(out), *extra],
@@ -743,6 +745,31 @@ class LobbySeatTests(unittest.TestCase):
         self.assertEqual(saved.count("LOCA_MEMBERSHIP="), 1)
         self.assertEqual(self.kept(), {"sb_dev": "DAVET_DEV"})
         self.assertNotIn("/membership/claim", building.paths)
+        self.assert_no_secret_leaked()
+
+    def test_credential_revoked_exits_cleanly_while_threads_are_inside_openssl(self):
+        # The stop above used to die of SIGSEGV (returncode -11) about once in
+        # 25 runs under load: the loca's thread and the Lobby room probe were
+        # still loading the system CA store for urllib when the process
+        # exited, and exit()'s OpenSSL cleanup freed it under them. Threads
+        # that do nothing but load it make that moment certain.
+        busy = ("import ssl, threading; [threading.Thread(target=lambda: "
+                "[ssl.create_default_context() for _ in iter(int, 1)], "
+                "daemon=True).start() for _ in range(4)]; ")
+        script = [[
+            {"t": "lobby_ready", "name": "worker",
+             "seats": [{"room": "sb-dev", "invite_id": invite_id(DAVET_DEV)}]},
+            {"t": "credential_revoked", "credential_id": "cr_0123456789abcdef"},
+        ]]
+        with FakeBuilding(script, live_invites={"sb-dev": DAVET_DEV}) as building:
+            self.write_identity(building.origin, sb_dev=DAVET_DEV)
+            result = self.run_listener(building, prelude=busy)
+        self.assertEqual(
+            result.returncode, 0,
+            "the listener did not end with its own code (a negative code is "
+            "the signal that killed it)",
+        )
+        self.assertIn("not retrying", result.stderr)
         self.assert_no_secret_leaked()
 
     # -- membership suspension: reversible, so the listener waits for Resume --

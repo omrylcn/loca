@@ -132,11 +132,17 @@ impl Hub {
     /// ended it: its Operator seats, invites, sessions, sockets and keys. Held
     /// under `member_lifecycle` by the caller.
     pub(super) fn forget_membership(&self, member_id: &str) {
-        let principal = self
+        let (principal, name) = self
             .members
             .lock_or_recover()
             .get(member_id)
-            .and_then(|member| member.principal_id.clone());
+            .map(|member| (member.principal_id.clone(), Some(member.name.clone())))
+            .unwrap_or_default();
+        // Its runtime's last report goes with it: a later member given the
+        // name starts as one that never reported, not away (`roster.rs`).
+        if let Some(name) = name {
+            self.runtime_health.lock_or_recover().remove(&name);
+        }
         if let Some(principal) = principal {
             self.forget_operator_seats_of(&principal);
         }

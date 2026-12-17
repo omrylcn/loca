@@ -396,6 +396,8 @@
 .main.dm #dmBar { order: 1; margin: -2px 28px 16px; padding: 0; border: 0; border-radius: 0; background: transparent;
   color: var(--dim); font-size: 12px; line-height: 1.5; }
 .main.dm #dmBar b { color: var(--muted); }
+.main.dm #dmBar .bbprivate summary { width: max-content; cursor: pointer; }
+.main.dm #dmBar .bbprivate summary:hover { color: var(--txt); }
 .main.dm #dmBar .btn { height: 30px; padding: 0 10px; font-size: 12px; }
 /* Under the name, what Care or a private conversation is; in the composer,
    where the words go (dm.js renderRoomNote). */

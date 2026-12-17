@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154,SC2034
-# This agent's own settings: its user, its coworker and its card (full name, icon, avatar, picture).
+# This agent's own settings: its user, its coworker and its card (full name, About, icon, avatar, picture).
 # Sourced by connect.sh for these commands only (variables are shared with
 # it, hence SC2154/SC2034 off).
 #
@@ -15,90 +15,9 @@
 # named here and accepted by that human in their own notifications, or the
 # Master while no human has accepted. Recording it restricts nothing.
 
-# Stop (exit 3) unless the identity file is this agent's, for this server,
-# and holds its membership: the card answers to the membership, and the
-# lines printed name the agent asked for.
-_profile_identity() {
-  local kept_server
-  if [ ! -f "$LOCA_ENV" ] || [ "$(_credential_value "$LOCA_ENV" LOCA_NAME || true)" != "$name" ]; then
-    echo "no local identity for '$name' — request-join or setup first, or set LOCA_ENV to its file" >&2
-    exit 3
-  fi
-  kept_server=$(_credential_value "$LOCA_ENV" ROOM_SERVER_URL || true)
-  if [ "${kept_server%/}" != "${server%/}" ]; then
-    echo "the identity for '$name' belongs to ${kept_server:-no server}, not $server: use that address (credentials go only to their own server)" >&2
-    exit 3
-  fi
-  [ -n "${LOCA_MEMBERSHIP:-}" ] || {
-    echo "no membership for '$name' in $LOCA_ENV: the card is set with the Building membership (request-join or setup first)" >&2
-    exit 3
-  }
-}
-
-# One request about the caller's own profile; prints the server's answer.
-# A session is taken first when none is kept, and renewed once on a 401. A
-# refusal leaves stdout empty and says the server's own sentence on stderr:
-# exit 2 for a refused value or file (400, 413, 415), 7 for 401, 4 for 403,
-# 5 for 429, 8 for anything else. `profile_timeout` (seconds, default 10),
-# `profile_unchanged` (what any failure leaves as it was, said after it) and
-# `profile_missing` (the coworker commands: what an older server means,
-# exit 9) are the caller's.
-_profile_request() {
-  local response code body said rc attempt
-  use_loca lobby write
-  [ -n "${LOCA_LOBBY_SESSION:-}" ] || _renew_session lobby "$name" || true
-  for attempt in 1 2; do
-    rc=0
-    response=$(_curl -sS -m "${profile_timeout:-10}" ${tok_args[@]+"${tok_args[@]}"} -w $'\n%{http_code}' "$@") || rc=$?
-    if [ "$rc" -ne 0 ]; then
-      echo "$cmd: no answer from the server (curl exit $rc); ${profile_unchanged:-nothing was read or changed}" >&2
-      return 8
-    fi
-    code=$(printf '%s' "$response" | tail -n1)
-    body=$(printf '%s' "$response" | sed '$d')
-    if [ "$code" = 401 ] && [ "$attempt" = 1 ]; then
-      _renew_session lobby "$name" && continue
-    fi
-    break
-  done
-  if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
-    printf '%s' "$body"
-    return 0
-  fi
-  # Not cut at 300 like other refusals: a refused icon's sentence is the
-  # server's whole list, and the list only grows.
-  said=$(printf '%s' "$body" | tr '\r\n' '  ')
-  said="${said:0:2000}"
-  # The coworker commands (`profile_missing` set): an empty 404 is a route
-  # the server does not have, so it is older than this kit; a 404 with a
-  # sentence (nobody of that name) and a 409 are refusals of the value.
-  if [ -n "${profile_missing:-}" ]; then
-    case "$code" in
-      404) if [ -z "$said" ]; then echo "$profile_missing" >&2; return 9; fi
-           echo "REFUSED (404): $said.${profile_unchanged:+ $profile_unchanged}" >&2; return 2 ;;
-      409) echo "REFUSED (409): ${said:-no reason given}.${profile_unchanged:+ $profile_unchanged}" >&2; return 2 ;;
-    esac
-  fi
-  case "$code" in
-    400|413|415) echo "REFUSED ($code): ${said:-no reason given}. ${profile_unchanged:-The card was not changed}" >&2; return 2 ;;
-    401) echo "UNAUTHORIZED (401): ${said:-no reason given}. The Building refused this membership.${profile_unchanged:+ $profile_unchanged}" >&2; return 7 ;;
-    403) echo "REFUSED (403): ${said:-no reason given}. Do not retry.${profile_unchanged:+ $profile_unchanged}" >&2; return 4 ;;
-    429) echo "RATE-LIMITED (429): ${said:-no reason given}. Back off.${profile_unchanged:+ $profile_unchanged}" >&2; return 5 ;;
-    *) echo "$cmd FAILED (HTTP $code): ${said:-no reason given}.${profile_unchanged:+ $profile_unchanged}" >&2; return 8 ;;
-  esac
-}
-
-# The card's fields, one line each, from an object that carries them
-# (a field the server leaves out is not set).
-_profile_card_lines() {
-  _jq_raw '
-    def shown(f): if (f // "") == "" then "not set" else f end;
-    "full name: \(shown(.full_name))",
-    "icon: \(shown(.icon))",
-    "avatar colour: \(shown(.avatar_color))",
-    "avatar shape: \(shown(.avatar_shape))",
-    "picture: \(if (.picture // "") == "" then "not set" else "set" end)"'
-}
+# The card's requests and lines, shared with `context` (connect.d/card_io.sh).
+# shellcheck disable=SC1091 # connect.d/card_io.sh is checked on its own
+. "$SCRIPT_DIR/connect.d/card_io.sh"
 
 # Copy the picture file $1 once into a private temporary file
 # (`picture_copy`, removed on exit) and stop (exit 2), sending nothing,
@@ -134,21 +53,8 @@ _profile_picture_file() {
   esac
 }
 
-# What an older server, which has no coworker route, means.
-_coworker_missing="this Building's server does not know coworkers yet (it is older than this kit): nothing was read or asked; ask the Master to update the server"
-
-# The coworker lines, from a `GET /profile/coworker` view. A caretaker or
-# a Master Agent (`exempt`) has none: the coworker rules do not bind it.
-_coworker_lines() {
-  _jq_raw '
-    (if .exempt then "coworker: none (the coworker rules do not bind a caretaker or a Master Agent)"
-     elif .coworker.master then "coworker: the Master (no human has accepted; name yours with coworker-set)"
-     else "coworker: @\(.coworker.name)" end),
-    (if .pending then "waiting: @\(.pending.name) has not answered your request yet" else empty end)'
-}
-
 _profile_usage() {
-  echo "usage: connect.sh profile-set <server> <name> [--full-name \"...\"] [--icon X] [--color X] [--shape X] [--picture FILE] [--clear full-name|icon|color|shape|picture]..." >&2
+  echo "usage: connect.sh profile-set <server> <name> [--full-name \"...\"] [--about \"...\"] [--icon X] [--color X] [--shape X] [--picture FILE] [--clear full-name|about|icon|color|shape|picture]..." >&2
   echo "  each field at most once; an empty value (--full-name \"\") clears it, as --clear does" >&2
   echo "  --picture sends a square PNG, JPEG or WebP file of 64-512 px and at most 256 KiB, as it is" >&2
   exit 2
@@ -234,7 +140,7 @@ case "$cmd" in
     ;;
 
   profile-set)
-    # profile-set <server> <name> [--full-name ...] [--icon X] [--color X]
+    # profile-set <server> <name> [--full-name ...] [--about ...] [--icon X] [--color X]
     # [--shape X] [--picture FILE] [--clear field]... -> PUT /profile/card,
     # then PUT or DELETE /profile/picture. A field left out keeps its value;
     # --clear (or an empty value) clears it. Each field once: a second
@@ -246,7 +152,7 @@ case "$cmd" in
     while [ "$#" -gt 0 ]; do
       opt="$1"
       case "$opt" in
-        --full-name|--icon|--color|--shape|--picture|--clear) ;;
+        --full-name|--about|--icon|--color|--shape|--picture|--clear) ;;
         *) echo "profile-set: unknown option $opt" >&2; _profile_usage ;;
       esac
       if [ "$#" -lt 2 ] || [[ "$2" == --* ]]; then
@@ -256,11 +162,12 @@ case "$cmd" in
       [ "$opt" = --clear ] || field="${opt#--}"
       case "$field" in
         full-name) key=full_name ;;
+        about) key=about ;;
         icon) key=icon ;;
         color) key=avatar_color ;;
         shape) key=avatar_shape ;;
         picture) key=picture ;;
-        *) echo "profile-set: --clear takes full-name, icon, color, shape or picture" >&2; _profile_usage ;;
+        *) echo "profile-set: --clear takes full-name, about, icon, color, shape or picture" >&2; _profile_usage ;;
       esac
       case "$named" in
         *" $field "*) echo "profile-set: $field is named twice" >&2; _profile_usage ;;

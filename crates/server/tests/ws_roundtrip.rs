@@ -1813,6 +1813,8 @@ mod building_search;
 mod building_settings;
 #[path = "ws/caller_holds_no_invite.rs"]
 mod caller_holds_no_invite;
+#[path = "ws/card_about.rs"]
+mod card_about;
 #[path = "ws/card_writers.rs"]
 mod card_writers;
 #[path = "ws/care_answer.rs"]
@@ -1943,6 +1945,8 @@ mod review_history;
 mod review_regressions;
 #[path = "ws/rooms.rs"]
 mod rooms;
+#[path = "ws/roster_runtime.rs"]
+mod roster_runtime;
 #[path = "ws/server.rs"]
 mod server;
 #[path = "ws/sessions.rs"]

@@ -1,5 +1,11 @@
 {
   "asset_registry_mismatch": {},
+  "browser_unwaited_reads": {
+    "tests/browser/entry-paths.spec.js": 1,
+    "tests/browser/floors-sidebar.spec.js": 1,
+    "tests/browser/loca-extensions.spec.js": 2,
+    "tests/browser/tab-alignment.spec.js": 1
+  },
   "central_function_branches": {
     "crates/server/src/hub/build.rs::Hub::build": 21,
     "crates/server/src/hub/door.rs::Hub::ordinary_enter_decision": 22,
@@ -20,7 +26,6 @@
     "crates/server/src/hub/groups.rs == crates/server/src/hub/groups.rs": 7,
     "crates/server/src/hub/groups.rs == crates/server/src/routes/dm.rs": 7,
     "crates/server/src/hub/master_agent.rs == crates/server/src/hub/master_agent/promotion.rs": 8,
-    "crates/server/src/hub/members.rs == crates/server/src/hub/members.rs": 8,
     "crates/server/src/hub/mentat.rs == crates/server/src/hub/mentat.rs": 2,
     "crates/server/src/hub/moderation.rs == crates/server/src/hub/moderation.rs": 2,
     "crates/server/src/routes/admin_console.rs == crates/server/src/routes/rooms.rs": 22,
@@ -61,14 +66,14 @@
   "files_over_900_lines": {
     "crates/admin/src/main.rs": 1023,
     "crates/protocol/src/lib.rs": 1731,
-    "crates/server/src/hub.rs": 1371,
+    "crates/server/src/hub.rs": 1351,
     "crates/server/src/hub/groups.rs": 1345,
     "crates/server/src/hub/mentat.rs": 1298,
     "crates/server/src/store/identity.rs": 1076,
     "skill/agent-room/attention_store.py": 1899,
     "skill/agent-room/codex_adapter_v2.py": 1833,
-    "skill/agent-room/connect.sh": 1007,
-    "skill/agent-room/listen.py": 1980,
+    "skill/agent-room/connect.sh": 1006,
+    "skill/agent-room/listen.py": 1977,
     "web/assets/profile.js": 1165,
     "web/index.html": 1293
   },
@@ -124,7 +129,7 @@
     "skill/agent-room/listen.py::main": 1139,
     "skill/agent-room/listen.py::main.lobby_watch": 187,
     "skill/agent-room/listen.py::main.watch": 347,
-    "skill/agent-room/runtime_agent.py::main": 425,
+    "skill/agent-room/runtime_agent.py::main": 421,
     "skill/agent-room/runtime_consumer.py::main": 190,
     "skill/agent-room/runtime_consumer.py::run_delivery": 124,
     "web/assets/session.js::takeSessionFor": 136,
@@ -383,6 +388,7 @@
     "web/assets/vault.js": 5,
     "web/assets/wiki.js": 7
   },
+  "web_shadowed_names": {},
   "web_typeof_function_guards": {
     "web/assets/admin.js": 4,
     "web/assets/api.js": 2,

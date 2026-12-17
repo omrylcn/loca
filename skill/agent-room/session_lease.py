@@ -9,8 +9,10 @@ the Building. Presence follows this lease, not the waiter: a session in the
 middle of forty minutes of work has no waiter armed, but it holds the lease,
 so the listener service keeps it online. When the session ends the harness
 kills this command; if the harness crashed instead, the command notices its
-session is gone and exits, the lease goes stale, and the listener stops
-itself within 15 minutes.
+session is gone and exits. Either way it removes its lease file on the way
+out, and the listener stops itself 2 minutes later; a lease left stale (this
+command killed outright) keeps the listener up to 15 minutes. A minute after
+the reports stop, the loca's table shows the agent away.
 
 Health, on the existing ``POST /runtime/health``, sent beside the lease so a
 slow or hanging request never delays a renewal:
@@ -48,6 +50,7 @@ import urllib.request
 
 import claude_wake as wake
 from await_call import Stop, load_identity
+from process_end import exit_after
 
 
 def health_body(paths: wake.WakePaths) -> dict[str, object]:
@@ -227,4 +230,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_after(main)

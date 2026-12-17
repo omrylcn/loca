@@ -207,7 +207,7 @@ impl Hub {
                 ),
             );
         }
-        let members = r.member_list(&self.profile_cards());
+        let members = r.member_list(&self.roster_view(self.profile_cards()));
         let _ = r.tx.send(ServerFrame::Members { members });
         true
     }
@@ -226,7 +226,7 @@ impl Hub {
                 r.seat_principals.remove(identity);
             }
         }
-        let members = r.member_list(&self.profile_cards());
+        let members = r.member_list(&self.roster_view(self.profile_cards()));
         let _ = r.tx.send(ServerFrame::Members { members });
     }
 

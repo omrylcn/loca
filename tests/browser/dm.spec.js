@@ -33,12 +33,18 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
   await expect(sa.locator("#curRoom")).toHaveText("bb-sb");
-  // Who reads it is said once, under the name; the bar says only what that
-  // line cannot: not encrypted, and the Master sees only that it exists.
+  // Who reads it is under the name; the bar says it is not encrypted, and
+  // what that means opens on a press and stays open when the bar redraws.
   await expect(sa.locator("#roomNote")).toHaveText("Private · only you and bb-sb read this");
-  await expect(sa.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(sa.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(sa.locator("#dmBar")).toContainText("The Master sees only that it exists.");
   await expect(sa.locator("#dmBar")).not.toContainText("Only you and");
+  const meaning = sa.locator("#dmBar .bbprivate");
+  await expect(meaning).toHaveJSProperty("open", false);
+  await meaning.locator("summary").press("Enter");
+  await expect(meaning).toHaveJSProperty("open", true);
+  await sa.evaluate(() => renderDmBar());
+  await expect(meaning).toHaveJSProperty("open", true);
   // Every word is said to the other side: no "who it reaches" line, no chip.
   await expect(sa.locator("#addressLine")).toBeHidden();
   await expect(sa.locator("#composerChip")).toBeHidden();
@@ -102,20 +108,26 @@ test("a direct message is seen by its two only; the Master sees that it exists a
 
   // The caller sends the Master out.
   await sb.locator("#dmBar [data-bb=dismiss]").click();
-  await expect(sb.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(sb.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(sb.locator("#dmBar [data-bb=call]")).toBeVisible();
 
   // The Master's own birebir: the Master is a side, so nobody can be called
   // in; neither side is offered the call.
   await master.evaluate(() => openDm("bb-other"));
   await expect.poll(() => master.evaluate(() => isDm(state.room))).toBe(true);
-  await expect(master.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(master.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(master.locator("#dmBar")).not.toContainText("The Master sees only");
   await expect(master.locator("#dmBar [data-bb=call]")).toHaveCount(0);
   const own = await master.evaluate(() => state.room);
   await other.evaluate(async (r) => { await fetchDms(); joinRoom(r); }, own);
-  await expect(other.locator("#dmBar")).toContainText("Not encrypted");
+  await expect(other.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(other.locator("#dmBar [data-bb=call]")).toHaveCount(0);
+  // Left open in one conversation, it is closed in the next.
+  await meaning.locator("summary").click();
+  await expect(meaning).toHaveJSProperty("open", true);
+  await sa.evaluate(() => openDm("bb-other"));
+  await expect(sa.locator("#curRoom")).toHaveText("bb-other");
+  await expect(meaning).toHaveJSProperty("open", false);
   for (const p of [sa, sb, other, master]) await p.close();
 });
 

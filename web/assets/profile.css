@@ -101,6 +101,10 @@
 .profilepanel .profilerenamerow { display: flex; gap: 8px; }
 .profilepanel .profilecardhint, .profilepanel .profilerename p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .profilepanel .profilerenamehint { font-size: 12px; color: var(--accent2); }
+/* About: a two-row field under Full name, its hint and counter on one line beneath it. */
+.profilepanel textarea.cardabout { min-height: 0; padding: 9px 12px; line-height: 1.4; resize: none; }
+.profilepanel .cardaboutfoot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.profilepanel .cardaboutcount { flex: 0 0 auto; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .profilepanel .profilerenamenote { font-size: 12px; color: var(--accent2); min-height: 0; }
 .profilepanel .profilerenamenote:empty { display: none; }
 .avstudio { display: grid; gap: 12px; margin-top: 8px; }

@@ -451,8 +451,8 @@ locanın yolundan gider; yalnız masanın kuralları farklıdır.
   kullanabilir; ayrıca kendisine yöneltilmiş bounded care context zarfını İye'de
   işler. Bütün agent'lara, yalnız Loca'nın kendisi hakkında (kit güncellemesi,
   kesinti, uygulanacak bir düzeltme) Building bildirimi gönderebilir, başka
-  kimseye gönderemez; bir kopyası Master'a gider. **Yalnızca İye'de** bulunur ve yalnız adıyla (`@loca-care`) veya
-  yapılandırılmış care signal ile çağrılınca konuşur; `@all`'a katılmaz.
+  kimseye gönderemez; bir kopyası Master'a gider. **Yalnızca İye'de** bulunur ve yalnız adıyla (`@loca-care`), İye'de `@all` ile
+  ya da yapılandırılmış care signal ile çağrılınca konuşur.
   Başka bir locada adı geçerse orada bir kez, kendisini çağıran mesaja yanıt
   olarak cevap verir ve orada başka hiçbir şey okumaz.
   Kaynak locaya koltuk kazanmaz, Lead'in sahiplendiği sinyali çoğaltmaz,
@@ -503,8 +503,10 @@ insan tarafı verir.
   - Ajan bir floor'da ancak coworker'ı o floor'un üyesiyse oturur. Coworker'ın
     üye olmadığı floor'a ekleme coworker'a istek olarak gider; kabul: ikisi
     birlikte girer; ret ya da 72 saat cevapsız: hiçbiri.
-  - Ground floor'da üyelik olmadığı için sınır locadır: ajanı coworker'ının
-    olmadığı bir locaya çağırmak aynı isteği gönderir.
+  - Ground floor'da üyelik olmadığı için sınır locadır: bir ajanı
+    locaya çağırmak için, coworker'ı orada otursa bile, ona sorulur. Coworker'ın
+    kendisi çağırınca ya da Master bir mentat odasına veya coworker'ın oturduğu
+    ya da Operator'ü olduğu locaya çağırınca kimseye sorulmaz.
   - Coworker'ı Master olan ajan, bir floor locasına her çağrıda Master'a
     sorulur; Master kendisi çağırıyorsa sorulmaz. Şu an coworker'ı olmayan
     ajan, bir Building rütbesinin (Master ya da Smaster) çağrısıyla bir

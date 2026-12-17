@@ -158,9 +158,10 @@ function renderMembers() {
   // Everyone seated here, not only everyone currently connected. Somebody who
   // holds an invite but is offline still occupies a seat — and until now there
   // was no way to release them, because they were not on the list.
-  const online = new Set(state.members.map(m => m.name));
+  // An agent connected with nothing running to answer sits with the away.
   const seated = [
-    ...state.members,
+    ...seatsAtTable(),
+    ...state.members.filter(m => m.runtime_stale),
     ...(state.seatedAway || []).map(p => ({ name: p.name, type: p.kind, away: true, principal_id: p.principal_id })),
   ];
   $("onlineCount").textContent = seated.length;
@@ -168,7 +169,7 @@ function renderMembers() {
     const d = document.createElement("div");
     const isMe = m.name === state.name;
     const isLead = state.settings?.lead === m.name;
-    d.className = "omem" + (isMe ? " self" : "") + (m.away ? " away" : "") +
+    d.className = "omem" + (isMe ? " self" : "") + (seatAway(m) ? " away" : "") +
       (isLead ? " is-lead" : "");
     if (isLead) d.title = `${m.name} is this loca's lead`;
     // The line itself, and a kick or ban waiting for a yes under it (roster.js).

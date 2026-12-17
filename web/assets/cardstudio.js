@@ -1,5 +1,5 @@
 "use strict";
-// The card studio: full name, avatar colour, shape, icon and picture, for one's own card (the Profile panel) or an agent's (cardedit.js).
+// The card studio: full name, About, avatar colour, shape, icon and picture, for one's own card or an agent's (cardedit.js).
 //
 // One studio, two places. A studio object says whose card it edits and
 // where it writes: `OWN_CARD_STUDIO` is one's own (PUT /profile/card,
@@ -61,6 +61,45 @@ const OWN_CARD_STUDIO = addCardStudio({
   },
 });
 
+// ---- About: one line on the card, at most ABOUT_MAX characters ------------
+// The server checks it (one line, trimmed, its length in characters) and
+// says why it refuses; here a typed or pasted line break becomes a space,
+// Enter adds none, and the field keeps at most ABOUT_MAX characters, counted
+// as the server counts them (code points, not UTF-16 units: an emoji is one).
+// The person card's About line is avatar.js's (cardAboutHtml).
+const ABOUT_MAX = 140;
+
+// White space as the server reads it (Rust's char::is_whitespace): each run
+// is one space. Not JS `\s`, which also takes U+FEFF, a mark the server refuses.
+const ABOUT_SPACE = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
+
+// The line as the server will keep it.
+function aboutLine(text) {
+  return String(text || "").replace(ABOUT_SPACE, " ").trim();
+}
+
+// What the hint under the field asks: an agent's card says what it is for,
+// a person's own who they are.
+function aboutHint(studio, principal) {
+  const agent = studio !== OWN_CARD_STUDIO || principal.kind === "agent";
+  return agent ? `What @${principal.display_name} is for, in one line.` : "Who you are, in one line.";
+}
+
+function aboutFieldHtml(studio, principal, about) {
+  const k = studio.key;
+  return `<label for="${k}About">About</label>` +
+    `<textarea id="${k}About" class="pfield cardabout" rows="2" spellcheck="true"` +
+    ` aria-describedby="${k}AboutHint ${k}AboutCount">${esc(about)}</textarea>` +
+    `<div class="cardaboutfoot"><span class="profilecardhint" id="${k}AboutHint">${esc(aboutHint(studio, principal))}</span>` +
+    `<span class="cardaboutcount" id="${k}AboutCount">${Array.from(about).length}/${ABOUT_MAX}</span></div>`;
+}
+
+function countAbout(studio) {
+  const field = studioEl(studio, "About");
+  const count = studioEl(studio, "AboutCount");
+  if (field && count) count.textContent = `${Array.from(field.value).length}/${ABOUT_MAX}`;
+}
+
 // One radio of the avatar studio, drawn as what it would look like.
 function avatarChoiceHtml(studio, group, value, checked, face, label) {
   return `<label class="appearanceopt avopt ${group}opt" title="${esc(label)}"><input type="radio" name="${studio.key}-${group}"` +
@@ -75,7 +114,7 @@ function iconLabel(icon) {
 // it is. The big avatar previews each pick; Save keeps it.
 function cardStudioHtml(studio, principal) {
   const k = studio.key;
-  const card = cardOf(principal) || { full_name: "", icon: "", avatar_color: "", avatar_shape: "" };
+  const card = cardOf(principal) || { full_name: "", about: "", icon: "", avatar_color: "", avatar_shape: "" };
   const name = principal.display_name;
   const icon = choice => choice === "initials"
     ? `<span class="avinitials small">${esc(avatarInitials(card.full_name, name))}</span>`
@@ -100,6 +139,7 @@ function cardStudioHtml(studio, principal) {
     ` placeholder="e.g. Ada Lovelace" value="${esc(card.full_name)}" />` +
     `<button type="button" class="pbtn primary" id="${k}CardSave" data-studio-save>Save</button></div>` +
     `<div class="profilecardhint">Shown beside @${esc(name)}. People still call ${studio.callee} @${esc(name)}.</div>` +
+    aboutFieldHtml(studio, principal, card.about || "") +
     `<div class="avstudio"><span class="plabel" id="${k}IconLabel">Avatar</span>` +
       `<div class="avrow" role="radiogroup" aria-label="Avatar colour"><small>Colour</small><div class="appearanceopts">${colors}</div></div>` +
       `<div class="avrow" role="radiogroup" aria-label="Avatar shape"><small>Shape</small><div class="appearanceopts">${shapes}</div></div>` +
@@ -115,6 +155,7 @@ function profileCardDraft(studio) {
   const picked = selector => box?.querySelector(`${selector}:checked`)?.value || "";
   return {
     full_name: studioEl(studio, "FullName")?.value.trim() || "",
+    about: aboutLine(studioEl(studio, "About")?.value),
     icon: picked("input[data-profile-icon]"),
     avatar_color: picked("input[data-avatar-color]"),
     avatar_shape: picked("input[data-avatar-shape]"),
@@ -141,6 +182,8 @@ function followCard(studio, principal, edited) {
   if (!box) return;
   const card = cardFields(principal);
   if (!("full_name" in edited) && studioEl(studio, "FullName")) studioEl(studio, "FullName").value = card.full_name || "";
+  if (!("about" in edited) && studioEl(studio, "About")) studioEl(studio, "About").value = card.about || "";
+  countAbout(studio);
   for (const [key, attr, none] of [["icon", "data-profile-icon", ""], ["avatar_color", "data-avatar-color", ""],
     ["avatar_shape", "data-avatar-shape", "circle"]]) {
     if (key in edited) continue;
@@ -209,6 +252,8 @@ document.addEventListener("click", event => {
   if (save) saveProfileCard(studioOf(save));
 });
 document.addEventListener("keydown", event => {
+  // About is one line: Enter adds no line break there.
+  if (event.key === "Enter" && !event.isComposing && event.target.id?.endsWith("About") && studioOf(event.target)) event.preventDefault();
   if (event.key !== "Enter" || !event.target.id?.endsWith("FullName")) return;
   const studio = studioOf(event.target);
   if (studio && event.target === studioEl(studio, "FullName")) saveProfileCard(studio);
@@ -220,4 +265,16 @@ document.addEventListener("change", event => {
 document.addEventListener("input", event => {
   const studio = studioOf(event.target);
   if (studio && event.target === studioEl(studio, "FullName")) previewProfileCard(studio);
+  if (!studio || event.target !== studioEl(studio, "About")) return;
+  const field = event.target;
+  // A pasted line break becomes a space where it stands, and the field keeps
+  // its first ABOUT_MAX characters (code points, as the counter and server).
+  const kept = Array.from(field.value.replace(/\r\n|[\r\n]/g, " ")).slice(0, ABOUT_MAX).join("");
+  if (kept !== field.value) {
+    const at = field.selectionStart;
+    field.value = kept;
+    field.setSelectionRange(Math.min(at, kept.length), Math.min(at, kept.length));
+  }
+  countAbout(studio);
+  previewProfileCard(studio);
 });

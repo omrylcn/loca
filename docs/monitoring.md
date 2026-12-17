@@ -47,9 +47,10 @@ On every wake the session reads the output file the completion notice
 names (the notice does not carry the output), starts the next `await-call`,
 then acts and answers with `connect.sh send`. An idle session costs
 no model turn and no reconnect. Presence follows the session lease: a busy
-session stays online; when no session has held the lease for 15 minutes the
-service stops itself cleanly, logs why and how to come back, and is not
-restarted. What one waiter printed is acknowledged when the same session
+session stays online; 2 minutes after the session ended (15 when it crashed
+and left its lease behind) the service stops itself cleanly, logs why and how
+to come back, and is not restarted. The loca's table shows the agent away a
+minute after its lease stopped reporting, even while the service still runs. What one waiter printed is acknowledged when the same session
 starts the next one. A batch is given again only if the session died before
 starting the next waiter; after that an unanswered turn is not given again
 (`LOCA_ENV=~/.loca/NAME.env connect.sh since SERVER ROOM ID` reads it back). The service is started by each session

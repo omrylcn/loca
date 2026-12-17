@@ -83,6 +83,7 @@ impl From<&str> for super::OperationScope {
     }
 }
 
+mod card_about;
 mod care_arrivals;
 mod caretakers;
 mod claim_window;
@@ -104,6 +105,7 @@ mod notification_limit;
 mod operator_authority;
 mod profile_card;
 mod reissue;
+mod roster_runtime;
 mod session_lifetime;
 mod smaster_rank;
 mod task_assignment;
@@ -639,6 +641,7 @@ fn loca_roster_wears_each_building_rank_beside_the_name() {
         principal_id: None,
         card: Default::default(),
         kit_version: None,
+        runtime_stale: false,
     })
     .unwrap();
     assert!(wire.get("role").is_none());

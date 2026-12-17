@@ -146,6 +146,11 @@ by running something: a failing test, or a command and its output. Style
 notes and findings nobody has shown go to a list in the pull request for
 later, not to another review round.
 
+## What the work taught
+
+A change is finished when what it taught is kept: [the work loop](loop.md)
+says what the agent leaves, who checks it, and where it goes.
+
 ## The bug-fix path
 
 1. Reproduce the bug with a test, and see that test fail on the current code.
@@ -176,11 +181,17 @@ merge instead.
 ## The release path
 
 1. Start from the merged `master` commit.
-2. Run the full gate once on that exact commit. It is the only full run of
+2. Before the version commit, bring the pages of the areas that changed up to
+   the code: `python3 scripts/area-status.py` lists them with their commits.
+   Compare each with the code, correct it, and only then write the version
+   being released on its `Verified:` line. `--check` then passes; pages
+   never verified are listed, not failed, so look at the ones this release
+   touched too.
+3. Run the full gate once on that exact commit. It is the only full run of
    that tree: the public sync commit gets a signed record of it (a `gated/*`
    tag), and the public CI and Release workflows then build, scan and audit
    that tree without running the full suite again.
-3. Follow the [release protocol](../release-protocol.md).
+4. Follow the [release protocol](../release-protocol.md).
 
 ## Budgets
 

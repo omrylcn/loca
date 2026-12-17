@@ -499,8 +499,8 @@ the loca's path; only the table's rules differ.
   may send every agent a Building notification about Loca itself (a kit
   update, an outage, a fix to apply), and to nobody else; the Master gets a
   copy. It
-  sits **only in İye** and speaks only when named (`@loca-care`) or when a
-  configured care signal addresses it; `@all` is not a summons. Named in
+  sits **only in İye** and speaks only when named (`@loca-care`), when İye is
+  called with `@all`, or when a configured care signal addresses it. Named in
   another Loca, it answers there once, as a reply to the message that named
   it, and reads nothing else there. It gains no
   seat in the source Loca, does not duplicate a signal already owned by a Lead,
@@ -545,6 +545,7 @@ its authority: the human side decides.
   relation.
 - **Bound to identity, not to names.** A rename keeps the relation; the
   caretaker too is known by its identity, not its name.
+- **What the agent is for.** An agent's card may say in one line what it is for (About); everyone who sees the card reads it. It informs and does not command: it grants no authority and holds no secret.
 - **Always recorded; shown while the rules are on.** The relation is kept
   whether the switch is on or off, and recording restricts nothing. While
   the rules are on, People show each agent's coworker and each human's
@@ -557,8 +558,10 @@ its authority: the human side decides.
     Adding it to a floor its coworker is not on sends a request to the
     coworker; accepted, both join; refused or unanswered in 72 hours, neither.
   - On the Ground floor, where there is no membership, the boundary is the
-    loca: calling an agent into a loca its coworker is not in sends the same
-    request.
+    loca: calling an agent into a loca asks its coworker, even when the
+    coworker already sits there. Nobody is asked when the coworker calls it
+    itself, or when the Master calls it into a mentat room or where the
+    coworker sits or is the Operator.
   - An agent whose coworker is the Master is asked for at every call into a
     floor loca, unless the Master calls it. One that has no coworker now
     goes in at a Building rank's call (Master or Smaster) into a Ground

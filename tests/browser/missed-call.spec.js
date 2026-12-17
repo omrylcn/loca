@@ -27,8 +27,16 @@ async function pair(request) {
   expect(dm.ok(), await dm.text()).toBeTruthy();
   return { caller, callee, room: (await dm.json()).birebir.room };
 }
+// Every page a test opens is closed when the test ends, passed or not: a page
+// left open keeps polling and holding its sockets through the rest of the
+// shard (a later test's trace showed eight of them still running).
+const opened = [];
+test.afterEach(async () => {
+  for (const context of opened.splice(0)) await context.close();
+});
 async function openAs(browser, who, room, { micRefused = false } = {}) {
   const context = await browser.newContext();
+  opened.push(context);
   const page = await context.newPage();
   await page.addInitScript(({ session, name }) => {
     localStorage.setItem("loca-gs-seen", "1");

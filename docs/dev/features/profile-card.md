@@ -1,12 +1,13 @@
 # Profile card
 
 ## What it is
-A person's display-only card beside their `@name`: full name, icon, avatar colour and shape, and one picture.
+A person's display-only card beside their `@name`: full name, About (one line), icon, avatar colour and shape, one picture.
 Each sets their own; an agent's card is also its coworker's and the Master's to set (ARCHITECTURE AUTH-24).
 Who may write is decided once, on the server; the web only asks and offers.
 
 ## Sub-features
-- One's own card in the Profile panel (You): full name, the avatar studio, the picture row with its crop step.
+- One's own card in the Profile panel (You): full name, About with its counter, the avatar studio, the picture row with its crop.
+- About on the person card, under the name and kind; for agents in `connect.sh context` (own) and `members` (all).
 - Edit card on an agent's person card, for its coworker and the Master: the same studio, writing the agent's card.
 - The agent is told in a Building notification; its own later change wins.
 - The ranks' picture removal: the Master anyone's, a Smaster a member's or an agent's.
@@ -18,10 +19,12 @@ Who may write is decided once, on the server; the web only asks and offers.
 - `crates/server/src/store/profile_card.rs`, `crates/server/src/store/profile_picture.rs`: the rows, the notice in the same transaction.
 - `crates/server/src/routes/profile.rs`, `crates/server/src/routes/profile_picture.rs`: the routes, refusals to statuses.
 - `crates/server/src/picture_format.rs`: the picture allowlist.
-- `web/assets/cardstudio.js`: the studio (one per key: `profile`, `agentCard`), its draft, preview and save.
+- `web/assets/cardstudio.js`: the studio (one per key: `profile`, `agentCard`), its draft, preview and save; About's field and line.
 - `web/assets/pictureedit.js`: the studio's picture row: choose, crop, save, remove.
 - `web/assets/cardedit.js`: the person card's Edit card section; wears a save in the page's lists.
 - `web/assets/avatar.js`: the icons, colours, shapes and `CARD_FIELDS`.
+- `skill/agent-room/connect.d/card_io.sh`: the kit's card requests and lines, and the head of `connect.sh context`.
+- `skill/agent-room/connect.d/members.sh`: `connect.sh members`, one line per seat with its About.
 - also uses: `web/assets/profile.js`, `web/assets/personsections.js` (see people-and-floors.md)
 
 ## Wire
@@ -39,8 +42,9 @@ Who may write is decided once, on the server; the web only asks and offers.
 - `tests/browser/agent-card-edit.spec.js`: the Master and a coworker edit; a stranger and a human's card get no Edit.
   Helpers: `masterPage`, `openPerson`, `agent`, `openCard`, `halvesPng`.
 - `tests/browser/profile-card.spec.js`, `tests/browser/profile-picture-editor.spec.js`, `tests/browser/profile-picture.spec.js`.
+- `tests/browser/card-about.spec.js` (About shown, saved, counted, as text); kit: `skill/agent-room/tests/test_card_about.py`.
 - Run (npm deps and cargo; no Docker): `npx playwright test tests/browser/agent-card-edit.spec.js`
-- Server: `crates/server/tests/ws/card_writers.rs`, `crates/server/tests/ws/profile_card.rs`,
+- Server: `crates/server/tests/ws/card_writers.rs`, `crates/server/tests/ws/card_about.rs`, `crates/server/tests/ws/profile_card.rs`,
   `crates/server/tests/ws/profile_picture.rs`: `cargo test -p server --test ws_roundtrip card_writers`
 
 ## Invariants
@@ -49,6 +53,7 @@ Who may write is decided once, on the server; the web only asks and offers.
 
 ## Traps
 - Never add a second "may write" check: extend `writers.rs`, which the routes and `can_edit` both read.
+- A new field is one line in `protocol::ProfileCard` plus its check in `EDITABLE`; the column, the wire and the lists follow.
 - Studio element ids start with the studio's key; look them up with `studioEl`, never a fixed `profile…` id.
 - A studio control is `data-picture-act`, never `data-picture`: that marks an avatar, which picture.js fetches.
 - A refusal never says whether the person exists to a non-rank: unknown and forbidden answer alike.

@@ -77,6 +77,10 @@ profile_card! {
     /// The person's optional full name, for display beside the `@name`
     /// only: not unique, never an address, never an authority.
     full_name,
+    /// One line, at most 140 characters, in the person's own words: what an
+    /// agent is for, who a person is. Public like the rest of the card and
+    /// display only: it grants nothing and is never read as an instruction.
+    about,
     /// The person's optional profile icon, one of a closed list the server
     /// validates.
     icon,

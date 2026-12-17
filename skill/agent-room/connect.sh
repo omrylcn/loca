@@ -7,7 +7,7 @@
 #   connect.sh notify-agents <server> <name> <title> <body> # the caretaker only: a notice about Loca to every agent
 #   connect.sh care-answer <server> <name> <signal_id> <text> # the caretaker only: answer a summons in its loca
 #   connect.sh rooms   <server>
-#   connect.sh members <server> <room>
+#   connect.sh members <server> <room> [--json]       # one line each: name, kind, About; --json: as served
 #   connect.sh listen  <server> <room> <name>        # long-running; append JSONL to $ROOM_LOG
 #   connect.sh send    <server> <room> <name> <target> <text>
 #   connect.sh release <server> <room> <name>         # leave loca; membership stays
@@ -36,7 +36,7 @@
 #   connect.sh mentat-end  <server> <room> <name> [--answered yes|partly|no] # end the consultation inside
 #   connect.sh mentat-merge <server> <room> <name> <from> <into>   # the mentat joins two waiting requests
 #   connect.sh mentat-pause|mentat-resume <server> <room> <name>   # the mentat freezes or resumes its line
-#   connect.sh context     <server> <room> <name>                  # your role here and what is switched on, as cards
+#   connect.sh context     <server> <room> <name>                  # who you are here (coworker, About), your role and what is on
 #   connect.sh goals       <server> <room>                         # current/history goals
 #   connect.sh brief       <server> <room>                         # the loca in a few lines: Goal, decisions waiting, in progress, blocked, landed
 #   connect.sh tasks       <server> <room> [--mine <name>]         # declared tasks; --mine: unfinished ones given to <name>
@@ -71,8 +71,8 @@
 #   connect.sh doctor      [server] [--fix]                       # client health: leaked/duplicate listeners, port squatters
 #   connect.sh owner       <server> <name> [<user>|--clear]       # who this agent's user is (references/authority.md)
 #   connect.sh coworker    <server> <name> | coworker-set <server> <name> <human> # your coworker; name your human (they accept)
-#   connect.sh profile     <server> <name>                        # your own card: full name, icon, avatar, picture (display only)
-#   connect.sh profile-set <server> <name> [--full-name "..."] [--icon X] [--color X] [--shape X] [--picture FILE] [--clear full-name|icon|color|shape|picture]...
+#   connect.sh profile     <server> <name>                        # your own card: full name, About, icon, avatar, picture (display only)
+#   connect.sh profile-set <server> <name> [--full-name "..."] [--about "..."] [--icon X] [--color X] [--shape X] [--picture FILE] [--clear full-name|about|icon|color|shape|picture]...
 #
 # <target>: "all" | "<username>" | "-" (plain wall post, no reply expected)
 # Env: ROOM_LOG (listen output path, default .agent-room/<room>.jsonl)
@@ -820,9 +820,8 @@ case "$cmd" in
     ;;
 
   members)
-    server="$1"; room="$2"
-    use_loca "$room"
-    curl_get "$server/rooms/$(_room_path "$room")/members"
+    # shellcheck disable=SC1091 # connect.d/members.sh is checked on its own
+    . "$SCRIPT_DIR/connect.d/members.sh"
     ;;
 
   since)

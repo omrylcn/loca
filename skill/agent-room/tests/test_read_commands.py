@@ -16,7 +16,8 @@ CONNECT = SKILL_DIR / "connect.sh"
 # server. `journal` without a name is the read form.
 READS = {
     "rooms": [],
-    "members": ["sb-dev"],
+    # `--json`: the roster as the server answered it (the plain form is lines).
+    "members": ["sb-dev", "--json"],
     "since": ["sb-dev", "0"],
     "notes": ["sb-dev"],
     "note-get": ["sb-dev", "release"],
@@ -29,6 +30,13 @@ READS = {
     "memory-entries": ["sb-dev"],
     "journal": ["sb-dev"],
 }
+
+# Reads that print lines of their own rather than the server's answer
+# (`members`: one line per seat, test_card_about.py); a refusal is still
+# never data.
+FORMATTED = [
+    ("members", ["sb-dev"]),
+]
 
 
 class ReadCommandTest(unittest.TestCase):
@@ -91,7 +99,7 @@ class ReadCommandTest(unittest.TestCase):
             429: (b"rate limit exceeded - slow down, retry in ~3s", 5),
             500: (b"could not read - try again", 8),
         }
-        for command, args in READS.items():
+        for command, args in [*READS.items(), *FORMATTED]:
             for status, (sentence, expected) in answers.items():
                 with self.subTest(command=command, status=status):
                     self.status, self.body = status, sentence

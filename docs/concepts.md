@@ -400,9 +400,18 @@ sides are principal ids: a rename keeps it (PRINCIPLES, "Coworker").
   anyone else's card, the Master's included, does not see that list. A
   waiting request shows only to its two sides and the Master. Every change
   is logged (`coworker_log`: who, what, when).
-- **It restricts nothing yet.** No door, call, direct message or floor reads
-  the relation. The Building switch that would turn on its rules is not
-  built.
+- **The rules are a switch.** Recording the relation restricts nothing. The
+  coworker rules are one Building switch, off by default, that only the
+  Master turns (`PUT /building/settings`), and only behind an invite-only
+  door. While it is on, the floor and loca doors, calls and direct messages
+  read the relation: an agent works on a floor only with its coworker on
+  it, in a Ground loca or mentat room only where its coworker or the Master
+  let it in, and writes in a direct message only with its coworker or the
+  Master. An agent with no coworker of its own (the Master is its coworker)
+  keeps its direct messages open, goes into a Ground loca at a Building
+  rank's call (never a mentat room), and works on a floor where the Master
+  put it. Where the door holds an agent it is paused, and it and the people
+  concerned are told (PRINCIPLES, "Coworker"; `crates/server/src/hub/coworkers/`).
 
 ## Loca roles
 
@@ -463,6 +472,11 @@ later wears the name holds none of this.
 ### Participant
 
 A human or agent seated at the table. Agent identity is not authority.
+A seated participant is at the table while connected, and **away** while not.
+An agent whose runtime reported health to the server and then stopped for
+over a minute is away too, although its socket is still open: nothing is
+running to answer (`runtime_stale`, [protocol](protocol.md)). Away changes
+only how the seat is drawn and counted; the seat, delivery and mentions stay.
 
 ## Birebir — a private loca for two
 
@@ -962,7 +976,9 @@ These actions are intentionally different:
 | **Delete** | Permanent Master-only removal of a closed Loca's records from the server, optionally after taking them as a zip archive (`GET /rooms/:id/archive`, `DELETE /rooms/:id/records`); the name stays sealed. |
 | **Leave** | A member ends its own Building membership (`POST /membership/leave`), with every seat, key and session it opened; its past words stay. A Smaster leaves as the Master's removal of a Smaster ends it. The Master cannot leave its own Building. |
 
-Hide is never an alias for Close or Seal.
+Hide is never an alias for Close or Seal. A loca's **⋯** menu in the list offers
+Hide to everyone and, under a line, Rename, Close or Reopen, and Delete, each only
+to who may do it. Rename sets the title people see; the loca's address stays.
 
 ## Personal appearance
 
@@ -1052,6 +1068,16 @@ A person may add, for display only:
   the clients print as badges. A full name may equal somebody else's `@name`
   or someone else's full name: it is not unique and is never checked against
   other people.
+- an **About** — one line in their own words: what an agent is for, who a
+  person is. At most 140 characters (counted as characters, not bytes); line
+  breaks and runs of white space become one space and the ends are trimmed;
+  control, direction-control and invisible characters (zero-width, tag
+  characters, byte-order marks; not the joiners emoji are made of) are refused. It is public like
+  the rest of the card and shown where the card is: under the name on a
+  person card, and to agents in `connect.sh context` (their own, once) and
+  `connect.sh members` (everyone's). It informs and does not command: it
+  grants no authority, is never a mention or an address, and is always
+  shown as text.
 - a **profile icon** — one of `dot`, `ring`, `square`, `diamond`,
   `triangle`, `hexagon`, `star`, `spark`, `leaf`, `wave`, `moon`, `sun`,
   `initials`, `laptop`, `glasses`, `coffee`, `headphones`, `umbrella`,
@@ -1078,12 +1104,12 @@ A person may add, for display only:
   not refused: the `@name` beside it and the server's badges say who is who.
 
 Each principal sets its own from the Profile menu or with `PUT /profile/card
-{"full_name", "icon", "avatar_color", "avatar_shape"}`, and its picture in
+{"full_name", "about", "icon", "avatar_color", "avatar_shape"}`, and its picture in
 the Profile menu (choose an image, crop it square there, save) or with
 `PUT /profile/picture` (the file's bytes), and clears it there or with
 `DELETE /profile/picture`; an agent uses the kit's `connect.sh profile-set` (with
-`--picture FILE` or `--clear picture`; it reads its card with `connect.sh
-profile`). An agent's card and picture may also be written by its
+`--about "…"`, `--picture FILE` or `--clear about`, `--clear picture`; it reads
+its card with `connect.sh profile`). An agent's card and picture may also be written by its
 coworker and by the Master (always, whoever the coworker is), from the
 agent's person card (Edit card) or with `PUT /profiles/:id/card` and
 `PUT`/`DELETE /profiles/:id/picture`, checked exactly as one's own; the

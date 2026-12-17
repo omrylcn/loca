@@ -744,14 +744,26 @@ function showLobbyWait(
 // Close/reopen a room (archive): read-only but everything is kept. Reversible,
 // and a room must be closed before it can be deleted.
 async function archiveRoom(room, on) {
-  if (on && !confirm(`Close "${room}"? It becomes read-only — history and notes are kept, and you can reopen it.`)) return;
-  const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/settings`, {
-    method: "PUT", headers: adminHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({ archived: on }),
-  });
-  if (r.status === 401) { alert("admin token required"); return; }
-  refreshRooms();
+  if (on && !confirm(`Close "${locaName(room)}"? It becomes read-only — history and notes are kept, and you can reopen it.`)) return;
+  const error = await putLocaSettings(room, { archived: on });
+  if (error) alert(error);
+}
+
+/// Change a loca's settings, whichever loca is open. "" when saved (the list
+/// and the open loca are read again), else the sentence to show.
+async function putLocaSettings(room, body) {
+  try {
+    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/settings`, {
+      method: "PUT", headers: adminHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) return (await r.text()).trim() || `the server answered ${r.status}`;
+  } catch {
+    return "the server could not be reached. Nothing was changed.";
+  }
   if (room === state.room) fetchSettings();
+  await refreshRooms();
+  return "";
 }
 
 // Seal a room for good. Guarded: only archived rooms, and you must type the

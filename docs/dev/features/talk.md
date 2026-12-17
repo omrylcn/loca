@@ -1,4 +1,5 @@
 # Talk (talking to an agent)
+Verified: 0.32.6
 
 ## What it is
 In a Birebir with an agent, the phone starts a talk, not a call: the browser's recogniser writes
@@ -6,65 +7,64 @@ what the person says, a pause posts it as one message marked spoken, and the age
 read aloud by the browser's voice. No sound leaves the browser; the server is no peer.
 
 ## Sub-features
-- Listening and sending on a pause (`QUIET_MS`, twice after a connective; measured on the microphone on desktop); Send now; Esc discards and ends.
-- The spoken mark (`voice`) on the message, and the agent's `more` mark ("still working").
-- Reading answers aloud (600-character cap, Their sound off, no voice for the language: shown, not read).
-- Pause (20 s of silence, hidden tab, a browser that needs a press, Mute); echo guard: an answer heard back is never sent.
+- Sending on a pause: `QUIET_MS` (2 s), twice after a connective; Send now; Esc discards and ends.
+- The spoken mark (`voice`) and the agent's `more` ("still working"); 15 s with no start says it may be offline.
+- Reading answers aloud (600-character cap; Their sound off, or no voice for the language: shown, not read).
+- Pause: 20 s of silence, a hidden tab, voice typing, a browser that needs a press, Mute. Echo guard.
 - Refused sends kept apart (Send again); unsent words back to that Birebir's box; one talk per Birebir per browser
-  (Web Lock); resume once after a reload; Talk from an agent's seat menu.
+  (Web Lock); resume once after a reload (20 s); the Files tab keeps it; none during an audio call.
 
 ## Where it lives
-- `web/assets/talk.js`: the talk's state, quiet detection (`locaTalkVad`), echo guard, resume record, Web Lock.
-- `web/assets/talk.css`: the panel's words box, tile notes, working dots, the spoken mark in the chat.
-- `web/assets/recognizer.js`: the browser's speech recogniser behind one interface (shared with voice typing).
-- `web/assets/speech.js`: `locaSpeech.speak`, the read-aloud voice (shared with automatic read-aloud).
-- also uses: `web/assets/audiocall.js` (hosts the panel, routes its keys to `locaTalk`), `web/assets/callpanel.js`
-  (paints it), `web/assets/personactions.js` (`callPerson`, Talk from the seat menu) (see `docs/dev/features/calls.md`)
-- `web/assets/sendpost.js`: `deliverPost`, the REST post the talk sends through.
-- also uses: `crates/protocol/src/lib.rs` (`voice` and `more` on `PostMessage` and `Message`; no page)
-- `crates/server/src/hub/dm.rs`: `voice_honoured` and `more_honoured`, from the principals' stored kinds.
-- `crates/server/src/hub/post.rs`: drops a mark that is not honoured; `crates/server/src/store/messages.rs` stores it.
-- `crates/server/src/ws/turns.rs`: a spoken message closes the agent's turn at once.
-- `skill/agent-room/voice_turn.py`: the kit's paragraph asking the agent for a short spoken answer.
-- `skill/agent-room/listen_replying.py`: keeps "replying" on after the agent's own `more` message.
+- `web/assets/talk.js`: the talk's state, quiet meter (`locaTalkVad`), echo guard, resume record, Web Lock.
+- `web/assets/talk.css`, `web/assets/recognizer.js` (shared with voice typing), `web/assets/sendpost.js` (`deliverPost`).
+- also uses: `web/assets/audiocall.js`, `web/assets/callpanel.js`, `web/assets/callwave.js` (the meter's probe),
+  `web/assets/personactions.js` (Talk in the seat menu), `web/assets/chat.js` (`SPOKEN_MARK`) (see `docs/dev/features/calls.md`)
+- also uses: `web/assets/speech.js` (`locaSpeech.speak`), `web/assets/roster.js` (`seatsAtTable`),
+  `crates/protocol/src/lib.rs`, `crates/server/src/hub/dm.rs` (`voice_honoured`, `more_honoured`),
+  `crates/server/src/hub/post.rs`, `crates/server/src/store/messages.rs`, `crates/server/src/ws/turns.rs` (no page)
+- `skill/agent-room/voice_turn.py`: the paragraph asking for a short spoken answer (Claude wake frame, Codex prompt).
+- `skill/agent-room/listen_replying.py`: a Claude agent's "replying", kept on after its own `more` (90 s at most).
 
 ## Wire
 - `POST /rooms/:id/messages` with `"voice": true` (person) or `"more": true` (agent); never on a WebSocket `send`.
-- Read back on `msg`, `history`, `turn`; `typing` (replying) ends the wait. `docs/protocol.md` "Spoken", "More";
-  `docs/protocol-frames.json`.
+- Read back on `msg`, `history`, `turn`; `typing` (replying) ends the wait. `docs/protocol.md` "Spoken", "More".
 
 ## How a user reaches it
-- Open a Birebir with an agent (People, or the agent's seat menu: Talk); press the phone, **Talk to @agent**.
+- In a Birebir with an agent, the phone **Talk to @agent**; or an agent's seat menu or person card: **Talk**.
 - The call panel opens titled **Talk**: Listening, then the agent works (dots), then the answer is read.
-- Mute/Unmute, Their sound, Send now, Send again, End; Esc outside the message box discards and ends.
+- Mute/Unmute, Their sound, Send now, Send again, Stop reading, End; Esc outside a text field ends.
 - User-facing text: `docs/using-loca.md` ("Talking to an agent").
 
 ## How to drive it in a test
-- `tests/browser/agent-talk.spec.js` defines: `installFakes` (scripted `SpeechRecognition` and `speechSynthesis`,
-  driven by `talkRuns[i].hear/say/fail/end`), `installMic` (a granted microphone, level `window.__level`),
-  `masterPage`, `agent`, `seat` (the agent's socket at the table), `birebir` (the Master in a Birebir with a
-  new agent), `answer` (the agent posts, optionally `more`), `startTalk`, `speak`, `backIn`, `echoMarked`.
-- `crates/server/tests/ws/voice.rs` (built into the `ws_roundtrip` test target): who keeps the marks.
-- `skill/agent-room/tests/test_voice_turn.py` (the paragraph); `skill/agent-room/tests/test_monitor_replying_e2e.py` (replying after `more`).
-- Commands (the first two need cargo; Playwright builds and starts the server itself):
-  - `npx playwright test tests/browser/agent-talk.spec.js`
-  - `cargo test -p server --test ws_roundtrip voice::`
-  - `cd skill/agent-room/tests && python3 -m unittest test_voice_turn` (no cargo);
-    `python3 -m unittest test_monitor_replying_e2e` runs `cargo build -p server` first.
+- `tests/browser/agent-talk.spec.js` defines `installFakes` (scripted `SpeechRecognition` and `speechSynthesis`,
+  driven by `talkRuns[i].hear/say/fail/end`), `installMic` (granted microphone, level `window.__level`),
+  `birebir` (the Master in a Birebir with a new agent, seated by `seat`), `answer` (optionally `more`),
+  `replying`, `startTalk` (waits for the recogniser), `speak`, `finishVoice`, `backIn`, `echoMarked`.
+- `crates/server/tests/ws/voice.rs` (a module of `ws_roundtrip`): who keeps the marks; a spoken word closes the turn.
+- `skill/agent-room/tests/test_voice_turn.py`; `skill/agent-room/tests/test_monitor_replying_e2e.py` (builds the server).
+- `npx playwright test tests/browser/agent-talk.spec.js`; `cargo test -p server --test ws_roundtrip voice::`;
+  `cd skill/agent-room/tests && python3 -m unittest test_voice_turn` (no cargo).
 
 ## Invariants
-- CALL-7 (talking to an agent is messages, not a call), PROTO-10 (only a person's words to the agent of their Birebir keep the spoken mark).
-- WEB-4 (one painter for the call panel), WEB-5 (dictation and read-aloud never send; Talk is the one voice path that does).
+- CALL-7 (messages, not a call), PROTO-10 (who keeps the spoken mark), WEB-4 (one painter for the call panel),
+  WEB-5 (dictation and read-aloud never send; Talk is the one voice path that does, after a press).
 - PRINCIPLES.md "Audio calls—two people, directly": an agent neither calls nor is called; say talk, never call.
 
 ## Traps
-- The panel is shared with calls: the talk says what it shows (`locaTalk.over`) and never paints it.
-- Keep the microphone closed while an answer is read, and never open in a hidden tab: an open one sends the agent's voice back as the person's words.
-- Quiet detection may only send sooner, never an echo; the settled-phrase timer stays the cap so a loud room still sends.
-- The level meter opens its own stream only when the microphone is already granted, on desktop only, without automatic gain (a phone gives the microphone to one capture).
-- Say Listening only once the recogniser runs: the talk waits for its Web Lock first. Specs wait on `startTalk`, not on a fixed delay.
-- After a `more`, replying going off ends the wait; otherwise a failed turn keeps the microphone closed for the 60 s cap.
-- Unsent words go back only to their own Birebir's box, after its history lands (`loca-view`, `loca-history`); never into another loca's box.
-- Two functions of one name in `web/assets/talk.js` silently shadow each other (all web scripts share one scope); a reload resume never ran that way.
-- Storage access goes through `resumeRecord`: an empty `catch` raises the ratchet's swallowed-error total.
-- `docs/using-loca.md` still says a pause of a second and a half; the code waits `QUIET_MS` (2 s): trust the code.
+- The talk says what the shared panel shows (`locaTalk.over`) and never paints it.
+- The microphone is closed while an answer is read and never open in a hidden tab: open, it sends the agent's voice back.
+- The meter opens its own stream only on a granted microphone, on desktop, without automatic gain (a phone gives the
+  microphone to one capture); so a CALL-7 scan for `getUserMedia` in `talk.js` (`ARCHITECTURE.md`'s proposal) fails.
+- Listening is said only after the Web Lock is held and the recogniser started; specs wait on `startTalk`, not a delay.
+- Unsent words go back only to their own Birebir's box, after its history lands (`loca-view`, `loca-history`).
+- Storage goes through `resumeRecord`: an empty `catch` raises the ratchet's swallowed-error total.
+
+## Decisions
+- Quiet is measured on the microphone, not on the recogniser's phrases, which settle late and differently per
+  browser; the settled-phrase timer stays the cap. `talk.js` `locaTalkVad`; 281d1cad, edc2aa83. Replaced 1.5 s after a phrase.
+- The agent says it is not done (`more`); otherwise the microphone opens as soon as the answer is read, and replying
+  going off ends any wait. 13b7485e, 1a0d6fac. Replaced a 4 s grace after every answer; `MORE_MS` (60 s) stays as a fallback.
+- The phone stays in every agent Birebir and says why it cannot talk (`unavailable`, `voiceless`). 09d4741f.
+  Replaced a hidden phone, which read as a setting switched off.
+- A seated agent with nothing running to answer is not talked to; a running talk is not cut by that mark.
+  `talk.js` `start`; the spec "an agent seated with nothing running". Replaced talking to a seat that answered nobody.

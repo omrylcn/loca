@@ -68,9 +68,10 @@ const AVATAR_SHAPES = ["circle", "rounded", "square", "hexagon"];
 // Every card field and how a client reads it: the one list of them on the
 // web (the server's is protocol::ProfileCard). `clean` keeps a value this
 // client can draw, else ""; `shows` says the field alone makes a card worth
-// drawing (a shape alone does not).
+// drawing (a shape alone does not; an About alone is read on the person card).
 const CARD_FIELDS = {
   full_name: { clean: v => typeof v === "string" ? v : "", shows: true },
+  about: { clean: v => typeof v === "string" ? v : "", shows: true },
   icon: { clean: v => v === "initials" || Object.hasOwn(PROFILE_ICONS, v) ? v : "", shows: true },
   avatar_color: { clean: v => Object.hasOwn(AVATAR_COLORS, v) ? v : "", shows: true },
   avatar_shape: { clean: v => AVATAR_SHAPES.includes(v) ? v : "", shows: false },
@@ -81,6 +82,13 @@ const CARD_FIELDS = {
 // direct message names the other side's `peer_full_name`, ...).
 function cardFields(source, prefix = "") {
   return Object.fromEntries(Object.keys(CARD_FIELDS).map(key => [key, source?.[prefix + key]]));
+}
+
+// The person card's About, under the name and kind; nothing when empty.
+// Always set as text: an About is never markup.
+function cardAboutHtml(card) {
+  const about = CARD_FIELDS.about.clean(card?.about);
+  return about ? `<p class="personcardabout" dir="auto">${esc(about)}</p>` : "";
 }
 
 function profileIconSvg(icon) {

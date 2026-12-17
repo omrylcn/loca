@@ -568,11 +568,53 @@ class IdleStopTests(unittest.TestCase):
             claude_wake.write_json(lease, {"pid": 1, "updated_at_ms": claude_wake.now_ms()})
             clock[0] += 5000
             self.assertFalse(watch.expired())  # a fresh lease: a busy session stays
-            lease.unlink()
+            # The holder crashed: its lease stays on disk and goes stale.
+            claude_wake.write_json(lease, {"pid": 1, "updated_at_ms": claude_wake.now_ms() - 60_000})
             clock[0] += 899
             self.assertFalse(watch.expired())
+            self.assertEqual(watch.window(), 900)
             clock[0] += 1
             self.assertTrue(watch.expired())
+            self.assertEqual(watch.reason(),
+                             "no Claude Code session has held the lease for 15 minutes")
+
+    def test_a_lease_removed_on_a_clean_exit_stops_the_listener_after_two_minutes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease = Path(tmp) / "lease.json"
+            clock = [1000.0]
+            watch = claude_wake.IdleWatch(lease, 900, clock=lambda: clock[0])
+            claude_wake.write_json(lease, {"pid": 1, "updated_at_ms": claude_wake.now_ms()})
+            clock[0] += 30
+            self.assertFalse(watch.expired())
+            # session_lease.py removes its own file when it exits.
+            lease.unlink()
+            clock[0] += 119
+            self.assertFalse(watch.expired())
+            clock[0] += 1
+            self.assertTrue(watch.expired(), "a session that ended stops the listener in 2 minutes")
+            self.assertEqual(watch.window(), claude_wake.ENDED_STOP_SECONDS)
+            self.assertEqual(watch.reason(), "no Claude Code session has held the lease "
+                                             "for 2 minutes (its session ended)")
+
+    def test_a_session_still_starting_keeps_the_full_window_without_a_lease_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease = Path(tmp) / "lease.json"
+            clock = [1000.0]
+            # No lease has been seen since the service started: the file is
+            # absent because the lease holder has not started yet, not because
+            # it exited.
+            watch = claude_wake.IdleWatch(lease, 900, clock=lambda: clock[0])
+            clock[0] += 899
+            self.assertFalse(watch.expired())
+            self.assertEqual(watch.window(), 900)
+            # A new session takes the lease after a clean exit: the ended
+            # window ends with it.
+            claude_wake.write_json(lease, {"pid": 2, "updated_at_ms": claude_wake.now_ms()})
+            self.assertFalse(watch.expired())
+            lease.unlink()
+            claude_wake.write_json(lease, {"pid": 3, "updated_at_ms": claude_wake.now_ms()})
+            clock[0] += 600
+            self.assertFalse(watch.expired())
 
     def run_supervisor(self, tmp, idle_seconds):
         root = Path(tmp)

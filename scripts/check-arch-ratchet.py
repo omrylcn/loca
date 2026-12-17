@@ -67,6 +67,7 @@ SERVER_SRC = "crates/server/src/"
 KIND_HOME = ("crates/server/src/hub/loca_kind.rs", "crates/server/src/hub/loca_kind/")
 DUP_WINDOW = 8  # normalized lines
 DUP_EXT = (".rs", ".js", ".py", ".sh", ".css")
+BROWSER_SPECS = "tests/browser/"
 
 
 # ---------------------------------------------------------------- the tree
@@ -211,6 +212,9 @@ CHECKS = (
     Check("hub_mutex_fields", "Mutex / RwLock fields of `Hub`", False,
           "every lock on Hub needs a place in the documented lock order or it can deadlock",
           counts="fields of `Hub` whose type holds a Mutex or an RwLock"),
+    Check("web_shadowed_names", "Names two web scripts both declare at the top level", False,
+          "all web scripts share one global scope: the script loaded later silently replaces the other's function",
+          counts="functions, const, let, var and class at the start of a line in web/assets/*.js, per name in two or more files"),
     Check("asset_registry_mismatch", "web/assets files missing from index.html or static_assets.rs", False,
           "an asset that is not registered in both places is not served, or served and never loaded",
           counts=f"web/assets .js/.css files not both in {INDEX_HTML} and {STATIC_ASSETS}, or registered and missing"),
@@ -230,6 +234,14 @@ CHECKS = (
           "a copied block is a rule that will be changed in one place and not in the other",
           counts=f"runs of {DUP_WINDOW} code lines (whitespace collapsed; blank, comment and bracket lines skipped) "
                  f"in more than one place of the non-test {' '.join(DUP_EXT)} files, every place counted, per file pair"),
+    Check("browser_unwaited_reads", "Browser specs that read the page once where they must wait for it", False,
+          "a value read once races the page that is still drawing it; 3 of the 27 red full gates from "
+          "2026-12-10 to 12-17 were browser tests failing so",
+          counts=f"in {BROWSER_SPECS}*.js (comments and strings left out): a `.find(...)` result indexed without "
+                 "`?.` (`.find(...)[1]` throws, and a throw ends an expect.poll), inside an expect.poll callback "
+                 "also `.find(...).x` and `.at(...).x`, and a list read once (evaluateAll, allTextContents, "
+                 "allInnerTexts) given to a plain expect with toEqual, toStrictEqual, toBe or toHaveLength, "
+                 "inline or through the const it was put in; per file"),
 )
 
 JS_EMPTY_CATCH = re.compile(r"catch\s*(\(\s*\w*\s*\))?\s*\{\s*(/\*[^*]*\*/\s*|//[^\n]*\n\s*)*\}")
@@ -256,6 +268,70 @@ def kind_predicates(text: str) -> int:
     """KIND_PREDICATE matches in Rust code, not in comments, strings or `use`."""
     code = blank_comments_and_strings(text, "rs")
     return len(KIND_PREDICATE.findall(RUST_USE.sub(" ", code)))
+
+
+# A read of the page that a browser spec takes once: see unwaited_reads.
+LIST_READ = re.compile(r"\.(?:evaluateAll|allTextContents|allInnerTexts)\(")
+EQUALITY = re.compile(r"\s*(?:\.\s*not\s*)?\.\s*(?:toEqual|toStrictEqual|toBe|toHaveLength)\(")
+PLAIN_EXPECT = re.compile(r"(?<![\w$.])expect\(")
+AWAITED_CONST = re.compile(r"\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*\(*await\b")
+POLL = re.compile(r"\bexpect\s*\.\s*poll\(")
+# toPass runs its callback again after a throw or a failed expect: it waits.
+RETRIED = re.compile(r"\bexpect\(")
+TEST_END = re.compile(r"^\}\);", re.M)
+MEMBER_OF_CALL = re.compile(r"\.(find|at)\(")
+
+
+def closing(code: str, i: int) -> int:
+    """Index of the `)` closing the `(` at `i` in blanked code; the end of the
+    code when none does."""
+    depth = 0
+    for j in range(i, len(code)):
+        depth += {"(": 1, ")": -1}.get(code[j], 0)
+        if not depth:
+            return j
+    return len(code)
+
+
+def unwaited_reads(text: str) -> int:
+    """Reads of the page a browser spec takes once where it must wait for it."""
+    code = blank_comments_and_strings(text, "js")
+    for m in reversed(list(RETRIED.finditer(code))):
+        end = closing(code, m.end() - 1)
+        if re.match(r"\s*\.\s*toPass\(", code[end + 1 :]):
+            code = code[: m.end()] + " " * (end - m.end()) + code[end:]
+    polls = [(m.end() - 1, closing(code, m.end() - 1)) for m in POLL.finditer(code)]
+    found = 0
+    for m in MEMBER_OF_CALL.finditer(code):
+        after = code[closing(code, m.end() - 1) + 1 :]
+        indexed = re.match(r"\s*\[", after)
+        in_poll = any(start < m.start() < end for start, end in polls)
+        found += bool(m.group(1) == "find" and indexed or in_poll and re.match(r"\s*(\[|\.[A-Za-z_$])", after))
+    for m in PLAIN_EXPECT.finditer(code):
+        end = closing(code, m.end() - 1)
+        read = code[m.end() : end]
+        found += bool(re.match(r"[\s(]*await\b", read) and LIST_READ.search(read) and EQUALITY.match(code, end + 1))
+    for m in AWAITED_CONST.finditer(code):
+        if not LIST_READ.search(code[m.end() : code.find(";", m.end())]):
+            continue
+        stop = TEST_END.search(code, m.end())
+        later = code[m.end() : min(m.end() + 800, stop.start() if stop else len(code))]
+        uses = re.finditer(r"(?<![\w$.])expect(\()\s*" + re.escape(m.group(1)) + r"\b", later)
+        found += any(EQUALITY.match(later, closing(later, use.start(1)) + 1) for use in uses)
+    return found
+
+
+WEB_TOP_NAME = re.compile(r"^(?:(?:async\s+)?function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
+
+
+def shadowed_names(text: dict[str, str]) -> dict[str, int]:
+    """{"name (file, file)": 1} for each top-level name that two web scripts declare."""
+    homes: dict[str, set[str]] = {}
+    for path, body in text.items():
+        if path.startswith("web/assets/") and path.endswith(".js"):
+            for name in WEB_TOP_NAME.findall(blank_comments_and_strings(body, "js")):
+                homes.setdefault(name, set()).add(path.rsplit("/", 1)[1])
+    return {f"{name} ({', '.join(sorted(files))})": 1 for name, files in homes.items() if len(files) > 1}
 
 
 def branches(code: str) -> int:
@@ -385,8 +461,12 @@ def measure(root: Path) -> dict[str, dict[str, int]]:
             count("web_raw_fetch_outside_api", p, len(re.findall(r"\bfetch\(", text[p])))
         if p.endswith(".js"):
             count("web_files_assigning_state", p, 1 if STATE_WRITE.search(text[p]) else 0)
+    for p in paths:
+        if p.startswith(BROWSER_SPECS) and p.endswith(".js") and p not in hidden:
+            count("browser_unwaited_reads", p, unwaited_reads(read(root, p)))
     found["central_function_branches"] = central_branches(text)
     found["duplicated_8_line_windows"] = duplicated_windows(text)
+    found["web_shadowed_names"] = shadowed_names(text)
 
     hub = read(root, HUB)
     start = hub.find("pub struct Hub {")

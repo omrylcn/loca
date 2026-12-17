@@ -477,9 +477,12 @@ anchor is its e-mail.**
   (`hub/loca_kind.rs`) reads `dms`, then `groups`, one at a time: it is
   asked under any lock but those two and `deleted`, and `is_deleted`, which
   runs with `dms` held, decides Care from the id alone (`named_kind`).
+  `runtime_health` is a leaf: read under `rooms` for a roster
+  (`hub/roster.rs`) and under `member_lifecycle` when a membership ends;
+  nothing is taken while it is held.
 - Why: two paths taking two locks in opposite orders deadlock the server.
 - Where: the `# Lock order` comment on `pub struct Hub` in
-  `crates/server/src/hub.rs`. The list names 9 of the Hub's 24 mutexes;
+  `crates/server/src/hub.rs`. The list names 10 of the Hub's 24 mutexes;
   the others are meant to be taken alone, and nothing checks that
   (`tick_care` takes `dms` while holding `rooms`).
 - Enforced by: not enforced: review only.
@@ -623,10 +626,7 @@ anchor is its e-mail.**
   not) is one grammar, pinned by the shared cases in
   `docs/mention-cases.json`. The cases do not cover the other ways a message
   addresses someone (its `target`, the author it replies to). The web client
-  does not follow the grammar yet ([V-6](#known-violations)), and
-  `skill/agent-room/first_reply.py` keeps a second kit copy of it
-  (`casefold` where the listener lowercases) that no test checks against
-  the cases.
+  does not follow the grammar yet ([V-6](#known-violations)).
 - Why: an agent that wakes on a different reading of a mention than the
   server's answers the wrong people.
 - Where: `crates/server/src/hub.rs` (`mentioned_names`),
@@ -658,6 +658,37 @@ anchor is its e-mail.**
   `ws/turns.rs` (`turn_fragment`).
 - Enforced by: `ws/voice::only_a_persons_own_words_to_the_agent_of_their_birebir_keep_the_spoken_mark`,
   `ws/voice::a_spoken_word_closes_the_agents_turn_at_once_with_the_typed_words_before_it`.
+
+**PROTO-11. A roster shows an agent away when its runtime went quiet, and nothing else follows from it.**
+- Rule: an agent seat whose runtime reported health to this server and then
+  sent no report for more than `ROSTER_STALE_MS` (60 s) carries
+  `runtime_stale` on its `Member`, in the `members` frame and in
+  `GET /rooms/:id/members` alike, both built by `Room::member_list` from one
+  `RosterView`. Only the age of the last report decides: readiness, a busy
+  turn or a degraded wake never marks a seat, and an agent that never
+  reported (a bare listener, an older kit, any agent since a restart) and
+  every person are never marked. A membership that ends takes its runtime's
+  record with it, so a name worn again does not start out away. The sweep sets the mark, a
+  report clears it, and each change (only a change) re-sends `members` in
+  every loca the agent sits in. The mark is display only: seats, capacity,
+  turn order, mentions and delivery read `Room::members`, never the mark.
+- Why: a socket outlives the session behind it (a Claude Code listener
+  service stays connected for minutes after its session ended), and a seat
+  that looks present while nobody answers misleads everyone at the table;
+  making the mark change delivery would lose words a returning runtime reads.
+- Where: `hub/roster.rs`, `hub/attention/runtime_health.rs`
+  (`report_runtime`), `hub/sweep.rs`, `hub/members.rs` (`forget_membership`);
+  drawn by `web/assets/roster.js` (`seatAway`, `seatsAtTable`) and printed by
+  the kit's `connect.d/members.sh`.
+- Enforced by: `crates/server/src/hub/tests/roster_runtime.rs`
+  (`a_runtime_that_stopped_reporting_is_away_until_its_next_report`,
+  `a_busy_runtime_that_keeps_reporting_stays_at_the_table`,
+  `an_agent_that_never_reported_and_every_person_stay_as_they_were`,
+  `a_stale_agent_keeps_its_seat_and_still_gets_its_mention`,
+  `a_revoked_agents_name_worn_again_does_not_start_out_away`),
+  `ws/roster_runtime::a_new_connections_first_roster_marks_an_agent_whose_runtime_went_quiet`,
+  `crates/server/tests/protocol_frames.rs::core_types_match_the_list`,
+  `tests/browser/runtime-stale-seat.spec.js`.
 
 ## Security and privacy
 
@@ -1071,15 +1102,22 @@ exist.**
   tells no one. A caller who may not write is told so alike whether or not
   the person exists. The relation is read just before the write's
   transaction, not inside it: a coworker replaced in that microsecond
-  window may land one last write (accepted).
+  window may land one last write (accepted). The card is one list of
+  fields (`protocol::ProfileCard`: full name, `about`, icon, avatar colour
+  and shape, picture), each a `principals` column and each checked in
+  `checked_patch`; `about` is one line of at most 140 characters, the same
+  writers write it, it is public where the card is and it grants nothing.
 - Why: the agent's coworker and the Master answer for how it is shown, and
   a second, scattered check would drift from the coworker relation.
 - Where: `hub/profile_card/writers.rs`, `hub/profile_card.rs`
   (`update_profile_card_of`), `hub/profile_card/picture.rs`.
 - Enforced by: `ws/card_writers` (every allowed and refused writer, a
   replaced or only asked-for coworker, a suspended agent, a Master Agent,
-  the caretaker, writes that change nothing), `ws/authority_matrix` (the routes' rows),
-  `tests/browser/agent-card-edit.spec.js` (Edit only for the writers).
+  the caretaker, writes that change nothing), `ws/card_about` (the About's
+  writers, checks and every place the card is carried, an older database),
+  `hub::tests::card_about` (the one-line rule), `ws/authority_matrix` (the routes' rows),
+  `tests/browser/agent-card-edit.spec.js` (Edit only for the writers),
+  `tests/browser/card-about.spec.js` (About shown and edited as text).
 
 **AUTH-25. While the coworker rules are on, one door decides every access of a ruled agent, from current state, each time.**
 - Rule: `Hub::coworker_door(room, agent, Read | Write)` is computed from
@@ -1519,7 +1557,7 @@ exist.**
 - Rule: dictation only edits the current draft and never sends or runs a
   command; read-aloud speaks what arrived. Loca captures and stores no
   audio for either; the browser's own speech service is disclosed before
-  first use. The one voice path that sends is talking to an agent (CALL-7),
+  first use, while the browser still asks for the microphone. The one voice path that sends is talking to an agent (CALL-7),
   and only after the person pressed its phone.
 - Why: a misheard sentence must not reach an agent as an instruction.
 - Where: `web/assets/voice.js`, `web/assets/speech.js`.
@@ -1788,7 +1826,7 @@ candidate for a check.
 | KIT-3 (part) | Never `Monitor`, never polling | a kit test over the instructions and scripts |
 | SRV-3 (part) | `.expect(` is not a fix | count `.expect(` too, with a budget at today's 66 |
 | SRV-5 (part) | The store sends no frame | a source scan of `store/` for `ServerFrame` and broadcast senders |
-| PROTO-8 (part) | One mention grammar | test `first_reply.py` (and the web) against `docs/mention-cases.json` |
+| PROTO-8 (part) | One mention grammar | test the web against `docs/mention-cases.json` |
 | PROTO-9 | One representation of the records | a source scan for a second `struct Task`/`Goal`/… |
 | DATA-4 | One SQLite connection | a test that `Connection::open` appears only in `Store::open_at` |
 | DATA-5 | Atomic compound store operations | failure-injection tests per operation |
@@ -1805,7 +1843,7 @@ candidate for a check.
 | WEB-3 | One call start path | a source scan for callers of `startCall` |
 | WEB-4 | One call panel painter | a source scan for writes to `#audioCallPanel` |
 | CALL-2 | Nothing of a call stored | a test that a call leaves no rows but its line |
-| CALL-7 (part) | No sound leaves the browser while talking to an agent | a source scan of `talk.js` for `getUserMedia`, `RTCPeerConnection` and `/audio/ws` |
+| CALL-7 (part) | No sound leaves the browser while talking to an agent | a source scan of `talk.js` for `RTCPeerConnection` and `/audio/ws` (its `getUserMedia` only measures quiet) |
 | KIT-4 | Delivery, wake, reply, ACK | `make delivery-check` in the gate |
 | REL-1 | The local gate | the gate script in the repository |
 | REL-2, REL-3 | Exact SHA; release order | branch protection and a release script |

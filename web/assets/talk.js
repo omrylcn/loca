@@ -164,6 +164,12 @@ const locaTalk = (() => {
     if (t.voiceless || !readOut) t.readOut = false;
     if (resumed && held) t.hold = "Paused. Press Unmute to talk.";
     if (!present(t)) { end(t, `@${t.peer.name} is not connected. Talk again when it is.`); return; }
+    // Seated but with nothing running to answer: the header says "not here
+    // now", so a talk does not start (roster.js seatsAtTable). A running talk
+    // is not ended by the mark (sync): a late report never cuts one.
+    if (!seatsAtTable().some(p => p.principal_id === t.peer.principal || (!p.principal_id && p.name === t.peer.name))) {
+      end(t, `@${t.peer.name} is not here now: nothing is running to answer. Talk again when it is.`); return;
+    }
     const lock = await takeLock(t.room);
     if (!live(t)) { lock.release?.(); return; }
     if (lock.busy) { end(t, `You are already talking to @${t.peer.name} in another tab.`); return; }
@@ -355,7 +361,7 @@ const locaTalk = (() => {
     const mine = () => live(t) && t.mic === run;
     try {
       run = locaRecognizer.open({
-        start: () => { if (mine()) started(t); },
+        start: () => { if (mine()) started(); },
         result: words => { if (mine()) heard(t, words); },
         error: code => { if (mine()) failed(t, code, byPress); },
         end: () => { if (mine()) ended(t, run); },
@@ -363,18 +369,22 @@ const locaTalk = (() => {
     } catch { end(t, "This browser could not start listening."); return; }
     t.mic = run;
     run.openedAt = Date.now();
+    disclose(t);
     try { run.start(); }
     catch { refused(t, byPress); }
   }
   // The first time this person listens on this device, the line carries the
-  // browser's speech-service notice (as voice typing's strip does).
-  function started(t) {
+  // browser's speech-service notice (as voice typing's strip does), from
+  // before the browser asks for the microphone; it counts as seen once it listens.
+  function disclose(t) {
     if (window.locaSpeechMemory?.noticeSeen(NOTICE_KEY, state.principalId)) return;
     // The browser's speech service is voice typing's too; what happens to the
     // words is Talk's own: they are sent when you pause, not kept as a draft.
     t.notice = `${$("speechServiceNotice")?.textContent || ""} What you say is sent when you pause.`.trim();
-    window.locaSpeechMemory?.markNotice(NOTICE_KEY, state.principalId);
     changed();
+  }
+  function started() {
+    window.locaSpeechMemory?.markNotice(NOTICE_KEY, state.principalId);
   }
   function refused(t, byPress) {
     if (byPress) end(t, "Could not start the microphone. Check this browser's microphone permission.");

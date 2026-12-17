@@ -179,8 +179,8 @@ def main() -> int:
     # Claude Code (runtime.sh --runtime claude): presence follows the
     # session's lease file. The service heartbeats into --health-file for the
     # waiter and stops itself, cleanly, once no session has held the lease
-    # for --idle-stop-seconds. It reports no runtime health of its own: the
-    # session's lease holder does, so a listener alone never claims a wake.
+    # for --idle-stop-seconds (sooner after a clean exit: IdleWatch). The lease
+    # holder, not the listener, reports the runtime's health.
     parser.add_argument("--session-lease", type=Path)
     parser.add_argument("--idle-stop-seconds", type=float, default=900.0)
     parser.add_argument("--idle-stop-hint", default="")
@@ -412,11 +412,7 @@ def main() -> int:
             now = time.monotonic()
             if idle_watch is not None:
                 if idle_watch.expired():
-                    minutes = args.idle_stop_seconds / 60
-                    reason = (
-                        f"no Claude Code session has held the lease for "
-                        f"{minutes:g} minutes"
-                    )
+                    reason = idle_watch.reason()
                     print(
                         f"runtime supervisor: {reason}; the listener stops so the "
                         "agent does not look present with nobody home. "

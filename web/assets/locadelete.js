@@ -1,5 +1,6 @@
-// Deleting a closed loca, the Master's: its records go from the server, with
-// or without a zip of them first. Seal (api.js deleteRoom) keeps them. The
+// Deleting a loca, the Master's: its records go from the server, with or
+// without a zip of them first. The server deletes only a closed loca, so one
+// still open is closed first, after the name is typed. Seal (api.js deleteRoom) keeps them. The
 // zip is fetched with the session and handed over as an object URL the page
 // made, as an attachment is (chat.js saveAttachment), so the desktop window
 // saves it to Downloads too. Nothing is deleted when the zip did not arrive.
@@ -16,11 +17,16 @@ function renderLocaDeleteButtons(busy = false) {
   $("locaDeleteCancel").disabled = busy;
 }
 
+function locaStillOpen(room) {
+  const row = state.rooms.find(rm => rm.room === room);
+  return !!row && !row.archived;
+}
+
 function openLocaDelete(room) {
   locaDeleteTarget = room;
   $("locaDeleteRoom").textContent = room;
   $("locaDeleteName").value = "";
-  $("locaDeleteStatus").textContent = "";
+  $("locaDeleteStatus").textContent = locaStillOpen(room) ? "This loca is open: it is closed first, for everyone in it." : "";
   $("locaDeleteError").textContent = "";
   renderLocaDeleteButtons();
   openExtDialog("locaDelete", "locaDeleteName");
@@ -53,13 +59,28 @@ async function runLocaDelete(withArchive) {
   if (!room || $("locaDeleteName").value !== room) return;
   $("locaDeleteError").textContent = "";
   renderLocaDeleteButtons(true);
+  // Closing comes first and is not undone: every later failure says so.
+  let closedNow = "";
+  const failed = why => {
+    $("locaDeleteError").textContent = why + closedNow;
+    $("locaDeleteStatus").textContent = "";
+  };
   try {
+    if (locaStillOpen(room)) {
+      $("locaDeleteStatus").textContent = "closing…";
+      const refused = await putLocaSettings(room, { archived: true });
+      if (refused) {
+        failed(`the loca could not be closed — nothing was deleted (${refused})`);
+        return;
+      }
+      closedNow = ". The loca is closed now: try again, or reopen it from its ⋯ menu.";
+    }
     if (withArchive) {
       $("locaDeleteStatus").textContent = "preparing the zip…";
       try {
         await downloadLocaArchive(room);
       } catch (error) {
-        $("locaDeleteError").textContent = `the zip could not be made — nothing was deleted (${error.message})`;
+        failed(`the zip could not be made — nothing was deleted (${error.message})`);
         return;
       }
       $("locaDeleteStatus").textContent = "zip saved; deleting…";
@@ -70,8 +91,7 @@ async function runLocaDelete(withArchive) {
       method: "DELETE", headers: adminHeaders({}),
     });
     if (r.status !== 204) {
-      $("locaDeleteError").textContent = (await r.text()) || `could not delete (${r.status})`;
-      $("locaDeleteStatus").textContent = "";
+      failed((await r.text()) || `could not delete (${r.status})`);
       return;
     }
     renderLocaDeleteButtons(false);
@@ -79,8 +99,7 @@ async function runLocaDelete(withArchive) {
     if (state.room === room) leaveFor(room, state.homeRoom);
     refreshRooms();
   } catch {
-    $("locaDeleteError").textContent = "the server could not be reached — try again";
-    $("locaDeleteStatus").textContent = "";
+    failed("the server could not be reached — try again");
   } finally {
     if (locaDeleteTarget) renderLocaDeleteButtons(false);
   }
@@ -94,4 +113,10 @@ $("locaDeleteCancel").onclick = closeLocaDelete;
 $("locaDeleteBackdrop").onclick = closeLocaDelete;
 $("locaDelete").addEventListener("keydown", event => {
   if (event.key === "Escape") closeLocaDelete();
+});
+// Nothing of it stays, or stays armed, behind the door.
+document.addEventListener("loca-locked", () => {
+  if (!locaDeleteTarget) return;
+  locaDeleteTarget = null;
+  closeExtDialog("locaDelete");
 });
