@@ -46,6 +46,7 @@ mod post;
 pub(crate) mod profile_card;
 mod ranks;
 mod room;
+mod roster;
 mod search;
 mod sessions;
 mod sweep;
@@ -103,6 +104,8 @@ struct RuntimeRecord {
     seen_at: u64,
     progress_at: u64,
     profile: Option<protocol::RuntimeProfile>,
+    /// What the locas' rosters say of this runtime now (`roster.rs`).
+    roster_stale: bool,
 }
 
 use crate::store::{
@@ -263,30 +266,6 @@ impl Room {
             mentat: None,
         }
     }
-
-    /// The roster. `cards` (`Hub::profile_cards`, by principal) adds a
-    /// person's card to a seat whose principal the door
-    /// verified; every other seat is listed exactly as before.
-    fn member_list(&self, cards: &HashMap<String, crate::store::ProfileCard>) -> Vec<Member> {
-        let mut list: Vec<Member> = self
-            .members
-            .iter()
-            .map(|(identity, (name, kind, _))| {
-                let principal = self.seat_principals.get(identity);
-                let card = principal.and_then(|principal| cards.get(principal));
-                Member {
-                    name: name.clone(),
-                    kind: *kind,
-                    role: seat_rank(identity).map(str::to_string),
-                    principal_id: principal.cloned(),
-                    card: card.cloned().unwrap_or_default(),
-                    kit_version: self.seat_kit_version(identity).map(|v| v.to_string()),
-                }
-            })
-            .collect();
-        list.sort_by(|a, b| a.name.cmp(&b.name));
-        list
-    }
 }
 
 /// The Building rank a seat key proves. Seat keys are minted only by
@@ -326,6 +305,7 @@ pub type TestHook = Arc<dyn Fn() + Send + Sync>;
 /// 5. `rooms` → `dms`, `groups` (`post`, `tick_care`, `hub/groups.rs`): leaves; only
 ///    `deleted` (under `dms`) and the store's connection are taken under them. `loca_kind`
 ///    takes `dms`, then `groups`, one at a time: never ask it with either or `deleted` held.
+///    `runtime_health` is a leaf: under `rooms` (`roster.rs`) or `member_lifecycle`.
 /// 6. The store's connection, last, under any of the above.
 ///
 /// A door decision (`enter_decision`, via `is_banned`) takes `rooms` itself,

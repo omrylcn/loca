@@ -165,8 +165,7 @@ function renderSettings() {
   $("archBadge").classList.toggle("hidden", !arch);
   $("closeLocaBtn").classList.toggle("hidden", arch);
   $("reopenLocaBtn").classList.toggle("hidden", !arch);
-  $("sealLocaBtn").classList.toggle("hidden", !arch);
-  $("deleteLocaBtn").classList.toggle("hidden", !arch);
+  renderMasterLifecycle();
   $("composer").classList.toggle("gated", arch || !canITalk());
   $("msg").disabled = arch;
   $("msg").placeholder = arch ? "this loca is closed — read-only" : "Message, @ to address someone";
@@ -434,6 +433,12 @@ function isLocaOperator() {
     && state.profile?.loca?.roles?.includes("operator")));
 }
 
+/// Seal and Delete are the Master's alone: nobody else is shown them.
+function renderMasterLifecycle() {
+  const offered = !!state.settings?.archived && isBuildingMaster();
+  for (const id of ["sealLocaBtn", "deleteLocaBtn"]) $(id).classList.toggle("hidden", !offered);
+}
+
 function renderOperatorControls() {
   const allowed = !!state.room && isLocaOperator();
   $("adminbar").classList.toggle("on", allowed);
@@ -441,9 +446,8 @@ function renderOperatorControls() {
   $("adminToggle").classList.toggle("hidden", !allowed);
   $("liveToggle").classList.toggle("hidden", !allowed || !extensionOn("live"));
   $("opsList").closest(".propertyfield").classList.toggle("hidden", !isAdmin());
-  for (const id of ["closeLocaBtn", "reopenLocaBtn", "sealLocaBtn", "deleteLocaBtn"]) {
-    $(id).disabled = !isAdmin();
-  }
+  for (const id of ["closeLocaBtn", "reopenLocaBtn"]) $(id).disabled = !isAdmin();
+  renderMasterLifecycle();
   if (!allowed) closeProperties();
   renderLeadControl();
   if (typeof renderMentatUI === "function") renderMentatUI();

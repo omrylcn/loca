@@ -1,7 +1,8 @@
-//! A person's optional full name and profile icon: what they are shown as,
-//! never who they are. The `@name` stays the one unique, ASCII, addressable
-//! name; nothing here is read for authority, routing, deduplication or
-//! attribution. See `docs/concepts.md` "Full name and profile icon".
+//! A person's optional full name, About line and profile icon: what they are
+//! shown as, never who they are. The `@name` stays the one unique, ASCII,
+//! addressable name; nothing here is read for authority, routing,
+//! deduplication or attribution. See `docs/concepts.md` "Full name and
+//! profile icon".
 
 use std::collections::HashMap;
 
@@ -204,6 +205,62 @@ pub(crate) fn validate_full_name(raw: &str) -> Result<Option<String>, String> {
     Ok(Some(name))
 }
 
+/// The invisible characters an emoji is made of: the zero-width joiner and
+/// the text and emoji presentation selectors.
+fn emoji_joiner(c: char) -> bool {
+    matches!(c, '\u{200D}' | '\u{FE0E}' | '\u{FE0F}')
+}
+
+/// Longest About, in characters (Unicode scalar values) after trimming.
+pub const ABOUT_MAX_CHARS: usize = 140;
+
+/// Validate an About: one line of plain text. `Ok(None)` clears it (empty,
+/// or only spaces).
+///
+/// Line breaks, tabs and every run of white space become one space, and the
+/// ends are trimmed, so a pasted paragraph reads as one line; at most
+/// `ABOUT_MAX_CHARS` characters remain. Refused: other control characters,
+/// direction controls, which could move the text around it, and invisible
+/// characters (`invisible`), which could carry words a reader of the card
+/// cannot see to an agent that reads it as text; only the joiner and the
+/// presentation selectors emoji are made of are kept. Anything else is kept
+/// as typed (emoji, `@`, any script): clients set it as text, and nothing
+/// reads it for authority, routing or a mention.
+pub(crate) fn validate_about(raw: &str) -> Result<Option<String>, String> {
+    let mut about = String::new();
+    for c in raw.chars() {
+        if c.is_whitespace() || line_break(c) {
+            if !about.is_empty() && !about.ends_with(' ') {
+                about.push(' ');
+            }
+            continue;
+        }
+        if c.is_control() {
+            return Err("About holds no control characters".into());
+        }
+        if bidi_control(c) {
+            return Err("About holds no direction-control characters".into());
+        }
+        if invisible(c) && !emoji_joiner(c) {
+            return Err(
+                "About holds no invisible characters (zero-width, tag or byte-order marks)".into(),
+            );
+        }
+        about.push(c);
+    }
+    let about = about.trim_end();
+    if about.is_empty() {
+        return Ok(None);
+    }
+    let count = about.chars().count();
+    if count > ABOUT_MAX_CHARS {
+        return Err(format!(
+            "About is one line of at most {ABOUT_MAX_CHARS} characters; this one has {count}"
+        ));
+    }
+    Ok(Some(about.to_string()))
+}
+
 /// Validate an icon. `Ok(None)` clears it.
 pub(crate) fn validate_icon(raw: &str) -> Result<Option<String>, String> {
     if raw.is_empty() {
@@ -244,6 +301,7 @@ type FieldCheck = fn(&str) -> Result<Option<String>, String>;
 /// order its refusals name them.
 const EDITABLE: &[(&str, FieldCheck)] = &[
     ("full_name", validate_full_name),
+    ("about", validate_about),
     ("icon", validate_icon),
     ("avatar_color", validate_avatar_color),
     ("avatar_shape", validate_avatar_shape),
@@ -300,6 +358,7 @@ fn spoken_fields(changed: &[&'static str]) -> String {
         .iter()
         .map(|name| match *name {
             "full_name" => "full name",
+            "about" => "About",
             "avatar_color" => "avatar colour",
             "avatar_shape" => "avatar shape",
             other => other,
@@ -426,12 +485,13 @@ impl Hub {
     fn announce_profile_card(&self, principal_id: &str) {
         let cards = self.profile_cards();
         let rooms = self.rooms.lock_or_recover();
+        let view = self.roster_view(cards);
         for room in rooms.values() {
             let seated = room.seat_principals.iter().any(|(identity, principal)| {
                 principal == principal_id && room.members.contains_key(identity)
             });
             if seated {
-                let members: Vec<Member> = room.member_list(&cards);
+                let members: Vec<Member> = room.member_list(&view);
                 let _ = room.tx.send(ServerFrame::Members { members });
             }
         }

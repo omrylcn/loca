@@ -272,13 +272,15 @@ function renderDmBar() {
     ? "<b>Read-only.</b> The other person is no longer a member of this building; what was said stays here. "
     : closed ? "<b>Closed by the Master.</b> Read-only until the Master reopens it. " : "";
   if (!b.master_in) {
-    // "Private · only you and … read this" is already under the name
-    // (renderRoomNote); here only what that line cannot say: it is not
-    // encrypted (PRINCIPLES "Private, not encrypted"), and the one way a
-    // third person reads it. With the Master as a side there is no third.
+    // PRINCIPLES "Private, not encrypted": said in three words; what
+    // it means opens on a press, by mouse, touch or keyboard. With the Master
+    // as a side there is no third person to speak of.
     const agent = b.peer_kind === "agent" ? ", and the agent keeps what it hears" : "";
     const master = b.master_is_a_side ? "" : " The Master sees only that it exists.";
-    status = `${lifecycle}<b>Not encrypted:</b> whoever runs the server can read its disk${agent}.${master}`;
+    // Open stays open when this conversation redraws, not in the next one.
+    const open = bar.dataset.room === state.room && bar.querySelector(".bbprivate")?.open ? " open" : "";
+    status = `${lifecycle}<details class="bbprivate"${open}><summary>Private · not encrypted</summary>` +
+      `Whoever runs the server can read its disk${agent}.${master}</details>`;
     if (!b.master_is_a_side) {
       actions = `<button type="button" class="btn" data-bb="call" title="Let the Master read from now on">Call the Master in</button>`;
     }
@@ -296,6 +298,7 @@ function renderDmBar() {
       actions += `<button type="button" class="btn" data-bb="dismiss">Send the Master out</button>`;
     }
   }
+  bar.dataset.room = state.room;
   bar.innerHTML = `<span class="bbstatus">${status}</span><span class="bbacts">${actions}</span>`;
 }
 

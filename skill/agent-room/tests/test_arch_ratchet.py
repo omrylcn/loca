@@ -763,5 +763,77 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(len(ratchet.LEGACY.findall(text)), 6)
 
 
+class BrowserUnwaitedReadsTests(Fixture):
+    """Reads of the page a browser spec takes once: each shape failed a full
+    gate (floors-sidebar's `.find(...)[1]` in a poll, messages-section's list
+    read once)."""
+
+    files = {
+        "tests/browser/floors.spec.js": (
+            'const alphaOf = async () => (await floors(page)).find(([n]) => n === "a")[1];\n'
+            "const settled = async () => (await floors(page)).find(([n]) => n === \"a\")?.[1];\n"
+            "// a comment: .find(x)[1] and expect(await rows.allTextContents()).toEqual([])\n"
+            'const label = ".find(x)[1]";\n'
+        ),
+        "tests/browser/lists.spec.js": (
+            "expect(await page.locator(\"#list li\").allTextContents()).toEqual([\"a\", \"b\"]);\n"
+            "expect(await page.locator(\"#list li\").allTextContents()).not.toContain(\"c\");\n"
+            "await expect.poll(() => page.locator(\"#list li\").allTextContents()).toEqual([\"a\"]);\n"
+            "const names = await page.locator(\"#list li\").evaluateAll(rows => rows.map(r => r.id));\n"
+            "expect(names.filter(n => n)).toEqual([\"a\"]);\n"
+            "const id = (await response.json()).find(p => p.name === \"a\").id;\n"
+            "await expect.poll(() => page.evaluate(() => state.msgs.at(-1).text)).toBe(\"hi\");\n"
+        ),
+        "web/assets/app.js": "const x = list.find(y => y)[0];\n",
+    }
+
+    def test_each_shape_is_counted_per_spec_and_comments_strings_and_waits_are_not(self):
+        self.assertEqual(self.baseline()["browser_unwaited_reads"],
+                         {"tests/browser/floors.spec.js": 1, "tests/browser/lists.spec.js": 3})
+        self.check(HOLDS)
+
+    def test_the_plain_variants_count_and_a_retried_callback_does_not(self):
+        read = 'await page.locator("li").allTextContents()'
+        once = (f"expect(({read}).map(s => s.trim())).toEqual([]);\n", f"expect({read}).not.toEqual([]);\n",
+                f"const names = ({read}).map(s => s.trim());\nexpect(names).toEqual([]);\n",
+                "await expect\n  .poll(async () => (await all(page)).at(0).name).toBe(1);\n")
+        for text in once:
+            self.assertEqual(ratchet.unwaited_reads(text), 1, text)
+        waits = (f"await expect(async () => {{ expect({read}).toEqual([]); }}).toPass();\n",
+                 "await expect(async () => { expect(rows.find(r => r)[1]).toBe(1); }).toPass();\n",
+                 f"test(a, async () => {{\n  const names = {read};\n  expect(names).toContain(1);\n}});\n"
+                 "test(b, async () => {\n  const names = [1];\n  expect(names).toEqual([1]);\n});\n")
+        for text in waits:
+            self.assertEqual(ratchet.unwaited_reads(text), 0, text)
+
+    def test_a_list_read_once_more_fails_and_names_the_spec(self):
+        self.write("tests/browser/new.spec.js",
+                   "const tabs = await page.locator(\".tabs [role=tab]\").allTextContents();\n"
+                   "expect(tabs).toEqual([\"Chat\", \"Files\"]);\n")
+        out = self.check(ROSE)
+        self.assertIn("browser_unwaited_reads rose", out)
+        self.assertIn("tests/browser/new.spec.js: 0 -> 1 (+1)", out)
+
+    def test_a_find_that_throws_inside_a_poll_counts_and_waiting_for_it_is_an_improvement(self):
+        self.write("tests/browser/floors.spec.js",
+                   "await expect.poll(async () => (await floors(page)).find(([n]) => n === \"a\").rooms).toEqual([]);\n")
+        self.check(HOLDS)
+        self.write("tests/browser/floors.spec.js",
+                   "await expect.poll(async () => (await floors(page)).find(([n]) => n === \"a\")?.rooms).toEqual([]);\n")
+        self.assertIn("Lower than the baseline: browser_unwaited_reads", self.check(RE_RECORD))
+
+
+class ShadowedNameTests(Fixture):
+    """keys.js and locamenu.js both had a placeRowMenu: the later one won, and a menu never opened upward."""
+
+    files = {"web/assets/keys.js": "function placeRowMenu(trigger) {}\nconst KEY = 1;\n",
+             "web/assets/menu.js": "function fillMenu() { function placeRowMenu() {} }\n// function placeRowMenu() {}\n"}
+
+    def test_one_home_holds_and_a_second_names_both_files(self):
+        self.check(HOLDS)
+        self.write("web/assets/menu.js", "async function placeRowMenu(menu) {}\n")
+        self.assertIn("placeRowMenu (keys.js, menu.js): 0 -> 1 (+1)", self.check(ROSE))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,8 +27,10 @@ function renderTopStatus() {
     return;
   }
   if (!connOn) { el.textContent = steppedDown() ? "open in another tab" : "connecting…"; return; }
-  const agents = state.members.filter(m => m.type === "agent").length;
-  const users = state.members.length - agents;
+  // Only who is really at the table counts (roster.js seatsAtTable).
+  const present = seatsAtTable();
+  const agents = present.filter(m => m.type === "agent").length;
+  const users = present.length - agents;
   const m = state.mode || { mode: "free" };
   let modeTxt = m.mode === "free" ? "" :
     m.mode === "paused" ? " · ⏸ paused" :
@@ -37,7 +39,7 @@ function renderTopStatus() {
   if (isDm(state.room)) {
     // Two seats: say whether the other person is here, not a head count.
     const peer = roomLabel(state.room);
-    const here = state.members.some(member => member.name !== state.name);
+    const here = present.some(member => member.name !== state.name);
     el.innerHTML = here ? `<span class="live">${esc(peer)} is here</span>` : `${esc(peer)} is not here now`;
     return;
   }
@@ -47,7 +49,7 @@ function renderTopStatus() {
     : "";
   // The Lobby room has no table (sidebar.js): whoever is in it is here.
   const where = isLobbyRoom(state.room) ? "here" : "at the table";
-  el.innerHTML = `<span class="live">${state.members.length} ${where}</span>${split}${modeTxt}`;
+  el.innerHTML = `<span class="live">${present.length} ${where}</span>${split}${modeTxt}`;
 }
 
 function reminderTiming(attention) {

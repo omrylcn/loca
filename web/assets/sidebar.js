@@ -119,6 +119,7 @@ function renderRoomPreferenceActions(room) {
   trigger.textContent = "⋯";
   const menu = document.createElement("div");
   menu.className = "roomprefmenu";
+  menu.dataset.room = room;   // locamenu.js adds what its runners may do
   menu.setAttribute("role", "menu");
   const pinned = prefs.pinned.includes(room);
   menu.append(

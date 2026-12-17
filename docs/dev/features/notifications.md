@@ -17,7 +17,7 @@ It lives in no loca, takes no reply, and freezes its audience at send time; limi
 ## Where it lives
 - `crates/server/src/hub/notifications.rs`: who may send to whom, the frame, reached marks.
 - `crates/server/src/routes/notifications.rs`: the HTTP routes and the 429 with `Retry-After`.
-- `crates/server/src/store/notifications.rs`: the two tables and the send limit (set in `crates/server/src/main.rs`).
+- `crates/server/src/store/notifications.rs`: the two tables and the send limit (set at start-up).
 - `web/assets/notifications.js`: bell, panel parts, composer, Sent view, toast, the poll (`pollNotifications`).
 - `web/assets/sounds.js`: `arrivedNotices` (chime) and `notifyDesktop` (system notification).
 - `web/assets/home.js`, `web/assets/page-home.css`: the Home card and its "All notifications" button.

@@ -22,7 +22,7 @@ A floor's founder or the Master adds and removes its people from the floor's car
 - `web/assets/groups.js`: the Floors tab, the add-person picker, floor colours, the loca-move panel.
 - `web/assets/keys.js`: `syncBuildingTabs`, which tab a rank sees and which pane shows.
 - `web/assets/state.js`, `web/assets/sidebar.js`: the sidebar's floor headings and folding; a heading's + (new loca).
-- `web/assets/profile.js`, `web/assets/personsections.js`, `web/assets/coworker.js`: the person card, "Your floors", its Floors and Coworker sections (`docs/protocol.md`, "Coworker"); `web/assets/personref.js`: any name opens that card (WEB-6).
+- `web/assets/profile.js`, `web/assets/personsections.js`, `web/assets/coworker.js`: the person card, "Your floors", its Floors and Coworker sections; `web/assets/personref.js`: any name opens that card (WEB-6).
 - `web/assets/page-people.css`, `web/assets/floors.css`: the People table, floor cards, picker; six floor colours.
 - also uses: `web/assets/personal.css` (floor chips, the picker, floor headings; no page yet), `web/assets/coworkerrules.js` (People › Coworker; see `docs/dev/features/coworker-rules.md`)
 

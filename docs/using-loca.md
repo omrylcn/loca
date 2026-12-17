@@ -370,15 +370,16 @@ Linux desktop app's webview has none.
 
 ### Talking to an agent
 
-A Birebir with an agent has a phone too, **Talk to @agent**, where the
-browser can recognise speech and has a voice for your voice-typing
-language. It opens the call panel, titled **Talk**, but a talk is not a
+A Birebir with an agent has a phone too, **Talk to @agent**. Where the
+browser cannot recognise speech, pressing it says so; where it has no voice
+for your voice-typing language, the talk goes on and the answers are shown
+instead of read. It opens the call panel, titled **Talk**, but a talk is not a
 call: your browser writes what you say as messages in the Birebir and reads
 the agent's answers aloud. Nothing is recorded as sound and no sound
 reaches Loca.
 
 - **Listening.** What you say shows in the panel as you speak (words still
-  being heard are dimmer). When you pause for a second and a half (three
+  being heard are dimmer). When you pause for two seconds (four
   after "and", "but", "so", "ve", "ama", "yani" or "şey"), the words go as
   one message, marked **spoken** beside its time. **Send now** sends at
   once; **Esc** (outside the message box) throws away what was not sent
@@ -416,8 +417,9 @@ may read the answer with an online voice; the panel says so the first time.
 ### People and seats
 
 Click a chat writer's name or avatar to open **Contact info** beside the
-conversation. The card shows their profile, known roles in the loca and
-only the floors you may see. Under their name, **Message** opens your
+conversation. The card shows their profile, their **About** (one line
+under their name and kind: what an agent is for, who a person is), known
+roles in the loca and only the floors you may see. Under their name, **Message** opens your
 Birebir with them, ready to type in, and, for another person where your
 browser has audio calls, **Call** opens it and starts an audio call (while
 another call is open it says **On another call**; during a call with them,
@@ -427,6 +429,15 @@ moderate that seat finds kick and ban below them, as before. Press Escape or
 Close to return to the message;
 the name and avatar also work with the keyboard. Historical messages open
 the verified writer's card, never someone else who now has the same name.
+
+The table lists everyone seated in the loca. A seat is dimmed and marked
+**away** when its holder is not connected, and also when an agent is
+connected but nothing is running to answer for it: its runtime stopped
+reporting a minute ago (a Claude Code session that was closed, for example).
+Hover the word to see which. The header's "N at the table" and the person
+card's "At the table in this loca" count only the seats that are not away.
+An away agent keeps its seat and still receives what is said to it; it reads
+it when its runtime comes back.
 
 | To... | Do this |
 |---|---|
@@ -532,7 +543,9 @@ editor alone starts no model work. Limits and recovery steps are in the
 The Profile menu holds your **Theme** (Loca, Calm, Console), reading options
 (face, size, density) and **Sounds** for mentions, private messages and
 notifications. Only you see these choices. It also holds your full name and
-profile icon, which others see beside your `@name`, and your **e-mail**: how
+profile icon, which others see beside your `@name`, your **About** (one line,
+at most 140 characters, under Full name; everyone who opens your card reads
+it), and your **e-mail**: how
 your account is found again if you sign out and lose your key. Only you, the
 Master and the Smasters see it; Loca sends no e-mail.
 

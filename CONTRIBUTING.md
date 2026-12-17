@@ -135,9 +135,19 @@ too; only the markers the checks script names are not counted:
   `DM_PREFIX`, `LOBBY_ROOM`, a comparison with `home_room`, ...; the list is
   `KIND_PREDICATES`) in server code outside `crates/server/src/hub/loca_kind.rs`
   and `crates/server/src/hub/loca_kind/`, the one layer meant to decide what
-  kind a loca is, and duplicated 8-line
+  kind a loca is, duplicated 8-line
   windows (runs of eight code lines found in more than one place, counted
-  per pair of files; the method of the `loca-arch-check` skill).
+  per pair of files; the method of the `loca-arch-check` skill), top-level names
+  that two web scripts declare (the later one silently wins), and the one
+  count over tests: reads of the page a browser spec in `tests/browser/`
+  takes once where it must wait for it (a `.find(...)` result indexed without
+  `?.`, `.find(...).x` or `.at(...).x` inside an `expect.poll` callback, and a
+  list read with `evaluateAll`, `allTextContents` or `allInnerTexts` given to a
+  plain `expect` with `toEqual`, `toStrictEqual`, `toBe` or `toHaveLength`).
+  Wait instead: `expect.poll(...)`, `?.[1]`, or a locator assertion such as
+  `toHaveText([...])`. A read the page has already settled (a list drawn in the
+  same render the spec waited for) may stay: it is one of the uses the
+  baseline names per spec.
 
 What the counts do not see: the same rule written twice in different
 words. Two short functions that decide the same thing differently pass every

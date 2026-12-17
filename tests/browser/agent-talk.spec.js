@@ -7,14 +7,15 @@ let sockets = [];
 // A run hears words (hear), settles a phrase (say), fails, or ends; stop()
 // settles what it was hearing. The voice starts at once unless
 // `refuseVoice` makes the browser refuse until a click.
-async function installFakes(page, { voices = null } = {}) {
-  await page.addInitScript(({ voices }) => {
+async function installFakes(page, { voices = null, asks = false } = {}) {
+  await page.addInitScript(({ voices, asks }) => {
     localStorage.setItem("loca-gs-seen", "1");
     window.talkRuns = [];
     window.__soundLog = [];
     class Recognizer {
       constructor() { this.index = 0; window.talkRuns.push(this); }
-      start() { this.started = true; this.onstart?.(); }
+      start() { this.started = true; if (!asks) this.onstart?.(); }
+      allow() { this.onstart?.(); }
       stop() { this.stopped = true; if (this.pending) this.say(this.pending); this.onend?.(); }
       abort() { this.aborted = true; this.onend?.(); }
       results(text, final) {
@@ -44,7 +45,7 @@ async function installFakes(page, { voices = null } = {}) {
     };
     Object.defineProperty(window, "speechSynthesis", { configurable: true, value: synth });
     Object.defineProperty(window, "SpeechSynthesisUtterance", { configurable: true, value: class { constructor(text) { this.text = text; } } });
-  }, { voices });
+  }, { voices, asks });
 }
 
 // A microphone the talk's level meter can measure: granted, a stream, and a
@@ -155,6 +156,18 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => {
   for (const socket of sockets) socket.close();
   expect(pageErrors).toEqual([]);
+});
+
+test("Talk says where the voice may go while the browser still asks for the microphone", async ({ page, request }) => {
+  await installFakes(page, { asks: true });
+  await birebir(page, request);
+  await startTalk(page);
+  const notice = "Your browser may send audio to its speech service. What you say is sent when you pause.";
+  await expect(status(page)).toContainText(notice);
+  expect(await page.evaluate(() => localStorage.getItem("loca-voice-notice"))).toBeNull();
+  await page.evaluate(() => talkRuns[0].allow());
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("loca-voice-notice"))).not.toBeNull();
+  await expect(status(page)).toContainText(notice);
 });
 
 test("talking to an agent: a pause sends what was said as one spoken message, the answer is read, and the microphone opens again", async ({ page, request }) => {
@@ -426,6 +439,50 @@ test("an agent that is not connected is said before anything listens; a second t
   await expect(other.locator("#audioCallStatus")).toHaveText(`You are already talking to @${who.name} in another tab.`);
   expect(await other.evaluate(() => talkRuns.length)).toBe(0);
   await other.close();
+});
+
+// The page's loca socket passes through; `mark(stale)` re-sends its last
+// roster with the agent's seat marked `runtime_stale` or not, the frame the
+// server sends when the agent's runtime goes quiet or reports again.
+async function routedRoster(page) {
+  const roster = {};
+  await page.routeWebSocket(/\/ws\?/, route => {
+    const server = route.connectToServer();
+    server.onMessage(data => {
+      if (JSON.parse(data).t === "members") Object.assign(roster, { last: JSON.parse(data), route });
+      route.send(data);
+    });
+    route.onMessage(data => server.send(data));
+  });
+  roster.mark = (name, stale) => roster.route.send(JSON.stringify({ t: "members", members: roster.last.members.map(m => {
+    if (m.name !== name) return m;
+    const { runtime_stale: _, ...rest } = m;
+    return stale ? { ...rest, runtime_stale: true } : rest;
+  }) }));
+  return roster;
+}
+
+test("an agent seated with nothing running to answer is not talked to; a running talk is not cut by the mark", async ({ page, request }) => {
+  await installFakes(page);
+  const roster = await routedRoster(page);
+  const who = await birebir(page, request);
+  await expect.poll(() => roster.last?.members?.some(m => m.name === who.name)).toBe(true);
+  roster.mark(who.name, true);
+  await expect(page.locator("#subStatus")).toContainText("is not here now");
+  await page.locator("#audioCallBtn").click();
+  await expect(status(page)).toHaveText(`@${who.name} is not here now: nothing is running to answer. Talk again when it is.`);
+  expect(await runs(page)).toBe(0);
+  await page.locator("#audioCallDismiss").click();
+
+  roster.mark(who.name, false);
+  await expect(page.locator("#subStatus")).toContainText("is here");
+  await startTalk(page);
+  await expect(status(page)).toContainText("Listening");
+  // The mark comes while the talk runs: it goes on.
+  roster.mark(who.name, true);
+  await expect(page.locator("#subStatus")).toContainText("is not here now");
+  await expect(status(page)).toContainText("Listening");
+  expect(await page.evaluate(() => document.querySelector("#audioCallStatus").textContent)).not.toContain("left");
 });
 
 // After a reload, once the agent sits at the table again in this page.

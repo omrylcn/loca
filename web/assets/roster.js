@@ -30,6 +30,21 @@ const SEAT_ICONS = {
 let seatAsk = null;
 let seatMenuFor = null;
 
+// A seat is away when it holds an invite but is not connected, or when the
+// server says its agent is connected with nothing running to answer: its
+// runtime stopped reporting (`runtime_stale`, docs/protocol.md). Both are
+// drawn alike; only the title says which.
+function seatAway(m) {
+  return !!(m && (m.away || m.runtime_stale));
+}
+function seatAwayTitle(m) {
+  return m.runtime_stale ? "connected, but nothing is running to answer" : "holds a seat here, not connected now";
+}
+// The seats really at the table: the header's count and a Birebir's "is here".
+function seatsAtTable() {
+  return (state.members || []).filter(m => !m.runtime_stale);
+}
+
 function seatPerson(name) {
   return [...(state.members || []), ...(state.seatedAway || []).map(p => ({ name: p.name, type: p.kind, away: true }))]
     .find(m => m.name === name) || null;
@@ -46,7 +61,7 @@ function seatMayModerate(m) {
 // (sidebar.js): there they are just here.
 function seatPresenceText(seat) {
   if (isLobbyRoom(state.room)) return "Here now in the Lobby";
-  return seat.away ? "Away from this loca" : "At the table in this loca";
+  return seatAway(seat) ? "Away from this loca" : "At the table in this loca";
 }
 
 // One seat's line. `muted` and `isLead` come from renderMembers.
@@ -64,7 +79,7 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
   // Muted shows on the toggle where there is one; anyone else sees a mark.
   const mutedMark = muted && !mayMute
     ? `<span class="mflag" role="img" title="muted in this loca" aria-label="muted">${SEAT_ICONS.muted}</span>` : "";
-  const badges = (m.away ? `<span class="seatstate" title="holds a seat here, not connected now">away</span>` : "")
+  const badges = (seatAway(m) ? `<span class="seatstate" title="${seatAwayTitle(m)}">away</span>` : "")
     + rankBadge(m.role)
     + (isLead ? `<span class="leadtag" title="loca lead">lead</span>` : "")
     + caretaker

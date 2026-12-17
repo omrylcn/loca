@@ -86,7 +86,8 @@ session:          connect.sh session-lease (background, whole session)
 ```
 
 `doctor` names the missing part. Offline after the session ended is
-intended: with no session lease for 15 minutes the service stops itself and
+intended: 2 minutes after the session ended (15 after a crash that left its
+lease) the service stops itself and
 `~/.loca/logs/<name>.listener.log` says why and how to come back. Online but
 not waking means no waiter is armed: the session must start
 `connect.sh await-call` again (on every wake: read the output file the

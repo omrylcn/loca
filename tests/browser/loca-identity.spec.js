@@ -59,6 +59,9 @@ test("Enter straight through opens the same loca as before; the panel sets descr
   // The whole panel, by keyboard where it matters.
   await page.locator("#newRoomName").fill("id-new");
   await page.locator("#newRoomBtn").click();
+  // A name was typed, so the panel gives its Create button the focus a tick
+  // after it opens: typing elsewhere waits for that.
+  await expect(page.locator("#extCreateSubmit")).toBeFocused();
   await page.locator("#locaDesc").fill("Ship release 14\nwithout losing a word.");
   await expect(page.locator("#locaDesc")).toHaveValue("Ship release 14 without losing a word.");
   await expect(page.locator("#locaDescCount")).toHaveText("38 / 280");
@@ -355,6 +358,8 @@ test("a title is the name people see; the id stays the address and keeps pins an
   await expect(page.locator("#extCreateName")).toHaveValue(room);
   await expect(page.locator("#locaTitleField")).toBeVisible();
   await expect(page.locator("#locaTitle")).toHaveValue("");
+  // The panel takes the focus a tick after it opens: typing waits for that.
+  await expect(page.locator("#locaDesc")).toBeFocused();
   await page.locator("#locaTitle").fill("Release Fifteen");
   await expect(page.locator("#locaTitleCount")).toHaveText("15 / 64");
   await page.locator("#extCreateSubmit").click();

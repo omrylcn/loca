@@ -103,6 +103,9 @@ impl Hub {
                 || old.final_response != update.final_response
                 || old.turn_completed != update.turn_completed
         });
+        // A runtime its rosters show away comes back to the table now, not
+        // at the next sweep (`roster.rs`).
+        let was_stale = health.get(name).is_some_and(|old| old.roster_stale);
         let progress_at = if changed {
             now
         } else {
@@ -121,9 +124,13 @@ impl Hub {
             seen_at: now,
             progress_at,
             profile,
+            roster_stale: false,
         };
-        health.insert(name.to_string(), record.clone());
+        health.insert(name.to_string(), record);
         drop(health);
+        if was_stale {
+            self.announce_rosters_of(&[name.to_string()]);
+        }
         self.runtime_health_for(name)
     }
     /// Everyone the building knows: who they are, which locas they sit in, and

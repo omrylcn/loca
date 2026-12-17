@@ -41,8 +41,13 @@ WAITER_TTL_SECONDS = 10.0
 # The supervisor writes its heartbeat every HEALTH_INTERVAL seconds.
 SERVICE_TTL_SECONDS = 20.0
 # Presence follows the session: with no fresh session lease for this long the
-# session is gone and the listener stops itself.
+# session is gone and the listener stops itself. A lease left stale (a crash,
+# a suspended laptop) keeps the long window: the session may come back.
 IDLE_STOP_SECONDS = 900.0
+# A lease its holder removed on the way out (the session ended, or Claude Code
+# stopped the command) means nobody is coming back to it; the listener stops
+# this soon after, so the agent does not look present with nobody home.
+ENDED_STOP_SECONDS = 120.0
 # An input pipe that closes sooner than this after start meant "no input".
 STDIN_GRACE_SECONDS = 2.0
 
@@ -399,24 +404,43 @@ ONE_SESSION = ("run one Claude Code session per agent name; do not re-arm this "
 class IdleWatch:
     """Decide when the listener service should stop because the session left.
 
-    The clock is injected so the 15-minute rule is testable in milliseconds.
-    The service gets a full window from its own start: a session that is
-    still starting its lease holder is not cut off.
+    The clock is injected so the windows are testable in milliseconds. The
+    service gets the full idle window from its own start: a session that is
+    still starting its lease holder is not cut off. Once this watch has seen
+    a fresh lease, a lease file that is then gone was removed by its holder
+    on a clean exit, and the shorter ended window applies; a lease that is
+    only stale keeps the full one.
     """
 
     def __init__(self, lease: Path, idle_seconds: float = IDLE_STOP_SECONDS,
-                 clock=time.monotonic, wall_ms=now_ms) -> None:
+                 clock=time.monotonic, wall_ms=now_ms,
+                 ended_seconds: float = ENDED_STOP_SECONDS) -> None:
         self.lease = lease
         self.idle_seconds = idle_seconds
+        self.ended_seconds = min(ended_seconds, idle_seconds)
         self.clock = clock
         self.wall_ms = wall_ms
         self.last_fresh = clock()
+        self.seen_fresh = False
+
+    def window(self) -> float:
+        """The window that applies now: ended after a clean exit, else idle."""
+        if self.seen_fresh and not self.lease.exists():
+            return self.ended_seconds
+        return self.idle_seconds
+
+    def reason(self) -> str:
+        """Why the listener stops, in the words its log and health file keep."""
+        window = self.window()
+        ended = " (its session ended)" if window < self.idle_seconds else ""
+        return f"no Claude Code session has held the lease for {window / 60:g} minutes{ended}"
 
     def expired(self) -> bool:
         if fresh(read_json(self.lease), LEASE_TTL_SECONDS, self.wall_ms()):
             self.last_fresh = self.clock()
+            self.seen_fresh = True
             return False
-        return self.clock() - self.last_fresh >= self.idle_seconds
+        return self.clock() - self.last_fresh >= self.window()
 
 
 class SessionWatch:
@@ -533,7 +557,8 @@ def verdict(paths: WakePaths, name: str, server: str, legacy_pids: list[str],
         return "DEGRADED", (
             f"'{name}' listener is up but no Claude Code session holds its lease, so "
             f"nothing wakes and the listener stops itself after "
-            f"{IDLE_STOP_SECONDS / 60:g} minutes. In the session, in the background: "
+            f"{ENDED_STOP_SECONDS / 60:g} minutes (a session that ended) or "
+            f"{IDLE_STOP_SECONDS / 60:g} (one that crashed). In the session, in the background: "
             f"{connect} session-lease {server} {name}"
         )
     if not waiter_ok:

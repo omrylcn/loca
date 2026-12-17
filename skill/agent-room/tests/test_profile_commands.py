@@ -169,6 +169,23 @@ class ProfileCommandsEndToEndTests(unittest.TestCase):
         self.assertEqual(self.server_card("ferro-bot", key)["full_name"], None)
         self.assert_no_secret(refused, key)
 
+    def test_about_is_set_cleared_and_refused_by_the_real_server(self):
+        key = self.member("lumen-bot")
+        env, _ = self.identity("lumen-bot", key)
+        saved = self.run_kit(env, "profile-set", self.base, "lumen-bot",
+                             "--about", "  Keeps the docs\nin step with the code. ")
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        self.assertIn("about: Keeps the docs in step with the code.", saved.stdout)
+        refused = self.run_kit(env, "profile-set", self.base, "lumen-bot", "--about", "z" * 141)
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("at most 140 characters", refused.stderr)
+        shown = self.run_kit(env, "profile", self.base, "lumen-bot")
+        self.assertIn("about: Keeps the docs in step with the code.", shown.stdout)
+        cleared = self.run_kit(env, "profile-set", self.base, "lumen-bot", "--clear", "about")
+        self.assertEqual(cleared.returncode, 0, cleared.stderr)
+        self.assertIn("about: not set", cleared.stdout)
+        self.assert_no_secret(saved, key)
+
     def test_a_kept_session_that_ended_is_renewed_once(self):
         key = self.member("tarn-bot")
         stale = "ses_" + "ended" + "0" * 20
@@ -186,7 +203,7 @@ class ProfileCommandsEndToEndTests(unittest.TestCase):
                 ([], "usage: connect.sh profile-set"),
                 (["--bogus"], "profile-set: unknown option --bogus"),
                 (["--colour", "teal"], "profile-set: unknown option --colour"),
-                (["--clear", "name"], "profile-set: --clear takes full-name, icon, color, shape or picture"),
+                (["--clear", "name"], "profile-set: --clear takes full-name, about, icon, color, shape or picture"),
                 (["--picture", str(self.root / "missing.png")], "profile-set: cannot read the picture file"),
                 (["--clear", "picture", "--picture", "a.png"], "profile-set: picture is named twice"),
                 (["--icon"], "profile-set: --icon needs a value"),

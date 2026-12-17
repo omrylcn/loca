@@ -183,6 +183,7 @@ fn a_database_from_v0_13_0_gains_the_columns_and_every_person_reads_as_before() 
     assert!(columns.contains(&"icon".to_string()));
     assert!(columns.contains(&"avatar_color".to_string()));
     assert!(columns.contains(&"avatar_shape".to_string()));
+    assert!(columns.contains(&"about".to_string()));
     for (id, _) in &before {
         assert_eq!(store.profile_card(id), ProfileCard::default(), "{id}");
     }

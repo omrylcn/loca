@@ -13,7 +13,7 @@ tree: staged, unstaged and untracked (not ignored) files.
 
 A changed file listed under "Where it lives" on a feature page
 (docs/dev/features/, read from the head, or from the working tree when the
-head predates the pages) is reported with that page and the spec files the
+head predates the pages) is reported with that page and the test files the
 page names: the feature's own tests, ahead of the text matches; a page that
 only uses another feature's file (`- also uses:`) is named after its owner.
 A changed code file on no feature page is said so plainly; that is not an
@@ -29,7 +29,6 @@ a file no test names is a reason to test more, not less. Stdlib only; exits
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import importlib.util
 import json
 import re
@@ -318,32 +317,28 @@ def tests_naming(path: str, tokens: list[str], corpus: dict[str, str]) -> tuple[
 
 def feature_pages(pages: dict[str, str], top: set[str]) -> dict[str, dict[str, list[str]]]:
     """{page: {"lives", "also", "tests"}}: the files under "Where it lives", those on its
-    `- also uses:` lines (another feature's files), and the spec files under "How to drive it"."""
+    `- also uses:` lines (another feature's files), and the test files under "How to drive it"
+    (check-feature-map.py `tests_in`: browser specs, kit and Rust tests)."""
     found = {}
     for page, text in sorted(pages.items()):
         parts = FEATURE_MAP.sections(text)
         lives, also = FEATURE_MAP.where_it_lives(parts.get("Where it lives", ""), top)
         found[page] = {
             "lives": lives, "also": also,
-            "tests": FEATURE_MAP.specs_in(parts.get("How to drive it in a test", ""), top)}
+            "tests": FEATURE_MAP.tests_in(parts.get("How to drive it in a test", ""), top)}
     return found
-
-
-def lists(entry: str, path: str) -> bool:
-    """Whether a "Where it lives" entry names `path`: the file, its directory or a glob."""
-    if entry.endswith("/"):
-        return path.startswith(entry)
-    return path == entry or (any(c in entry for c in "*?[") and fnmatch.fnmatchcase(path, entry))
 
 
 def features_of(paths: list[str], pages: dict[str, dict[str, list[str]]]) -> dict[str, list[dict]]:
     """{changed path: [{"page", "tests", "also"}]} for the paths some page lists under "Where
     it lives"; `also` marks a page that only uses another feature's file."""
     found = {}
+    own = {page: info.get("lives", []) for page, info in pages.items()}
     for path in paths:
-        hits = [{"page": page, "tests": info["tests"], "also": kind == "also"}
-                for kind in ("lives", "also") for page, info in pages.items()
-                if any(lists(entry, path) for entry in info.get(kind, []))]
+        used = [page for page, info in pages.items()
+                if any(FEATURE_MAP.lists(entry, path) for entry in info.get("also", []))]
+        hits = [{"page": page, "tests": pages[page]["tests"], "also": also}
+                for also, named in ((False, FEATURE_MAP.owners(path, own)), (True, used)) for page in named]
         if hits:
             found[path] = hits
     return found

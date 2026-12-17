@@ -16,17 +16,13 @@ leak, one thing to stop. The cursor file then holds JSON {room: last_id}.
 listener backfills anything missed via REST (?since=), so a message that
 arrived while the connection was down is not lost.
 """
-import base64
 import hashlib
 import json
 import os
 import re
 import socket
-import ssl
-import struct
 import sys
 import threading
-import weakref
 import time
 import urllib.request
 import uuid
@@ -86,6 +82,7 @@ from listen_replying import (  # noqa: F401 — re-exported: `listen.X` names th
     holds_own_answer,
 )
 import role_context
+from process_end import exit_after
 from wake_output import identity_command
 from listen_state import (  # noqa: F401 — re-exported: `listen.X` names the same object
     load_cursor_state,
@@ -1977,4 +1974,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    exit_after(main)

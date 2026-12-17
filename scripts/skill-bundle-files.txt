@@ -30,9 +30,11 @@ skill/agent-room/claude_wake.py
 skill/agent-room/codex_adapter_v2.py
 skill/agent-room/codex_connect.py
 skill/agent-room/codex_rpc.py
+skill/agent-room/connect.d/card_io.sh
 skill/agent-room/connect.d/care.sh
 skill/agent-room/connect.d/content.sh
 skill/agent-room/connect.d/doctor.sh
+skill/agent-room/connect.d/members.sh
 skill/agent-room/connect.d/mentat.sh
 skill/agent-room/connect.d/onboarding.sh
 skill/agent-room/connect.d/say.sh
@@ -55,6 +57,7 @@ skill/agent-room/move_server.py
 skill/agent-room/notification_state.py
 skill/agent-room/orchestrator_queue.py
 skill/agent-room/portable_lock.py
+skill/agent-room/process_end.py
 skill/agent-room/references/adapter-protocol-v1.md
 skill/agent-room/references/adapter-protocol-v2.md
 skill/agent-room/references/authority.md

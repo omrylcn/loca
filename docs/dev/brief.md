@@ -1,7 +1,7 @@
 # Project brief for a task agent
 
-Read this first, then the [feature page](features/) of what you change. It
-points to the documents that say each thing better; it does not repeat them.
+Read this first, then the [lessons](lessons.md) of earlier work and the
+[feature page](features/) of what you change. It points to the documents that say each thing better; it does not repeat them.
 
 ## What Loca is
 
@@ -68,7 +68,9 @@ the rule is in [CONTRIBUTING.md](../../CONTRIBUTING.md#code-health-ratchet)):
   `except: pass`), `typeof X === "function"` guards, raw `fetch(` outside the request
   layer, web files assigning `state`, `legacy`/`compat` markers, TODO/FIXME/XXX/HACK
   markers (the baseline is zero: one marker fails), server string literals with an
-  identity prefix (`"mb:"`, ...), the fields of `Hub` and its Mutex/RwLock fields;
+  identity prefix (`"mb:"`, ...), the fields of `Hub` and its Mutex/RwLock fields,
+  and browser specs that read the page once where they must wait (`.find(…)[1]`,
+  a list read once into `expect(…).toEqual`: use `expect.poll`);
 - web assets missing from `web/index.html` or `crates/server/src/routes/static_assets.rs`
   (a new asset is registered in both);
 - exit 3 means a number fell or an item moved: run `python3 scripts/check-arch-ratchet.py --write` on
@@ -113,15 +115,16 @@ The rest:
 Choose a lane (T0, T1, T2, Release) by risk and write why in the PR:
 `docs/dev/lanes.md`. `python3 scripts/change-insight.py` gives the facts, names
 the feature page of each changed file and that feature's own specs; it never
-picks the lane. The private repository has no GitHub CI: the gate is run
+picks the lane. `python3 scripts/area-status.py <page>` says whether a feature
+page still matches the code, and what changed since. The private repository has no GitHub CI: the gate is run
 locally on the exact commit and posted on the PR.
 
 ## Traps
 
 - The pre-push hook refuses uncommitted changes to tracked files; `make quick` itself
   reads the working tree as it is (its export check reads HEAD).
-- All web scripts share one global scope: two functions of one name silently
-  shadow each other, and a load-order mistake shows only at run time.
+- All web scripts share one global scope: a name may have one home (`make quick` checks),
+  and a load-order mistake shows only at run time.
 - The full gate runs on a full clone, not a git worktree, one gate per machine:
   parallel load makes timing tests fail for reasons that are not the code.
 - Browser specs that wait on the page's 5 s health tick need a longer timeout than

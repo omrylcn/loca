@@ -131,7 +131,7 @@ impl Hub {
                 // the seat map is identity-keyed, so drop whichever seat wears
                 // that label.
                 r.members.retain(|_id, (n, _, _)| n != name);
-                let members = r.member_list(&self.profile_cards());
+                let members = r.member_list(&self.roster_view(self.profile_cards()));
                 let _ = r.tx.send(ServerFrame::Members { members });
                 drop(rooms);
                 return Ok(self.mod_state(room));
@@ -146,7 +146,7 @@ impl Hub {
                 // Broadcast the new roster, exactly as Kick does. Without this
                 // the banned name lingered in every client's list until the
                 // next unrelated join/leave — the asymmetry the operator hit.
-                let members = r.member_list(&self.profile_cards());
+                let members = r.member_list(&self.roster_view(self.profile_cards()));
                 let _ = r.tx.send(ServerFrame::Members { members });
                 // The door shuts, reading included — persist so a restart does
                 // not quietly reopen it (PRINCIPLES: "a restart does not kill the room").
@@ -167,7 +167,7 @@ impl Hub {
                     banned: false,
                 });
                 r.members.retain(|_id, (n, _, _)| n != name);
-                let members = r.member_list(&self.profile_cards());
+                let members = r.member_list(&self.roster_view(self.profile_cards()));
                 let _ = r.tx.send(ServerFrame::Members { members });
                 drop(rooms);
                 return Ok(self.mod_state(room));

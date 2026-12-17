@@ -34,7 +34,7 @@
       "layer": "core",
       "source": "ServerFrame::Members",
       "fields": { "members": "Member[]" },
-      "when": "On connect (filter=all), whenever the roster changes, and after an invite re-issue (every socket of the loca then re-checks its credentials)."
+      "when": "On connect (filter=all), whenever the roster changes (an agent's runtime_stale mark included), and after an invite re-issue (every socket of the loca then re-checks its credentials)."
     },
     "renamed": {
       "socket": "loca",
@@ -550,8 +550,8 @@
       "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal"]
     },
     "Member": {
-      "fields": { "name": "string", "type": "agent | user", "role": "string", "full_name": "string", "icon": "string", "avatar_color": "string", "avatar_shape": "string", "picture": "string", "principal_id": "string", "kit_version": "string" },
-      "optional": ["role", "full_name", "icon", "avatar_color", "avatar_shape", "picture", "principal_id", "kit_version"]
+      "fields": { "name": "string", "type": "agent | user", "role": "string", "full_name": "string", "about": "string", "icon": "string", "avatar_color": "string", "avatar_shape": "string", "picture": "string", "principal_id": "string", "kit_version": "string", "runtime_stale": "bool" },
+      "optional": ["role", "full_name", "about", "icon", "avatar_color", "avatar_shape", "picture", "principal_id", "kit_version", "runtime_stale"]
     },
     "Seat": {
       "fields": { "room": "string", "invite_id": "string" }

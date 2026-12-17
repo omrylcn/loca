@@ -49,6 +49,9 @@ async function openPanel(page, name) {
   await expect(page.locator("#extCreate")).toBeVisible();
   // The catalog has arrived once the default rows are drawn.
   await expect(page.locator("#extCreateDefault input")).toHaveCount(4);
+  // With a name typed, the Create button takes the focus a tick after the
+  // panel opens: a field is typed into only after that.
+  await expect(page.locator("#extCreateSubmit")).toBeFocused();
 }
 
 test("Loca is the default: the panel and its request are as before, and the preset is never sent", async ({ browser, request }) => {

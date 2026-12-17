@@ -549,6 +549,7 @@ test("signing out leaves no file name or preview, and the next person on the tab
   await page.locator("#tabFiles").click();
   await expect(page.locator("#filesStatus")).toHaveText("No files have been shared here yet. A file attached to a message in Chat appears here.");
   expect(await page.locator("#filesPanel").textContent()).not.toContain("first-persons");
+  await page.context().close();
 });
 
 test("a search reading on stops when the tab is left, the loca changes or the person signs out", async ({ browser, request }) => {
@@ -596,4 +597,5 @@ test("a search reading on stops when the tab is left, the loca changes or the pe
   at = reads.length;
   expect(await settled()).toBeLessThanOrEqual(at + 1);
   expect(reads.length).toBeLessThan(12);
+  await page.context().close();
 });

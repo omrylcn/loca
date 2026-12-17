@@ -135,6 +135,7 @@ const voiceInDraft = (() => {
   // The service notice counts for the people who were shown it, on this
   // device (wireSpeechMemory in speech.js).
   const noticeSeen = () => !!window.locaSpeechMemory?.noticeSeen(NOTICE_KEY, state.principalId);
+  const firstNotice = () => liveOn && !noticeSeen() ? $("voiceDisclosure")?.textContent || "" : "";
 
   function context() {
     return JSON.stringify([state.buildingGen, state.server, state.room, state.name, state.principalId, state.tab]);
@@ -180,7 +181,7 @@ const voiceInDraft = (() => {
         said.className = "voicesaid";
         said.textContent = "Listening… ";
         liveStatus.replaceChildren(said, notice);
-      } else liveStatus.textContent = message;
+      } else liveStatus.textContent = notice ? `${message} ${notice}` : message;
     }
     live.classList.remove("hidden");
     if (!active) lingerTimer = setTimeout(hideLive, LINGER_MS);
@@ -259,8 +260,8 @@ const voiceInDraft = (() => {
       run.started = true;
       // The first time this person listens on this device, the line above
       // the box (or the panel, which always shows it) carries the service
-      // notice.
-      const notice = liveOn && !noticeSeen() ? $("voiceDisclosure")?.textContent || "" : "";
+      // notice, from before the browser asks for the microphone.
+      const notice = firstNotice();
       window.locaSpeechMemory?.markNotice(NOTICE_KEY, state.principalId);
       draw(hold ? "Listening…" : "Listening… Speak, then stop and review your text.", "listening", notice);
     }
@@ -299,7 +300,7 @@ const voiceInDraft = (() => {
       draw(run.finishing ? "Stopped. Review your text, then send." : "Listening ended. Review your text, then send.");
       if (holdAgain && holdDown) { holdAgain = false; holdBegin(); }
     }
-    draw("Starting microphone…");
+    draw("Starting microphone…", "note", firstNotice());
     try { run.recognition.start(); }
     catch { stop("Could not start voice typing. Check browser microphone permissions or type your message.", "error"); }
   }
@@ -347,7 +348,7 @@ const voiceInDraft = (() => {
       active.early = true;
       clearTimeout(active.finishTimer);
       active = null;
-      draw("Allow the microphone, then hold again.");
+      draw("Allow the microphone, then hold again.", "note", firstNotice());
       return;
     }
     finish();

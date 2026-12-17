@@ -78,7 +78,12 @@ async function myLocaSeatedAway() {
   }
 }
 
-function myLocaAgentPresence(agent) { return agent.online ? "online" : "away"; }
+// Building presence, unless the table beside it draws the agent's seat away
+// (roster.js seatAway): a seat connected with nothing running to answer.
+function myLocaAgentPresence(agent) {
+  const seat = isMyLoca(state.room) ? (state.members || []).find(m => m.name === agent.name) : null;
+  return agent.online && !seatAway(seat) ? "online" : "away";
+}
 
 function myLocaAgentRow(agent, sub, action) {
   const name = esc(agent.name);
@@ -144,6 +149,11 @@ async function changeMyLocaAgent(act, agent, name) {
   // The header says who reads this loca: read it again.
   loadMyLoca(gen).catch(error => console.warn("my loca: its entry could not be read again", error));
 }
+
+// A roster that marks or clears an agent away is drawn here too, unread again.
+document.addEventListener("loca-members", () => {
+  if (state.tab === "agents" && isMyLoca(state.room) && myLocaAgentsView.status === "ready") renderMyLocaAgents();
+});
 
 // Away from my loca, the Agents tab is not there: back to Chat.
 document.addEventListener("loca-view", () => {

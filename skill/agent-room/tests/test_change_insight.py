@@ -218,11 +218,11 @@ class FeaturePages(unittest.TestCase):
             "## Wire\n- `GET /rooms/{id}/notes`, `crates/server/src/router.rs`\n"
             "## How to drive it in a test\n- `tests/browser/notes.spec.js`; `crates/server/tests/ws/content.rs`\n")
 
-    def test_where_it_lives_and_the_spec_files(self):
+    def test_where_it_lives_and_the_test_files(self):
         pages = insight.feature_pages({"docs/dev/features/notes.md": self.PAGE}, {"web", "crates", "tests"})
         self.assertEqual(pages, {"docs/dev/features/notes.md": {
             "lives": ["web/assets/notes.js", "crates/server/src/hub/notes/", "web/assets/note-*.css"],
-            "also": [], "tests": ["tests/browser/notes.spec.js"]}})
+            "also": [], "tests": ["tests/browser/notes.spec.js", "crates/server/tests/ws/content.rs"]}})
 
     def test_a_file_a_directory_or_a_glob_lists_a_path(self):
         pages = insight.feature_pages({"docs/dev/features/notes.md": self.PAGE}, {"web", "crates", "tests"})
@@ -232,7 +232,8 @@ class FeaturePages(unittest.TestCase):
         self.assertEqual(sorted(found), ["crates/server/src/hub/notes/store.rs", "web/assets/note-card.css",
                                          "web/assets/notes.js"])
         self.assertEqual(found["web/assets/notes.js"], [
-            {"page": "docs/dev/features/notes.md", "tests": ["tests/browser/notes.spec.js"], "also": False}])
+            {"page": "docs/dev/features/notes.md", "also": False,
+             "tests": ["tests/browser/notes.spec.js", "crates/server/tests/ws/content.rs"]}])
 
     def test_a_shared_file_names_its_owner_then_the_page_that_also_uses_it(self):
         talk = ("## Where it lives\n- `web/assets/talk.js`: the talk.\n"

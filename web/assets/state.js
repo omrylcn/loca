@@ -378,7 +378,7 @@ function watchFold(details, key, redraw) {
 
 function renderRooms() {
   renderLobbyRoomLink();
-  const list = $("roomList");
+  const list = $("roomList"), held = heldLocaMenu();
   list.innerHTML = "";
   if (floorRevealFor) {
     const rm = state.rooms.find(r => r.room === floorRevealFor);
@@ -487,6 +487,7 @@ function renderRooms() {
   // Home shows the same summaries, counts and last lines (home.js), and its
   // sidebar entry my loca's unread count (myloca.js).
   document.dispatchEvent(new CustomEvent("loca-rooms"));
+  restoreLocaMenu(held);
 }
 
 function ensureReadCursors() {

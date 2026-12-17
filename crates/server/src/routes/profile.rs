@@ -118,8 +118,8 @@ pub(crate) async fn get_profile_preferences(
     Json(hub.preferences_for(&principal_id)).into_response()
 }
 
-/// `PUT /profile/card {"full_name", "icon", "avatar_color", "avatar_shape"}` —
-/// the caller's own full name, profile icon and avatar colour and shape. Display only: the `@name` and everything it decides stay as
+/// `PUT /profile/card {"full_name", "about", "icon", "avatar_color", "avatar_shape"}` —
+/// the caller's own full name, About line, profile icon and avatar colour and shape. Display only: the `@name` and everything it decides stay as
 /// they are. Fields left out keep their value; `null` or `""` clears one; an
 /// unknown field or a refused value rejects the whole body with 400.
 /// Someone else's card is written at `PUT /profiles/{principal}/card`.

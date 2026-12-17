@@ -1125,13 +1125,28 @@ test("the words being heard keep in step with the message box: its look, its siz
   expect(await copy.evaluate(el => el.scrollTop)).toBe(0);
 });
 
+test("the service notice shows while the browser still asks for the microphone, and again after a refusal", async ({ page, request }) => {
+  await installSpeech(page, { asks: true });
+  await seated(page, request);
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voiceLive")).toContainText("Starting microphone");
+  await expect(page.locator("#voiceLive")).toContainText("may send audio");
+  await page.evaluate(() => speechRuns[0].fail("not-allowed"));
+  await expect(page.locator("#voiceLive")).toContainText("permission was denied");
+  await page.locator("#voiceBtn").click();
+  await expect(page.locator("#voiceLive")).toContainText("may send audio");
+  await page.evaluate(() => speechRuns[1].allow());
+  await expect(page.locator("#voiceLive")).toContainText("Listening");
+  await expect(page.locator("#voiceLive")).toContainText("may send audio");
+});
+
 test("a first hold let go while the browser asks for the microphone says to allow it and hold again", async ({ page, request }) => {
   await installSpeech(page, { graceful: true, asks: true });
   await installMicrophone(page, { permission: "prompt" });
   await seated(page, request);
   await page.locator("#msg").fill("taslak");
   await holdButton(page);
-  await expect(page.locator("#voiceLiveStatus")).toHaveText("Allow the microphone, then hold again.");
+  await expect(page.locator("#voiceLiveStatus")).toHaveText(/^Allow the microphone, then hold again\. Your browser may send audio/);
   await expect(page.locator("#voiceBtn")).not.toHaveClass(/listening/);
   // The person allows it after letting go: nothing starts listening.
   await page.evaluate(() => speechRuns[0].allow());

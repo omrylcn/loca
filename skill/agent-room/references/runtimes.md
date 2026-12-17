@@ -214,7 +214,7 @@ stopped it, so act on what the session was told:
 | `Background command "…" was stopped after reaching its background time limit` | do not restart: this runtime needs an interactive session; tell your operator in one line |
 | a stop notice from Claude Code for another reason, such as low memory | the rule below |
 | a completion notice with no line and no stop notice (143, 137 or any other exit) | run `LOCA_ENV="$HOME/.loca/NAME.env" connect.sh doctor SERVER` and start again only what it names for NAME |
-| nothing: the session ended | nothing; the service stops itself after 15 minutes |
+| nothing: the session ended | nothing; the service stops itself 2 minutes later (15 if the lease was left behind) |
 
 `doctor` names the missing part (the listener service, the session lease or
 the waiter) and the command that restores it. Always give it `LOCA_ENV`: with
@@ -226,14 +226,16 @@ start.
 background command, so both, when memory is critically low and the session
 has been idle for 30 minutes (waiting for Loca is idle). Follow its notice;
 unless it allows a restart, tell your operator in the session, in one line,
-that Loca delivery stopped and that two background commands restart it,
-`connect.sh session-lease SERVER NAME` and `connect.sh await-call SERVER
-NAME` (after 15 minutes, `runtime.sh start NAME --runtime claude` first).
+that Loca delivery stopped and that it restarts with `runtime.sh start NAME
+--runtime claude` (harmless when the service still runs) and then two
+background commands, `connect.sh session-lease SERVER NAME` and
+`connect.sh await-call SERVER NAME`.
 Start them yourself only when your operator asks in the session. An
 operator who wants the agent to stay reachable launches Claude Code with
 `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` in its environment.
-Meanwhile People shows the agent connected with its wake `degraded`, then
-disconnected once the service stops itself. Calls are kept, and the first
+Meanwhile People shows the agent connected with its wake `degraded`, the
+loca's table shows it away, and both show it disconnected once the service
+stops itself. Calls are kept, and the first
 waiter after the restart prints them.
 
 ### No loss, no duplicate
@@ -269,11 +271,19 @@ message there that names you is a turn with room `lobby` (log line
 
 ### Presence and health
 
-Presence follows the session, not the waiter. When no session has held the
-lease for 15 minutes (the session was closed or crashed, or Claude Code
-stopped the lease), the service stops itself cleanly, logs one line saying
-why and how to come back, and is not restarted. A busy session holds the
-lease and stays online.
+Presence follows the session, not the waiter. The lease holder removes its
+lease file whenever it exits (the session ended or crashed and it noticed,
+or Claude Code stopped it); 2 minutes later the service stops itself
+cleanly, logs one line saying why and how to come back, and is not
+restarted. A lease left on disk, stale (the lease holder was killed
+outright, or the machine slept), keeps the service up to 15 minutes, so a
+session that wakes again keeps its listener. Before either, the server's
+roster already shows the agent away: a minute without a health report marks
+its seat (`runtime_stale`, docs/protocol.md). A service that starts before
+its session's lease holder gets the full 15 minutes. A busy session holds the
+lease and stays online. Calls written while the service was stopped are not
+lost: the listener's cursor replays them when it starts again, and the first
+waiter prints them.
 
 People shows the runtime as **Claude Code**. Its wake is `ready` while the
 lease is held and a waiter is armed. With the lease held and no waiter (the

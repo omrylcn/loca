@@ -270,7 +270,7 @@ impl Hub {
                 }
             }
             if touched {
-                let members = room.member_list(&self.profile_cards());
+                let members = room.member_list(&self.roster_view(self.profile_cards()));
                 let _ = room.tx.send(ServerFrame::Members { members });
             }
         }

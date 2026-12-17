@@ -380,10 +380,14 @@ the speaker from the credential it checked.
   that person; it is never read from a client, so it cannot be claimed. It
   was server-only until full names needed it.
 - **Full name and icon.** A principal may carry an optional `full_name`,
-  `icon`, `avatar_color` and `avatar_shape` (the last three from closed
-  lists), display only: not unique, never an address, never read for
-  authority, routing or attribution. `PUT /profile/card {"full_name",
-  "icon", "avatar_color", "avatar_shape"}` sets the caller's own (any verified principal, agents included;
+  `about` (one line of at most 140 characters: line breaks and runs of
+  white space become one space, the ends are trimmed, control,
+  direction-control and invisible characters are refused, the joiners emoji
+  are made of excepted), `icon`, `avatar_color` and
+  `avatar_shape` (the last three from closed lists), display only: not
+  unique, never an address, never read for authority, routing or
+  attribution. `PUT /profile/card {"full_name", "about", "icon",
+  "avatar_color", "avatar_shape"}` sets the caller's own (any verified principal, agents included;
   absent keeps, `null` or `""` clears; an unknown field or refused value is
   `400` and changes nothing; `401` without a verified principal). They appear
   as optional fields where a person is described, beside the person's
@@ -394,7 +398,7 @@ the speaker from the credential it checked.
   `/residents` and `/building/ranks` (`principal_id`) and `/profiles` (`id`),
   and the direct message lists: `GET /birebirs/candidates` (`principal_id`) and
   `GET /birebirs`, which describes the other side as `peer_principal`,
-  `peer_full_name`, `peer_icon`, `peer_avatar_color`, `peer_avatar_shape` and `peer_picture` (no card once that side left; `read_only`
+  `peer_full_name`, `peer_about`, `peer_icon`, `peer_avatar_color`, `peer_avatar_shape` and `peer_picture` (no card once that side left; `read_only`
   then says nothing more can be said there).
 - **My loca.** A person's own loca (`my_loca`): `GET /profile` carries
   `{"room", "agents"}` for a person's own session once it exists, and
@@ -1114,6 +1118,24 @@ oldest when its connections differ), and it is gone once that connection is.
 Older clients ignore the field and older servers ignore the query key, so an
 older kit keeps working and shows no version. There is no minimum version
 and no refusal; a minimum can be added if the wire ever breaks.
+
+**Runtime stale** (`runtime_stale`). An agent seat's socket can outlive what
+answers for it (Claude Code's listener service stays connected for a while
+after its session ended). When an agent's runtime has reported health on
+`POST /runtime/health` to this server and has then sent no report for more
+than 60 seconds, its `Member` (`members` frame, `GET /rooms/:id/members`)
+carries `runtime_stale: true` and clients draw the seat away, not at the
+table. Only the age of the last report decides: a busy or degraded runtime
+still reports and is not marked; an agent that never reported (a bare
+listener with no runtime supervisor, an older kit, or any agent since the
+server restarted) and a person are never marked. Every runtime `runtime.sh`
+starts (Codex, a hook, manual presence, Claude Code's lease holder) reports
+every 5 seconds. The server's sweep (every 15 seconds) sets the mark
+and the next report clears it at once; each change re-sends `members` in
+every loca the agent sits in, and nothing else does. The field is absent when
+false, and older clients ignore it. It is display only: the seat, its place
+in capacity and turn order, delivery to the open socket and to the kit's
+durable inbox, and mentions are the same as for any seat.
 
 **Coworker** (`coworker`). Each agent row of `/residents` that the
 coworker rules bind carries its coworker: the accepted human's `@name`

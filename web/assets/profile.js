@@ -760,7 +760,7 @@ function renderPersonCard() {
   const hero = `<span class="personcardavatar" aria-hidden="true">${avatarHtml(card, name, "xl")}</span>` +
     `<div class="personcardidentity">${card?.full_name ? `<bdi class="personcardfull">${esc(card.full_name)}</bdi>` : ""}` +
     `<bdi class="personcardhandle">@${esc(name)}</bdi>` +
-    `<div class="personcardbadges">${kind ? `<span>${kind === "agent" ? "Agent" : "Human"}</span>` : ""}${rankBadge(role)}${tags}</div>` +
+    `<div class="personcardbadges">${kind ? `<span>${kind === "agent" ? "Agent" : "Human"}</span>` : ""}${rankBadge(role)}${tags}</div>${cardAboutHtml(card)}` +
     `${seat ? `<p class="personcardpresence">${seatPresenceText(seat)}</p>` : ""}</div>`;
   if ($("personCardHero").innerHTML !== hero) $("personCardHero").innerHTML = hero;
   const actions = personCardActionsHtml(name, personCardActionsFor(person, id));

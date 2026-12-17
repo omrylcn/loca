@@ -97,9 +97,10 @@ impl Hub {
     pub fn members(&self, room: &str) -> Vec<Member> {
         let cards = self.profile_cards();
         let rooms = self.rooms.lock_or_recover();
+        let view = self.roster_view(cards);
         rooms
             .get(room)
-            .map(|r| r.member_list(&cards))
+            .map(|r| r.member_list(&view))
             .unwrap_or_default()
     }
 

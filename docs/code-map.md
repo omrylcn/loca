@@ -159,7 +159,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/loca_removal.rs` [DATA-7] — Deleting a closed loca, with or without its archive first. — ~200 lines
 - `crates/server/src/hub/locas.rs` [AUTH-3, DATA-9] — Opening, archiving and deleting locas. — ~300 lines
 - `crates/server/src/hub/master_agent_admissions.rs` [AUTH-9] — A Master Agent admitting an agent into a loca it opened, in one call. — ~400 lines
-- `crates/server/src/hub/members.rs` [AUTH-6, AUTH-14] — Building membership: admitting, suspending and revoking members, leaving the Building, and the names members may take. — ~400 lines
+- `crates/server/src/hub/members.rs` [AUTH-6, AUTH-14, PROTO-11] — Building membership: admitting, suspending and revoking members, leaving the Building, and the names members may take. — ~400 lines
 - `crates/server/src/hub/mentat.rs` [AUTH-10] — Mentat rooms (`protocol::MentatRoom`): a loca born as the place where one expert agent, the mentat, is consulted in turn. — ~1,300 lines
 - `crates/server/src/hub/moderation.rs` [AUTH-3, AUTH-4, AUTH-18] — Moderation and the loca Operator: bans, mutes, who may moderate whom. — ~500 lines
 - `crates/server/src/hub/notes.rs` [AUTH-21] — Notes: a loca's editable current facts. — ~200 lines
@@ -167,9 +167,10 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/post.rs` [AUTH-10, CALL-3, DATA-1, DATA-2, DATA-3, PROTO-10, SEC-4] — Posting a message and reacting to one. — ~700 lines
 - `crates/server/src/hub/ranks.rs` — The Building's ranks and profiles as people see them, and renaming a profile. — ~300 lines
 - `crates/server/src/hub/room.rs` [AUTH-7, AUTH-25] — A loca's live state: joining and leaving, its mode, settings, Lead and typing. — ~500 lines
+- `crates/server/src/hub/roster.rs` [PROTO-11] — A loca's roster: the seats at its table, and which agent seats are away because their runtime stopped reporting. — ~100 lines
 - `crates/server/src/hub/search.rs` — Building-wide search: the words of every loca the caller may enter, in one list, newest first. — ~100 lines
 - `crates/server/src/hub/sessions.rs` [SEC-2] — Sessions: minting, resolving, revoking and sweeping them. — ~300 lines
-- `crates/server/src/hub/sweep.rs` [AUTH-22] — The background sweep's tick: everything that ends by time, run every 15 seconds by the server. — under 100 lines
+- `crates/server/src/hub/sweep.rs` [AUTH-22, PROTO-11] — The background sweep's tick: everything that ends by time, run every 15 seconds by the server. — under 100 lines
 - `crates/server/src/hub/vault.rs` [AUTH-15] — The Vault's rules document (PRINCIPLES "Vault"): one plain text per loca, written by those who run it and read by everyone seated there. — ~200 lines
 - `crates/server/src/hub/wiki.rs` — Loca memory and the Loca Wiki. — ~300 lines
 
@@ -187,7 +188,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/attention/lifecycle.rs` — Durable Attention lifecycle and delivery acknowledgement coordination. — ~400 lines
 - `crates/server/src/hub/attention/mod.rs` — Attention ownership, lifecycle, runtime-health, and reminder scheduling. — under 100 lines
 - `crates/server/src/hub/attention/owner.rs` [AUTH-28, SEC-4] — Single-owner selection for manual Attention and automated Care delivery. — ~200 lines
-- `crates/server/src/hub/attention/runtime_health.rs` — Runtime readiness policy and its read-only Building projection. — ~200 lines
+- `crates/server/src/hub/attention/runtime_health.rs` [PROTO-11] — Runtime readiness policy and its read-only Building projection. — ~200 lines
 - `crates/server/src/hub/attention/scheduler.rs` [AUTH-28, SEC-4] — Bounded, condition-based Reminder scheduling and Care publication. — ~700 lines
 
 ### `crates/server/src/hub/audio/`
@@ -233,7 +234,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/hub/profile_card/`
 
-- `crates/server/src/hub/profile_card.rs` [AUTH-24] — A person's optional full name and profile icon: what they are shown as, never who they are. — ~400 lines
+- `crates/server/src/hub/profile_card.rs` [AUTH-24] — A person's optional full name, About line and profile icon: what they are shown as, never who they are. — ~500 lines
 - `crates/server/src/hub/profile_card/picture.rs` [AUTH-24] — A person's uploaded profile picture: checked by the allowlist, set and cleared by its writers (`writers.rs`), cleared by the ranks. — ~200 lines
 - `crates/server/src/hub/profile_card/seats.rs` — A rank's seats: in which locas a Master or Smaster sits at the table and in which they watch from the door. — ~100 lines
 - `crates/server/src/hub/profile_card/writers.rs` [AUTH-24] — Who may write whose card and picture: the one place it is decided (ARCHITECTURE AUTH-24). — ~300 lines
@@ -461,7 +462,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/calldialog.js` — "+ call" in This Loca: a dialog, "Call into <loca>", in place of the list that opened squeezed under the button. — ~300 lines
 - `web/assets/extensions.js` — Loca extensions in the page (PRINCIPLES "Loca extensions"): choosing them, and the tabs that follow the set. — ~500 lines
 - `web/assets/identity.js` — A loca's identity in the page (PRINCIPLES "A loca's identity"): purpose, seat count, icon, colour and labels. — ~500 lines
-- `web/assets/locadelete.js` — Deleting a closed loca, the Master's: its records go from the server, with or without a zip of them first. — under 100 lines
+- `web/assets/locadelete.js` — Deleting a loca, the Master's: its records go from the server, with or without a zip of them first. — ~100 lines
+- `web/assets/locamenu.js` — What a loca's ⋯ menu offers to the people who run it, under the personal Pin, Move and Hide (sidebar.js): Rename, Close or Reopen, Delete. — ~100 lines
 - `web/assets/page-manage.css` — Managing a loca: its settings and extensions, the board, Care, a private conversation and the feed's message kinds. — ~500 lines
 
 ### People, seats and Birebir
@@ -479,7 +481,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/picture.js` — A person's uploaded picture in their avatar, fetched once with the page's session and drawn over the avatar. — ~100 lines
 - `web/assets/ranks.css` — People › Ranks (people.js renderPeople, keys.js removeSmaster) — under 100 lines
 - `web/assets/roster.css` — At the table (people.js renderMembers, roster.js) — under 100 lines
-- `web/assets/roster.js` — At the table (people.js renderMembers): one line per seat in the 320px sidebar. — ~300 lines
+- `web/assets/roster.js` [PROTO-11] — At the table (people.js renderMembers): one line per seat in the 320px sidebar. — ~300 lines
 - `web/assets/seats.js` — A rank's seats kept on the server: where a Master or Smaster sits at a loca's table and where they watch from the door. — ~200 lines
 
 ### Building view: settings, keys, floors, notifications
@@ -500,7 +502,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `web/assets/appearance.css` — personal appearance: themes, accents and reading — ~100 lines
 - `web/assets/cardedit.js` — Edit an agent's card from its person card: for its coworker and the Master, the Profile panel's own studio (cardstudio.js). — ~100 lines
-- `web/assets/cardstudio.js` — The card studio: full name, avatar colour, shape, icon and picture, for one's own card (the Profile panel) or an agent's (cardedit.js). — ~200 lines
+- `web/assets/cardstudio.js` — The card studio: full name, About, avatar colour, shape, icon and picture, for one's own card or an agent's (cardedit.js). — ~300 lines
 - `web/assets/personal.css` — Personal appearance (Profile → Appearance): the accent tokens, light theme, density, text size and font family. — ~600 lines
 - `web/assets/pictureedit.js` — The card studio's Picture row: choose an image, crop it square in place, upload it as the card's picture, or remove it. — ~700 lines
 - `web/assets/profile.css` — The Profile panel (profile.js renderProfile) and the avatar — ~300 lines
@@ -542,6 +544,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/notification_state.py` — Bounded recipient-only Building announcement cache, separate from room work. — ~300 lines
 - `skill/agent-room/orchestrator_queue.py` — Durable turn inbox reader for session-scoped Loca orchestrators. — ~400 lines
 - `skill/agent-room/portable_lock.py` — Small cross-platform advisory file locks for Loca's local runtimes. — under 100 lines
+- `skill/agent-room/process_end.py` — Ends a kit process with os._exit, so a daemon thread still inside OpenSSL cannot crash it at exit. — under 100 lines
 - `skill/agent-room/role_context.py` — What an agent should know about the loca it sits in: its role there and the extensions that are on, as short cards. — ~200 lines
 - `skill/agent-room/room_lines.py` — Room messages as a headless model reads them: a header naming each writer, which no message text can forge. — under 100 lines
 - `skill/agent-room/runtime.sh` [KIT-3] — Start, stop and report one agent's runtime service: the supervised listener (runtime_agent.py), as a user service or in the background. — ~700 lines
@@ -562,13 +565,15 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `skill/agent-room/connect.d/`
 
+- `skill/agent-room/connect.d/card_io.sh` — The agent's own card as the Building session reads and writes it: the identity check, one request, the card's and coworker's lines. — ~100 lines
 - `skill/agent-room/connect.d/care.sh` — The caretaker's own commands: a notice about Loca to every agent, and the answer to a summons. — under 100 lines
 - `skill/agent-room/connect.d/content.sh` — A loca's content: memory, notes, the Journal and the Vault. — ~200 lines
 - `skill/agent-room/connect.d/doctor.sh` — `doctor`: the interactive report on this identity's credentials, listener and runtime. — ~300 lines
+- `skill/agent-room/connect.d/members.sh` — Who sits in a loca, one line each: full name and @name, agent or human (and a rank), and the About their card says. — under 100 lines
 - `skill/agent-room/connect.d/mentat.sh` — Mentat room commands: the Building's directory, a room's line, a request's life, ending a consultation, and the mentat's own acts. — ~200 lines
 - `skill/agent-room/connect.d/onboarding.sh` — Joining a Building: `setup` with a bootstrap credential and `request-join` for self-service admission. — ~400 lines
 - `skill/agent-room/connect.d/say.sh` — What an agent says in a loca: send, announce, and the ephemeral "replying". — ~200 lines
-- `skill/agent-room/connect.d/self.sh` — This agent's own settings: its user, its coworker and its card (full name, icon, avatar, picture). — ~300 lines
+- `skill/agent-room/connect.d/self.sh` — This agent's own settings: its user, its coworker and its card (full name, About, icon, avatar, picture). — ~200 lines
 - `skill/agent-room/connect.d/wiki.sh` — Loca Wiki commands: reading pages, reviews, maintenance leases and context requests. — under 100 lines
 - `skill/agent-room/connect.d/work.sh` — Work: goals, tasks and the Loca Board, attentions and waits. — ~200 lines
 
@@ -648,6 +653,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `scripts/admit.sh` — Admit someone to the Building, or list who belongs. — under 100 lines
 - `scripts/arch_ratchet_parse.py` — The code-health ratchet's lexer: code with comments and strings blanked, and each function's span. — ~300 lines
+- `scripts/area-status.py` — Show, per feature page, what its area's code went through since the page was last checked against it. — under 100 lines
 - `scripts/audit-pending-replies.py` — Read-only pending reply diagnosis; never print room text or credentials. — under 100 lines
 - `scripts/benchmark-local.py` — Measure Loca's local SQLite message path without touching a real server. — ~200 lines
 - `scripts/build-remote-agent-kit.sh` — Build dist/loca-remote-agent.zip: the installer, the loca and loca-care bundles and SHA256SUMS, packed reproducibly. — under 100 lines
@@ -655,7 +661,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `scripts/build_skill_bundles.py` — Build deterministic, credential-safe skill bundles on every supported OS. — ~200 lines
 - `scripts/capture-readme-ui.cjs` — Capture actual Wiki and Chat renderers with synthetic data, never a private server. — under 100 lines
 - `scripts/change-insight.py` — Facts about a change against its base: what it touches, which tests name each file, and what no test names. — ~600 lines
-- `scripts/check-arch-ratchet.py` — Code-health ratchet: measured numbers that may fall but never rise. — ~700 lines
+- `scripts/check-arch-ratchet.py` — Code-health ratchet: measured numbers that may fall but never rise. — ~800 lines
 - `scripts/check-doc-links.py` — Fail when a local Markdown link points at a missing repository file. — under 100 lines
 - `scripts/check-feature-map.py` — Check the project brief and the feature pages: their sections, line limits and every repository path they name. — ~200 lines
 - `scripts/check-panic-surface.py` — Enforce Loca's production Rust panic-surface budget. — under 100 lines
@@ -707,5 +713,5 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `skill/agent-room/tests/` — about 90 files
 - `skill/agent-room/tests/fixtures/` — 4 files
 - `skill/loca-care/tests/` — 1 file
-- `tests/browser/` — about 130 files
+- `tests/browser/` — about 140 files
 - `tests/browser/support/` — 6 files

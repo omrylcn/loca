@@ -82,13 +82,19 @@ case "$cmd" in
     ;;
 
   context)
-    # context <server> <room> <name> -> your role in this loca and what is
-    # switched on there, as the kit's cards (role_context.py): the same ones
-    # the listener adds to a turn when something changed. Read it when you
-    # enter a loca and after a context compaction.
+    # context <server> <room> <name> -> who you are here (your coworker and
+    # the About on your card, read once here and never on a turn), then your
+    # role in this loca and what is switched on there, as the kit's cards
+    # (role_context.py): the same ones the listener adds to a turn when
+    # something changed. Read it when you enter a loca and after a context
+    # compaction.
     server="$1"; room="$2"; name="$3"
     use_loca "$room"
     settings=$(curl_get "$server/rooms/$(_room_path "$room")/settings") || exit $?
+    # shellcheck disable=SC1091 # connect.d/card_io.sh is checked on its own
+    . "$SCRIPT_DIR/connect.d/card_io.sh"
+    _here_lines "$room"
+    echo
     printf '%s' "$settings" | python3 "$SCRIPT_DIR/role_context.py" show "$room" "$name"
     ;;
 

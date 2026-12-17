@@ -770,7 +770,7 @@ impl Hub {
         let rooms = self.rooms.lock_or_recover();
         if let Some(r) = rooms.get(room) {
             let _ = r.tx.send(ServerFrame::Members {
-                members: r.member_list(&self.profile_cards()),
+                members: r.member_list(&self.roster_view(self.profile_cards())),
             });
         }
     }
