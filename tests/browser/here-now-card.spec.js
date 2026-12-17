@@ -1,6 +1,6 @@
 // A name in the sidebar's list of who is here (Here now in the Lobby, At the
 // table in a loca: roster.js) opens that person's card, the same card a
-// chat line's writer opens (chatprofiles.js), by mouse on the name or its
+// chat line's writer opens (personref.js), by mouse on the name or its
 // line and by keyboard; the line's own buttons keep their own acts.
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");

@@ -452,11 +452,19 @@ function renderOperatorControls() {
 $("adminClose").addEventListener("click", () => closeProperties());
 
 /// Who holds an invite for this loca but is not connected right now. They still
-/// occupy a seat, so the master must be able to see and release them.
+/// occupy a seat, so the master must be able to see and release them. My loca
+/// lists its own agents, to its person too (mylocaagents.js).
 let seatedFetchSequence = 0;
 async function fetchSeated() {
   const room = state.room;
   const sequence = ++seatedFetchSequence;
+  if (room && isMyLoca(room)) {
+    const away = await myLocaSeatedAway();
+    if (sequence !== seatedFetchSequence || room !== state.room) return;
+    state.seatedAway = away;
+    renderMembers();
+    return;
+  }
   if (!room || !isAdmin()) {
     state.seatedAway = [];
     renderMembers();

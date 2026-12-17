@@ -108,6 +108,8 @@ const callPanel = (() => {
     put($("audioCallFullName"), fullName);
     shown($("audioCallFullName"), !!fullName);
     put($("audioCallPeer"), handle);
+    // Their @name opens their card (personref.js), as anywhere a name shows.
+    setPersonRef($("audioCallPeer"), them.id, them.name);
     $("audioCallPeer").classList.toggle("alone", !fullName);
     // The pill names them as people know them: the full name, else @name.
     put($("audioCallStripPeer"), fullName || handle || "Audio call");

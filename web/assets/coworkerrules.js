@@ -277,9 +277,16 @@ function cwTargetText(request) {
   return `#${name}`;
 }
 
+// "@name", opening the card of the principal a desk row names as `{ id, name }`
+// (personref.js).
+function cwPersonHtml(person) {
+  const name = person?.name || "";
+  return personRefHtml(person?.id, name, `@${esc(name)}`);
+}
+
 function cwRequestHtml(request) {
   const mine = request.asked_by?.id === state.principalId;
-  const who = mine ? "You" : `@${esc(request.asked_by?.name || "someone")}`;
+  const who = mine ? "You" : request.asked_by?.name ? cwPersonHtml(request.asked_by) : "@someone";
   // A floor request made by a call names the loca too: the call waits
   // for the coworker to join that floor.
   const byCall = request.kind === "floor" && request.loca;
@@ -301,7 +308,7 @@ function cwRequestHtml(request) {
   const ends = request.expires_at ? `ends ${esc(cwWhen(request.expires_at))} unanswered` : "";
   const meta = [cwWhen(request.asked_at) ? `asked ${esc(cwWhen(request.asked_at))}` : "", ends, asked].filter(Boolean).join(" · ");
   return `<div class="grpmember cwrequest">` +
-    `<span class="pname">${kindMark("agent")}<span class="cwtext">${who} ${verb} <b>@${esc(request.agent?.name || "")}</b> ${prep} <b>${esc(byCall ? `#${request.loca.name || request.loca.id}` : cwTargetText(request))}</b>` +
+    `<span class="pname">${kindMark("agent")}<span class="cwtext">${who} ${verb} <b>${cwPersonHtml(request.agent)}</b> ${prep} <b>${esc(byCall ? `#${request.loca.name || request.loca.id}` : cwTargetText(request))}</b>` +
     (byCall ? ` <span class="pkind">on the floor ${esc(request.target?.name || "")}, which you are not on</span>` : "") + `${master}` +
     (meta ? `<small class="cwmeta">${meta}</small>` : "") + `</span></span>` +
     `<span class="pacts">${acts.join("")}</span></div>`;
@@ -314,7 +321,7 @@ function cwApprovalHtml(approval) {
   const meta = [`accepted ${esc(cwWhen(approval.accepted_at))}`,
     `ends ${esc(cwWhen(approval.expires_at))} unanswered`].join(" · ");
   return `<div class="grpmember cwrequest cwapproval">` +
-    `<span class="pname">${kindMark("agent")}<span class="cwtext"><b>@${esc(approval.human?.name || "")}</b> accepted to be <b>@${esc(approval.agent?.name || "")}</b>'s coworker` +
+    `<span class="pname">${kindMark("agent")}<span class="cwtext"><b>${cwPersonHtml(approval.human)}</b> accepted to be <b>${cwPersonHtml(approval.agent)}</b>'s coworker` +
     `<small class="cwmeta">${meta}</small></span></span>` +
     `<span class="pacts"><button type="button" class="btn primary" data-cw-approval="${id}" data-cw-act="accept">Approve</button>` +
     `<button type="button" class="btn" data-cw-approval="${id}" data-cw-act="decline">Decline</button></span></div>`;
@@ -371,7 +378,7 @@ function cwAgentHtml(agent) {
   const list = seats.length ? seats.map(seat => cwSeatHtml(agent, seat)).join("")
     : `<div class="bbempty">Not in any loca now.</div>`;
   return `<article class="grpcard cwagent">` +
-    `<div class="grphead"><span class="grpname">${kindMark("agent")}<b>@${esc(agent.name)}</b>${status}</span>` +
+    `<div class="grphead"><span class="grpname">${kindMark("agent")}<b>${cwPersonHtml(agent)}</b>${status}</span>` +
       `<span class="pacts grpacts">${message}</span></div>` +
     `<div class="grpmembers"><span class="grplabel">Locas</span>${list}</div></article>`;
 }

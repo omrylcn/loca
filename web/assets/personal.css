@@ -254,9 +254,6 @@
   .grpchip { display: inline-block; max-width: 100%; padding: 1px 7px; border-radius: 6px; border: 1px solid
       color-mix(in srgb, var(--accent) 40%, var(--line)); color: var(--txt); font-size: 10px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pnamebtn { min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--txt);
-    font-weight: 600; cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pnamebtn:hover, .pnamebtn:focus-visible { color: var(--accent2); text-decoration: underline; outline: none; }
   .grpfilter { margin: 0 0 14px; }
   .grpform input { flex: 1 1 220px; }
   .grpnotice { color: var(--muted); font-size: 11px; min-height: 0; margin: 0 0 8px; overflow-wrap: anywhere; }
@@ -607,7 +604,7 @@ bdi.fullname { unicode-bidi: isolate; font-weight: inherit; }
 .iconopt .picon { margin-right: 0; }
 .profilecardhint { font-size: 9px; color: var(--dim); margin-top: 4px; }
 /* In a narrow row the full name gives way first: the @name is never cut. */
-.omem .oname:has(bdi.fullname), .pnamebtn:has(bdi.fullname) { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
-.oname bdi.fullname, .pnamebtn bdi.fullname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oname .atname, .pnamebtn .atname, .oname .picon, .pnamebtn .picon { flex: 0 0 auto; }
+.omem .oname:has(bdi.fullname), .pnametext:has(bdi.fullname) { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.oname bdi.fullname, .pnametext bdi.fullname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oname .atname, .pnametext .atname, .oname .picon, .pnametext .picon { flex: 0 0 auto; }
 .profilecard label.iconopt { text-transform: none; letter-spacing: 0; color: inherit; font-size: inherit; }

@@ -92,12 +92,15 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       }
       await page.evaluate(() => switchTab("people"));
       await expect(page.locator("#peopleList .prow", { hasText: other })).toHaveCount(1);
+      // A card is always one principal's (personref.js).
+      const otherId = await page.evaluate(name => [...(state.people || []), ...(state.ranks || [])]
+        .find(p => p.name === name)?.principal_id, other);
+      expect(otherId).toBeTruthy();
       if (onFloor) {
-        const error = await page.evaluate(([group, name]) => addToGroup(group, personVisibleByName(name)?.principal_id || personVisibleByName(name)?.id),
-          [ids[shortFloor], other]);
+        const error = await page.evaluate(([group, id]) => addToGroup(group, id), [ids[shortFloor], otherId]);
         expect(error || "").toBe("");
       }
-      await page.evaluate(name => openPersonCard(name), other);
+      await page.evaluate(id => openPersonCardById(id), otherId);
       const card = page.locator("#personCard");
       await expect(card).toBeVisible();
       await expect(card.locator("#personCardAdd")).toBeVisible();

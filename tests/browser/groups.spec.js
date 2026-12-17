@@ -151,7 +151,7 @@ test("the Groups tab manages members, and the People tab shows and filters by gr
   await expect(founder.locator("#peopleList .prow", { hasText: "grp-temp" })).toBeVisible();
   await expect(founder.locator("#peopleList .prow.rankrow", { hasText: "grp-founder" })).toHaveCount(0);
   await founder.locator("#peopleList [data-group-filter=all]").click();
-  await row.locator("[data-person-card]").click();
+  await row.locator("[data-person-ref]").click();
   const personCard = founder.locator("#personCard");
   await expect(personCard).toBeVisible();
   await expect(personCard.locator("#personCardBody")).toContainText("grp-ops");

@@ -691,7 +691,7 @@ function personIdentityById(id) {
     peer ? { display_name: peer.peer, kind: peer.peer_kind, ...cardFields(peer, "peer_") } : null,
     (state.people || []).find(p => p.principal_id === id),
     (state.ranks || []).find(p => p.principal_id === id),
-    (state.profilesList || []).find(p => p.id === id),
+    (state.profilesList || []).find(p => p.id === id), (state.seatedAway || []).find(p => p.principal_id === id),
     op?.appointed?.principal_id === id ? op.appointed : null,
     op?.building_master?.principal_id === id ? op.building_master : null,
   ].filter(Boolean);
@@ -709,19 +709,13 @@ function personIdentityById(id) {
   };
 }
 
-function personVisibleByName(name) {
-  return (state.profilesList || []).find(p => p.display_name === name)
-    || (state.people || []).find(p => p.name === name)
-    || (state.members || []).find(p => p.name === name)
-    || (state.profile?.principal?.display_name === name ? state.profile.principal : null);
-}
-
-function personCardProfile(name) {
-  return personCardId ? personIdentityById(personCardId) : personVisibleByName(name);
+// The card is always one principal's (openPersonCardById), never a name's.
+function personCardProfile() {
+  return personIdentityById(personCardId);
 }
 
 function personCardState() {
-  const person = personCardProfile(personCardName);
+  const person = personCardProfile();
   const id = personCardId || person?.principal_id || person?.id;
   return JSON.stringify([person, state.groups, (state.members || []).find(m => m.principal_id === id),
     state.locaOperator, state.settings?.lead, personCardActionsFor(person, id)]);
@@ -748,7 +742,7 @@ function personCardScopeCurrent(scope = personCardScope) {
 
 function renderPersonCard() {
   if (!personCardName || !personCardScopeCurrent()) return;
-  const person = personCardProfile(personCardName);
+  const person = personCardProfile();
   if (personCardId && !person) { closePersonCard(); return; }
   const name = person?.display_name || person?.name || personCardName;
   personCardName = name;
@@ -778,12 +772,12 @@ function renderPersonCard() {
   renderPersonCardSections(id, name, role);
 }
 
-async function showPersonCard(name, id = null) {
+async function showPersonCard(name, id) {
   const sequence = ++personCardSequence;
   personCardName = name;
   personCardId = id;
   personCardScope = { gen: state.buildingGen, server: state.server, viewer: state.principalId, room: state.room };
-  personCardReturnFocus = document.activeElement;
+  if ($("personCard").classList.contains("hidden")) personCardReturnFocus = document.activeElement; // the first opener
   $("personCardError").textContent = "";
   // Show immediately; a slow floor fetch must not prevent closing the card.
   renderPersonCard();
@@ -793,11 +787,6 @@ async function showPersonCard(name, id = null) {
   if (!state.groupsLoaded || (isAdmin() && !state.profilesList)) await fetchGroups(false);
   if (sequence !== personCardSequence || !personCardScopeCurrent()) return;
   renderPersonCard();
-}
-
-async function openPersonCard(name) {
-  const person = personVisibleByName(name);
-  return showPersonCard(name, person?.principal_id || person?.id || null);
 }
 
 async function openPersonCardById(principalId) {
@@ -825,7 +814,7 @@ function closePersonCard(restoreFocus = true) {
 
 async function personCardClick(event) {
   if (!personCardScopeCurrent()) { closePersonCard(false); return; }
-  const person = personCardProfile(personCardName);
+  const person = personCardProfile();
   const id = personCardId || person?.principal_id || person?.id;
   const add = event.target.closest("#personCardAdd");
   const remove = event.target.closest("[data-card-remove]");
@@ -848,7 +837,7 @@ document.addEventListener("loca-call-offer", () => {
 $("personCardActions").addEventListener("click", (event) => {
   const action = event.target.closest("[data-card-action]")?.dataset.cardAction;
   if (!action || !personCardScopeCurrent()) return;
-  const person = personCardProfile(personCardName);
+  const person = personCardProfile();
   const name = person?.display_name || person?.name || personCardName;
   const id = personCardId || person?.principal_id || person?.id;
   if (action === "message") messagePerson(name);

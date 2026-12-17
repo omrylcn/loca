@@ -117,14 +117,15 @@ function boardCard(task) {
   el.dataset.tid = String(task.id);
   // A card that can move is picked up and dropped on a column (boardmove.js).
   if (boardMoves(task).some(m => m.to.length)) el.draggable = true;
-  const who = task.assigned_to ? ` · ${esc(task.assigned_to)}` : "";
+  // Names open their cards (personref.js); a drag still takes the whole card.
+  const who = task.assigned_to ? ` · ${personRefHtml(task.assigned_principal, task.assigned_to)}` : "";
   const note = task.status === "review" && task.review_note ? `<span class="tmeta">Note: ${noteWithLinks(task.review_note)}</span>` : "";
   const delivered = deliveredNote(task);
   const deliveredLine = delivered ? `<span class="tmeta tdelivered">Delivered: ${noteWithLinks(delivered)}</span>` : "";
   const reason = task.status === "taken" && task.review_reason ? `<span class="tmeta">Not yet: ${esc(task.review_reason)}</span>` : "";
   el.innerHTML = `<span class="tid">#${task.id}</span>
     <span class="ttitle">${esc(task.title)}
-      <span class="tmeta">Added by ${esc(task.created_by)}${who}</span>${note}${reason}${deliveredLine}
+      <span class="tmeta">Added by ${personRefHtml(task.created_principal, task.created_by)}${who}</span>${note}${reason}${deliveredLine}
     </span>
     <span class="tchip ${esc(task.status)}">${esc(TLABEL[task.status] || task.status)}</span>
     <span class="tacts">${boardActions(task)}</span>${typeof taskFormFor === "function" ? taskFormFor(task) : ""}`;

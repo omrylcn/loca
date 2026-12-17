@@ -71,7 +71,7 @@ function maAgentRow(agent) {
   }
   const revoked = agent.revoked_at != null;
   return `<li class="marow${revoked ? " marevoked" : ""}">` +
-    `<span class="mawho"><span class="kindmark agent" aria-hidden="true"></span> <b>${esc(agent.name)}</b>` +
+    `<span class="mawho"><span class="kindmark agent" aria-hidden="true"></span> <b>${personRefHtml(agent.principal_id, agent.name)}</b>` +
     ` <span class="matag">automation</span></span>` +
     `<span class="mameta">appointed ${esc(maWhen(agent.appointed_at))}` +
     ` · <code>${esc(agent.fingerprint)}</code>` +

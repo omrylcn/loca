@@ -401,6 +401,8 @@ test("a title is the name people see; the id stays the address and keeps pins an
   // Cleared, the id shows again.
   await page.evaluate(() => setSidebarView("loca"));
   await page.locator("#locaSummary #identityOpen").click();
+  // The panel takes the focus a tick after it opens: typing waits for that.
+  await expect(page.locator("#locaDesc")).toBeFocused();
   await page.locator("#locaTitle").fill("");
   await page.locator("#extCreateSubmit").click();
   await expect(page.locator("#extCreate")).toBeHidden();

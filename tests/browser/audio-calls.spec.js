@@ -428,8 +428,13 @@ test("call owns media and yields its side panel to a profile", async ({ page, re
   await page.locator("#audioCallBtn").click();
   await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 1, live: 1, pcs: 0 });
   signal.send(ringing(p));
-  await page.evaluate(id => openPersonCardById(id), p.caller.id);
+  // Their @name in the panel opens their card (personref.js), as any name does.
+  const peer = page.locator("#audioCallPeer");
+  await expect(peer).toHaveAttribute("data-person-ref", p.callee.id);
+  await expect(peer).toHaveAttribute("role", "button");
+  await peer.click();
   await expect(page.locator("#personCard")).toBeVisible();
+  await expect(page.locator("#personCardHero .personcardhandle")).toHaveText(`@${p.callee.name}`);
   await expect(page.locator("#audioCallBarHost #audioCallPanel")).toBeVisible();
   await page.locator("#personCardClose").click();
   await page.locator("#voiceBtn").click();

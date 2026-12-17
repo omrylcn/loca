@@ -153,7 +153,7 @@ function threadMsgHtml(m, rootId) {
   return `<article class="threadmsg${m.id === rootId ? " threadroot" : ""}" data-thread-msg="${Number(m.id)}">
     <span class="threadface" aria-hidden="true">${faceHtml(m.sender, m.sender_type, m.sender_principal)}</span>
     <div class="threadmain">
-      <div class="threadline"><span class="sender ${kind}">${esc(m.sender)}</span><span class="time" title="${esc(fmtFull(m.ts))}">${m.ts ? fmtMessageTime(m.ts) : ""}</span></div>
+      <div class="threadline"><span class="sender ${kind}" ${personRefAttrs(m.sender_principal, m.sender)}>${esc(m.sender)}</span><span class="time" title="${esc(fmtFull(m.ts))}">${m.ts ? fmtMessageTime(m.ts) : ""}</span></div>
       ${nested ? `<div class="threadquote">↩ ${esc(nested.sender)}: ${esc(String(nested.text || "").slice(0, 70))}</div>` : ""}
       <div class="body markdown chatmarkdown">${renderChatMarkdown(m.text || "")}</div>
       ${m.attachments?.length ? `<div class="attachments" data-attfor></div>` : ""}

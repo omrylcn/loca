@@ -32,7 +32,7 @@ Who may write is decided once, on the server; the web only asks and offers.
 
 ## How a user reaches it
 - Own: the account menu at the foot of the sidebar › You › Full name, Avatar, Picture; Save.
-- An agent's: open its person card (a roster seat, a message's writer, People) › Edit card › the studio › Save; Done.
+- An agent's: open its person card (any name on screen: a roster seat, a message's writer, People, a task's holder) › Edit card › the studio › Save; Done.
 - The picture: Choose picture… › drag or zoom the frame › Save; Change… or Remove (asked once).
 
 ## How to drive it in a test

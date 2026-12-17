@@ -28,6 +28,7 @@ from codex_connect import (  # noqa: F401 — re-exported: `codex_adapter_v2.X` 
 import notification_state
 import role_context
 from notification_state import context_ids, plan_context, read_cached
+from room_lines import READING_RULE, context_line, one_line, owner_name
 from voice_turn import voice_text
 from wiki_state import agent_event
 
@@ -121,21 +122,13 @@ def relay_target(attentions: list[dict[str, Any]]) -> str:
 def bounded_context_text(
     attention: dict[str, Any], context: list[dict[str, Any]]
 ) -> str:
-    lines = []
-    for message in context[-MAX_CONTEXT_MESSAGES:]:
-        if agent_event(message) is None:
-            continue
-        sender = str(message.get("sender") or "unknown")
-        text = str(message.get("text") or "").strip()
-        if text:
-            lines.append(f"- {sender}: {text}")
-    if not lines:
-        for message in delivery_messages(attention):
-            sender = str(message.get("sender") or "unknown")
-            text = str(message.get("text") or "").strip()
-            if text:
-                lines.append(f"- {sender}: {text}")
-    return "\n".join(lines) or "(no text context)"
+    recent = [m for m in context[-MAX_CONTEXT_MESSAGES:] if agent_event(m) is not None]
+    owner = owner_name()
+    for messages in (recent, delivery_messages(attention)):
+        lines = [context_line(m, owner) for m in messages if one_line(m.get("text"))]
+        if lines:
+            return "\n".join(lines)
+    return "(no text context)"
 
 
 def reaction_line(attention: dict[str, Any], context: list[dict[str, Any]]) -> str:
@@ -148,8 +141,8 @@ def reaction_line(attention: dict[str, Any], context: list[dict[str, Any]]) -> s
     reaction = event.get("reaction") if event.get("t") == "reaction" else None
     if not isinstance(reaction, dict):
         return ""
-    reactor = bounded_value(reaction.get("reactor") or "someone", 80)
-    emoji = bounded_value(reaction.get("emoji"), 32)
+    reactor = bounded_value(one_line(reaction.get("reactor") or "someone"), 80)
+    emoji = bounded_value(one_line(reaction.get("emoji")), 32)
     message_id = reaction.get("message_id")
     line = f"Reaction: {reactor} reacted {emoji} to your message #{message_id}"
     reacted = next(
@@ -160,7 +153,7 @@ def reaction_line(attention: dict[str, Any], context: list[dict[str, Any]]) -> s
         ),
         None,
     )
-    quoted = bounded_value((reacted or {}).get("text"), 300)
+    quoted = bounded_value(one_line((reacted or {}).get("text")), 300)
     if quoted:
         line += f' ("{quoted}")'
     return line + ". A reaction needs no reply."
@@ -193,6 +186,7 @@ def care_context_lines(
     is authoritative, so it is rendered first and survives the bound.
     """
     lines: list[str] = []
+    owner = owner_name()
     seen_ids: set[int] = set()
     seen_pairs: set[tuple[str, str]] = set()
 
@@ -214,7 +208,7 @@ def care_context_lines(
         if pair in seen_pairs:
             return
         seen_pairs.add(pair)
-        lines.append(f"- {sender}: {text}")
+        lines.append(context_line(message, owner))
 
     for message in signal.get("context") or []:
         add(message)
@@ -228,8 +222,8 @@ def care_prompt_body(
     signal: dict[str, Any],
     context: list[dict[str, Any]],
 ) -> str:
-    reason = str(signal.get("reason") or "attention")
-    subject = str(signal.get("subject") or "").strip()
+    reason = one_line(signal.get("reason") or "attention")
+    subject = one_line(signal.get("subject"))
     room = str(attention["room"])
     source_room = str(signal.get("source_room") or "").strip()
     stable_id = str(
@@ -247,7 +241,7 @@ def care_prompt_body(
         lines.append(f"Source room: {source_room}")
     goal_context = next(
         (
-            str(message.get("text") or "").strip()
+            one_line(message.get("text"))
             for message in context
             if isinstance(message, dict) and message.get("sender") == "loca-goal"
         ),
@@ -434,7 +428,7 @@ def attention_prompt(
         "a Care attention you own, attention-resolve is the only permitted "
         "connect.sh control when no action is needed. Never request or reveal room "
         "credentials. The runtime adapter relays completed assistant messages. "
-        f"{silence_rule}"
+        f"{READING_RULE} {silence_rule}"
         "Avoid acknowledgement-only chatter, never answer your own output, and "
         "after a useful reply wait for another participant before continuing."
     )

@@ -58,6 +58,7 @@ async function fetchProfilesList() {
     const list = r.ok ? await r.json() : [];
     if (buildingStale(gen)) return;
     state.profilesList = list;
+    refreshPersonRefs();
   } catch (e) { if (!buildingStale(gen)) state.profilesList = []; }
 }
 
@@ -137,7 +138,8 @@ function hideGroupAddList(input) {
 }
 
 function groupOwnerLine(g) {
-  return g.owned_by_master ? "owned by the Master" : `founded by ${esc(g.owner || "a former Smaster")}`;
+  return g.owned_by_master ? "owned by the Master"
+    : g.owner ? `founded by ${personRefHtml(g.owner_id, g.owner)}` : "founded by a former Smaster";
 }
 
 function groupCardHtml(g) {
@@ -158,7 +160,7 @@ function groupCardHtml(g) {
       ? `<button type="button" class="btn danger grpremove" data-group-remove="${esc(g.id)}" data-principal="${esc(m.principal_id)}" data-member-name="${esc(m.name)}" aria-label="Remove ${esc(m.name)} from ${esc(g.name)}" title="Remove from ${esc(g.name)}">${GROUP_REMOVE_ICON}<span>Remove</span></button>`
       : "";
     return `<div class="grpmember"><span class="pname">${kindMark(kind)}` +
-      `<button type="button" class="pnamebtn" data-person-card="${esc(m.name)}">${esc(m.name)}</button>` +
+      personRefHtml(m.principal_id, m.name, esc(m.name), "pnametext") +
       `${rankBadge(m.role)}${founder ? `<span class="pkind">founder</span>` : `<span class="pkind">${kind}</span>`}</span>` +
       `<span class="pacts">${remove}</span></div>`;
   }).join("") || `<div class="bbempty">No members yet.</div>`;
@@ -248,8 +250,6 @@ function groupById(id) {
 
 async function groupsPaneClick(event) {
   const gen = state.buildingGen;
-  const card = event.target.closest("[data-person-card]");
-  if (card) { openPersonCard(card.dataset.personCard); return; }
   const rename = event.target.closest("[data-group-rename]");
   if (rename) {
     const g = groupById(rename.dataset.groupRename);
@@ -331,9 +331,7 @@ $("groupsPane").addEventListener("click", (event) => groupsPaneClick(event));
 $("groupsPane").addEventListener("submit", (event) => createGroup(event));
 $("peopleList").addEventListener("click", (event) => {
   const filter = event.target.closest("[data-group-filter]");
-  if (filter) { state.groupFilter = filter.dataset.groupFilter; renderPeople(); return; }
-  const card = event.target.closest("[data-person-card]");
-  if (card) openPersonCard(card.dataset.personCard);
+  if (filter) { state.groupFilter = filter.dataset.groupFilter; renderPeople(); }
 });
 
 

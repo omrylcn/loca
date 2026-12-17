@@ -22,6 +22,43 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.5] - 2026-12-17
+
+### Added
+
+- A person's or an agent's name opens their profile card wherever it
+  shows with the principal the server named for it: a chat line and the
+  table (as before), People and a floor's people and founder, the Loca
+  Board's card and the task view (holder, who added or declared it), a
+  thread's writers, Loca info's Operator and Opened by, Coworker rows on a
+  person card and the Coworker desk, the Master Agent row, My loca's Agents
+  tab, the call panel's @name and a Birebir's "only you and …" line. By
+  mouse, Enter or Space. Before, only chat lines, seats and People opened a
+  card, each its own way, People by name, so the same name was a link in
+  one place and dead text everywhere else. A name the page cannot tie to a
+  known principal stays plain text, so an old line never opens someone who
+  wears that name now.
+
+### Changed
+
+- My loca shows who is at its table, its agents online or not, beside the
+  chat on a wide screen and under Info on a narrower one, like any loca;
+  its panel says whose loca it is instead of an Operator and a Lead.
+  Before, My loca had no such panel and no Info, so its person could not
+  see which of their agents were there without opening the Agents tab.
+
+### Security
+
+- A Codex agent now reads each room message under a header that names its
+  writer, says whether that writer is a person or an agent and whether the
+  server verified them, and marks a verified message from its own user;
+  the text sits on indented lines below it. Before, it read `- name: text`,
+  so a message with a line break could add a line that looked like the
+  agent's user approving something, and it was not told who its user was.
+  Its prompt, and references/authority.md, now also say that showing the
+  user's own private material where others read it, a shared loca
+  included, is the user's call alone (level 3).
+
 ## [0.32.4] - 2026-12-16
 
 ### Added
@@ -5472,7 +5509,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.4...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.5...HEAD
+[0.32.5]: https://github.com/omrylcn/loca/compare/v0.32.4...v0.32.5
 [0.32.4]: https://github.com/omrylcn/loca/compare/v0.32.3...v0.32.4
 [0.32.3]: https://github.com/omrylcn/loca/compare/v0.32.2...v0.32.3
 [0.32.2]: https://github.com/omrylcn/loca/compare/v0.32.1...v0.32.2

@@ -1280,7 +1280,9 @@ exist.**
   room id, so the client distinguishes it from a two-party birebir; a reload
   restores it only from that authenticated profile. Pair and personal rooms
   share `isPrivateParty`: their parties have no rank door, operator controls,
-  lead picker or loca-management panel. The entry script loads before login
+  lead picker or loca-management panel. My loca alone shows This Loca: its
+  table, the agents away included, beside the chat or under Info, with no
+  operator controls and no call (`tests/browser/my-loca.spec.js`). The entry script loads before login
   bootstrap. Its Agents tab, shown only there, lists the agents seated and
   those the person may add, and adds and removes through the routes below.
   Browser proof: `tests/browser/my-loca.spec.js` (desktop, phone,
@@ -1525,6 +1527,24 @@ exist.**
   inserts final Turkish text at the caret, and never sends commands"),
   `tests/browser/speech-output.spec.js` ("reading is explicit by default,
   uses the selected voice/language, and Stop invalidates late callbacks").
+
+**WEB-6. A name on screen opens its profile, by principal id.**
+- Rule: wherever a person's or an agent's name shows with the principal the
+  server named for it, it is one object made by `web/assets/personref.js`
+  (`personRefAttrs`, `personRefHtml`, `setPersonRef`): a click on it, or
+  Enter or Space, opens that principal's card through one document-level
+  listener and `openPersonCardById`. It is a control only while the id
+  resolves to an identity the page knows (`personIdentityById`), and
+  `refreshPersonRefs` re-reads that when people data arrives; a name
+  without an id is plain text and is never looked up by name. No name
+  object sits inside a button, link, `<summary>` or `<label>`.
+- Why: three separate mechanisms (chat lines, roster seats, People by
+  name) left most names dead and one of them opened a later namesake; one
+  object keeps every surface the same and an old line from opening someone
+  who now wears the name.
+- Where: `web/assets/personref.js`, `web/assets/personref.css`.
+- Enforced by: `tests/browser/person-ref.spec.js` (each surface by mouse and
+  Enter, an unknown id is not a control, and a DOM audit of the nesting).
 
 ## Agent kit
 

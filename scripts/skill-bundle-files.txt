@@ -66,6 +66,7 @@ skill/agent-room/references/runtimes.md
 skill/agent-room/references/tasks.md
 skill/agent-room/references/vault.md
 skill/agent-room/role_context.py
+skill/agent-room/room_lines.py
 skill/agent-room/runtime.sh
 skill/agent-room/runtime_agent.py
 skill/agent-room/runtime_consumer.py

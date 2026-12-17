@@ -63,6 +63,21 @@ async function loadMyLocaAgents() {
   if (!buildingStale(gen)) renderMyLocaAgents();
 }
 
+// My loca's table, online or not: its agents not connected now sit there
+// away, with the principal the server names for each (people.js renderMembers).
+async function myLocaSeatedAway() {
+  try {
+    const r = await requestJson("GET", "/profile/my-loca/agents");
+    if (!r.ok) return [];
+    const online = new Set(state.members.map(m => m.name));
+    return ((await r.json()).agents || []).filter(agent => !online.has(agent.name))
+      .map(agent => ({ name: agent.name, kind: "agent", principal_id: agent.principal_id }));
+  } catch (error) {
+    console.warn("my loca: who sits at its table could not be read", error);
+    return [];
+  }
+}
+
 function myLocaAgentPresence(agent) { return agent.online ? "online" : "away"; }
 
 function myLocaAgentRow(agent, sub, action) {
@@ -74,7 +89,7 @@ function myLocaAgentRow(agent, sub, action) {
       : `<span class="mlagentkeep">always here</span>`;
   return `<li class="mlagentrow" data-ml-row="${name}">` +
     `<span class="mlagentmark" aria-hidden="true">✱</span>` +
-    `<span class="mlagentwho"><span class="mlagentname">${name}</span><span class="mlagentsub">${esc(sub)}</span></span>` +
+    `<span class="mlagentwho">${personRefHtml(agent.principal_id, agent.name, name, "mlagentname")}<span class="mlagentsub">${esc(sub)}</span></span>` +
     control + `</li>`;
 }
 

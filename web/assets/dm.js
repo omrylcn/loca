@@ -203,23 +203,23 @@ function renderRoomNote(inside, care) {
   const chip = $("composerChip");
   if (!note || !chip) return;
   const caretaker = (state.locaAgents || [])[0] || "";
-  let text = "";
+  let html = "";
   let chipText = "";
   if (inside) {
     const dm = dmOf(state.room);
-    const peer = dm?.peer;
     // The one place that says who reads it: with the Master called in, the
-    // Master too.
-    text = dm?.master_in ? `Private · you, ${peer} and the Master read this`
+    // Master too. Their name opens their card (personref.js).
+    const peer = dm?.peer ? personRefHtml(dm.peer_principal, dm.peer) : "";
+    html = dm?.master_in ? `Private · you, ${peer} and the Master read this`
       : peer ? `Private · only you and ${peer} read this` : "Private · only the two of you read this";
   } else if (isMyLoca(state.room)) {
-    text = myLocaWhoText();
+    html = esc(myLocaWhoText());
   } else if (care) {
-    text = caretaker ? `The ranks' own loca; ${caretaker} answers here.` : "The ranks' own loca.";
+    html = esc(caretaker ? `The ranks' own loca; ${caretaker} answers here.` : "The ranks' own loca.");
     chipText = caretaker ? `→ *${caretaker}` : "";
   }
-  note.textContent = text;
-  note.classList.toggle("hidden", !text);
+  if (note.innerHTML !== html) note.innerHTML = html;
+  note.classList.toggle("hidden", !html);
   chip.textContent = chipText;
   chip.classList.toggle("hidden", !chipText);
   chip.dataset.chip = inside ? "dm" : care ? "care" : "";

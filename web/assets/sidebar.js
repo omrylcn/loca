@@ -203,7 +203,7 @@ function isLocaContextReady(source) {
 }
 
 function setSidebarView(view, focus = false) {
-  const selected = view === "loca" && !!state.room && !isPrivateParty(state.room) ? "loca" : "building";
+  const selected = view === "loca" && !!state.room && !isDm(state.room) ? "loca" : "building";
   state.sidebarView = selected;
   const building = selected === "building";
   $("sideBuildingView").classList.toggle("hidden", !building);
@@ -220,7 +220,7 @@ function syncLocaInfoButton() {
   const button = $("locaInfoBtn");
   if (!button) return;
   const beside = document.body.classList.contains("locainfo-on");
-  button.classList.toggle("hidden", !state.room || isPrivateParty(state.room) || beside);
+  button.classList.toggle("hidden", !state.room || isDm(state.room) || beside);
   button.setAttribute("aria-pressed", String(beside || state.sidebarView === "loca"));
 }
 
@@ -235,11 +235,19 @@ function renderLocaSidebar() {
   syncLocaInfoButton();
   // The Lobby room has no table: whoever is in it is here now.
   $("onlineLabel").textContent = isLobbyRoom(state.room) ? "HERE NOW" : "AT THE TABLE";
-  // A private conversation is not a loca: it has no operator, lead, roles or
+  // A direct message is not a loca: it has no operator, lead, roles or
   // extensions to show, and its id is nobody's business on screen.
-  if (!state.room || isPrivateParty(state.room)) {
+  if (!state.room || isDm(state.room)) {
     $("locaSummary").innerHTML = "";
     if (state.sidebarView === "loca") setSidebarView("building");
+    return;
+  }
+  // My loca has no operator, lead or roles either: the panel says whose it
+  // is, then who is at its table.
+  if (isMyLoca(state.room)) {
+    $("locaSummary").innerHTML =
+      `<div class="locasummaryhead"><span class="locaglyph">⌂</span><b>Home</b></div>` +
+      `<p class="lobbyroomabout">Your own loca. Add or remove agents in its Agents tab.</p>`;
     return;
   }
   // The Lobby room is no loca: nobody operates or leads it and it carries
@@ -293,8 +301,8 @@ function operatorFacts() {
   const handOver = holder && seat.can_hand_over && !handoverOpenHere()
     ? `<button type="button" class="extlink" data-operator-handover>Hand over…</button>` : "";
   const openedRow = opened && opened.principal_id !== holder?.principal_id
-    ? `<div class="locaopened"><dt>Opened by</dt><dd>${esc(`${opened.display_name}, ${dayLabel(opened.at)}`)}</dd></div>` : "";
-  return `<div class="locaoperator"><dt>Operator</dt><dd><span>${esc(holder?.display_name || "Not assigned")}` +
+    ? `<div class="locaopened"><dt>Opened by</dt><dd>${personRefHtml(opened.principal_id, opened.display_name)}, ${esc(dayLabel(opened.at))}</dd></div>` : "";
+  return `<div class="locaoperator"><dt>Operator</dt><dd><span>${holder?.display_name ? personRefHtml(holder.principal_id, holder.display_name) : "Not assigned"}` +
     `${source ? ` <small>· ${esc(source)}</small>` : ""}</span>${handOver}</dd></div>` + openedRow;
 }
 
@@ -394,6 +402,7 @@ async function fetchLocaSidebar() {
     if (sequence !== locaSidebarFetchSequence || room !== state.room) return;
     state.locaOperator = operator;
     refreshSenderTags();
+    refreshPersonRefs();
   } catch (error) {
     if (sequence !== locaSidebarFetchSequence || room !== state.room) return;
     state.locaOperator = null;

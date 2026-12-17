@@ -760,7 +760,7 @@ const locaTalk = (() => {
     const name = `@${t.peer.name}`;
     return {
       shown: true, minimized: false, stage: "talk", way: "out",
-      them: { name: t.peer.name, card: personCardById(t.peer.principal) || personCardFor(t.peer.name) },
+      them: { name: t.peer.name, id: t.peer.principal || "", card: personCardById(t.peer.principal) || personCardFor(t.peer.name) },
       status: status(t), live: false, elapsed: "", levels: null, warnings: [], asking: false,
       accept: false, acceptable: false, reject: false, play: false, again: null, lingering: false,
       end: !ended, endable: true, dismiss: ended,

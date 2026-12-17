@@ -27,9 +27,11 @@ function taskRefLinks(html) {
     `<a href="${taskAddress(state.room, id)}" class="taskref" data-task-ref="${id}">${word} #${id}</a>`);
 }
 
-function taskWho(name, as) {
+// A name, as HTML: it opens its card when the server named its principal.
+function taskWho(name, as, id = null) {
   if (!name) return "—";
-  return as === "lead" ? `Lead ${name}` : name;
+  const who = personRefHtml(id, name);
+  return as === "lead" ? `Lead ${who}` : who;
 }
 
 // Whether this viewer may give the task to someone: an operator on any
@@ -61,9 +63,9 @@ function renderTaskView(task) {
   const time = ms => ms ? `<time datetime="${new Date(ms).toISOString()}">${esc(fmtFull(ms))}</time>` : "—";
   const rows = [
     ["Stage", `<span class="tchip ${esc(task.status)}">${esc(TLABEL[task.status] || task.status)}</span>`],
-    ["Holder", esc(task.assigned_to || "nobody")],
-    ["Declared by", esc(taskWho(task.created_by, task.created_as))],
-    ["Assigned by", esc(task.assigned_to ? taskWho(task.assigned_by, task.assigned_as) : "—")],
+    ["Holder", task.assigned_to ? personRefHtml(task.assigned_principal, task.assigned_to) : "nobody"],
+    ["Declared by", taskWho(task.created_by, task.created_as, task.created_principal)],
+    ["Assigned by", task.assigned_to ? taskWho(task.assigned_by, task.assigned_as) : "—"],
     ["Declared", time(task.created_at)],
     ["Last change", time(task.progress_at)],
   ];
@@ -138,8 +140,10 @@ async function openTaskFromAddress() {
 
 $("taskViewClose").addEventListener("click", closeTaskView);
 $("taskViewBackdrop").addEventListener("click", closeTaskView);
+// Escape closes the top overlay only: a person card opened from a name in
+// the task view closes first (profile.js).
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && taskViewOpen) closeTaskView();
+  if (e.key === "Escape" && taskViewOpen && $("personCard").classList.contains("hidden")) closeTaskView();
 });
 $("taskViewCopy").addEventListener("click", async () => {
   if (!taskViewOpen) return;
@@ -168,7 +172,7 @@ $("taskViewBody").addEventListener("submit", async (e) => {
 document.addEventListener("click", (e) => {
   const ref = e.target.closest("[data-task-ref]");
   if (ref) { e.preventDefault(); openTaskView(Number(ref.dataset.taskRef)); return; }
-  if (e.target.closest("button, a, input, select, label, form")) return;
+  if (e.target.closest("button, a, input, select, label, form, [data-person-ref][role=button]")) return;
   const card = e.target.closest("#taskList .task[data-tid]");
   if (card) openTaskView(Number(card.dataset.tid));
 });

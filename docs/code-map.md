@@ -379,7 +379,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/home.js` — Home's Overview tab: the person's locas at a glance, what is unread, the newest announcement and their tasks. — ~300 lines
 - `web/assets/locainfo.js` — Loca info beside the chat. — under 100 lines
 - `web/assets/myloca.js` — My loca, the room behind Home: the person's own loca opens through the shared chat, socket and composer. — ~100 lines
-- `web/assets/mylocaagents.js` — My loca's Agents tab: the agents in the person's own loca, and the agents with no coworker they may add or remove. — ~100 lines
+- `web/assets/mylocaagents.js` — My loca's Agents tab: the agents in the person's own loca, and the agents with no coworker they may add or remove. — ~200 lines
 - `web/assets/overlays.css` — Overlays: dialogs and sheets over the page. — under 100 lines
 - `web/assets/page-chrome.css` — the page's chrome, as the design boards draw it — ~400 lines
 - `web/assets/page-home.css` — Home, as the Home and HomeLoca boards draw it (home.js) — ~100 lines
@@ -406,7 +406,6 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/addressing.js` — The line above the message box: who a message will reach, said before it is sent. — under 100 lines
 - `web/assets/caretaker.css` — The caretaker's badge on its chat lines (chat.js roleTagsFor) — under 100 lines
 - `web/assets/chat.js` — The chat feed: drawing a message (Markdown, attachments, call lines, sender tags), reactions, pins and scrolling. — ~900 lines
-- `web/assets/chatprofiles.js` — A chat line may open only the principal the server verified as its writer. — under 100 lines
 - `web/assets/chatsurface.css` — the chat transcript, in every theme — ~100 lines
 - `web/assets/composer.css` — The composer's writing tools (composer.js): emoji and formatting — under 100 lines
 - `web/assets/composer.js` — The composer's writing tools: emoji, Markdown formatting and the keys for them. — ~200 lines
@@ -474,6 +473,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/kitversion.js` — The agent kit version on a roster seat or a Building list row (`kit_version`): display only, never an authority. — under 100 lines
 - `web/assets/people.js` — Building lobby, room roster, presence, and people runtime health. — ~800 lines
 - `web/assets/personactions.js` [WEB-3] — What one can do with a person from their card (profile.js) and from the ⋯ menu of their seat (roster.js): write to them, and call them. — under 100 lines
+- `web/assets/personref.css` [WEB-6] — A name that opens its profile card (personref.js): one quiet look wherever a name shows, in every theme. — under 100 lines
+- `web/assets/personref.js` [WEB-6] — The one person object: a name on screen that opens its principal's card, its markup, and the one opener for every such name. — under 100 lines
 - `web/assets/personsections.js` — The person card's sections under its hero and actions: Coworker (coworker.js) and Floors, drawn by renderPersonCard. — under 100 lines
 - `web/assets/picture.js` — A person's uploaded picture in their avatar, fetched once with the page's session and drawn over the avatar. — ~100 lines
 - `web/assets/ranks.css` — People › Ranks (people.js renderPeople, keys.js removeSmaster) — under 100 lines
@@ -542,6 +543,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/orchestrator_queue.py` — Durable turn inbox reader for session-scoped Loca orchestrators. — ~400 lines
 - `skill/agent-room/portable_lock.py` — Small cross-platform advisory file locks for Loca's local runtimes. — under 100 lines
 - `skill/agent-room/role_context.py` — What an agent should know about the loca it sits in: its role there and the extensions that are on, as short cards. — ~200 lines
+- `skill/agent-room/room_lines.py` — Room messages as a headless model reads them: a header naming each writer, which no message text can forge. — under 100 lines
 - `skill/agent-room/runtime.sh` [KIT-3] — Start, stop and report one agent's runtime service: the supervised listener (runtime_agent.py), as a user service or in the background. — ~700 lines
 - `skill/agent-room/runtime_agent.py` — Supervise one Loca listener and its optional runtime adapter. — ~600 lines
 - `skill/agent-room/runtime_consumer.py` — Consume Loca delivery envelopes one at a time and ACK only on success. — ~500 lines

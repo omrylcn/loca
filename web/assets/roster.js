@@ -97,7 +97,7 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
     acts = release + mute + dm + more;
   }
   return `<span class="glyph ${m.type}${isLead ? " lead" : ""}" title="${isLead ? "loca lead" : m.type}">${glyph}</span>`
-    + `<span class="oname"${nameTitle} ${chatProfileAttrs(m.principal_id, m.name)}>${personLabelHtml(m.name, card)}${isMe ? " (you)" : ""}</span>`
+    + `<span class="oname"${nameTitle} ${personRefAttrs(m.principal_id, m.name)}>${personLabelHtml(m.name, card)}${isMe ? " (you)" : ""}</span>`
     + (badges ? `<span class="obadges">${badges}</span>` : "")
     + `<span class="seatacts">${acts}</span>`;
 }
@@ -230,20 +230,14 @@ $("onlineList").addEventListener("click", (event) => {
   if (event.target.closest("[data-seat-yes]")) seatAsk = null;
 });
 
-// A seat's name, or its line outside its own buttons, opens the person card
-// a chat line's writer opens (chatprofiles.js), for a seat the server verified.
-function openSeatProfile(event) {
+// A seat's line outside its own controls opens the card its name opens
+// (personref.js, which handles the name itself), for a seat the server verified.
+$("onlineList").addEventListener("click", (event) => {
   // Its own controls (buttons, links, a task badge) keep their own click.
-  if (event.target.closest("button, a, [data-task-ref], .seatask")) return;
-  const control = event.target.closest(".omem")?.querySelector("[data-profile-writer][role=button]");
-  if (!control) return;
-  if (event.type === "keydown" && (event.target !== control || !["Enter", " "].includes(event.key))) return;
-  event.preventDefault();
-  control.focus();
-  openPersonCardById(control.dataset.profileWriter);
-}
-$("onlineList").addEventListener("click", openSeatProfile);
-$("onlineList").addEventListener("keydown", openSeatProfile);
+  if (event.target.closest("button, a, [data-task-ref], .seatask, [data-person-ref]")) return;
+  const control = event.target.closest(".omem")?.querySelector("[data-person-ref][role=button]");
+  if (control) openPersonRef(control);
+});
 
 seatMenuEl().addEventListener("click", (event) => {
   const item = event.target.closest("[role='menuitem']");

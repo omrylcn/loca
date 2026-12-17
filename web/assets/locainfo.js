@@ -8,7 +8,7 @@
 const LOCA_INFO_WIDE = window.matchMedia("(min-width: 1400px)");
 
 function locaInfoWanted() {
-  return LOCA_INFO_WIDE.matches && !!state.room && !isPrivateParty(state.room) && !isBuildingView();
+  return LOCA_INFO_WIDE.matches && !!state.room && !isDm(state.room) && !isBuildingView();
 }
 
 function placeLocaInfo() {
