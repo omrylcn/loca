@@ -292,7 +292,7 @@ test("the Set coworker list starts with None, the People list names each agent's
   await master.evaluate(async () => { await fetchBuildingSettings(); await fetchPeople(); });
   await master.evaluate(() => switchTab("people"));
   const row = name => master.locator("#peoplePanel .prow")
-    .filter({ has: master.getByRole("button", { name, exact: true }) }).first();
+    .filter({ has: master.getByRole("button", { name: `View profile of @${name}`, exact: true }) }).first();
   await expect(row(paired).locator(".pcoworker")).toHaveText(`Coworker: @${human}`, TICK);
   await expect(row(lone).locator(".pcoworker")).toHaveText("Coworker: None (the Master)");
   await master.screenshot({ path: testInfo.outputPath("people-coworker-1280.png") });

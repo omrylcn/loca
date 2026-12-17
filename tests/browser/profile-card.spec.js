@@ -220,7 +220,7 @@ test("a line nobody verified keeps its plain name when the real person arrives; 
     await expect(old.locator(".sender")).toHaveText(name);
     await expect(old.locator(".sendercard")).toBeHidden();
     await expect(old.locator(".sendercard svg, .sendercard bdi")).toHaveCount(0);
-    await expect(old.locator('[data-profile-writer][role="button"]')).toHaveCount(0);
+    await expect(old.locator('[data-person-ref][role="button"]')).toHaveCount(0);
     expect(await old.locator(".sender").evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
   };
   await check();
@@ -261,7 +261,7 @@ test("a writer who was revoked shows the plain name; two writers with one full n
   await page.reload();
   await expect(header(bo).locator(".sender")).toHaveText(bo.name);
   await expect(header(bo).locator(".sendercard")).toBeHidden();
-  await expect(header(bo).locator('[data-profile-writer][role="button"]')).toHaveCount(0);
+  await expect(header(bo).locator('[data-person-ref][role="button"]')).toHaveCount(0);
   await expect(header(ada).locator(".sendercard bdi.fullname")).toHaveText("Ada Lovelace");
   ada.socket.close();
   bo.socket.close();

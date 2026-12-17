@@ -1,0 +1,8 @@
+/* A name that opens its profile card (personref.js): one quiet look wherever a name shows, in every theme.
+   Only a name whose principal the page knows is a control (role=button);
+   it points, underlines under the pointer and wears the accent ring when
+   focused from the keyboard. Every colour is a theme token, so light and
+   dark follow. */
+[data-person-ref][role="button"] { cursor: pointer; border-radius: 4px; }
+[data-person-ref][role="button"]:hover { text-decoration: underline; text-underline-offset: 3px; }
+[data-person-ref][role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

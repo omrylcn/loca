@@ -249,6 +249,39 @@ def token_for_room(room):
     return os.environ.get("DAVET_" + suffix) or os.environ.get("ROOM_TOKEN", "")
 
 
+def env_file_values(path):
+    """Each ``(key, value)`` of an identity file, read as data, in file order.
+
+    Raises ``OSError`` when the file cannot be read and ``CredentialError`` at
+    a line that is not a known key with a literal value.
+    """
+    with open(path, encoding="utf-8") as fh:
+        for line_number, raw in enumerate(fh, start=1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" not in line:
+                raise CredentialError(
+                    f"invalid credential line in {path}:{line_number}"
+                )
+            key, value = line.split("=", 1)
+            key = key.strip()
+            if not _is_bound_key(key):
+                raise CredentialError(
+                    f"invalid credential key {key!r} in {path}:{line_number}"
+                )
+            yield key, _literal_env_value(value, path, line_number)
+
+
+def read_value(path, key):
+    """One key's value in an identity file (its last line wins), or None."""
+    found = None
+    for name, value in env_file_values(path):
+        if name == key:
+            found = value
+    return found
+
+
 def load_local_env(name=None):
     """Load the requested identity's credential file.
 
@@ -272,26 +305,11 @@ def load_local_env(name=None):
 
     loaded = False
     try:
-        with open(path, encoding="utf-8") as fh:
-            for line_number, raw in enumerate(fh, start=1):
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if "=" not in line:
-                    raise CredentialError(
-                        f"invalid credential line in {path}:{line_number}"
-                    )
-                key, value = line.split("=", 1)
-                key = key.strip()
-                if not _is_bound_key(key):
-                    raise CredentialError(
-                        f"invalid credential key {key!r} in {path}:{line_number}"
-                    )
-                value = _literal_env_value(value, path, line_number)
-                if authoritative:
-                    os.environ[key] = value
-                else:
-                    os.environ.setdefault(key, value)
+        for key, value in env_file_values(path):
+            if authoritative:
+                os.environ[key] = value
+            else:
+                os.environ.setdefault(key, value)
         loaded = True
         os.environ["LOCA_ENV"] = path
     except OSError:

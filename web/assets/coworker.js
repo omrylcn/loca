@@ -113,13 +113,15 @@ function coworkerCardSlot() {
   return slot;
 }
 
-function coworkerRow(text, note) {
+// `person`: the principal the server named for the row, whose card its name
+// opens (personref.js); none for the Master's line.
+function coworkerRow(text, note, person = null) {
   const row = document.createElement("div");
   row.className = "grpmember";
   const name = document.createElement("span");
   name.className = "pname";
   const bold = document.createElement("b");
-  bold.textContent = text;
+  bold.innerHTML = person ? personRefHtml(person.principal_id, person.name, esc(text)) : esc(text);
   name.append(bold);
   if (note) {
     const kind = document.createElement("span");
@@ -160,18 +162,18 @@ function coworkerCardParts(view) {
     const c = view.coworker || {};
     const rows = [c.master
       ? coworkerRow("None (the Master)", "no other coworker has accepted")
-      : coworkerRow(`@${c.name || ""}`)];
-    if (view.pending) rows.push(coworkerRow(`@${view.pending.name || ""}`, "asked, not answered yet"));
+      : coworkerRow(`@${c.name || ""}`, "", c)];
+    if (view.pending) rows.push(coworkerRow(`@${view.pending.name || ""}`, "asked, not answered yet", view.pending));
     const parts = coworkerSection("Coworker", rows, "");
     if (state.profile?.building_role === "master") parts.push(...coworkerSetParts(view));
     return parts;
   }
   if (!Array.isArray(view.agents) && !Array.isArray(view.requests)) return [];
   const own = view.principal_id === state.principalId;
-  const rows = (view.agents || []).map(a => coworkerRow(`@${a.name || ""}`));
+  const rows = (view.agents || []).map(a => coworkerRow(`@${a.name || ""}`, "", a));
   for (const r of view.requests || []) {
     rows.push(coworkerRow(`@${r.agent?.name || ""}`,
-      own ? "asks you; answer in Notifications" : "asks them; not answered yet"));
+      own ? "asks you; answer in Notifications" : "asks them; not answered yet", r.agent));
   }
   const empty = view.master ? "Every agent has another coworker." : "No agent works with them yet.";
   const parts = coworkerSection("Agent coworkers", rows, empty);

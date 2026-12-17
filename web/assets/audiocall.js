@@ -433,7 +433,7 @@
       // Which way the call travels between the faces: from you, or to you.
       way: call?.incoming ? "in" : "out",
       me: { name: state.name || "", card: cardFor(owner, state.name) },
-      them: { name: peer?.name || "", card: cardFor(peer?.principal_id, peer?.name) },
+      them: { name: peer?.name || "", id: peer?.principal_id || "", card: cardFor(peer?.principal_id, peer?.name) },
       status: asking ? "Still there? This call ends in a minute unless you answer." : phases[phase] || view?.text || "",
       live: connected,
       // From timestamps, so a tab the browser slowed shows the right time.

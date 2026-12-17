@@ -42,6 +42,7 @@ function applyResidentSnapshot(residents, { people = false, scope = null } = {})
   // disconnected; they must not inflate the Lobby count.
   state.lobby = residents.filter(p => !p.suspended && p.online && !(p.locas || []).length);
   renderLobby();
+  refreshPersonRefs();
   return true;
 }
 
@@ -149,8 +150,8 @@ function renderMembers() {
   if (typeof renderWikiEditor === "function") renderWikiEditor();
   renderLocaSidebar();
 
-  // online panel in the sidebar
-  $("callBtn").classList.toggle("hidden", !isAdmin() || !state.room);
+  // online panel in the sidebar; my loca takes its agents from its Agents tab
+  $("callBtn").classList.toggle("hidden", !isAdmin() || !state.room || isMyLoca(state.room));
   const ol = $("onlineList");
   ol.innerHTML = "";
   const muted = new Set(state.mod?.muted || []);
@@ -160,7 +161,7 @@ function renderMembers() {
   const online = new Set(state.members.map(m => m.name));
   const seated = [
     ...state.members,
-    ...(state.seatedAway || []).map(p => ({ name: p.name, type: p.kind, away: true })),
+    ...(state.seatedAway || []).map(p => ({ name: p.name, type: p.kind, away: true, principal_id: p.principal_id })),
   ];
   $("onlineCount").textContent = seated.length;
   for (const m of seated) {
@@ -625,12 +626,12 @@ function renderPeople() {
   if (typeof peopleViewDrawn === "function") peopleViewDrawn();
 }
 
-// A name opens that person's card (who they are, and their groups). `card`
-// comes from the row itself, which the server resolved to its principal.
-// The e-mail, for those who may see it, is a line under the name, never
-// beside it: the name and @name keep the column's width.
+// A name opens that person's card (who they are, and their groups), by the
+// principal the server resolved the row to (personref.js). `card` comes from
+// the row itself. The e-mail, for those who may see it, is a line under the
+// name, never beside it: the name and @name keep the column's width.
 function personNameHtml(name, card, principalId, kind) {
-  return `<span class="pwho"><button type="button" class="pnametext pnamebtn" data-person-card="${esc(name)}" title="Open ${esc(name)}'s card">${personLabelHtml(name, card || null)}</button>`
+  return `<span class="pwho">${personRefHtml(principalId, name, personLabelHtml(name, card || null), "pnametext")}`
     + `${peopleEmailHtml(principalId, kind)}</span>`;
 }
 
@@ -742,6 +743,7 @@ async function refreshPeopleRuntime() {
     if (resStock.ok) { const stock = await resStock.json(); if (buildingStale(scope.gen)) return; state.admissionStock = stock; }
     if (resRanks.ok) { const ranks = await resRanks.json(); if (buildingStale(scope.gen)) return; state.ranks = ranks; }
     renderPeople();
+    refreshPersonRefs();
     loadPeopleEmails();
   } catch (e) { /* the normal health indicator owns transport errors */ }
 }

@@ -19,9 +19,6 @@
 /* The full name (chosen, for show) gives way before the @handle (who wrote it). */
 .senderidentity > .sendercard { flex-shrink: 1000; }
 .line > .roletags, .line > .time { flex: 0 0 auto; }
-#feed [data-profile-writer][role="button"] { cursor: pointer; border-radius: 4px; }
-#feed .senderidentity[role="button"]:hover .sender { text-decoration: underline; text-underline-offset: 3px; }
-#feed [data-profile-writer][role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 :root:not([data-layout="classic"]) .row { justify-content: flex-start; gap: 12px; padding: 4px 4px; }
 :root:not([data-layout="classic"]) .row.mine { justify-content: flex-start; }

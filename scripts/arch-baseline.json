@@ -66,10 +66,10 @@
     "crates/server/src/hub/mentat.rs": 1298,
     "crates/server/src/store/identity.rs": 1076,
     "skill/agent-room/attention_store.py": 1899,
-    "skill/agent-room/codex_adapter_v2.py": 1839,
+    "skill/agent-room/codex_adapter_v2.py": 1833,
     "skill/agent-room/connect.sh": 1007,
     "skill/agent-room/listen.py": 1980,
-    "web/assets/profile.js": 1176,
+    "web/assets/profile.js": 1165,
     "web/index.html": 1293
   },
   "functions_8plus_params": {

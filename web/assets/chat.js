@@ -448,11 +448,11 @@ function addMsg(m, { live = false } = {}) {
       </div>`
     : "";
   row.innerHTML = `
-    <span class="face" data-writer="${esc(m.sender_principal || "")}" data-sender="${esc(m.sender)}" data-kind="${esc(m.sender_type || "")}" ${chatProfileAttrs(m.sender_principal, m.sender)}>${faceHtml(m.sender, m.sender_type, m.sender_principal)}</span>
+    <span class="face" data-writer="${esc(m.sender_principal || "")}" data-sender="${esc(m.sender)}" data-kind="${esc(m.sender_type || "")}" ${personRefAttrs(m.sender_principal, m.sender)}>${faceHtml(m.sender, m.sender_type, m.sender_principal)}</span>
     <div class="bubble${mentionsMe && !mine ? " mentioned" : ""}">
       <div class="line">
         <span class="glyph ${m.sender_type}">${glyph}</span>
-        <span class="senderidentity" ${chatProfileAttrs(m.sender_principal, m.sender)}><span class="sendercard" data-writer="${esc(m.sender_principal || "")}">${senderCardHtml(m.sender_principal)}</span><span class="sender ${m.sender_type}">${esc(m.sender)}</span></span><span class="roletags" data-sender="${esc(m.sender)}" data-writer="${esc(m.sender_principal || "")}">${roleTagsFor(m.sender, m.sender_principal)}</span>
+        <span class="senderidentity" ${personRefAttrs(m.sender_principal, m.sender)}><span class="sendercard" data-writer="${esc(m.sender_principal || "")}">${senderCardHtml(m.sender_principal)}</span><span class="sender ${m.sender_type}">${esc(m.sender)}</span></span><span class="roletags" data-sender="${esc(m.sender)}" data-writer="${esc(m.sender_principal || "")}">${roleTagsFor(m.sender, m.sender_principal)}</span>
         <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>${m.voice ? SPOKEN_MARK : ""}
       </div>${quote}
       <div class="body markdown chatmarkdown">${txt}</div>
@@ -891,7 +891,7 @@ function refreshSenderCards() {
     el.innerHTML = faceHtml(el.dataset.sender, el.dataset.kind, el.dataset.writer);
   }
   refreshCallLines();
-  refreshChatProfileControls();
+  refreshPersonRefs();
 }
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

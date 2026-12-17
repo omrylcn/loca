@@ -117,7 +117,7 @@ function renderBoardList(box) {
     const row = boardCard(task);
     row.classList.add("boardrow");
     const meta = row.querySelector(".tmeta");
-    if (meta) meta.textContent += ` · ${boardAgo(task.progress_at || task.created_at)}`;
+    meta?.append(` · ${boardAgo(task.progress_at || task.created_at)}`);
     list.appendChild(row);
   }
   box.innerHTML = "";

@@ -285,8 +285,9 @@ test("conversations where nothing was said yet are listed by name", async ({ bro
     expect((await request.post("/birebirs", { headers: { "x-session-token": m.session_token }, data: { name } })).ok()).toBeTruthy();
   }
   await refreshed(page);
-  const names = await page.locator("#dmList [data-dm-peer]").evaluateAll(rows => rows.map(row => row.dataset.dmPeer));
-  expect(names.filter(n => n.startsWith("ms-qo-"))).toEqual(["ms-qo-alfa", "ms-qo-mike", "ms-qo-zulu"]);
+  const names = async () => (await page.locator("#dmList [data-dm-peer]").evaluateAll(rows => rows.map(row => row.dataset.dmPeer)))
+    .filter(n => n.startsWith("ms-qo-"));
+  await expect.poll(names).toEqual(["ms-qo-alfa", "ms-qo-mike", "ms-qo-zulu"]);
   await page.context().close();
 });
 

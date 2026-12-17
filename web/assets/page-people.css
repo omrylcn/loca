@@ -177,7 +177,6 @@
 #groupsPane .grpowner { color: var(--muted); font-size: 13px; }
 #groupsPane .grplabel, #coworkerPane .grplabel { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 #groupsPane .grpmember, #coworkerPane .grpmember { padding: 8px 0; border-top: 1px solid var(--panel2); font-size: 14px; }
-#groupsPane .grpmember .pnamebtn { font-weight: 600; }
 #groupsPane .locachip { padding: 2px 8px; border-radius: 6px; font-size: 13px; }
 #groupsPane .grpaddsearch { height: 34px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 14px;
   color-scheme: var(--scheme); }

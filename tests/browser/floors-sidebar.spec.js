@@ -101,7 +101,7 @@ test("Care is on the Ground floor like every loca without a floor, first there, 
   const ground = floorOf(page, "Ground floor");
   // Under the Ground floor heading, first, and nowhere else.
   await expect(page.locator("#roomList > .roomitem", { hasText: "iye" })).toHaveCount(0);
-  await expect.poll(async () => (await floors(page)).find(([n]) => n === "Ground floor")[1][0]).toBe("iye");
+  await expect.poll(async () => (await floors(page)).find(([n]) => n === "Ground floor")?.[1]?.[0]).toBe("iye");
   const careLoca = ground.locator(".roomitem", { has: page.locator(".rname", { hasText: /^iye$/ }) });
   await expect(careLoca.locator(".caretag")).toHaveText("care");
   // No other loca carries the tag.
@@ -287,7 +287,7 @@ test("move up and down reorder locas within their floor", async ({ browser, requ
     await item.locator("summary.roompreftrigger").click();
     await item.locator(`[data-room-preference=${action}]`).click();
   };
-  const alphaOf = async () => (await floors(page)).find(([n]) => n === `${tag}-alpha`)[1];
+  const alphaOf = async () => (await floors(page)).find(([n]) => n === `${tag}-alpha`)?.[1];
   await expect.poll(alphaOf).toEqual([`${tag}-a1`, `${tag}-a2`]);
   // The last of a floor has nowhere further down in it.
   await move(`${tag}-a2`, "down");
@@ -395,7 +395,7 @@ test("no visible text calls a floor a group", async ({ browser, request }) => {
   await expect(page.locator("#groupsPane")).toContainText(`${tag}-alpha`);
   expect(await wordsOf(page, "#peoplePanel")).not.toMatch(GROUP_WORD);
   // A person's card, and the new-loca dialog.
-  await page.locator("#groupsPane [data-person-card]", { hasText: `${tag}-member` }).first().click();
+  await page.locator("#groupsPane [data-person-ref]", { hasText: `${tag}-member` }).first().click();
   await expect(page.locator("#personCard")).toBeVisible();
   expect(await wordsOf(page, "#personCard")).not.toMatch(GROUP_WORD);
   await page.locator("#personCardClose").click();

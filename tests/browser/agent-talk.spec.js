@@ -140,7 +140,11 @@ async function speak(page, i, text) {
 }
 const act = page => page.locator("#talkAct");
 const row = (page, text) => page.locator("#feed .row", { hasText: text });
-const finishVoice = page => page.evaluate(() => window.spoken.at(-1).onend?.());
+// Ends the utterance being read, once reading has begun.
+const finishVoice = async page => {
+  await expect.poll(() => page.evaluate(() => window.spoken.length)).toBeGreaterThan(0);
+  await page.evaluate(() => window.spoken.at(-1).onend?.());
+};
 
 let pageErrors = [];
 test.beforeEach(({ page }) => {

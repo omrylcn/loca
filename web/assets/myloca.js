@@ -108,6 +108,7 @@ async function loadMyLoca(gen) {
   if (isMyLoca(state.room)) {
     if (!isBuildingView()) $("curRoom").textContent = roomLabel(state.room);
     renderDmBar();
+    renderLocaSidebar();
   }
 }
 
