@@ -511,7 +511,10 @@ mod tests {
         let (_d, store) = store();
         let kept = put(&store, "X", b"\x89PNG\r\n\x1a\n draft in X");
         let gone = put(&store, "Y", b"\x89PNG\r\n\x1a\n draft in Y");
-        store.delete_loca_records("Y", 2000).unwrap();
+        assert!(matches!(
+            store.delete_loca_records("Y", 2000, None).unwrap(),
+            crate::store::loca_removal::DeleteOutcome::Deleted { .. }
+        ));
         assert!(
             store.resolve_room_attachment("X", &kept.id).is_some(),
             "another loca's pending upload survives"

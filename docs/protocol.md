@@ -1136,6 +1136,11 @@ every loca the agent sits in, and nothing else does. The field is absent when
 false, and older clients ignore it. It is display only: the seat, its place
 in capacity and turn order, delivery to the open socket and to the kit's
 durable inbox, and mentions are the same as for any seat.
+The same mark is on that agent's `/residents` row (`runtime_stale: true`,
+absent when false), where `online` still says only that a socket is open;
+every other answer that says an agent is online (`GET /coworker/agents`,
+`GET /profile/my-loca/agents`, the mentat directory) says `false` for it,
+so no screen says online where its table says away.
 
 **Coworker** (`coworker`). Each agent row of `/residents` that the
 coworker rules bind carries its coworker: the accepted human's `@name`
@@ -1344,6 +1349,29 @@ labels, all optional and all additive on the wire.
   `transcript.txt` (one line per message), `data/<table>.json` (each table's
   rows as stored), `attachments/` (the files) and `manifest.json` (counts,
   and the tables left out). Invites and the vault are never in it.
+- **The copy the server keeps:** `DELETE /rooms/:id/records` answers
+  `200 {"copy": {…} | null}`. Unless the query says `?copy=none`, or the
+  server keeps none (`DELETED_LOCA_KEEP_DAYS=0`), the server first writes
+  the same zip to `<DB_PATH>-deleted-locas/` beside its database and deletes
+  nothing if it cannot (503, with the reason); then one transaction reads the
+  records again and goes on only if they are what the zip holds (else 409:
+  the loca changed, nothing deleted), and deletes the records, writes the
+  copy's row and a Building notification to the Master (which loca, by
+  whom, until when, the file's full path, where the list is). A loca
+  already deleted answers 409 and nothing is written or told. A copy is
+  `{"id", "loca", "title", "deleted_by", "deleted_at", "expires_at",
+  "days_left", "bytes", "path", "missing"}` (`missing`: its row is there and
+  its file is not); `title` is the name people saw (the
+  loca's title, else its address). All the Master's (401 for anyone else):
+  `GET /building/deleted-locas` answers `{"keep_days", "kept_on_disk",
+  "copies": [...]}` (`kept_on_disk` false and `keep_days` 0 on a memory-only
+  server),
+  newest first; `GET /building/deleted-locas/:id/zip` the zip (404 for no
+  such copy, 410 when its file is gone); `POST /building/deleted-locas/:id/keep`
+  moves its end `keep_days` later (from now if it had passed; 409 when the
+  server keeps none) and answers the copy; `DELETE /building/deleted-locas/:id`
+  removes it for good (204). The sweep removes a copy at its end. There is
+  no restore: a copy is for reading and taking the files.
 
 From: PRINCIPLES "A loca's identity".
 

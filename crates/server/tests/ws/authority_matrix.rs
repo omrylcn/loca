@@ -1202,6 +1202,17 @@ const ROWS: &[Row] = &[
     row("DELETE /rooms/:id/records", Rule::MasterManage, &[])
         .iso(PerRow)
         .merits(),
+    // PRINCIPLES "Authority and departure matrix": "Delete | … the server
+    // keeps a zip copy for 30 days that only the Master sees, downloads,
+    // keeps longer or deletes". Not a Smaster, the loca's Operator or an agent.
+    row("GET /building/deleted-locas", Rule::MasterOnly, &[]),
+    row("GET /building/deleted-locas/:id/zip", Rule::MasterOnly, &[]),
+    row(
+        "POST /building/deleted-locas/:id/keep",
+        Rule::MasterOnly,
+        &[],
+    ),
+    row("DELETE /building/deleted-locas/:id", Rule::MasterOnly, &[]).iso(PerRow),
     // current behaviour, not stated in PRINCIPLES: release ends the seat
     // named by an invite or a loca-scoped session. A member signed in with its
     // membership key (the Operator, the Participant, the caretaker) is
@@ -1756,6 +1767,8 @@ struct World {
     notification: String,
     /// The coworker request `reserve` made of `idler`: only idler answers it.
     coworker_request: String,
+    /// The copy the server kept of `bygone`, a loca the Master deleted.
+    deleted_copy: String,
 }
 
 impl World {
@@ -1838,6 +1851,7 @@ impl World {
             join_request: String::new(),
             notification: String::new(),
             coworker_request: String::new(),
+            deleted_copy: String::new(),
         };
         let url = |p: &str| format!("{base}{p}");
 
@@ -2229,6 +2243,34 @@ impl World {
             )
             .await,
         );
+        // A loca the Master opened, closed and deleted: the server keeps a
+        // copy of it, the Master's alone.
+        ok(
+            w.call(
+                Who::Master,
+                "POST",
+                "/rooms",
+                Body::Json(serde_json::json!({"name": "bygone"})),
+            )
+            .await,
+            "bygone loca",
+        );
+        ok(
+            w.call(
+                Who::Master,
+                "PUT",
+                "/rooms/bygone/settings",
+                Body::Json(serde_json::json!({"archived": true})),
+            )
+            .await,
+            "bygone closed",
+        );
+        let deleted = ok(
+            w.call(Who::Master, "DELETE", "/rooms/bygone/records", Body::None)
+                .await,
+            "bygone deleted",
+        );
+        w.deleted_copy = deleted["copy"]["id"].as_str().unwrap().to_string();
         // A title is given after opening, from the identity panel.
         for (kind, marks) in IDENTITY_MARKS {
             let path = format!("/rooms/{}/settings", w.locas[kind]);
@@ -2761,6 +2803,7 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":id" if segs[1] == "keys" => w.key_id.clone(),
             ":id" if segs[1] == "key-claims" => w.key_claim.clone(),
             ":id" if segs[1] == "master-agents" => w.master_agent_ref.clone(),
+            ":id" if segs[1] == "building" => w.deleted_copy.clone(),
             ":id" if segs[1] == "profile" => w.picture.clone(),
             ":id" if segs[1] == "coworker-requests" => w.coworker_request.clone(),
             ":id" if segs[1] == "coworker" => "1".into(),

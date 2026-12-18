@@ -7,8 +7,12 @@
 //! cites goes with it. The `rooms` row stays, emptied and sealed, so the name
 //! is never quietly re-created by a late join or post (as after a seal).
 
+use super::notifications::NotificationRow;
 use super::rooms::ROOM_KEYED_TABLES;
 use super::{params, Store};
+
+pub(crate) mod copies;
+use copies::{CopyNotice, DeletedLocaCopy};
 
 /// Loca tables an archive leaves out: credentials and secrets (invites, the
 /// vault and the lessons proposed for it), and runtime bookkeeping that means nothing outside the server.
@@ -40,6 +44,9 @@ pub(crate) struct LocaRecords {
     /// `(table, rows)`, each row an object of its stored columns.
     pub tables: Vec<(&'static str, Vec<serde_json::Value>)>,
     pub attachments: Vec<ArchivedAttachment>,
+    /// What they are, as one hash (`read`): the delete's transaction reads
+    /// the hash again and goes on only if it is the same.
+    pub digest: [u8; 32],
 }
 
 fn cell(value: rusqlite::types::ValueRef<'_>) -> serde_json::Value {
@@ -54,6 +61,136 @@ fn cell(value: rusqlite::types::ValueRef<'_>) -> serde_json::Value {
     }
 }
 
+/// One row's hash, from its stored values as they are (no JSON built).
+fn row_digest(names: &[String], row: &rusqlite::Row<'_>) -> rusqlite::Result<[u8; 32]> {
+    use rusqlite::types::ValueRef;
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (i, name) in names.iter().enumerate() {
+        h.update(name.as_bytes());
+        h.update([0]);
+        match row.get_ref(i)? {
+            ValueRef::Null => h.update([0]),
+            ValueRef::Integer(n) => {
+                h.update([1]);
+                h.update(n.to_le_bytes());
+            }
+            ValueRef::Real(x) => {
+                h.update([2]);
+                h.update(x.to_bits().to_le_bytes());
+            }
+            // A text and a blob of the same bytes are not the same value.
+            value @ (ValueRef::Text(t) | ValueRef::Blob(t)) => {
+                h.update([if matches!(value, ValueRef::Text(_)) {
+                    3
+                } else {
+                    4
+                }]);
+                h.update((t.len() as u64).to_le_bytes());
+                h.update(t);
+            }
+        }
+    }
+    Ok(h.finalize().into())
+}
+
+/// Every archived row the loca `room` owns and the attachments its messages
+/// cite, read on `c` (the store's connection or a transaction), with their
+/// hash: every row in any order, and every cited file. Two reads hash alike
+/// only when no row changed. `keep` false hashes only, building no rows.
+fn read(c: &rusqlite::Connection, room: &str, keep: bool) -> rusqlite::Result<LocaRecords> {
+    use sha2::{Digest, Sha256};
+    let mut all = Sha256::new();
+    let mut tables = Vec::new();
+    for table in ROOM_KEYED_TABLES.iter().copied() {
+        if NOT_ARCHIVED.contains(&table) {
+            continue;
+        }
+        let mut stmt = c.prepare(&format!("SELECT * FROM {table} WHERE room = ?1"))?;
+        let names: Vec<String> = stmt.column_names().map(String::from).collect();
+        let mut kept = Vec::new();
+        let mut hashed: Vec<[u8; 32]> = Vec::new();
+        let mut rows = stmt.query(params![room])?;
+        while let Some(row) = rows.next()? {
+            hashed.push(row_digest(&names, row)?);
+            if keep {
+                let mut object = serde_json::Map::new();
+                for (i, name) in names.iter().enumerate() {
+                    object.insert(name.clone(), cell(row.get_ref(i)?));
+                }
+                kept.push(serde_json::Value::Object(object));
+            }
+        }
+        hashed.sort_unstable();
+        all.update(table.as_bytes());
+        all.update((hashed.len() as u64).to_le_bytes());
+        for row in hashed {
+            all.update(row);
+        }
+        tables.push((table, kept));
+    }
+    let attachments = {
+        let mut stmt = c.prepare(
+            "SELECT sha, MIN(name) FROM attachment_refs WHERE room = ?1 GROUP BY sha ORDER BY sha",
+        )?;
+        let rows = stmt.query_map(params![room], |row| {
+            Ok(ArchivedAttachment {
+                sha: row.get(0)?,
+                name: row.get(1)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for file in &attachments {
+        all.update(file.sha.as_bytes());
+        all.update([0]);
+        all.update(file.name.as_bytes());
+        all.update([0]);
+    }
+    Ok(LocaRecords {
+        tables,
+        attachments,
+        digest: all.finalize().into(),
+    })
+}
+
+/// A delete leaves its loca sealed with `settings = '{}'` and no row in any
+/// loca table but `rooms`. A seal of a loca that had no `rooms` row writes
+/// that `settings` too, so the rows are counted as well.
+fn already_deleted(c: &rusqlite::Connection, room: &str) -> rusqlite::Result<bool> {
+    use rusqlite::OptionalExtension;
+    let emptied = c
+        .query_row(
+            "SELECT 1 FROM rooms WHERE room = ?1 AND sealed_at IS NOT NULL AND settings = '{}'",
+            params![room],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if !emptied {
+        return Ok(false);
+    }
+    for table in ROOM_KEYED_TABLES.iter().filter(|t| **t != "rooms") {
+        let sql = format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE room = ?1)");
+        if c.query_row(&sql, params![room], |row| row.get::<_, bool>(0))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// How a delete ended.
+pub(crate) enum DeleteOutcome {
+    Deleted {
+        rows: usize,
+        notice: Option<NotificationRow>,
+    },
+    /// The records changed after the copy was read: nothing was deleted.
+    Changed,
+    /// Another delete went first: nothing was done.
+    AlreadyDeleted,
+}
+
 impl Store {
     /// Every archived row the loca `room` owns, and the attachments its
     /// messages cite. A loca with no rows answers empty tables.
@@ -62,40 +199,19 @@ impl Store {
             return Ok(LocaRecords {
                 tables: Vec::new(),
                 attachments: Vec::new(),
+                digest: [0; 32],
             });
         };
-        let mut tables = Vec::new();
-        for table in ROOM_KEYED_TABLES.iter().copied() {
-            if NOT_ARCHIVED.contains(&table) {
-                continue;
-            }
-            let mut stmt = c.prepare(&format!("SELECT * FROM {table} WHERE room = ?1"))?;
-            let names: Vec<String> = stmt.column_names().map(String::from).collect();
-            let rows = stmt.query_map(params![room], |row| {
-                let mut object = serde_json::Map::new();
-                for (i, name) in names.iter().enumerate() {
-                    object.insert(name.clone(), cell(row.get_ref(i)?));
-                }
-                Ok(serde_json::Value::Object(object))
-            })?;
-            tables.push((table, rows.collect::<rusqlite::Result<Vec<_>>>()?));
-        }
-        let attachments = {
-            let mut stmt = c.prepare(
-                "SELECT sha, MIN(name) FROM attachment_refs WHERE room = ?1 GROUP BY sha ORDER BY sha",
-            )?;
-            let rows = stmt.query_map(params![room], |row| {
-                Ok(ArchivedAttachment {
-                    sha: row.get(0)?,
-                    name: row.get(1)?,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        read(&c, room, true)
+    }
+
+    /// Has `room` been deleted already: sealed, with the emptied settings a
+    /// delete leaves? A second delete has nothing to copy or remove.
+    pub(crate) fn loca_already_deleted(&self, room: &str) -> rusqlite::Result<bool> {
+        let Some(c) = self.conn() else {
+            return Ok(false);
         };
-        Ok(LocaRecords {
-            tables,
-            attachments,
-        })
+        already_deleted(&c, room)
     }
 
     /// The bytes of one attachment file, checked against its id; `None` when
@@ -106,13 +222,33 @@ impl Store {
 
     /// Delete every record of the loca `room` in one transaction, leave its
     /// `rooms` row empty and sealed, then collect the attachment files no
-    /// other loca cites. Returns how many rows were deleted.
-    pub(crate) fn delete_loca_records(&self, room: &str, at: u64) -> rusqlite::Result<usize> {
-        let deleted = {
+    /// other loca cites. A kept `copy` is recorded, and the Master told, in
+    /// that same transaction: the records never go without the row that
+    /// names their copy. With a copy, the transaction first reads the
+    /// records again and goes no further unless they hash to `digest`, what
+    /// the copy was made of; a loca already deleted is left alone.
+    pub(crate) fn delete_loca_records(
+        &self,
+        room: &str,
+        at: u64,
+        copy: Option<(&DeletedLocaCopy, &[u8; 32], Option<&CopyNotice<'_>>)>,
+    ) -> rusqlite::Result<DeleteOutcome> {
+        let (deleted, notice) = {
             let Some(mut c) = self.conn() else {
-                return Ok(0);
+                return Ok(DeleteOutcome::Deleted {
+                    rows: 0,
+                    notice: None,
+                });
             };
-            let tx = c.transaction()?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if already_deleted(&tx, room)? {
+                return Ok(DeleteOutcome::AlreadyDeleted);
+            }
+            if let Some((_, digest, _)) = copy {
+                if read(&tx, room, false)?.digest != *digest {
+                    return Ok(DeleteOutcome::Changed);
+                }
+            }
             // A care signal from this loca carries copies of its messages,
             // wherever it was delivered: the outbox rows and the attention
             // rows that came from it go first, while their ids still resolve.
@@ -147,14 +283,21 @@ impl Store {
                  sealed_at = COALESCE(sealed_at, ?2) WHERE room = ?1",
                 params![room, at as i64],
             )?;
+            let notice = match copy {
+                Some((copy, _, notice)) => copies::record_copy(&tx, copy, notice)?,
+                None => None,
+            };
             tx.commit().inspect_err(
                 |e| tracing::error!(error = %e, %room, "delete_loca_records failed"),
             )?;
-            deleted
+            (deleted, notice)
         };
         // This loca's pending uploads went with its rows above; another
         // loca's are not touched. Only files nothing cites any more go.
         self.sweep_uncited_blobs();
-        Ok(deleted)
+        Ok(DeleteOutcome::Deleted {
+            rows: deleted,
+            notice,
+        })
     }
 }

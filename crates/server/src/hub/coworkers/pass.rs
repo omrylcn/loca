@@ -131,12 +131,22 @@ impl Hub {
         })
     }
 
-    /// Is the agent online: on its Lobby line or in a loca?
+    /// Is the agent online: on its Lobby line or in a loca, and its runtime
+    /// not gone quiet (`roster.rs`), so this says what its seats say.
     fn agent_online(&self, agent: &str) -> bool {
-        if self
-            .member_id_of_principal(agent)
-            .is_some_and(|m| self.lobby_is_online(&m))
+        let member = self
+            .members
+            .lock_or_recover()
+            .values()
+            .find(|m| m.principal_id.as_deref() == Some(agent))
+            .map(|m| (m.id.clone(), m.name.clone()));
+        if member
+            .as_ref()
+            .is_some_and(|(_, name)| self.runtime_stale(name))
         {
+            return false;
+        }
+        if member.is_some_and(|(id, _)| self.lobby_is_online(&id)) {
             return true;
         }
         let rooms: Vec<String> = self.rooms.lock_or_recover().keys().cloned().collect();

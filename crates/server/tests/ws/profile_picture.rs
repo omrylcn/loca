@@ -189,7 +189,7 @@ async fn sweep(building: &Building, room: &str) {
         None,
     )
     .await;
-    assert_eq!(deleted.status(), 204);
+    assert_eq!(deleted.status(), 200);
 }
 
 /// A room attachment of `bytes`, cited by a message in `ROOM`.

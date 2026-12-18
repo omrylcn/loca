@@ -497,8 +497,10 @@ impl Hub {
         }
     }
 
-    /// A loca's records are about to be deleted: every request waiting to
-    /// seat an agent there ends first, as gone, both sides told.
+    /// A closed loca's records are about to be deleted: every request
+    /// waiting to seat an agent there ends first, as gone, both sides told.
+    /// Told before the delete commits, so the words hold either way: a
+    /// closed loca seats nobody, deleted or not.
     pub(in crate::hub) fn end_coworker_entries_for(&self, room: &str) {
         for req in self.store.waiting_entry_requests().unwrap_or_default() {
             if Self::entry_room(&req) == Some(room) {
@@ -506,7 +508,7 @@ impl Hub {
                     &req,
                     EntryState::Gone,
                     "An entry request ended",
-                    "The loca it asked for was deleted.",
+                    "The loca it asked for is closed, and the Master is deleting it.",
                 );
             }
         }

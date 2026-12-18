@@ -528,6 +528,40 @@ anchor is its e-mail.**
   Leave, rank and Master Agent removal, start),
   `crates/server/src/store/tests/profile_picture.rs` (the sweep racing an upload).
 
+**DATA-14. A loca's records never go without the copy the Master was told of.**
+- Rule: a delete that keeps a copy ends the loca's waiting entry requests,
+  reads and hashes the records, writes
+  the zip (through a `.part` file, synced, renamed; `0600` in a `0700`
+  folder named after the database file, `<DB_PATH>-deleted-locas`), and
+  only then, in one transaction that reads the records again and goes on
+  only if they hash alike and the loca is not deleted already, deletes the
+  records, writes the copy's row and the Master's notification. Nothing
+  else about the loca changes before that transaction (an ended entry
+  request seats nobody in a closed loca either way): a copy that cannot be
+  written, a loca changed meanwhile or a delete that lost the race leaves
+  the loca as it was and removes the zip it wrote. A zip no row names is a
+  delete that never committed (its records are still there) and start-up
+  removes it, with any `.part` file, before serving, touching only names
+  the server writes. A row whose file is gone stays and is shown as
+  missing. A copy ends after `DELETED_LOCA_KEEP_DAYS` (30; 0 keeps none):
+  its row only if still expired, then its file. A folder that is a link is
+  never followed. Every route to a copy is the Master's alone and finds
+  the file by its row, never by a path a client sent.
+- Why: the Master is told the copy exists; a crash must neither lose the
+  records with no copy nor leave a copy nobody can see.
+- Where: `hub/loca_removal/copies.rs`, `store/loca_removal/copies.rs`
+  (`record_copy`), `store/loca_removal.rs` (`delete_loca_records`),
+  `routes/loca_removal/copies.rs`.
+- Enforced by: `crates/server/src/hub/tests/deleted_copies.rs` (a write
+  failure deletes nothing, a failed delete leaves no zip, a loca reopened
+  and written during the copy is not deleted, a waiting entry request
+  does not stop it, two deletes at once and a second delete make one copy,
+  a sealed loca with records is not taken for deleted, two databases in
+  one folder, rows going with the folder gone, start-up
+  repair, a missing file shown, expiry on the test clock and against a
+  keep, a linked folder, the Master's notice and permissions),
+  `ws/authority_matrix` (every caller on every copy route).
+
 ## Protocol and compatibility
 
 **PROTO-1. One list of frames, kept true by four checks.**
@@ -679,13 +713,18 @@ anchor is its e-mail.**
 - Where: `hub/roster.rs`, `hub/attention/runtime_health.rs`
   (`report_runtime`), `hub/sweep.rs`, `hub/members.rs` (`forget_membership`);
   drawn by `web/assets/roster.js` (`seatAway`, `seatsAtTable`) and printed by
-  the kit's `connect.d/members.sh`.
+  the kit's `connect.d/members.sh`. Every other answer that says an agent is
+  online reads the same mark (`Hub::runtime_stale`, `Hub::agent_at_table`):
+  `/residents` (`runtime_stale`), `GET /coworker/agents`,
+  `GET /profile/my-loca/agents` and the mentat directory.
 - Enforced by: `crates/server/src/hub/tests/roster_runtime.rs`
   (`a_runtime_that_stopped_reporting_is_away_until_its_next_report`,
   `a_busy_runtime_that_keeps_reporting_stays_at_the_table`,
   `an_agent_that_never_reported_and_every_person_stay_as_they_were`,
   `a_stale_agent_keeps_its_seat_and_still_gets_its_mention`,
   `a_revoked_agents_name_worn_again_does_not_start_out_away`),
+  `crates/server/src/hub/tests/agent_presence.rs`
+  (`an_agent_whose_runtime_went_quiet_is_online_nowhere_until_it_reports`),
   `ws/roster_runtime::a_new_connections_first_roster_marks_an_agent_whose_runtime_went_quiet`,
   `crates/server/tests/protocol_frames.rs::core_types_match_the_list`,
   `tests/browser/runtime-stale-seat.spec.js`.

@@ -208,7 +208,7 @@
     {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "locamenu", "calldialog", "page-manage"]},
     {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "coworker", "coworkerrules", "personsections"]},
-    {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "keys", "personkeys", "personemail", "groups", "floors", "notifications", "page-people"]},
+    {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "deletedlocas", "keys", "personkeys", "personemail", "groups", "floors", "notifications", "page-people"]},
     {"feature": "Profile, looks and sounds", "stems": ["profile", "pictureedit", "cardstudio", "cardedit", "personal", "appearance", "theme", "themes", "sounds"]}
   ]
 }

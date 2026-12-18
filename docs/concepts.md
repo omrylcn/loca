@@ -973,7 +973,7 @@ These actions are intentionally different:
 | **Close** | The shared Loca becomes read-only while records remain. |
 | **Reopen** | Building authority reopens a closed Loca. |
 | **Seal** | Permanent Master-only closure; history remains auditable and the Loca cannot reopen. |
-| **Delete** | Permanent Master-only removal of a closed Loca's records from the server, optionally after taking them as a zip archive (`GET /rooms/:id/archive`, `DELETE /rooms/:id/records`); the name stays sealed. |
+| **Delete** | Permanent Master-only removal of a closed Loca's records, optionally after taking them as a zip archive (`GET /rooms/:id/archive`, `DELETE /rooms/:id/records`); the name stays sealed. Unless the Master ticks **Delete without keeping a copy**, the server keeps the zip in `<DB_PATH>-deleted-locas/` beside its database for 30 days (`DELETED_LOCA_KEEP_DAYS`) and notifies the Master with its path; only the Master lists, downloads, keeps longer or deletes it (People → Settings → **Deleted locas**, `/building/deleted-locas`). Nothing is restored from a copy. |
 | **Leave** | A member ends its own Building membership (`POST /membership/leave`), with every seat, key and session it opened; its past words stay. A Smaster leaves as the Master's removal of a Smaster ends it. The Master cannot leave its own Building. |
 
 Hide is never an alias for Close or Seal. A loca's **⋯** menu in the list offers

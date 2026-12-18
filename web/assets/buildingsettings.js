@@ -44,7 +44,7 @@ async function fetchBuildingSettings() {
     state.buildingSettingsError = true;
   }
   renderBuildingSettings();
-  if (role === "master") fetchMasterAgent();
+  if (role === "master") { fetchMasterAgent(); fetchDeletedLocas(); }
 }
 
 // A value the environment sets, with the variable that sets it.
@@ -130,10 +130,10 @@ function renderBuildingSettings() {
       `<a class="bslink" href="${esc(bsBackupDocUrl(s))}" target="_blank" rel="noopener noreferrer">Backup and restore (docs/backup-restore.md)</a>` +
     `</section>` +
   `</div>`;
-  // The Coworker rules switch (coworkerrules.js); the Master Agent card is
-  // the Master's alone (masteragent.js).
+  // The Coworker rules switch (coworkerrules.js); the Master Agent card
+  // (masteragent.js) and the deleted locas (deletedlocas.js) are the Master's.
   renderCoworkerRulesCard();
-  if (master) renderMasterAgentCard();
+  if (master) { renderMasterAgentCard(); renderDeletedLocasCard(); }
 }
 
 async function saveBuildingName(event) {

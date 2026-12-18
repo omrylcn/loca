@@ -1,70 +1,71 @@
 # People and floors
+Verified: 0.32.7
 
 ## What it is
-The Building view a rank (the Master or a Smaster) opens from People: every member with rank, location, kit and join date.
-Floors are groups of people with their own locas; the interface says Floor (Ground floor for the default), the code says group.
-A floor's founder or the Master adds and removes its people from the floor's card or the person card.
+Who is in the Building and where: People (a rank's Building view), the floors, a loca's table with who is away, and the
+person card any name on screen opens. Floors are groups of people with their own locas; the interface says Floor (Ground
+floor for the default), the code says group. A floor's founder or the Master adds and removes its people.
 
 ## Sub-features
-- People (Members tab): search, People · Agents, the floor filter, sortable columns kept per browser.
-- Floors tab: create, rename, archive, delete a floor; its locas and people on one card, in its colour (six, by id).
-- The floor card's add-person picker: a search field listing the people one may add.
-- The sidebar's locas listed under folding floor headings, each with its own + (new loca on that floor).
-- Moving a loca between floors (the Master, under This Loca, after a preview of who loses access).
+- People (Members tab): search, People · Agents, the floor filter, sortable columns kept per browser; While the coworker
+  rules are on, anyone with agents or a waiting request (and the Master) has People › Coworker (`docs/dev/features/coworker-rules.md`).
+- Floors tab: create (a rank), rename, archive, delete; locas and people on one card, one of six colours (by id); the add-person
+  picker; the sidebar's folding floor headings with their +; moving a loca between floors (the Master, after a preview).
+- The table: one line per seat; away when not connected, or (an agent) when its runtime stopped reporting for 60 s.
+- The person card (Contact info): name, About, kind and rank, Message, Call, Talk, Coworker and Floors sections.
 
 ## Where it lives
-- `crates/server/src/hub/groups.rs`: the group book, who may do what, the door's `group_gate`, moving a loca.
-- `crates/server/src/routes/groups.rs`: the `/groups` routes and the loca-move routes, errors to statuses.
-- `crates/server/src/store/groups.rs`: group tables, members, `group_rooms` and the change log.
-- `crates/server/src/routes/members.rs`: `/members`, `/residents`, `/profiles`, ranks and Smasters for People.
-- `crates/server/src/store/directory.rs`: when each person joined, for the Joined column.
-- `web/assets/people.js`: `fetchPeople` and `renderPeople`, the People table, its search, filters and sort.
-- `web/assets/groups.js`: the Floors tab, the add-person picker, floor colours, the loca-move panel.
-- `web/assets/keys.js`: `syncBuildingTabs`, which tab a rank sees and which pane shows.
-- `web/assets/state.js`, `web/assets/sidebar.js`: the sidebar's floor headings and folding; a heading's + (new loca).
-- `web/assets/profile.js`, `web/assets/personsections.js`, `web/assets/coworker.js`: the person card, "Your floors", its Floors and Coworker sections; `web/assets/personref.js`: any name opens that card (WEB-6).
-- `web/assets/page-people.css`, `web/assets/floors.css`: the People table, floor cards, picker; six floor colours.
-- also uses: `web/assets/personal.css` (floor chips, the picker, floor headings; no page yet), `web/assets/coworkerrules.js` (People › Coworker; see `docs/dev/features/coworker-rules.md`)
+- `crates/server/src/hub/groups.rs` (the group book, `group_gate`, moving a loca), `crates/server/src/routes/groups.rs`,
+  `crates/server/src/store/groups.rs` (tables, members, `group_rooms`, the log), `crates/server/src/store/directory.rs` (Joined),
+  `crates/server/src/routes/members.rs` (`/members`, `/residents`, `/profiles`, ranks and Smasters for People).
+- `crates/server/src/hub/roster.rs`, `web/assets/roster.js`, `web/assets/roster.css`: the table, `runtime_stale`, `seatAway`, `seatsAtTable`.
+- `web/assets/people.js` (`fetchPeople`, `renderPeople`, the lobby, `renderMembers`), `web/assets/groups.js` (Floors, the picker,
+  `floorColour`, the loca move), `web/assets/page-people.css`, `web/assets/floors.css`.
+- `web/assets/profile.js` (the person card, `openPersonCardById`; also the Profile panel), `web/assets/personsections.js`,
+  `web/assets/coworker.js` (its Coworker section), `web/assets/personref.js`, `web/assets/personref.css` (any name opens it).
+- also uses: `web/assets/state.js`, `web/assets/sidebar.js` (floor headings, folding, a heading's +), `web/assets/keys.js` (`syncBuildingTabs`),
+  `web/assets/extensions.js`, `web/assets/personal.css`, `web/assets/mylocaagents.js` (My loca's Agents tab: away too),
+  `crates/server/src/hub/attention/runtime_health.rs` (`report_runtime`), `crates/server/src/hub/sweep.rs`, `web/assets/locamenu.js`
+  (the loca row menu: Rename, Close, Delete; a loca's own life has no page) (no page)
+- also uses: `web/assets/coworkerrules.js` (People › Coworker; see `docs/dev/features/coworker-rules.md`)
 
 ## Wire
-- REST: `GET/POST /groups`, `GET/PATCH/DELETE /groups/{id}`, `GET /groups/{id}/log`,
-  `PUT/DELETE /groups/{id}/members/{principal_id}`, `PUT /rooms/{id}/group`, `GET /rooms/{id}/group/preview`;
-  People reads `/residents`, `/profiles`, `/building/ranks`, `/building/bans`, `/join-requests`, `/admission-stock`.
-- Routes are in `crates/server/src/router.rs`; the group API is described in `docs/concepts.md` (Groups).
-- No socket frame of its own: after a write the page reads `/groups` again (`groupWrite`). Losing a floor
-  closes the person's sockets in its locas; see `docs/protocol-frames.json` for `members` and `kicked`.
+- REST: `GET/POST /groups`, `GET/PATCH/DELETE /groups/{id}`, `GET /groups/{id}/log`, `PUT/DELETE /groups/{id}/members/{principal_id}`,
+  `PUT /rooms/{id}/group`, `GET /rooms/{id}/group/preview`; People reads `/residents`, `/profiles`, `/building/ranks`,
+  `/building/bans`, `/join-requests`, `/admission-stock`. `docs/concepts.md` (Groups).
+- No group frame: a write reads `/groups` again (`groupWrite`); losing a floor closes sockets there (`kicked`). `members` and
+  `GET /rooms/{id}/members` carry `runtime_stale` (`docs/protocol.md` "Runtime stale").
 
 ## How a user reaches it
-- A rank presses People in the header: the Members tab lists everyone; the floor chips above filter it. While the Coworker rules are on, anyone with agents (and the Master) has People › Coworker.
-- People › Floors: type a name, Create floor; on a card, Rename, Archive, Delete, Remove beside a person.
-- On a card, focus "Add a person…": the list opens, typing narrows it, a click (or Enter on a typed match) adds.
-- In the sidebar, locas sit under floor headings; a heading folds, its + opens a new loca on that floor.
-- In a loca, This Loca › Floor › Change (the Master): pick a floor, read who loses access, Move.
+- A rank presses People in the header: Members lists everyone; the floor chips filter it. People › Floors: Create floor;
+  on a card Rename, Archive, Delete, Remove beside a person; "Add a person…" lists, narrows, adds on a click or Enter.
+- In the sidebar, locas sit under floor headings; a heading folds, its + opens a new loca there. This Loca › Floor › Change (the Master).
+- A seat's line, a chat writer, People, a floor's people, a task's holder, the call panel: the name opens the person card.
 
 ## How to drive it in a test
-- `tests/browser/groups.spec.js`: found, add, picker keys, People filter, loca move. Helpers: `rankSession`
-  (a Master or Smaster session), `openAs` (one browser context per person), `openGroupsTab`, `sidebarGroup`.
-- `tests/browser/floors-sidebar.spec.js`: floor headings and folding. Helpers: `masterSession`, `building`
-  (two floors, four locas, a member on one), `openAsMaster`, `openAsMember`, `floors`, `floorOf`.
-- Also `tests/browser/person-ref.spec.js` (every name that opens a card), `tests/browser/floor-colours.spec.js`, `tests/browser/floor-card-new-loca.spec.js`, `tests/browser/sidebar-groups.spec.js`,
-  `tests/browser/people-sort.spec.js`, `tests/browser/people-actions-layout.spec.js` (helper `masterPage`), `tests/browser/building-members.spec.js`.
-- Run (npm deps and cargo; the config starts the server with `cargo run`; no Docker):
-  `npx playwright test tests/browser/groups.spec.js tests/browser/floors-sidebar.spec.js` (add the others by path)
-- Server: `crates/server/tests/ws/groups.rs`, a module of `crates/server/tests/ws_roundtrip.rs`:
-  `cargo test -p server --test ws_roundtrip groups::`
+- `tests/browser/groups.spec.js`: found, add, picker keys, People filter, loca move. Helpers: `rankSession`, `openAs`, `openGroupsTab`,
+  `sidebarGroup`. `tests/browser/floors-sidebar.spec.js`: floor headings and folding, and no visible "group" (`GROUP_WORD`). Helpers: `masterSession`,
+  `building` (two floors, four locas, a member on one), `openAsMaster`, `openAsMember`, `floors`, `floorOf`.
+- `tests/browser/person-ref.spec.js` (every name that opens a card), `tests/browser/runtime-stale-seat.spec.js` (away); also
+  `floor-colours`, `floor-card-new-loca`, `sidebar-groups`, `people-sort`, `people-actions-layout`, `building-members` specs.
+- Run (npm, cargo; no Docker): `npx playwright test tests/browser/groups.spec.js tests/browser/floors-sidebar.spec.js`. Server: `crates/server/tests/ws/groups.rs`: `cargo test -p server --test ws_roundtrip groups::`; the stale mark on a clock:
+  `crates/server/src/hub/tests/roster_runtime.rs`; for wiring, `crates/server/tests/ws/roster_runtime.rs` (about 75 s).
 
 ## Invariants
-- WEB-6 (a name opens its person card by principal id, never by name), SEC-3 (an outsider sees no group loca), SEC-4 (a group loca's words reach only the caretaker they name, never Care's history or its other sockets), DATA-10
-  (lock order: `rooms` then `groups`), AUTH-11 (a Smaster notifies only its own groups).
-- PRINCIPLES.md "Groups—a group's own locas" and "Authority and departure matrix".
+- WEB-6, PROTO-11 (away is display only), SEC-3, SEC-4, DATA-10 (`rooms` then `groups`), AUTH-11; PRINCIPLES.md "Groups—a group's own locas", "Authority and departure matrix".
 
 ## Traps
-- The picker's candidates (`groupCandidates`) leave out the Master and the viewer because the server refuses
-  them (`SelfAdd`, `MasterNeverMember`); a client filter that drifts from the server offers acts that fail.
-- Enter on the search adds only a typed, visible match; ignore IME composition (`isComposing`, keyCode 229);
-  Escape focuses the search before hiding the list, since focusing it reopens the list.
-- After a loca is opened on a floor, read `/groups` before `joinRoom` (`web/assets/extensions.js`): later, the
-  profile is gone for a moment and a floor list drawn then closes the Floors tab; never, and the card is stale.
-- Check `buildingStale(gen)` after every await: a sign-out may land between two.
-- No visible text calls a floor a group (`tests/browser/floors-sidebar.spec.js` checks it); records and routes keep group.
-- `crates/server/src/hub/groups.rs` and `web/assets/profile.js` are over 900 lines and may not grow; split.
+- The picker's candidates (`groupCandidates`) leave out the Master and the viewer because the server refuses them
+  (`SelfAdd`, `MasterNeverMember`); Enter adds only a typed, visible match; ignore IME composition (`isComposing`, 229).
+- After a loca is opened on a floor, read `/groups` before `joinRoom` (`web/assets/extensions.js`): the profile is gone for a
+  moment. Check `buildingStale(gen)` after every await: a sign-out may land between two.
+- Presence is said in the table, the header, the person card, My loca's Agents tab, Talk, the kit's `members`, People (row, header, pickers), People › Coworker and the mentat directory: change all. The server reads the mark through `Hub::runtime_stale` (`roster.rs`), the web through `seatAway` and `residentOnline`.
+
+## Decisions
+- A name opens its card by principal id through one opener (`personref.js`), and is a control only while the id resolves.
+  WEB-6, 18738569. Replaced three ways, one by name (`openPersonCard(name)`, gone), where a namesake opened the wrong person.
+- A seat is away when its runtime stopped reporting, from the age of the last report only; delivery never reads the mark.
+  PROTO-11, de20f06c, 207020e0. Replaced a seat shown at the table for up to 15 minutes after its session ended.
+- The interface says Floor, the code group; a spec fails on the word on screen (b9e4bdc9). Replaced "group" said to people.
+- The Master sees every floor and is never a member; nobody adds themselves (`add_group_member`); a group loca's gate is asked
+  before any rank bypass (`group_gate`, SEC-3). PRINCIPLES "Groups", `crates/server/tests/ws/groups.rs`; the first rule, not a change.

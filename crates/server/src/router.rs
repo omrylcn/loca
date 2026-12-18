@@ -1,5 +1,6 @@
 //! The HTTP router: every public route, and the fences layered over them.
 
+use axum::middleware::from_fn_with_state;
 use axum::routing::{delete, patch, post, put};
 
 use crate::routes::{
@@ -26,7 +27,8 @@ use crate::{
     create_group_route, create_invite, create_join_request_route, create_loca_route, create_note,
     create_pairing_route, create_profile_credential_route, create_session_route, create_smaster,
     create_task, delete_group_route, delete_loca_records, delete_note, delete_room,
-    delete_session_route, deny_join_request_route, dismiss_lesson, dm_candidates_route,
+    delete_session_route, deleted_loca_drop, deleted_loca_keep, deleted_loca_zip,
+    deleted_locas_list, deny_join_request_route, dismiss_lesson, dm_candidates_route,
     dm_close_route, dm_fence, dm_master_route, dm_overview_route, dm_seal_route, dm_witness_route,
     download_skill_bundle, edit_wiki_page, extension_catalog, extension_fence, finish_wiki_review,
     get, get_admission_stock_route, get_attachment, get_building_settings, get_extensions,
@@ -246,6 +248,11 @@ pub(crate) fn router(hub: Hub) -> Router {
             "/building/settings/master-agent",
             get(get_master_agent_setting).put(put_master_agent_setting),
         )
+        // The copies kept of deleted locas: the Master's alone.
+        .route("/building/deleted-locas", get(deleted_locas_list))
+        .route("/building/deleted-locas/{id}", delete(deleted_loca_drop))
+        .route("/building/deleted-locas/{id}/zip", get(deleted_loca_zip))
+        .route("/building/deleted-locas/{id}/keep", post(deleted_loca_keep))
         .route("/master-agents", get(list_master_agents))
         .route("/master-agents/{id}", delete(revoke_master_agent_route))
         .route("/rooms", get(list_rooms).post(create_loca_route))
@@ -407,30 +414,18 @@ pub(crate) fn router(hub: Hub) -> Router {
         .route("/building/birebirs/{room}/seal", post(dm_seal_route))
         // Innermost: by the time it runs, the direct message fence has already
         // answered for a direct message and the membership gate for a stranger.
-        .route_layer(axum::middleware::from_fn_with_state(
-            hub.clone(),
-            extension_fence,
-        ))
+        .route_layer(from_fn_with_state(hub.clone(), extension_fence))
         // A person banned from a loca reaches none of its routes, management
         // included; after the private-loca fences, so a hidden loca stays
         // hidden from them.
-        .route_layer(axum::middleware::from_fn_with_state(hub.clone(), ban_fence))
-        .route_layer(axum::middleware::from_fn_with_state(hub.clone(), dm_fence))
+        .route_layer(from_fn_with_state(hub.clone(), ban_fence))
+        .route_layer(from_fn_with_state(hub.clone(), dm_fence))
         // A group loca is invisible to everyone outside its group.
-        .route_layer(axum::middleware::from_fn_with_state(
-            hub.clone(),
-            group_fence,
-        ))
-        .route_layer(axum::middleware::from_fn_with_state(
-            hub.clone(),
-            require_membership,
-        ))
+        .route_layer(from_fn_with_state(hub.clone(), group_fence))
+        .route_layer(from_fn_with_state(hub.clone(), require_membership))
         // Outermost: a Master Agent reaches its few routes and nothing else,
         // and nothing at all while the Building switch is off.
-        .route_layer(axum::middleware::from_fn_with_state(
-            hub.clone(),
-            master_agent_fence,
-        ))
+        .route_layer(from_fn_with_state(hub.clone(), master_agent_fence))
         .with_state(hub)
         .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
 }

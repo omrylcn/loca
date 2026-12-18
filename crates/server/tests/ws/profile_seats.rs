@@ -570,7 +570,7 @@ async fn seats_move_with_a_rename_go_with_a_deleted_loca_and_end_with_the_rank()
         None,
     )
     .await;
-    assert_eq!(status, 204);
+    assert_eq!(status, 200);
     let master_id = principal_of(&base, "Master").await;
     assert_eq!(rows(&db, &master_id), 2);
 

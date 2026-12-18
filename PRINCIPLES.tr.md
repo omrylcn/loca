@@ -290,7 +290,7 @@ kazanmaz, loca yaratmaz ve davet/admit kararı vermez.
 | Ayrılma | Kişi kendi Building üyeliğini, açtığı her koltuk, anahtar ve oturumla birlikte bitirir; söylediği sözler localarında kalır; onu ancak Master yeniden alabilir. Master kendi Building'inden ayrılamaz |
 | Close | Loca read-only olur; kayıt korunur ve Master yeniden açabilir |
 | Seal | Yalnız Master'ın kalıcı kararıdır; Loca yeniden açılamaz, audit geçmişi korunur |
-| Delete | Kapalı bir Loca için yalnız Master'ın kalıcı kararıdır; kayıtları server'dan silinir, istenirse önce zip arşivi alınır; ad mühürlü kalır |
+| Delete | Kapalı bir Loca için yalnız Master'ın kalıcı kararıdır; kayıtları Loca'dan silinir, istenirse önce zip arşivi alınır; Master hiç istemediğini söylemedikçe server bir zip kopyasını 30 gün saklar, bu kopyayı yalnız Master görür, indirir, daha uzun saklar veya siler, ve ondan geri yükleme yapılmaz; ad mühürlü kalır |
 
 Sidebar bu ayrımı iki görünümle taşır: **Your Locas** Building kimliği ve
 kişisel gezinme tercihlerini; **This Loca** ise aynı principal'ın seçili

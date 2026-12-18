@@ -183,3 +183,47 @@ test("My loca's Agents tab says away for its agent when the table beside it does
     await context.close();
   }
 });
+
+// People's row and its header say what the table says: the server marks the
+// agent's `/residents` row (`runtime_stale`, crates/server/src/hub/tests/
+// agent_presence.rs proves it on a test clock); here the row is routed so.
+test("People says away in a loca for an agent its table draws away, and its socket still connected", async ({ browser, request }) => {
+  await provisionRooms(request, [ROOM]);
+  const quiet = `ss-quiet-${tag}`, live = `ss-live-${tag}`, waiting = `ss-waiting-${tag}`;
+  for (const name of [quiet, live, waiting]) {
+    const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "agent" } });
+    expect(admitted.ok(), await admitted.text()).toBeTruthy();
+  }
+  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
+  const signed = await (await request.post("/sessions", {
+    headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" },
+  })).json();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.route(/\/residents(\?|$)/, async route => {
+    const rows = await (await route.fetch()).json();
+    const seated = { online: true, locas: [ROOM], runtime: { ready: false } };
+    route.fulfill({
+      json: rows.map(row => row.name === quiet ? { ...row, ...seated, runtime_stale: true }
+        : row.name === live ? { ...row, ...seated }
+        // Quiet with its socket open in the Lobby: neither online nor in the Lobby.
+        : row.name === waiting ? { ...row, online: true, locas: [], runtime: { ready: false }, runtime_stale: true } : row),
+    });
+  });
+  await page.addInitScript(({ token, expiresAt }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
+  }, { token: signed.session_token, expiresAt: signed.expires_at });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
+  await page.evaluate(() => switchTab("people"));
+  const row = name => page.locator("#peopleList .prow", { hasText: name });
+  await expect(row(live).locator(".pwhereword")).toHaveText("Online in");
+  await expect(row(quiet).locator(".pwhereword")).toHaveText("Away in");
+  await expect(row(quiet).locator(".pstatus.connection")).toHaveText("connected");
+  // The header counts as online only those the table would draw there.
+  await expect.poll(() => page.evaluate(() => $("subStatus").textContent))
+    .toContain(`${await page.evaluate(() => state.people.filter(p => p.online && !p.runtime_stale).length)} online`);
+  const inLobby = await page.evaluate(() => state.people.filter(p => p.online && !p.runtime_stale && !(p.locas || []).length).length);
+  expect(await page.evaluate(() => $("subStatus").textContent)).toContain(`· ${inLobby} in lobby`);
+  await page.close();
+});

@@ -75,7 +75,9 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
 /// Tables with a `room` column that a rename must not carry. A direct message's id
 /// is derived from its two people and its `bb-` id space is reserved, so a
 /// direct message is never renamed and no loca is renamed into that space.
-pub(super) const ROOM_TABLES_NEVER_RENAMED: &[&str] = &["birebirs", "my_locas"];
+/// A deleted loca's kept copy names the sealed address it was deleted under.
+pub(super) const ROOM_TABLES_NEVER_RENAMED: &[&str] =
+    &["birebirs", "my_locas", "deleted_loca_copies"];
 
 /// `attention:{from}:…` → `attention:{to}:…`; `None` when `id` does not name
 /// `from`. Callers apply it only to a signal whose origin loca is `from`, so a

@@ -115,6 +115,9 @@ pub(crate) use keys::{
 };
 pub(crate) use lobby::{call_into_loca, lobby_ws_handler, release_self_from_loca};
 pub(crate) use loca_files::list_loca_files;
+pub(crate) use loca_removal::copies::{
+    deleted_loca_drop, deleted_loca_keep, deleted_loca_zip, deleted_locas_list,
+};
 pub(crate) use loca_removal::{delete_loca_records, loca_archive};
 pub(crate) use master_agent::{
     ack_admission, admit_into_loca, get_master_agent_setting, list_master_agents,

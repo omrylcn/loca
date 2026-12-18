@@ -40,6 +40,11 @@ function seatAway(m) {
 function seatAwayTitle(m) {
   return m.runtime_stale ? "connected, but nothing is running to answer" : "holds a seat here, not connected now";
 }
+// A Building member (`/residents` row) is online only as its seats would
+// be drawn: a socket open, and (an agent) its runtime not gone quiet.
+function residentOnline(p) {
+  return !!(p?.online && !p.runtime_stale);
+}
 // The seats really at the table: the header's count and a Birebir's "is here".
 function seatsAtTable() {
   return (state.members || []).filter(m => !m.runtime_stale);

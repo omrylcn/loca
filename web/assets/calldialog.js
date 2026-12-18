@@ -70,7 +70,7 @@ async function loadCallCandidates(dlg) {
     dlg.candidates = (Array.isArray(all) ? all : [])
       .filter(p => !p.suspended && !here.has(p.name) && !(p.locas || []).includes(dlg.room)
         && (!inGroup || inGroup.has(p.name)))
-      .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+      .sort((a, b) => Number(residentOnline(b)) - Number(residentOnline(a)) || a.name.localeCompare(b.name));
   } catch (e) {
     if (callDialogStale(dlg)) return;
     dlg.error = "could not reach the server";
@@ -91,7 +91,7 @@ function callWhereHtml(p) {
 // An agent's wake state, as People shows it: a live socket says the listener
 // is connected, not that a call will wake the model.
 function callWakeHtml(p) {
-  if (p.kind !== "agent" || !p.online) return "";
+  if (p.kind !== "agent" || !residentOnline(p)) return "";
   if (p.runtime?.ready) return `<span class="callwake ok" title="its runtime answered a wake: a call reaches the model">ready</span>`;
   if (p.runtime) return `<span class="callwake bad" title="its runtime reports, but wake or reply is degraded">degraded</span>`;
   return `<span class="callwake unknown" title="connected, but no runtime has shown that it wakes: it may not answer a call">unverified</span>`;
@@ -105,7 +105,7 @@ function callCandidateHtml(p, i) {
   return `<label class="callcand" data-name="${esc(p.name)}" data-search="${esc(search)}">`
     + `<input type="checkbox" value="${esc(p.name)}"${picked ? " checked" : ""} aria-labelledby="callName${i}" aria-describedby="callMeta${i}">`
     + `<span class="callwho"><span class="callname" id="callName${i}">${kindMark(agent ? "agent" : "human")}${personLabelHtml(p.name, cardOf(p))}</span>`
-    + `<span class="callpresence ${p.online ? "on" : "off"}">${p.online ? "online" : "away"}</span>${callWakeHtml(p)}</span>`
+    + `<span class="callpresence ${residentOnline(p) ? "on" : "off"}">${residentOnline(p) ? "online" : "away"}</span>${callWakeHtml(p)}</span>`
     + `<span class="callmeta" id="callMeta${i}">${callWhereHtml(p)}<span class="callfloors">${groupChipsHtml(p.name)}</span>`
     + (owner ? `<span class="callowner">${esc(owner)}</span>` : "")
     + `</span></label>`;

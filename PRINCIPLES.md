@@ -318,7 +318,7 @@ makes no admit/invite decision itself.
 | Leave | The person ends their own Building membership, with every seat, key and session it opened; their past words stay with their locas; only the Master can admit them again. The Master cannot leave their own Building |
 | Close | The Loca becomes read-only; records remain and Master may reopen it |
 | Seal | Permanent Master-only decision; the Loca cannot reopen and audit history remains |
-| Delete | Permanent Master-only decision for a closed Loca; its records are removed from the server, optionally taken first as a zip archive; the name stays sealed |
+| Delete | Permanent Master-only decision for a closed Loca; its records are removed from the Loca, optionally taken first as a zip archive; unless the Master asks for none, the server keeps a zip copy for 30 days that only the Master sees, downloads, keeps longer or deletes, and nothing is restored from it; the name stays sealed |
 
 The sidebar carries this separation through two views: **Your Locas** shows
 Building identity and personal navigation preferences; **This Loca** shows the

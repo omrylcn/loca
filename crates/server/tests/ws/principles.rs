@@ -324,6 +324,9 @@ const WORK_RECORDS: &[&str] = &[
     "coworker_holds",
     // A Master Agent's admission claims: written only by its admissions.
     "master_agent_admissions",
+    // The copies kept of deleted locas: written only by the Master's
+    // delete, keep or delete-now and by the sweep, never by speech.
+    "deleted_loca_copies",
     "tasks",
     // A task's review history: written only by the review moves.
     "task_reviews",

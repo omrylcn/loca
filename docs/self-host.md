@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.32.6` release tag:
+Once published, clone the repository and pin the signed `v0.32.7` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.32.6
+git checkout v0.32.7
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -90,7 +90,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.32.6","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.32.7","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -129,7 +129,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.32.6
+LOCA_VERSION=0.32.7
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -230,6 +230,10 @@ and blob garbage collection, uses SQLite's backup API, and verifies every
 referenced blob hash. Never copy a live database file; a database-only
 snapshot while the server runs is taken with `VACUUM INTO`
 ([Backup and restore](backup-restore.md#a-database-snapshot-while-the-server-runs)).
+The server also keeps the zips of deleted locas in `<DB_PATH>-deleted-locas/`
+beside the database for 30 days; the snapshot does not include them (in which
+order a backup copies that folder, and how to empty it:
+[The copies of deleted locas](backup-restore.md#the-copies-of-deleted-locas)).
 The minimal upgrade sequence is:
 
 1. verify the release checksum and provenance;

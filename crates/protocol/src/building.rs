@@ -50,6 +50,11 @@ pub struct Resident {
     /// can be online while the model adapter behind that socket is dead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeHealth>,
+    /// An agent whose runtime reported and then went quiet: the mark its
+    /// seats wear (`Member::runtime_stale`). `online` still says a socket is
+    /// open; the agent is online only where both say so. Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runtime_stale: bool,
     /// The agent kit version a live connection of this member sent (its
     /// Lobby socket or a seat; the oldest when they differ). Display only;
     /// absent while nothing that sent one is connected.

@@ -18,8 +18,8 @@ read aloud by the browser's voice. No sound leaves the browser; the server is no
 - `web/assets/talk.js`: the talk's state, quiet meter (`locaTalkVad`), echo guard, resume record, Web Lock.
 - `web/assets/talk.css`, `web/assets/recognizer.js` (shared with voice typing), `web/assets/sendpost.js` (`deliverPost`).
 - also uses: `web/assets/audiocall.js`, `web/assets/callpanel.js`, `web/assets/callwave.js` (the meter's probe),
-  `web/assets/personactions.js` (Talk in the seat menu), `web/assets/chat.js` (`SPOKEN_MARK`) (see `docs/dev/features/calls.md`)
-- also uses: `web/assets/speech.js` (`locaSpeech.speak`), `web/assets/roster.js` (`seatsAtTable`),
+  `web/assets/personactions.js` (Talk in the seat menu) (see `docs/dev/features/calls.md`); `web/assets/roster.js` (`seatsAtTable`) (see `docs/dev/features/people-and-floors.md`)
+- also uses: `web/assets/chat.js` (`SPOKEN_MARK`), `web/assets/speech.js` (`locaSpeech.speak`),
   `crates/protocol/src/lib.rs`, `crates/server/src/hub/dm.rs` (`voice_honoured`, `more_honoured`),
   `crates/server/src/hub/post.rs`, `crates/server/src/store/messages.rs`, `crates/server/src/ws/turns.rs` (no page)
 - `skill/agent-room/voice_turn.py`: the paragraph asking for a short spoken answer (Claude wake frame, Codex prompt).
