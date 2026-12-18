@@ -104,6 +104,25 @@ impl Hub {
         self.announce_rosters_of(&changed);
     }
 
+    /// Whether the agent `name` went quiet: its runtime reported and then
+    /// stopped (the mark above). Every answer that says an agent is online
+    /// asks this beside the socket, never the socket alone.
+    pub(in crate::hub) fn runtime_stale(&self, name: &str) -> bool {
+        self.runtime_health
+            .lock_or_recover()
+            .get(name)
+            .is_some_and(|record| record.roster_stale)
+    }
+
+    /// Whether the agent `name` is at `room`'s table now, as its roster
+    /// draws it: a seat with an open socket, its runtime not gone quiet.
+    pub(in crate::hub) fn agent_at_table(&self, room: &Room, name: &str) -> bool {
+        room.members
+            .values()
+            .any(|(seat, _, sockets)| seat == name && !sockets.is_empty())
+            && !self.runtime_stale(name)
+    }
+
     /// Send the roster again in every loca where one of `names` sits as an
     /// agent: the frame every client already takes on each join and leave.
     pub(in crate::hub) fn announce_rosters_of(&self, names: &[String]) {

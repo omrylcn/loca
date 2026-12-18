@@ -197,6 +197,7 @@ impl Hub {
                     kind: m.kind.clone(),
                     locas: Vec::new(),
                     runtime: self.runtime_health_for(&m.name),
+                    runtime_stale: m.kind == "agent" && self.runtime_stale(&m.name),
                     kit_version: None,
                     joined_at: Some(m.joined_at),
                 },

@@ -109,6 +109,8 @@ test("an online agent says whether a call will wake it: ready, degraded or unver
       { name: degraded, kind: "agent", online: true, locas: [], runtime: { ready: false } },
       { name: unverified, kind: "agent", online: true, locas: [], runtime: null },
       { name: `${tag}-away`, kind: "agent", online: false, locas: [], runtime: null },
+      // Connected, but its runtime went quiet: its table draws it away.
+      { name: `${tag}-quiet`, kind: "agent", online: true, runtime_stale: true, locas: [], runtime: { ready: false } },
       { name: b.person, kind: "user", online: true, locas: [], runtime: null },
     ]),
   }));
@@ -118,8 +120,10 @@ test("an online agent says whether a call will wake it: ready, degraded or unver
   await expect(row(page, degraded).locator(".callwake")).toHaveText("degraded");
   await expect(row(page, unverified).locator(".callwake")).toHaveText("unverified");
   await expect(row(page, unverified).locator(".callpresence")).toHaveText("online");
+  await expect(row(page, `${tag}-quiet`).locator(".callpresence")).toHaveText("away");
   // An agent that is away, and a person, have no wake to speak of.
   await expect(row(page, `${tag}-away`).locator(".callwake")).toHaveCount(0);
+  await expect(row(page, `${tag}-quiet`).locator(".callwake")).toHaveCount(0);
   await expect(row(page, b.person).locator(".callwake")).toHaveCount(0);
   await page.close();
 });

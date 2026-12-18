@@ -71,12 +71,12 @@ async function loadMentatCandidates(select, current) {
     for (const room of rooms) if (room.mentat && room.room !== state.room) taken.set(room.mentat, room.room);
     const agents = (Array.isArray(people) ? people : [])
       .filter(p => p.kind === "agent" && !p.suspended)
-      .sort((a, b) => Number(!!b.online) - Number(!!a.online) || a.name.localeCompare(b.name));
+      .sort((a, b) => Number(residentOnline(b)) - Number(residentOnline(a)) || a.name.localeCompare(b.name));
     const keep = select.value;
     select.innerHTML = `<option value="">${current ? "No mentat (take the appointment back)" : "Choose later"}</option>` +
       agents.map(p => {
         const elsewhere = taken.get(p.name);
-        const label = `${p.online ? "●" : "○"} ${p.name}${elsewhere ? ` — mentat of ${elsewhere}` : ""}`;
+        const label = `${residentOnline(p) ? "●" : "○"} ${p.name}${elsewhere ? ` — mentat of ${elsewhere}` : ""}`;
         return `<option value="${esc(p.name)}"${elsewhere ? " disabled" : ""}>${esc(label)}</option>`;
       }).join("");
     select.value = current || keep || "";

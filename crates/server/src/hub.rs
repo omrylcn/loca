@@ -68,7 +68,7 @@ pub use keys::KeyRevokeError;
 pub use lessons::LessonError;
 pub use loca_kind::{ExtensionSet, LocaKind, OwnSeat, SeatSource};
 pub use loca_name::LocaNameError;
-pub use loca_removal::LocaRemovalError;
+pub use loca_removal::{CopyError, LocaRemovalError};
 pub use master_agent::MasterAgentError;
 pub use master_agent_admissions::AdmissionError;
 pub use mentat::{FoundMentatError, MentatError, MENTAT_NO_EXTENSIONS};

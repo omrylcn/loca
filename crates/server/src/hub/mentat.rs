@@ -362,11 +362,8 @@ impl Hub {
             .filter(|(_, r)| !r.settings.archived)
             .filter_map(|(name, r)| {
                 let live = r.mentat.as_ref()?;
-                let online = live.room.mentat.as_deref().is_some_and(|mentat| {
-                    r.members
-                        .values()
-                        .any(|(seat, _, conns)| seat == mentat && !conns.is_empty())
-                });
+                let mentat = live.room.mentat.as_deref();
+                let online = mentat.is_some_and(|mentat| self.agent_at_table(r, mentat));
                 Some(MentatListing {
                     room: name.clone(),
                     topic: live.room.topic.clone(),

@@ -193,7 +193,7 @@ fn nothing_ids(dm: &str) -> [String; 2] {
 /// The route layers `router.rs` puts on the router, outermost last.
 fn main_layers() -> Vec<String> {
     ROUTER_RS
-        .split(".route_layer(axum::middleware::from_fn_with_state(")
+        .split(".route_layer(from_fn_with_state(")
         .skip(1)
         .map(|chunk| {
             chunk

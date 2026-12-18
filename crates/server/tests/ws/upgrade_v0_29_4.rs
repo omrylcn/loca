@@ -260,3 +260,88 @@ async fn a_building_made_by_v0_29_4_keeps_every_row_key_and_session_and_its_name
         "{asked}"
     );
 }
+
+/// The copies of deleted locas on an upgraded Building: the v0.29.4
+/// database gains the empty table at open, and the Master's first delete
+/// keeps its copy and lists it.
+#[tokio::test]
+async fn a_building_made_by_v0_29_4_keeps_a_copy_of_the_first_loca_it_deletes() {
+    let keys: HashMap<String, String> =
+        serde_json::from_str(&std::fs::read_to_string(format!("{FIXTURE}/keys.json")).unwrap())
+            .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let db = directory.path().join("loca.db");
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(&std::fs::read_to_string(format!("{FIXTURE}/v0.29.4.sql")).unwrap())
+            .unwrap();
+        let later = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+            + 30 * 24 * 60 * 60 * 1000;
+        conn.execute("UPDATE principal_sessions SET expires_at = ?1", [later])
+            .unwrap();
+        conn.execute("UPDATE admin_sessions SET expires_at = ?1", [later])
+            .unwrap();
+        let had: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'deleted_loca_copies'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(had, 0, "v0.29.4 had no such table");
+    }
+    let env = [
+        ("DB_PATH", db.to_string_lossy().into_owned()),
+        ("REQUIRE_SESSIONS", "1".to_string()),
+        ("REQUIRE_INVITE", "1".to_string()),
+    ];
+    let (port, _server) = spawn_server_env(ROOT, &env).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let master = |request: reqwest::RequestBuilder| {
+        request.header("x-session-token", keys["master_session"].as_str())
+    };
+    let status = |r: reqwest::Response| r.status().as_u16();
+    assert_eq!(
+        status(
+            master(client.post(format!("{base}/rooms")))
+                .json(&json!({ "name": "product-team" }))
+                .send()
+                .await
+                .unwrap()
+        ),
+        201
+    );
+    assert!(
+        master(client.put(format!("{base}/rooms/product-team/settings")))
+            .json(&json!({ "archived": true }))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    let deleted: Value = master(client.delete(format!("{base}/rooms/product-team/records")))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let path = deleted["copy"]["path"]
+        .as_str()
+        .expect("a copy")
+        .to_string();
+    assert!(std::path::Path::new(&path).exists());
+    let list: Value = master(client.get(format!("{base}/building/deleted-locas")))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list["copies"][0]["path"], path.as_str(), "{list}");
+}

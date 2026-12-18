@@ -1,9 +1,12 @@
 // Deleting a loca, the Master's: its records go from the server, with or
 // without a zip of them first. The server deletes only a closed loca, so one
 // still open is closed first, after the name is typed. Seal (api.js deleteRoom) keeps them. The
-// zip is fetched with the session and handed over as an object URL the page
-// made, as an attachment is (chat.js saveAttachment), so the desktop window
-// saves it to Downloads too. Nothing is deleted when the zip did not arrive.
+// server keeps its own copy of the zip for a while (deletedlocas.js lists
+// them) unless "Delete without keeping a copy" is ticked; the window says so
+// before the name is typed. The zip the Master takes is fetched with the
+// session and handed over as an object URL the page made, as an attachment
+// is (chat.js saveAttachment), so the desktop window saves it to Downloads
+// too. Nothing is deleted when the zip did not arrive.
 
 let locaDeleteTarget = null;
 
@@ -15,6 +18,15 @@ function renderLocaDeleteButtons(busy = false) {
   const matches = $("locaDeleteName").value === locaDeleteTarget;
   for (const button of locaDeleteButtons()) button.disabled = busy || !matches;
   $("locaDeleteCancel").disabled = busy;
+  $("locaDeleteNoCopy").disabled = busy;
+}
+
+// What the window says of the server's copy, from the Master's list: how
+// long it is kept, or that this server keeps none.
+function renderLocaDeleteKeep() {
+  const days = deletedLocaKeepDays();
+  $("locaDeleteKeep").textContent = deletedLocaKeepSentence(days);
+  $("locaDeleteNoCopyRow").classList.toggle("hidden", days === 0);
 }
 
 function locaStillOpen(room) {
@@ -28,8 +40,11 @@ function openLocaDelete(room) {
   $("locaDeleteName").value = "";
   $("locaDeleteStatus").textContent = locaStillOpen(room) ? "This loca is open: it is closed first, for everyone in it." : "";
   $("locaDeleteError").textContent = "";
+  $("locaDeleteNoCopy").checked = false;
+  renderLocaDeleteKeep();
   renderLocaDeleteButtons();
   openExtDialog("locaDelete", "locaDeleteName");
+  fetchDeletedLocas().then(renderLocaDeleteKeep);
 }
 
 function closeLocaDelete() {
@@ -38,10 +53,9 @@ function closeLocaDelete() {
   closeExtDialog("locaDelete");
 }
 
-async function downloadLocaArchive(room) {
-  const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/archive`, {
-    headers: adminHeaders({}),
-  });
+// Hand a zip the server answered to the person as a file (also the copies'
+// Download, deletedlocas.js).
+async function saveZipResponse(r) {
   if (!r.ok) throw new Error((await r.text()) || `archive ${r.status}`);
   const named = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "");
   const url = URL.createObjectURL(await r.blob());
@@ -54,9 +68,14 @@ async function downloadLocaArchive(room) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+async function downloadLocaArchive(room) {
+  await saveZipResponse(await requestBytes(`/rooms/${encodeURIComponent(room)}/archive`));
+}
+
 async function runLocaDelete(withArchive) {
   const room = locaDeleteTarget;
   if (!room || $("locaDeleteName").value !== room) return;
+  const noCopy = $("locaDeleteNoCopy").checked || deletedLocaKeepDays() === 0;
   $("locaDeleteError").textContent = "";
   renderLocaDeleteButtons(true);
   // Closing comes first and is not undone: every later failure says so.
@@ -87,13 +106,14 @@ async function runLocaDelete(withArchive) {
     } else {
       $("locaDeleteStatus").textContent = "deleting…";
     }
-    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/records`, {
-      method: "DELETE", headers: adminHeaders({}),
-    });
-    if (r.status !== 204) {
+    if (!noCopy) $("locaDeleteStatus").textContent = "keeping a copy on the server, then deleting…";
+    const path = `/rooms/${encodeURIComponent(room)}/records${noCopy ? "?copy=none" : ""}`;
+    const r = await requestJson("DELETE", path);
+    if (!r.ok) {
       failed((await r.text()) || `could not delete (${r.status})`);
       return;
     }
+    if (!noCopy) fetchDeletedLocas();
     renderLocaDeleteButtons(false);
     closeLocaDelete();
     if (state.room === room) leaveFor(room, state.homeRoom);

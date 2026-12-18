@@ -32,6 +32,38 @@ They have private file permissions; encrypt off-site copies and restrict who
 can read them. Checksums detect corruption, not malicious modification by a
 person who can replace both data and manifest.
 
+## The copies of deleted locas
+
+When the Master deletes a loca, the server keeps a zip of its records for
+`DELETED_LOCA_KEEP_DAYS` days (30; `0` keeps none) in a folder named after
+its database file, beside it: `<DB_PATH>-deleted-locas`, so
+`/data/agent-room.db-deleted-locas` under the shipped compose. Each
+database has its own folder; two servers whose databases share a directory
+never touch each other's copies. The folder is `0700` and each file `0600`:
+only the server's user reads them. Each zip is named
+`<address>-<YYYYMMDD-HHMMSS>-<id>.zip` and has a row in the database; the
+zips hold the deleted locas' words and files, so treat them as you treat the
+database.
+
+The snapshot above does not copy this folder. To keep the copies in a
+backup, **take the snapshot first, then copy the folder** beside it (`cp -a`;
+skip `*.part` files, which are writes in progress). A zip is never changed
+after it is written, so a copy taken after the snapshot holds every zip the
+snapshot's rows name. Copied the other way round, a loca deleted in between
+has a row in the snapshot and no zip. Restored, the folder goes beside the
+restored database under the database file's name with `-deleted-locas`
+after it; rename or move the database, and its folder moves with it. At start the server removes every zip that no row names (a delete
+the restored database never saw: it still holds that loca's records), and
+only files with the names it writes. A row whose zip is gone stays: the
+Master's list shows it as **file missing on the server**, and the log says
+so at start, so a loss is seen, not hidden.
+
+To empty the folder, the Master uses **Delete now** in People → Settings →
+Deleted locas. Removing files by hand leaves their rows, listed as missing,
+until the Master deletes them or their time is up. Never move or rename a
+zip: the row finds it by its name. A folder that is a link to somewhere
+else is refused, never followed.
+
 ## A database snapshot while the server runs
 
 When the server cannot be stopped (a deployment takes one right before the

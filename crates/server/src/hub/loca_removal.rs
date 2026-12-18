@@ -8,9 +8,10 @@
 //! attachment files. Secrets (invites, the vault) are never in it.
 //!
 //! Like a seal, a delete keeps the name: the loca does not come back
-//! empty on a late join or post.
+//! empty on a late join or post. Unless the Master asks for none, the
+//! server keeps a copy of the zip for a while (`copies.rs`).
 
-use std::io::Write;
+use std::io::{Seek, Write};
 
 use protocol::ServerFrame;
 
@@ -18,6 +19,9 @@ use super::loca_kind::Removal;
 use super::Hub;
 use crate::store::loca_removal::LocaRecords;
 use crate::sync::RecoverMutex;
+
+pub(super) mod copies;
+pub use copies::{CopyError, CopyView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocaRemovalError {
@@ -27,15 +31,31 @@ pub enum LocaRemovalError {
     /// The home loca and Care are never deleted.
     Protected,
     Storage,
+    /// The copy the server keeps could not be written, so nothing was
+    /// deleted; the kind says why (no space, no permission, ...).
+    CopyNotWritten(std::io::ErrorKind),
+    /// The records changed while the copy was written (reopened, written
+    /// to): nothing was deleted.
+    Changed,
+    /// The loca is deleted already: nothing to copy, delete or tell.
+    AlreadyDeleted,
 }
 
 impl LocaRemovalError {
-    pub fn message(self) -> &'static str {
+    pub fn message(self) -> String {
         match self {
-            Self::NotFound => "no such loca",
-            Self::NotClosed => "close the loca first, then delete it",
-            Self::Protected => "this loca cannot be deleted",
-            Self::Storage => "could not delete the loca — try again",
+            Self::NotFound => "no such loca".into(),
+            Self::NotClosed => "close the loca first, then delete it".into(),
+            Self::Protected => "this loca cannot be deleted".into(),
+            Self::Storage => "could not delete the loca — try again".into(),
+            Self::CopyNotWritten(kind) => format!(
+                "the server could not write its copy of the loca ({kind}), so nothing was deleted"
+            ),
+            Self::Changed => {
+                "the loca changed while its copy was being written, so nothing was deleted — try again"
+                    .into()
+            }
+            Self::AlreadyDeleted => "this loca is already deleted".into(),
         }
     }
 }
@@ -57,15 +77,26 @@ impl Hub {
             .store
             .loca_records(room)
             .map_err(|_| LocaRemovalError::Storage)?;
-        archive_zip(room, (self.now_ms)(), &records, |sha| {
-            self.store.attachment_bytes(sha)
-        })
-        .map_err(|_| LocaRemovalError::Storage)
+        let zip = archive_zip(
+            std::io::Cursor::new(Vec::new()),
+            room,
+            (self.now_ms)(),
+            &records,
+            |sha| self.store.attachment_bytes(sha),
+        )
+        .map_err(|_| LocaRemovalError::Storage)?;
+        Ok(zip.into_inner())
     }
 
     /// Delete every record of a closed or sealed loca and keep its name
-    /// sealed. Everyone at its table is sent out, as by a seal.
-    pub fn delete_loca(&self, room: &str) -> Result<usize, LocaRemovalError> {
+    /// sealed. Everyone at its table is sent out, as by a seal. With
+    /// `keep_by` (who deletes), the server first writes a copy and deletes
+    /// nothing if it cannot; the copy kept, if any, is answered.
+    pub fn delete_loca(
+        &self,
+        room: &str,
+        keep_by: Option<&str>,
+    ) -> Result<Option<CopyView>, LocaRemovalError> {
         match self.loca_policy(room).removal {
             Removal::NotALoca => return Err(LocaRemovalError::NotFound),
             Removal::Protected => return Err(LocaRemovalError::Protected),
@@ -82,11 +113,21 @@ impl Hub {
             None if !sealed => return Err(LocaRemovalError::NotFound),
             _ => {}
         }
-        self.end_coworker_entries_for(room);
-        let deleted = self
+        if self
             .store
-            .delete_loca_records(room, (self.now_ms)())
-            .map_err(|_| LocaRemovalError::Storage)?;
+            .loca_already_deleted(room)
+            .map_err(|_| LocaRemovalError::Storage)?
+        {
+            return Err(LocaRemovalError::AlreadyDeleted);
+        }
+        // The waiting entry requests end first, so the copy holds them
+        // ended and the transaction's second read hashes alike.
+        self.end_coworker_entries_for(room);
+        let written = match keep_by {
+            Some(by) => self.write_loca_copy(room, by)?,
+            None => None,
+        };
+        let deleted = self.delete_with_copy(room, written.as_ref())?;
         if let Some(r) = self.rooms.lock_or_recover().remove(room) {
             let _ = r.tx.send(ServerFrame::Control {
                 cmd: "room-closed".into(),
@@ -101,8 +142,8 @@ impl Hub {
             .lock_or_recover()
             .retain(|_, session| session.loca.as_deref() != Some(room));
         self.unbind_group_loca(room);
-        tracing::info!(%room, rows = deleted, "loca deleted with its records");
-        Ok(deleted)
+        tracing::info!(%room, rows = deleted, copy = written.is_some(), "loca deleted with its records");
+        Ok(written.map(|w| w.view((self.now_ms)())))
     }
 }
 
@@ -165,14 +206,16 @@ fn attachment_entry(sha: &str, name: &str) -> String {
     }
 }
 
-fn archive_zip(
+/// The archive written into `out` (memory for a download, a file for the
+/// copy the server keeps); `out` is given back finished.
+fn archive_zip<W: Write + Seek>(
+    out: W,
     room: &str,
     now: u64,
     records: &LocaRecords,
     bytes_of: impl Fn(&str) -> Option<Vec<u8>>,
-) -> zip::result::ZipResult<Vec<u8>> {
-    let mut buffer = std::io::Cursor::new(Vec::new());
-    let mut zip = zip::ZipWriter::new(&mut buffer);
+) -> zip::result::ZipResult<W> {
+    let mut zip = zip::ZipWriter::new(out);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     let mut missing = Vec::new();
@@ -219,8 +262,7 @@ fn archive_zip(
                 .as_bytes(),
         )?;
     }
-    zip.finish()?;
-    Ok(buffer.into_inner())
+    zip.finish()
 }
 
 #[cfg(test)]

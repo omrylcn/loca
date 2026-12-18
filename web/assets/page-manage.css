@@ -291,6 +291,9 @@
 #locaDelete #locaDeleteCancel { height: 40px; border: 0; background: transparent; color: var(--muted); font-size: 14px; font-weight: 500; }
 #locaDelete #locaDeleteCancel:hover { color: var(--txt); }
 #locaDelete .locadeletefoot { margin: 0; color: var(--dim); font-size: 13px; text-align: center; }
+#locaDelete .locadeletenocopy { display: flex; align-items: center; gap: 8px; color: var(--txt); font-size: 14px; cursor: pointer; }
+#locaDelete .locadeletenocopy input { width: 16px; height: 16px; margin: 0; accent-color: var(--bad); }
+#locaDelete .locadeletenocopy.hidden { display: none; }
 
 /* One task (taskview.js): number, title, its facts, review history, acts. */
 #taskView .extcard { width: min(560px, 100%); }

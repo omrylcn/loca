@@ -32,6 +32,8 @@ for it again. Read "Every task" and the part you will change, after the
   function at its ceiling may not grow by one line.
 - After `master` takes a release, look where your changelog entry landed: a
   clean merge can leave it under the version that is already out.
+- Resolve a conflict by hand, then compare the file with both parents
+  (`git diff --stat`). A one-line resolver took 5,661 lines of the changelog.
 
 ## Tests
 
@@ -54,9 +56,9 @@ for it again. Read "Every task" and the part you will change, after the
 
 ## Web
 
-- Presence is said in more places than the table: the header, the person card,
-  My loca's Agents tab, where a Talk starts, and the kit's `members`. A fix of
-  the table alone left three of them saying the opposite.
+- When a field changes meaning, find every reader of it, not the screen in
+  the report. "Online" was fixed at the table and stayed wrong in eight places
+  that read `.online`; a seat asks `seatAway`, a `/residents` row `residentOnline`.
 - A bar shared by all conversations keeps what the last one left in it. State
   read back from the page (open, typed, chosen) is tied to its loca first.
 - `maxlength` counts UTF-16 units; the server counts characters. An emoji
@@ -71,6 +73,12 @@ for it again. Read "Every task" and the part you will change, after the
   "online" only from a sign of whatever answers.
 - Text one member writes and another's agent reads is input to a model:
   refuse characters a person cannot see, and hand it over as data.
+- What a crash must not leave half done changes nothing before its one
+  transaction: no flag to set and clear. Check again inside it and refuse.
+- A folder the server owns is named after its database: two Buildings in one
+  folder shared `deleted-locas`, and each one's start-up swept the other's files.
+- Tests read `router.rs` as text: routes stay one literal chain (no `.merge`).
+  A new table is classified twice: for a rename and as a work record or not.
 
 ## Kit
 

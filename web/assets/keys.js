@@ -718,7 +718,7 @@ function renderAddPeopleList() {
   list.innerHTML = free.map(p => {
     const locas = p.locas || [];
     const where = (locas.length ? `in ${locas.map(l => "#" + locaName(l)).join(", ")}` : "waiting for a loca") +
-      (p.online ? " · online" : " · away");
+      (residentOnline(p) ? " · online" : " · away");
     return `<div class="aprow"><span class="apwho">${kindMark(p.kind === "agent" ? "agent" : "human")}<b>${esc(p.name)}</b></span>` +
       `<span class="apwhere">· ${esc(where)}</span>` +
       `<button type="button" class="btn primary" data-addp-invite="${esc(p.name)}">Invite</button></div>`;

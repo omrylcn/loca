@@ -192,7 +192,8 @@ pub struct MentatListing {
     pub topic: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mentat: Option<String>,
-    /// The mentat is connected to its room right now.
+    /// The mentat is at its room's table right now: connected, and its
+    /// runtime not gone quiet (`Member::runtime_stale`).
     pub online: bool,
     pub paused: bool,
     /// A consultation is called or under way.

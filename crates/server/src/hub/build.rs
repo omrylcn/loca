@@ -443,19 +443,7 @@ impl Hub {
             }
         }
 
-        // Sealed locas stay sealed across a restart: their history is kept on
-        // disk but they are re-tombstoned so no subscribe/join/post reopens
-        // them (PRINCIPLES: seal not destroy, and restart does not undo it).
-        {
-            let mut deleted = hub.deleted.lock_or_recover();
-            for room in hub
-                .store
-                .sealed_rooms()
-                .expect("persistent room seals are unreadable; refusing to start")
-            {
-                deleted.insert(room);
-            }
-        }
+        hub.load_seals();
         hub.load_dms();
         // After the legacy operator migration above, so it sees its result.
         *hub.operators.lock_or_recover() = hub
@@ -467,7 +455,23 @@ impl Hub {
         hub.load_groups();
         hub.require_care_apart();
         hub.load_mentat_rooms();
+        // What a crash left of a delete's copy, before anyone is served.
+        hub.repair_deleted_loca_copies();
         hub
+    }
+
+    /// Sealed locas stay sealed across a restart: their history is kept on
+    /// disk but they are re-tombstoned so no subscribe/join/post reopens
+    /// them (PRINCIPLES: seal not destroy, and restart does not undo it).
+    fn load_seals(&self) {
+        let mut deleted = self.deleted.lock_or_recover();
+        for room in self
+            .store
+            .sealed_rooms()
+            .expect("persistent room seals are unreadable; refusing to start")
+        {
+            deleted.insert(room);
+        }
     }
 }
 

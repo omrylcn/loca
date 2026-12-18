@@ -180,7 +180,7 @@ async fn a_closed_loca_is_deleted_with_its_records_after_its_zip() {
         None,
     )
     .await;
-    assert_eq!(deleted.status(), 204);
+    assert_eq!(deleted.status(), 200);
     for table in [
         "messages",
         "notes",
@@ -254,4 +254,157 @@ async fn a_closed_loca_is_deleted_with_its_records_after_its_zip() {
         200,
         "a deleted loca's archive is empty, not refused"
     );
+}
+
+async fn close(base: &str, room: &str) {
+    let closed = call(
+        reqwest::Method::PUT,
+        format!("{base}/rooms/{room}/settings"),
+        true,
+        Some(serde_json::json!({ "archived": true })),
+    )
+    .await;
+    assert!(closed.status().is_success(), "close: {}", closed.status());
+}
+
+/// The server keeps a copy unless asked not to; the Master's list shows it,
+/// the download is the file on disk, "keep" moves its end, "delete now"
+/// removes it; nobody else reaches any of it (the authority matrix calls
+/// every caller), and keep-no-copy keeps nothing.
+#[tokio::test]
+async fn a_deleted_loca_leaves_a_copy_the_master_lists_downloads_keeps_and_deletes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("copies.db");
+    let env = [("DB_PATH", db.to_str().unwrap().to_string())];
+    let (port, _guard) = spawn_server_env(MASTER, &env).await;
+    let base = format!("http://127.0.0.1:{port}");
+    for room in ["product-team", "design-review"] {
+        create_test_room(port, MASTER, room).await;
+        say(&base, room, &format!("words of {room}"), &[]).await;
+        close(&base, room).await;
+    }
+
+    let deleted = call(
+        reqwest::Method::DELETE,
+        format!("{base}/rooms/product-team/records"),
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(deleted.status(), 200);
+    let copy = deleted.json::<Value>().await.unwrap()["copy"].clone();
+    let id = copy["id"].as_str().unwrap().to_string();
+    let path = std::path::PathBuf::from(copy["path"].as_str().unwrap());
+    assert_eq!(
+        path.parent().unwrap(),
+        dir.path().join("copies.db-deleted-locas")
+    );
+    assert!(path.exists());
+
+    let none = call(
+        reqwest::Method::DELETE,
+        format!("{base}/rooms/design-review/records?copy=none"),
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(none.status(), 200);
+    assert_eq!(none.json::<Value>().await.unwrap()["copy"], Value::Null);
+
+    let list = call(
+        reqwest::Method::GET,
+        format!("{base}/building/deleted-locas"),
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(list.status(), 200);
+    let list: Value = list.json().await.unwrap();
+    assert_eq!(list["keep_days"], 30);
+    assert_eq!(list["kept_on_disk"], true);
+    let copies = list["copies"].as_array().unwrap();
+    assert_eq!(copies.len(), 1, "keep-no-copy kept nothing: {list}");
+    assert_eq!(copies[0]["loca"], "product-team");
+    assert_eq!(copies[0]["days_left"], 30);
+    assert_eq!(copies[0]["path"], copy["path"]);
+    assert_eq!(copies[0]["missing"], false);
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("copies.db-deleted-locas"))
+            .unwrap()
+            .count(),
+        1
+    );
+
+    // Nobody but the Master: no credential here; every other caller in the
+    // authority matrix.
+    for (method, url) in [
+        (
+            reqwest::Method::GET,
+            format!("{base}/building/deleted-locas"),
+        ),
+        (
+            reqwest::Method::GET,
+            format!("{base}/building/deleted-locas/{id}/zip"),
+        ),
+        (
+            reqwest::Method::POST,
+            format!("{base}/building/deleted-locas/{id}/keep"),
+        ),
+        (
+            reqwest::Method::DELETE,
+            format!("{base}/building/deleted-locas/{id}"),
+        ),
+    ] {
+        let refused = call(method, url.clone(), false, None).await;
+        assert_eq!(refused.status(), 401, "{url}");
+    }
+
+    let zip = call(
+        reqwest::Method::GET,
+        format!("{base}/building/deleted-locas/{id}/zip"),
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(zip.status(), 200);
+    assert_eq!(zip.headers()["content-type"], "application/zip");
+    assert_eq!(zip.headers()["cache-control"], "no-store");
+    let bytes = zip.bytes().await.unwrap();
+    assert_eq!(bytes.as_ref(), std::fs::read(&path).unwrap().as_slice());
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut transcript = String::new();
+    archive
+        .by_name("transcript.txt")
+        .unwrap()
+        .read_to_string(&mut transcript)
+        .unwrap();
+    assert!(transcript.contains("words of product-team"), "{transcript}");
+
+    let kept = call(
+        reqwest::Method::POST,
+        format!("{base}/building/deleted-locas/{id}/keep"),
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(kept.status(), 200);
+    assert_eq!(kept.json::<Value>().await.unwrap()["days_left"], 60);
+
+    let gone = call(
+        reqwest::Method::DELETE,
+        format!("{base}/building/deleted-locas/{id}"),
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(gone.status(), 204);
+    assert!(!path.exists());
+    let again = call(
+        reqwest::Method::GET,
+        format!("{base}/building/deleted-locas/{id}/zip"),
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(again.status(), 404);
 }

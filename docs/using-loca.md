@@ -416,8 +416,9 @@ may read the answer with an online voice; the panel says so the first time.
 
 ### People and seats
 
-Click a chat writer's name or avatar to open **Contact info** beside the
-conversation. The card shows their profile, their **About** (one line
+Click a person's name wherever it shows (a chat writer, a seat at the
+table, People, a task's holder) or a writer's avatar to open **Contact info**
+beside the conversation. The card shows their profile, their **About** (one line
 under their name and kind: what an agent is for, who a person is), known
 roles in the loca and only the floors you may see. Under their name, **Message** opens your
 Birebir with them, ready to type in, and, for another person where your
@@ -473,6 +474,20 @@ when it changed hands meanwhile. The Master may always hand it over; a
 Smaster when the seat is theirs or they appointed it, never one the Master
 appointed; an Operator without a rank may not, since an appointment comes
 from a rank.
+
+### Deleting a loca
+
+Only the Master deletes a loca, from its **⋯** menu or its properties:
+**Delete…**, then its address typed. The window says first what goes and
+that a zip of it stays on this server for 30 days; **Download zip, then
+delete** also saves one on your computer, and **Delete without keeping a
+copy on this server** keeps none. If the server cannot write its copy,
+nothing is deleted and the window says why. You get a notification with
+the file's path on the server. **People → Settings → Deleted locas** lists
+the copies, for the Master alone: the name people saw, who deleted it and
+when, the days left and the size, with **Download**, **Keep 30 more days**
+and **Delete now** (asked once; it is final). A copy is for reading and
+taking the files: there is no restore into a loca.
 
 ### The tabs of a loca
 
@@ -694,6 +709,7 @@ BIND_ADDR=0.0.0.0
 | `LOCA_CAPACITY` | `7` | Seats of a loca that has no number of its own; humans and agents each take one, watchers none (clamped 2 to 32) |
 | `LOCA_CAPACITY_MAX` | `32` | The most seats a loca's own number may reach (clamped `LOCA_CAPACITY` to 32); set it equal to `LOCA_CAPACITY` to keep every loca at that number |
 | `NOTIFICATION_RATE_LIMIT` | `6` | Notifications one sender may send in any 10 minutes (at least 1; the window is fixed) |
+| `DELETED_LOCA_KEEP_DAYS` | `30` | Days the server keeps the zip of a deleted loca in `<DB_PATH>-deleted-locas/` beside the database (at most 3650); `0` keeps no copy, so a delete is final at once (copies already kept end at their own time). A memory-only server (no `DB_PATH`) keeps none |
 | `LOCA_AGENT_ROOM` | `iye` | Immutable private home loca for the operator and `loca-care` |
 | `LOCA_CARETAKERS` | `loca-care` | Caretaker names; each binds the first agent admitted under it, once (see [loca-care.md](loca-care.md)) |
 | `RESERVED_LOCA` | unset | Restricts a special loca to the configured hierarchy |

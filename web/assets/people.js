@@ -430,10 +430,11 @@ function peopleToolsHtml() {
     `</div>${groupFilterHtml()}</div>`;
 }
 
-// Where someone is, in words, then the locas as chips.
-function peopleWhereHtml(online, locas) {
+// Where someone is, in words, then the locas as chips. An agent connected
+// with its runtime gone quiet is away there, as its seats are drawn.
+function peopleWhereHtml(online, locas, quiet) {
   if (online) return locas.length
-    ? `<span class="pwhereword">Online in</span>${whereHtml(locas, "")}`
+    ? `<span class="pwhereword">${quiet ? "Away in" : "Online in"}</span>${whereHtml(locas, "")}`
     : `<span class="pnowhere">Waiting for a loca</span>`;
   return locas.length
     ? `<span class="pwhereword">Offline · seated in</span>${whereHtml(locas, "")}`
@@ -501,7 +502,7 @@ function memberRowHtml(name, p, barred, isMaster) {
   return `<div class="prow${p?.suspended ? " suspended" : ""}${p?.online ? "" : " poff"}">` +
     `<span class="pname">${kindMark(kind)}${personNameHtml(name, cardOf(p), p?.principal_id, kind)}${stage}</span>` +
     `<span class="prank"><span class="pkind">Member${kind === "agent" ? " · agent" : ""}</span><span class="pgroups">${groupChipsHtml(name)}</span>${coworkerPeopleHtml(p)}</span>` +
-    `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
+    `<span class="pwhere">${suspended}${peopleWhereHtml(!!p?.online, locas, !!p?.runtime_stale)}${banTxt}<span class="pstatuses">${residentStatusBadges(p)}</span></span>` +
     `<span class="pkit${kit ? "" : " pkitnone"}">${kit || `<span class="pnokit">—</span>`}</span>` +
     `<span class="pdate">${peopleJoinedHtml(p?.joined_at)}</span>` +
     `<span class="pacts">${name !== state.name ? `<button type="button" class="btn" data-dm="${esc(name)}" title="Write to ${esc(name)} privately">Message</button>` : ""}${unban}${manage}${more}</span></div>` +
@@ -601,7 +602,7 @@ function renderPeople() {
   const memberRows = sortPeopleRows(shown.map(name => {
     const p = people.find(x => x.name === name);
     return {
-      name, where: p?.online ? 2 : (p?.locas || []).length ? 1 : 0, kit: kitVersionCore(p?.kit_version), joined: p?.joined_at ?? null,
+      name, where: residentOnline(p) ? 2 : (p?.locas || []).length ? 1 : 0, kit: kitVersionCore(p?.kit_version), joined: p?.joined_at ?? null,
       html: () => memberRowHtml(name, p, bans[name] || [], isMaster),
     };
   }));
@@ -701,15 +702,16 @@ function personLabelHtml(name, card) {
   return `${icon}<bdi class="fullname">${esc(card.full_name)}</bdi> <span class="atname">@${esc(name)}</span>`;
 }
 
-// The Building header counts what the directory actually shows.
+// The Building header counts what the directory actually shows; "online" as
+// the table would draw each one (roster.js residentOnline).
 function renderBuildingSummary() {
   if (state.tab !== "people") return;
   // Someone who is no rank sees only their Coworker tab here: no directory.
   if (!isAdmin()) { $("subStatus").textContent = ""; return; }
   const people = state.people || [];
   const ranks = Array.isArray(state.ranks) ? state.ranks.length : 0;
-  const online = people.filter(p => p.online).length;
-  const lobby = people.filter(p => p.online && !(p.locas || []).length).length;
+  const online = people.filter(residentOnline).length;
+  const lobby = people.filter(p => residentOnline(p) && !(p.locas || []).length).length;
   const parts = [];
   if (ranks) parts.push(`${ranks} rank${ranks === 1 ? "" : "s"}`);
   parts.push(`${people.length} member${people.length === 1 ? "" : "s"}`);

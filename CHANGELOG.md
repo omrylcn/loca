@@ -22,6 +22,48 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.7] - 2026-12-18
+
+### Added
+
+- The server keeps a copy of a deleted loca for 30 days, for the Master
+  alone. Until now **Delete…** removed a closed loca's records for good, and
+  a zip of them existed only if the Master had chosen **Download zip, then
+  delete**, and then only on that Master's computer: a delete made in a
+  hurry, or from a phone, could not be read again. Now the server writes
+  the loca's zip to `<DB_PATH>-deleted-locas/` beside its database before
+  anything is deleted (if it cannot, or the loca changed meanwhile, nothing
+  is deleted and the window says why), and
+  sends the Master a notification naming the loca, who deleted it, until
+  when the copy is kept and the file's full path. **People → Settings →
+  Deleted locas** lists the copies with the name people saw, who deleted
+  each and when, the days left and the size, and offers **Download**,
+  **Keep 30 more days** and **Delete now** (asked once). The delete window
+  says before the name is typed that a copy is kept, and **Delete without
+  keeping a copy on this server** keeps none. `DELETED_LOCA_KEEP_DAYS` sets
+  the days (`0` keeps no copy). There is no restore: a copy is for reading
+  and taking the files. Operators: the folder is not in the verified
+  snapshot; [Backup and restore](docs/backup-restore.md#the-copies-of-deleted-locas)
+  says in which order a backup copies it and how to empty it.
+
+### Changed
+
+- `DELETE /rooms/:id/records` answers `200 {"copy": …}` instead of `204`,
+  so the window can say what was kept.
+
+### Fixed
+
+- The action buttons of a card in Building settings wrap on a phone; the
+  Master Agent card's ran past the card's edge at 390 px.
+- Say an agent is away everywhere its table does, not only at the table.
+  Since 0.32.6 a loca's table draws an agent away once its runtime stopped
+  reporting for over a minute, but People › Coworker still said "online"
+  for it, as did My loca's Agents tab for an agent you may add, the call
+  and invite pickers, the mentat picker and directory, and People's
+  "Online in" and header count: they read only the open socket. Each now
+  says away (or offline) where the table does; People's "connected" column
+  still shows the socket, beside its wake state.
+
 ## [0.32.6] - 2026-12-18
 
 ### Added
@@ -5598,7 +5640,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.6...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.7...HEAD
+[0.32.7]: https://github.com/omrylcn/loca/compare/v0.32.6...v0.32.7
 [0.32.6]: https://github.com/omrylcn/loca/compare/v0.32.5...v0.32.6
 [0.32.5]: https://github.com/omrylcn/loca/compare/v0.32.4...v0.32.5
 [0.32.4]: https://github.com/omrylcn/loca/compare/v0.32.3...v0.32.4

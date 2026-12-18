@@ -167,7 +167,7 @@ impl Hub {
             residents
                 .iter()
                 .find(|r| r.name == name)
-                .map(|r| (r.online, r.kit_version.clone()))
+                .map(|r| (r.online && !r.runtime_stale, r.kit_version.clone()))
                 .unwrap_or((false, None))
         };
         let seated = self.my_loca_agents_seated(owner);

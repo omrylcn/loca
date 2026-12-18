@@ -156,7 +156,6 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/live.rs` — When Live switches itself off. — under 100 lines
 - `crates/server/src/hub/lobby.rs` [AUTH-13] — The Lobby room: its door, who calls everyone there, who waits in it, and the home loca's id. — ~100 lines
 - `crates/server/src/hub/loca_name.rs` [PROTO-7] — The name a NEW loca may be opened under. — ~400 lines
-- `crates/server/src/hub/loca_removal.rs` [DATA-7] — Deleting a closed loca, with or without its archive first. — ~200 lines
 - `crates/server/src/hub/locas.rs` [AUTH-3, DATA-9] — Opening, archiving and deleting locas. — ~300 lines
 - `crates/server/src/hub/master_agent_admissions.rs` [AUTH-9] — A Master Agent admitting an agent into a loca it opened, in one call. — ~400 lines
 - `crates/server/src/hub/members.rs` [AUTH-6, AUTH-14, PROTO-11] — Building membership: admitting, suspending and revoking members, leaving the Building, and the names members may take. — ~400 lines
@@ -227,6 +226,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/loca_kind.rs` [AUTH-8, AUTH-12, SRV-6] — A loca's kind, ownership lookup, policy and seat source, decided in one layer. — ~300 lines
 - `crates/server/src/hub/loca_kind/policy.rs` [AUTH-13, AUTH-28, SRV-6] — What each kind of loca allows: one row per kind, a field per question the server asks of a kind. — ~300 lines
 
+### `crates/server/src/hub/loca_removal/`
+
+- `crates/server/src/hub/loca_removal.rs` [DATA-7] — Deleting a closed loca, with or without its archive first. — ~300 lines
+- `crates/server/src/hub/loca_removal/copies.rs` [DATA-14] — The copy the server keeps of a deleted loca: its zip written to disk before the delete, kept for a while, and the Master's list of them. — ~700 lines
+
 ### `crates/server/src/hub/master_agent/`
 
 - `crates/server/src/hub/master_agent.rs` [AUTH-9] — The Master Agent rank: an automation the Master appoints, under one Building-wide, Master-only switch (off by default). — ~300 lines
@@ -272,7 +276,6 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/keys.rs` — One door for issuing codes, a person's new key from the Master, and the Master's ledger of every code issued. — ~400 lines
 - `crates/server/src/routes/lobby.rs` [AUTH-19, AUTH-22, DATA-1, SEC-1] — The Lobby: its WebSocket (`/lobby/ws`), calling a member into a loca, and a member releasing itself back to the Lobby. — ~600 lines
 - `crates/server/src/routes/loca_files.rs` — `GET /rooms/:id/attachments`: the files a loca's messages carry, for the Files tab. — under 100 lines
-- `crates/server/src/routes/loca_removal.rs` — The Master's delete of a closed loca, and the archive taken before it. — under 100 lines
 - `crates/server/src/routes/master_agent.rs` — Master Agent HTTP: the Master's switch and floor list, the appointed Master Agents, and the fence keeping one to its few routes. — ~400 lines
 - `crates/server/src/routes/members.rs` [AUTH-14, AUTH-26] — The Building's people: members (admit, suspend, revoke), residents, profiles, ranks and Smasters. — ~500 lines
 - `crates/server/src/routes/membership.rs` [AUTH-1, AUTH-14] — Membership over HTTP: `whoami`, claiming a membership key with an invite, acknowledging the claim, and leaving the Building. — ~300 lines
@@ -297,6 +300,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/server/src/routes/access.rs` [AUTH-1, AUTH-25, SEC-3] — The fences every route shares: credentials read from headers, membership and ban checks, public paths, and the answer a hidden loca gets. — ~500 lines
 - `crates/server/src/routes/access/same_work.rs` — Equal door work for a hidden loca: a direct message or group loca the caller may not enter costs the same as an id that names nothing. — ~400 lines
+
+### `crates/server/src/routes/loca_removal/`
+
+- `crates/server/src/routes/loca_removal.rs` — The Master's delete of a closed loca, the archive taken before it, and the copies the server keeps. — ~100 lines
+- `crates/server/src/routes/loca_removal/copies.rs` [DATA-14] — The Master's routes for the copies the server keeps of deleted locas: the list, a download, a longer keep, an immediate delete. — ~100 lines
 
 ### `crates/server/src/store/`
 
@@ -325,7 +333,6 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/keys.rs` — The key ledger: every code the Building has handed out, in one list. — ~400 lines
 - `crates/server/src/store/lessons.rs` — Lessons proposed for a loca's Vault (`protocol::LessonProposal`): one row per proposal, with its proposer, source and outcome. — ~200 lines
 - `crates/server/src/store/loca_files.rs` — A loca's files: the attachments its messages carry, for the Files tab. — ~200 lines
-- `crates/server/src/store/loca_removal.rs` [DATA-6, DATA-7] — Deleting a loca's records, and the archive of them the Master may take first. — ~200 lines
 - `crates/server/src/store/master_agent_admissions.rs` — A Master Agent's one-step admissions: the bounded window in which the same claim gets the same key back, and the counts its limits read. — ~200 lines
 - `crates/server/src/store/master_agent_locas.rs` — The locas a Master Agent opened. — ~100 lines
 - `crates/server/src/store/master_agent_promotion.rs` [AUTH-20] — Making an agent member the Building's Master Agent, in one transaction. — under 100 lines
@@ -350,6 +357,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/wiki_context.rs` — Durable page selection and native acceptance, never a chat/LLM trigger. — ~200 lines
 - `crates/server/src/store/wiki_maintenance.rs` — Durable bounded Wiki maintenance, separate from chat and model turns. — ~700 lines
 - `crates/server/src/store/work.rs` [DATA-5] — Tasks, goals and waits on disk. — ~300 lines
+
+### `crates/server/src/store/loca_removal/`
+
+- `crates/server/src/store/loca_removal.rs` [DATA-6, DATA-7, DATA-14] — Deleting a loca's records, and the archive of them the Master may take first. — ~300 lines
+- `crates/server/src/store/loca_removal/copies.rs` [DATA-14] — The copies the server keeps of deleted locas: one row per zip in the `<database>-deleted-locas` folder beside the database. — ~200 lines
 
 ### `crates/server/src/store/preferences/`
 
@@ -488,6 +500,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `web/assets/buildingsettings.css` — Building settings (BuildingSettings.dc.html) — under 100 lines
 - `web/assets/buildingsettings.js` — Building settings (BuildingSettings.dc.html): the Building's Settings tab, for the Master and Smasters (GET /building/settings). — ~200 lines
+- `web/assets/deletedlocas.js` — Deleted locas: the Master's card in Building settings listing the copies the server keeps of deleted locas. — ~200 lines
 - `web/assets/floors.css` — Floor colours (groups.js floorColour) — under 100 lines
 - `web/assets/groups.js` — Groups (PRINCIPLES "Groups") in the Building view: found a group, rename, archive or delete it, and add or remove its people. — ~400 lines
 - `web/assets/keys.js` — The Master's key desk in the Building view: issuing a code, and the ledger of every code ever issued. — ~800 lines
