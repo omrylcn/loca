@@ -87,7 +87,10 @@ async fn ranks_read_the_environment_and_only_the_master_names_the_building() {
     let (status, view) = send(&base, "GET", Some(master), None).await;
     assert_eq!(status, 200, "{view}");
     assert_eq!(view["name"], Value::Null);
-    assert_eq!(view["editable"], json!(["name", "coworker_rules"]));
+    assert_eq!(
+        view["editable"],
+        json!(["name", "new_loca_seats", "coworker_rules"])
+    );
     assert_eq!(view["persistent"], true);
     assert_eq!(view["version"], env!("CARGO_PKG_VERSION"));
     let env = &view["environment"];
@@ -174,6 +177,111 @@ async fn ranks_read_the_environment_and_only_the_master_names_the_building() {
 }
 
 #[tokio::test]
+async fn the_master_sets_the_seats_of_a_new_loca_and_those_that_exist_keep_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("loca.db");
+    let db = db.to_str().unwrap();
+    let master = ("x-admin-token", ROOT);
+    let (port, guard) = boot(Some(db)).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let seats = |base: String, room: &'static str| async move {
+        let said: Value = reqwest::Client::new()
+            .get(format!("{base}/rooms/{room}/settings"))
+            .header("x-admin-token", ROOT)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        // A loca without a number of its own has the environment's.
+        said["seats"].as_u64().unwrap_or(5)
+    };
+    let health = |base: String| async move {
+        let said = reqwest::get(format!("{base}/health")).await.unwrap();
+        said.json::<Value>().await.unwrap()
+    };
+    create_test_room(port, ROOT, "before").await;
+    assert_eq!(health(base.clone()).await["new_loca_seats"], 5);
+
+    // LOCA_CAPACITY is 5 here and LOCA_CAPACITY_MAX 12.
+    for (refused, why) in [
+        (json!(1), "2 to 12"),
+        (json!(13), "2 to 12"),
+        (json!(-3), "whole number"),
+        (json!("nine"), "whole number"),
+        (json!(6.5), "whole number"),
+    ] {
+        let body = json!({ "new_loca_seats": refused });
+        let (status, answer) = send(&base, "PUT", Some(master), Some(body)).await;
+        assert_eq!(status, 400, "{refused}: {answer}");
+        assert!(answer.as_str().unwrap().contains(why), "{answer}");
+    }
+    let (status, saved) = send(
+        &base,
+        "PUT",
+        Some(master),
+        Some(json!({ "new_loca_seats": 9 })),
+    )
+    .await;
+    assert_eq!(
+        (status.as_u16(), saved),
+        (200, json!({ "new_loca_seats": 9 }))
+    );
+    create_test_room(port, ROOT, "after").await;
+    assert_eq!(
+        seats(base.clone(), "before").await,
+        5,
+        "it keeps its number"
+    );
+    assert_eq!(seats(base.clone(), "after").await, 9);
+
+    // A refused field changes none of the others.
+    let both = json!({ "new_loca_seats": 4, "name": "x".repeat(65) });
+    let (status, _) = send(&base, "PUT", Some(master), Some(both)).await;
+    assert_eq!(status, 400);
+    // A Smaster reads the number and is refused the change.
+    let deputy = smaster_session(&base).await;
+    let as_deputy = ("x-session-token", deputy.as_str());
+    let four = Some(json!({ "new_loca_seats": 4 }));
+    let (status, _) = send(&base, "PUT", Some(as_deputy), four).await;
+    assert_eq!(status, 403);
+    let (_, view) = send(&base, "GET", Some(as_deputy), None).await;
+    assert_eq!(view["new_loca_seats"], 9);
+    assert_eq!(view["new_loca_seats_range"], json!([2, 12]));
+    assert_eq!(
+        view["environment"]["LOCA_CAPACITY"], 5,
+        "the variable's own"
+    );
+
+    // It wins over the variable after a restart too, and is cleared by null.
+    drop(guard);
+    wait_for_server_shutdown(port).await;
+    let (port, _guard) = boot(Some(db)).await;
+    let base = format!("http://127.0.0.1:{port}");
+    assert_eq!(health(base.clone()).await["new_loca_seats"], 9);
+    assert_eq!(health(base.clone()).await["loca_capacity"], 5);
+    let (status, saved) = send(
+        &base,
+        "PUT",
+        Some(master),
+        Some(json!({ "new_loca_seats": null })),
+    )
+    .await;
+    assert_eq!(
+        (status.as_u16(), saved),
+        (200, json!({ "new_loca_seats": 5 }))
+    );
+    create_test_room(port, ROOT, "later").await;
+    assert_eq!(seats(base.clone(), "later").await, 5);
+    assert_eq!(
+        seats(base, "after").await,
+        9,
+        "opened with nine, it has nine"
+    );
+}
+
+#[tokio::test]
 async fn a_memory_only_building_does_not_pretend_to_keep_a_name() {
     let (port, _guard) = boot(None).await;
     let base = format!("http://127.0.0.1:{port}");
@@ -187,6 +295,9 @@ async fn a_memory_only_building_does_not_pretend_to_keep_a_name() {
         Some(json!({ "name": "Omnelo" })),
     )
     .await;
+    assert_eq!(status, 409, "{answer}");
+    let seats = Some(json!({ "new_loca_seats": 9 }));
+    let (status, answer) = send(&base, "PUT", Some(master), seats).await;
     assert_eq!(status, 409, "{answer}");
     let (_, view) = send(&base, "GET", Some(master), None).await;
     assert_eq!(view["name"], Value::Null);

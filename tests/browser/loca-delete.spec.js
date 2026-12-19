@@ -7,7 +7,7 @@ const { provisionRooms } = require("./support/building");
 // then delete" saves the zip first and deletes only once it arrived;
 // "Delete" deletes with no zip. Seal (beside it) keeps every record. Unless
 // "Delete without keeping a copy" is ticked, the server keeps a zip for 30
-// days, listed for the Master alone in People → Settings → Deleted locas.
+// days, listed for the Master alone in People → Settings → Data → Deleted locas.
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -171,7 +171,7 @@ test("the Master's Deleted locas: a copy of each, told to the Master alone, down
     await item.getByRole("button", { name: `Delete ${title}` }).click();
     await expect(page.locator("#locaDelete")).toBeVisible();
     await expect(page.locator("#locaDeleteKeep")).toHaveText(
-      "A zip copy stays on this server for 30 days (People → Settings → Deleted locas); nothing is restored from it.");
+      "A zip copy stays on this server for 30 days (People → Settings → Data → Deleted locas); nothing is restored from it.");
     await expect(page.locator("#locaDeleteNoCopy")).toBeVisible();
     await expect(page.locator("#locaDeleteNoCopy")).not.toBeChecked();
     await expect(page.locator("#locaDeleteOnly")).toBeInViewport({ ratio: 1 });
@@ -194,20 +194,21 @@ test("the Master's Deleted locas: a copy of each, told to the Master alone, down
     .filter(n => /^Loca "(Product team|Design review)" deleted/.test(n.title)).length).toBe(2);
   const told = (await notices(info.session_token)).find(n => n.title.startsWith("Loca \"Product team\" deleted"));
   expect(told.body).toContain((await copies(request)).find(c => c.loca === "product-team").path);
-  expect(told.body).toContain("People → Settings → Deleted locas");
+  expect(told.body).toContain("People → Settings → Data → Deleted locas");
   expect((await notices(deputy.session_token)).some(n => /deleted/.test(n.title))).toBe(false);
 
   for (const width of [390, 1280]) {
     const page = await signIn(width);
     await page.evaluate(() => switchTab("people"));
     await page.locator("#btabSettings").click();
+    await page.locator('[data-st="data"]').click();
     const card = page.locator("#dlCard");
     await expect(card.locator("#dlH")).toHaveText("Deleted locas");
-    await expect(card).toContainText("there is no restore into a loca");
+    await expect(card).toContainText("It is for reading; it cannot be restored.");
     for (const [room, title] of locas) {
       const entry = card.locator(".marow", { hasText: title });
       await expect(entry).toContainText(`#${room}`);
-      await expect(entry).toContainText(`deleted by ${me}`);
+      await expect(entry).toContainText("deleted by you");
       await expect(entry).toContainText("30 days left");
       await expect(entry.locator("code")).toContainText(`-deleted-locas/${room}-`);
     }
@@ -231,8 +232,9 @@ test("the Master's Deleted locas: a copy of each, told to the Master alone, down
     expect(zip.subarray(0, 2).toString()).toBe("PK");
     expect(zip.includes(Buffer.from("transcript.txt"))).toBe(true);
 
-    // Keep 30 more days.
-    await product.getByRole("button", { name: "Keep 30 more days" }).click();
+    // Kept 30 days longer.
+    await product.getByRole("button", { name: "Keep longer" }).click();
+    await expect(card.locator("#dlNote")).toHaveText("Kept longer: 60 days left.");
     await expect(card.locator(".marow", { hasText: "Product team" })).toContainText("60 days left");
 
     // Delete now, asked once, by keyboard; No keeps it. The focus stays

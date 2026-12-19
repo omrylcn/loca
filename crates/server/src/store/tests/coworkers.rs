@@ -73,19 +73,19 @@ fn a_request_waits_is_replaced_answered_and_every_change_is_logged() {
     // The replaced request is not wren's to accept any more.
     let first_id = pending.id - 1;
     let stale = store
-        .answer_coworker_request(first_id, &wren, true, 13, |_, _, _| Vec::new())
+        .answer_coworker_request(first_id, (&wren, &wren), true, 13, |_, _, _| Vec::new())
         .unwrap()
         .unwrap();
     assert_eq!(stale, super::super::Answered::NotFound);
     // Nor is heron's request anyone else's.
     let not_wrens = store
-        .answer_coworker_request(pending.id, &wren, true, 13, |_, _, _| Vec::new())
+        .answer_coworker_request(pending.id, (&wren, &wren), true, 13, |_, _, _| Vec::new())
         .unwrap()
         .unwrap();
     assert_eq!(not_wrens, super::super::Answered::NotFound);
 
     store
-        .answer_coworker_request(pending.id, &heron, true, 14, |_, _, _| Vec::new())
+        .answer_coworker_request(pending.id, (&heron, &heron), true, 14, |_, _, _| Vec::new())
         .unwrap()
         .unwrap();
     let record = store.coworker_record(&agent).unwrap();
@@ -98,7 +98,7 @@ fn a_request_waits_is_replaced_answered_and_every_change_is_logged() {
         .unwrap();
     let id = store.coworker_record(&agent).unwrap().pending.unwrap().id;
     store
-        .answer_coworker_request(id, &wren, true, 16, |_, _, previous| {
+        .answer_coworker_request(id, (&wren, &wren), true, 16, |_, _, previous| {
             assert_eq!(
                 previous.map(|p| p.human_principal.clone()),
                 Some(heron.clone())
@@ -288,7 +288,7 @@ fn a_decline_keeps_that_agent_from_asking_that_human_for_a_day() {
         .unwrap();
     let id = store.coworker_record(&agent).unwrap().pending.unwrap().id;
     store
-        .answer_coworker_request(id, &wren, false, 200, |_, _, _| Vec::new())
+        .answer_coworker_request(id, (&wren, &wren), false, 200, |_, _, _| Vec::new())
         .unwrap();
     let again = store
         .ask_coworker(&agent, &wren, &ask_notice(&wren), 300, LIMIT)
@@ -297,7 +297,8 @@ fn a_decline_keeps_that_agent_from_asking_that_human_for_a_day() {
     assert_eq!(
         again,
         Asked::Declined {
-            retry_after_ms: 200 + DECLINE_COOLDOWN_MS - 300
+            retry_after_ms: 200 + DECLINE_COOLDOWN_MS - 300,
+            by_master: false,
         }
     );
     // Another human may be asked at once; wren again once the day is over.
@@ -469,13 +470,13 @@ fn a_suspended_agents_request_cannot_be_accepted() {
     assert!(store.suspend_member(&agent_member, "fixture", 3).unwrap());
     assert_eq!(
         store
-            .answer_coworker_request(id, &human, true, 4, |_, _, _| Vec::new())
+            .answer_coworker_request(id, (&human, &human), true, 4, |_, _, _| Vec::new())
             .unwrap(),
         Some(super::super::Answered::NotFound)
     );
     assert!(store.resume_member(&agent_member).unwrap());
     store
-        .answer_coworker_request(id, &human, true, 5, |_, _, _| Vec::new())
+        .answer_coworker_request(id, (&human, &human), true, 5, |_, _, _| Vec::new())
         .unwrap();
     assert_eq!(
         human_of(&store.coworker_record(&agent).unwrap()),

@@ -44,7 +44,7 @@ case "$cmd" in
   note-get)
     server="$1"; room="$2"; key="$3"
     use_loca "$room"
-    curl_get "$server/rooms/$(_room_path "$room")/notes/$key"
+    curl_get "$server/rooms/$(_room_path "$room")/notes/$(_room_path "$key")"
     ;;
 
   note-create)
@@ -63,7 +63,7 @@ case "$cmd" in
     use_loca "$room"
     body="$*"
     payload=$(jq -n --arg b "$body" --arg by "$name" '{body:$b, by:$by, by_type:"agent"}')
-    curl_json -X PUT "$server/rooms/$(_room_path "$room")/notes/$key" -d "$payload"
+    curl_json -X PUT "$server/rooms/$(_room_path "$room")/notes/$(_room_path "$key")" -d "$payload"
     ;;
 
   journal)

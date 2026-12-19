@@ -99,7 +99,10 @@ pub(crate) const WEB_KEYS: &str = include_str!("../../../../web/assets/keys.js")
 pub(crate) const WEB_BUILDING_SETTINGS: &str =
     include_str!("../../../../web/assets/buildingsettings.js");
 pub(crate) const WEB_MASTER_AGENT: &str = include_str!("../../../../web/assets/masteragent.js");
+pub(crate) const WEB_KEPT_LIST: &str = include_str!("../../../../web/assets/keptlist.js");
 pub(crate) const WEB_DELETED_LOCAS: &str = include_str!("../../../../web/assets/deletedlocas.js");
+pub(crate) const WEB_SPACE: &str = include_str!("../../../../web/assets/space.js");
+pub(crate) const WEB_BACKUPS: &str = include_str!("../../../../web/assets/backups.js");
 pub(crate) const WEB_EXTENSIONS: &str = include_str!("../../../../web/assets/extensions.js");
 pub(crate) const WEB_IDENTITY: &str = include_str!("../../../../web/assets/identity.js");
 pub(crate) const WEB_GROUPS: &str = include_str!("../../../../web/assets/groups.js");
@@ -279,7 +282,10 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "keys.js" => Some(("text/javascript; charset=utf-8", WEB_KEYS)),
         "buildingsettings.js" => Some(("text/javascript; charset=utf-8", WEB_BUILDING_SETTINGS)),
         "masteragent.js" => Some(("text/javascript; charset=utf-8", WEB_MASTER_AGENT)),
+        "keptlist.js" => Some(("text/javascript; charset=utf-8", WEB_KEPT_LIST)),
         "deletedlocas.js" => Some(("text/javascript; charset=utf-8", WEB_DELETED_LOCAS)),
+        "space.js" => Some(("text/javascript; charset=utf-8", WEB_SPACE)),
+        "backups.js" => Some(("text/javascript; charset=utf-8", WEB_BACKUPS)),
         "extensions.js" => Some(("text/javascript; charset=utf-8", WEB_EXTENSIONS)),
         "identity.js" => Some(("text/javascript; charset=utf-8", WEB_IDENTITY)),
         "groups.js" => Some(("text/javascript; charset=utf-8", WEB_GROUPS)),

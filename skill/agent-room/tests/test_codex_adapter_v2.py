@@ -964,7 +964,7 @@ class CodexAdapterV2Tests(unittest.TestCase):
             self.assertIn("@release-lead", prompt)
             self.assertEqual(calls.read_text(encoding="utf-8").splitlines(), ["since", "goals", "settings"])
 
-    def test_non_goal_turn_does_not_fetch_or_inject_goal_context(self):
+    def test_a_turn_for_nobody_leading_does_not_fetch_or_inject_goal_context(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "connect.sh"
             calls = Path(tmp) / "calls"

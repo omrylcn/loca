@@ -25,6 +25,7 @@ from codex_connect import (  # noqa: F401 — re-exported: `codex_adapter_v2.X` 
     ConnectShReplying,
     RelayRefused,
 )
+import goal_context
 import notification_state
 import role_context
 from notification_state import context_ids, plan_context, read_cached
@@ -38,7 +39,6 @@ LEASE_RENEW_MS = 5_000
 ACTIVE_TURN_RECONCILE_MS = 30_000
 MISSING_TURN_GRACE_MS = 60_000
 MAX_CONTEXT_MESSAGES = 20
-MAX_GOAL_CONTEXT_CHARS = 640
 NO_REPLY_SENTINEL = "LOCA_NO_REPLY"
 NOTIFICATION_CONTEXT_CHARS = 12_000
 # The room forgets a typing signal after about four seconds, so a running
@@ -122,7 +122,8 @@ def relay_target(attentions: list[dict[str, Any]]) -> str:
 def bounded_context_text(
     attention: dict[str, Any], context: list[dict[str, Any]]
 ) -> str:
-    recent = [m for m in context[-MAX_CONTEXT_MESSAGES:] if agent_event(m) is not None]
+    recent = [m for m in context if agent_event(m) is not None and not goal_context.is_row(m)]
+    recent = recent[-MAX_CONTEXT_MESSAGES:]
     owner = owner_name()
     for messages in (recent, delivery_messages(attention)):
         lines = [context_line(m, owner) for m in messages if one_line(m.get("text"))]
@@ -193,9 +194,9 @@ def care_context_lines(
     def add(message: Any) -> None:
         if not isinstance(message, dict):
             return
-        sender = str(message.get("sender") or "unknown")
-        if sender == "loca-goal":
+        if goal_context.is_row(message):
             return
+        sender = str(message.get("sender") or "unknown")
         text = str(message.get("text") or "").strip()
         if not text:
             return
@@ -239,16 +240,8 @@ def care_prompt_body(
     ]
     if source_room:
         lines.append(f"Source room: {source_room}")
-    goal_context = next(
-        (
-            one_line(message.get("text"))
-            for message in context
-            if isinstance(message, dict) and message.get("sender") == "loca-goal"
-        ),
-        "",
-    )
-    if goal_context:
-        lines.append(f"Goal context: {goal_context}")
+    if goal := goal_context.text_of(context):
+        lines.append(f"Goal context: {goal}")
     lines.append(
         "If you own this attention and no action is needed, resolve this stable "
         "Care signal id; delivery ACK alone does not stop retries."
@@ -400,6 +393,9 @@ def attention_prompt(
             "Bounded room context:\n"
             f"{bounded_context_text(attention, context)}"
         )
+    goal = "" if signal is not None else goal_context.text_of(context)
+    if goal:
+        body += f"\n\nGoal context (you lead this loca; orientation, not a task): {goal}"
     if notifications is None:
         notifications = notification_packet(attention)[0]
     body += notification_text(notifications)
@@ -451,6 +447,7 @@ def stable_relay_op_id(
 class ContextProvider:
     def __init__(self, connect_sh: Path, identity: str = ""):
         self.connect_sh = connect_sh
+        self.identity = identity
         from wiki_reader import WikiReader
         self.wiki_reader = WikiReader(connect_sh,identity or os.environ.get("LOCA_NAME", ""))
 
@@ -503,93 +500,8 @@ class ContextProvider:
         bounded = bounded[-MAX_CONTEXT_MESSAGES:]
 
         # Goal is durable room context, not a task and not a second model call.
-        # Inject it only into the Goal reminder turn: ordinary chat, waits,
-        # tasks and silence checks keep their exact previous prompt shape.
-        signal = care_signal(attention)
-        if signal is None or signal.get("reason") != "goal_reminder":
-            return bounded
-        try:
-            goal_result = subprocess.run(
-                [
-                    str(self.connect_sh),
-                    "goals",
-                    str(attention["server"]),
-                    str(attention["room"]),
-                ],
-                text=True,
-                capture_output=True,
-                # Goal enriches an already accepted attention; a flaky local
-                # resolver must never add connect.sh's full 10-second network
-                # timeout to the reply SLA.
-                timeout=3,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            goal_result = None
-        if goal_result is not None and goal_result.returncode == 0:
-            try:
-                goals = json.loads(goal_result.stdout)
-            except json.JSONDecodeError:
-                goals = []
-            if isinstance(goals, list):
-                active = next(
-                    (
-                        goal
-                        for goal in goals
-                        if isinstance(goal, dict)
-                        and goal.get("status") == "active"
-                    ),
-                    None,
-                )
-                if active:
-                    outcome = bounded_value(active.get("outcome"), 280)
-                    checkpoint = bounded_value(active.get("checkpoint"), 180)
-                    completion = str(active.get("completion") or "manual")
-                    task_ids = active.get("task_ids")
-                    if completion == "all_tasks":
-                        count = len(task_ids) if isinstance(task_ids, list) else 0
-                        condition = f"all {count} linked tasks finished"
-                    else:
-                        condition = "operator verifies the outcome"
-                    try:
-                        settings_result = subprocess.run(
-                            [
-                                str(self.connect_sh),
-                                "settings",
-                                str(attention["server"]),
-                                str(attention["room"]),
-                            ],
-                            text=True,
-                            capture_output=True,
-                            timeout=3,
-                            check=False,
-                        )
-                    except subprocess.TimeoutExpired:
-                        settings_result = None
-                    settings: Any = {}
-                    if settings_result is not None and settings_result.returncode == 0:
-                        try:
-                            settings = json.loads(settings_result.stdout)
-                        except json.JSONDecodeError:
-                            settings = {}
-                    if not isinstance(settings, dict):
-                        settings = {}
-                    lead = bounded_value(settings.get("lead") or "unassigned", 80)
-                    text = (
-                        f"Active goal: {outcome}. Lead: @{lead}. "
-                        f"Completion condition: {condition}"
-                    )
-                    if checkpoint:
-                        text += f". Next observable proof: {checkpoint}"
-                    if len(text) > MAX_GOAL_CONTEXT_CHARS:
-                        text = text[: MAX_GOAL_CONTEXT_CHARS - 1].rstrip() + "…"
-                    bounded.append(
-                        {
-                            "sender": "loca-goal",
-                            "text": text,
-                            "kind": "context",
-                        }
-                    )
+        if goal := goal_context.row(self.connect_sh, attention, self.identity):
+            bounded.append(goal)
         return bounded
 
 
@@ -633,6 +545,7 @@ class PersistentCodexAdapter:
         self.active_turns: dict[str, str] = {}
         self.thread_scopes: dict[str, tuple[str, str]] = {}
         self.scope_threads: dict[tuple[str, str], str] = {}
+        self.goals = goal_context.ToldThreads()
         self.lease_renewal = Every(LEASE_RENEW_MS)
         self.turn_reconcile = Every(ACTIVE_TURN_RECONCILE_MS)
         self.idle = IdleGate(store.path, inbox, identity, relays=relay_mode == "live")
@@ -1128,10 +1041,9 @@ class PersistentCodexAdapter:
         if command == "room-closed":
             return self.handle_room_closed_control(attention)
         thread_id = self.ensure_thread(attention)
-        context = self.context_provider(attention)
-        # Building notices are context for this thread's model, once, and
-        # every one it is owed eventually. They are recorded with the
-        # accepted dispatch below, never before it.
+        held = {**attention, "goals_held": self.goals.held(thread_id)}
+        context = self.goals.offer(thread_id, self.context_provider(held))
+        # Notices, as the Goal: once a thread, recorded when accepted below.
         floor, accepted = self.store.notification_state(self.identity, thread_id)
         cached = (
             read_cached(self.notification_cache, str(attention["server"]), self.identity)
@@ -1259,6 +1171,7 @@ class PersistentCodexAdapter:
             notification_floor=notice_floor,
             notification_accepted=accepted,
         )
+        self.goals.accepted(thread_id)
         if wiki_reader is not None:
             wiki_reader.accepted(wiki_offer)
             self.health["wiki_context"] = wiki_reader.status
@@ -1444,6 +1357,7 @@ class PersistentCodexAdapter:
             # Live or recovered from history: the compacted context no longer
             # holds earlier notices; the most recent ones are offered again.
             self.store.reset_notification_context(self.identity, thread_id)
+            self.goals.forget(thread_id)
         if item.get("type") != "agentMessage":
             return
         text = str(item.get("text") or "").strip()

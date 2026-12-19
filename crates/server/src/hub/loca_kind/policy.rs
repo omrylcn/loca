@@ -124,6 +124,10 @@ pub struct KindPolicy {
     /// door before any rank (`door.rs` `private_door`), and a refused
     /// handshake answers "no such loca" (`ws.rs` `ws_handler`).
     pub existence_private: bool,
+    /// The Master has no path to its words (PRINCIPLES "Birebir"; a person's
+    /// own loca): nothing told to the Master names what is in it, who wrote
+    /// it, or the loca itself (`backups/lost_file.rs`).
+    pub closed_to_master: bool,
     /// Only a rank's message calls everyone; `@all` in words calls nobody
     /// (`lobby.rs` `settle_lobby_call`, `ws.rs`).
     pub all_call_by_rank: bool,
@@ -195,6 +199,7 @@ const LOBBY: KindPolicy = KindPolicy {
     extensions: ExtensionSet::Chosen, has_identity: true, vault: true, lessons: true,
     founding: Founding::Anywhere, removal: Removal::Protected, on_floors: false,
     listed: true, shown_as_where: false, existence_private: false,
+    closed_to_master: false,
     all_call_by_rank: true, session_to_post: true,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: false, reserved: false,
@@ -206,6 +211,7 @@ const CARE: KindPolicy = KindPolicy {
     extensions: ExtensionSet::Chosen, has_identity: true, vault: true, lessons: true,
     founding: Founding::Ground, removal: Removal::Protected, on_floors: false,
     listed: true, shown_as_where: true, existence_private: false,
+    closed_to_master: false,
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: true, server_lines_wake: false, caretaker_summons: false,
     caretaker_relay: false, coworker_rules: true, reserved: false,
@@ -217,6 +223,7 @@ const ORDINARY: KindPolicy = KindPolicy {
     extensions: ExtensionSet::Chosen, has_identity: true, vault: true, lessons: true,
     founding: Founding::Anywhere, removal: Removal::Allowed, on_floors: true,
     listed: true, shown_as_where: true, existence_private: false,
+    closed_to_master: false,
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
@@ -228,6 +235,7 @@ const GROUP: KindPolicy = KindPolicy {
     extensions: ExtensionSet::Chosen, has_identity: true, vault: true, lessons: true,
     founding: Founding::Anywhere, removal: Removal::Allowed, on_floors: true,
     listed: true, shown_as_where: true, existence_private: true,
+    closed_to_master: false,
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: true, reserved: false,
@@ -239,6 +247,7 @@ const BIREBIR: KindPolicy = KindPolicy {
     extensions: ExtensionSet::Birebir, has_identity: false, vault: false, lessons: false,
     founding: Founding::Refused, removal: Removal::NotALoca, on_floors: false,
     listed: false, shown_as_where: false, existence_private: true,
+    closed_to_master: true,
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: false,
     caretaker_relay: true, coworker_rules: false, reserved: false,
@@ -250,6 +259,7 @@ const RESERVED: KindPolicy = KindPolicy {
     extensions: ExtensionSet::Birebir, has_identity: false, vault: false, lessons: false,
     founding: Founding::Refused, removal: Removal::NotALoca, on_floors: false,
     listed: true, shown_as_where: true, existence_private: false,
+    closed_to_master: true,
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
@@ -261,6 +271,7 @@ const OWN: KindPolicy = KindPolicy {
     extensions: ExtensionSet::Birebir, has_identity: false, vault: false, lessons: false,
     founding: Founding::Refused, removal: Removal::NotALoca, on_floors: false,
     listed: false, shown_as_where: false, existence_private: true,
+    closed_to_master: true,
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: false, reserved: false,

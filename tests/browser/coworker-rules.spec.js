@@ -94,12 +94,12 @@ test("the switch: the Master turns it with one click, a Smaster sees it and cann
   try {
     await master.evaluate(() => switchTab("people"));
     await master.locator("#btabSettings").click();
+    await master.locator('[data-st="agents"]').click();
     const card = master.locator("#cwRulesCard");
     const rules = card.locator("#cwRules");
     await expect(card.locator("h3")).toHaveText("Coworker rules");
     await expect(rules).not.toBeChecked();
     await expect(rules).toBeEnabled();
-    await expect(card).toContainText("Off by default.");
     // One click turns it: no question, no panel.
     await rules.click();
     await expect(card.locator("#cwRulesNote")).toHaveText("Coworker rules are on.");
@@ -121,6 +121,7 @@ test("the switch: the Master turns it with one click, a Smaster sees it and cann
     await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("smaster");
     await page.evaluate(() => switchTab("people"));
     await page.locator("#btabSettings").click();
+    await page.locator('[data-st="agents"]').click();
     const theirs = page.locator("#cwRulesCard");
     await expect(theirs.locator("#cwRules")).toBeDisabled();
     await expect(theirs.locator("#cwRules")).not.toBeChecked();
@@ -179,6 +180,21 @@ test("the Coworker tab is there only while the rules are on", async ({ browser, 
     await master.context().close();
     await page.context().close();
   }
+});
+
+test("a seat offers what the server says: Open, Join or neither, whatever locas the page has read", async ({ browser, request }) => {
+  const page = await masterPage(browser, request);
+  const offers = await page.evaluate(() => {
+    const offer = seat => {
+      const box = document.createElement("div");
+      box.innerHTML = cwSeatHtml({ id: "pr_a", name: "tern" }, { loca: "den-unread", loca_name: "den-unread", ...seat });
+      return [...box.querySelectorAll("button")].map(b => b.textContent);
+    };
+    return [offer({ can_open: true, can_join: false }), offer({ can_open: false, can_join: true }),
+      offer({ can_open: false, can_join: false, mentat: true }), offer({ can_open: true, coworker_present: true })];
+  });
+  expect(offers).toEqual([["Open", "Take out"], ["Join", "Take out"], ["Take out"], ["Take out"]]);
+  await page.context().close();
 });
 
 test("Join takes a seat beside the agent and Take out ends the agent's seat", async ({ browser, request }, testInfo) => {
@@ -360,6 +376,7 @@ test("the switch turns on over an agent on a floor without its coworker: it is p
   try {
     await master.evaluate(() => switchTab("people"));
     await master.locator("#btabSettings").click();
+    await master.locator('[data-st="agents"]').click();
     const card = master.locator("#cwRulesCard");
     await card.locator("#cwRules").click();
     await expect(card.locator("#cwRulesNote")).toHaveText("Coworker rules are on.");

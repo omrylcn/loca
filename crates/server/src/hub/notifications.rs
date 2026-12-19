@@ -28,6 +28,7 @@ use std::sync::Arc;
 use protocol::SenderType;
 
 use super::{BuildingRole, Hub, LobbyEvent, RequestAuthority};
+use crate::store::notifications::MasterNotice;
 use crate::store::{
     NotificationPage, NotificationRecipientRow, NotificationRow, NotificationSend, SendLimit,
     SentNotificationRow,
@@ -526,6 +527,36 @@ impl Hub {
             }
         }
         keys
+    }
+
+    /// A notice for the Master alone about one thing (`about`, its id), to be
+    /// written in the transaction of what it tells; `None` without a Master.
+    pub(super) fn master_notice(
+        &self,
+        about: &'static str,
+        id: &str,
+        title: String,
+        body: String,
+    ) -> Option<MasterNotice> {
+        let master = self.store.active_master_principal()?;
+        Some(MasterNotice {
+            master: master.id,
+            master_name: master.display_name,
+            about: (about, id.to_string()),
+            title,
+            body,
+        })
+    }
+
+    /// Say a notice that was written to the Master's own connections.
+    pub(super) fn announce_to_master(
+        &self,
+        row: Option<NotificationRow>,
+        notice: Option<&MasterNotice>,
+    ) {
+        if let (Some(row), Some(notice)) = (row, notice) {
+            self.announce_notification(std::slice::from_ref(&notice.master), &row);
+        }
     }
 
     /// Agents hear a stored notification on their Lobby line; browsers pick

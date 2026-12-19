@@ -91,7 +91,7 @@ arch-check:
 # tree; it classifies only where the private list exists (the public tree
 # has none and is the export's output). QUICK_TESTS are the unit tests of the
 # scripts these checks and the gate record use.
-QUICK_TESTS := test_arch_ratchet test_code_map test_export_public_tree test_skill_bundles test_change_insight test_feature_map test_area_status test_gate_record
+QUICK_TESTS := test_arch_ratchet test_code_map test_export_public_tree test_skill_bundles test_change_insight test_feature_map test_area_status test_gate_record test_check_changelog
 .PHONY: quick hooks
 quick:
 	@failed=0; \
@@ -107,6 +107,7 @@ quick:
 		run "export classification of HEAD (0 unclassified)" $(PYTHON) scripts/export-public-tree.py --check; \
 	else echo "skip  export classification (no private list at HEAD: the public tree)"; fi; \
 	run "no merge conflict markers" sh -c '! git grep -nE "^(<<<<<<<|>>>>>>>) "'; \
+	run "changelog keeps its releases (against $(ARCH_AGAINST))" $(PYTHON) scripts/check-changelog.py --against $(ARCH_AGAINST); \
 	run "documentation links" $(PYTHON) scripts/check-doc-links.py; \
 	run "brief and feature pages" $(PYTHON) scripts/check-feature-map.py; \
 	run "panic surface" $(PYTHON) scripts/check-panic-surface.py; \

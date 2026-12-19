@@ -327,6 +327,9 @@ const WORK_RECORDS: &[&str] = &[
     // The copies kept of deleted locas: written only by the Master's
     // delete, keep or delete-now and by the sweep, never by speech.
     "deleted_loca_copies",
+    // The Building's backups: written only by the Master's routes and the
+    // sweep, never by speech.
+    "building_backups",
     "tasks",
     // A task's review history: written only by the review moves.
     "task_reviews",

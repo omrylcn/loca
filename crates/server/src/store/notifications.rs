@@ -486,3 +486,37 @@ pub(super) fn insert_notification(
         read_at: None,
     })
 }
+
+/// A notice the server itself sends to the Master alone, written in the
+/// transaction of what it tells (a loca deleted, a backup that failed).
+pub(crate) struct MasterNotice {
+    /// The Master's principal and name.
+    pub master: String,
+    pub master_name: String,
+    /// What it is about, in its audience: a key (`deleted_loca`, `backup`)
+    /// and that thing's id.
+    pub about: (&'static str, String),
+    pub title: String,
+    pub body: String,
+}
+
+pub(super) fn insert_master_notice(
+    tx: &rusqlite::Transaction<'_>,
+    notice: &MasterNotice,
+    at: u64,
+) -> rusqlite::Result<NotificationRow> {
+    let (about, id) = &notice.about;
+    let audience = serde_json::json!({ "person": notice.master_name, *about: id }).to_string();
+    insert_notification(
+        tx,
+        &NewNotification {
+            sender_principal: "loca",
+            sender_name: "Loca",
+            audience: &audience,
+            title: &notice.title,
+            body: &notice.body,
+            created_at: at,
+        },
+        std::slice::from_ref(&notice.master),
+    )
+}

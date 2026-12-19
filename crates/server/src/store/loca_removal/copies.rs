@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use rusqlite::OptionalExtension;
 
-use super::super::notifications::{insert_notification, NewNotification, NotificationRow};
+use super::super::notifications::{insert_master_notice, MasterNotice, NotificationRow};
 use super::super::{params, Store};
 
 /// New table only: an older database opens with no copy kept yet.
@@ -48,14 +48,6 @@ pub(crate) struct DeletedLocaCopy {
     pub expires_at: u64,
 }
 
-/// The Master's notice, written in the delete's transaction.
-pub(crate) struct CopyNotice<'a> {
-    pub master: &'a str,
-    pub master_name: &'a str,
-    pub title: &'a str,
-    pub body: &'a str,
-}
-
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeletedLocaCopy> {
     Ok(DeletedLocaCopy {
         id: r.get(0)?,
@@ -75,7 +67,7 @@ const COLUMNS: &str = "id, room, title, file, bytes, deleted_by, deleted_at, exp
 pub(super) fn record_copy(
     tx: &rusqlite::Transaction<'_>,
     copy: &DeletedLocaCopy,
-    notice: Option<&CopyNotice<'_>>,
+    notice: Option<&MasterNotice>,
 ) -> rusqlite::Result<Option<NotificationRow>> {
     tx.execute(
         &format!(
@@ -92,37 +84,15 @@ pub(super) fn record_copy(
             copy.expires_at as i64
         ],
     )?;
-    let Some(notice) = notice else {
-        return Ok(None);
-    };
-    let audience =
-        serde_json::json!({ "person": notice.master_name, "deleted_loca": copy.id }).to_string();
-    insert_notification(
-        tx,
-        &NewNotification {
-            sender_principal: "loca",
-            sender_name: "Loca",
-            audience: &audience,
-            title: notice.title,
-            body: notice.body,
-            created_at: copy.deleted_at,
-        },
-        &[notice.master.to_string()],
-    )
-    .map(Some)
+    notice
+        .map(|notice| insert_master_notice(tx, notice, copy.deleted_at))
+        .transpose()
 }
 
 impl Store {
-    /// `<database file>-deleted-locas` beside the database, as an absolute
-    /// path (the Master is told it whole); `None` for a memory-only store.
-    /// Named after the database file, as SQLite's `-wal` is, so two
-    /// databases in one folder never share theirs.
+    /// `<database file>-deleted-locas`; `None` for a memory-only store.
     pub(crate) fn deleted_copies_dir(&self) -> Option<PathBuf> {
-        let c = self.conn()?;
-        let db = std::path::Path::new(c.path().filter(|p| !p.is_empty())?);
-        let name = db.file_name()?.to_string_lossy().into_owned();
-        let parent = db.parent().unwrap_or_else(|| std::path::Path::new("."));
-        std::path::absolute(parent.join(format!("{name}{FOLDER_SUFFIX}"))).ok()
+        self.folder_beside(FOLDER_SUFFIX)
     }
 
     /// Every kept copy, the newest delete first.

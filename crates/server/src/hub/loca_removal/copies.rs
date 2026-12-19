@@ -29,15 +29,15 @@
 
 use std::fs;
 use std::io::{self, BufWriter};
-#[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::super::Hub;
-use super::{archive_zip, utc, LocaRemovalError};
+use super::{archive_zip, LocaRemovalError};
 use crate::hub::notifications::{NOTIFICATION_BODY_MAX, NOTIFICATION_TITLE_MAX};
-use crate::store::loca_removal::copies::{CopyNotice, DeletedLocaCopy};
+use crate::kept_zips::{self, utc};
+use crate::store::loca_removal::copies::DeletedLocaCopy;
 use crate::store::loca_removal::{DeleteOutcome, LocaRecords};
+use crate::store::notifications::MasterNotice;
 
 /// How long a copy is kept when `DELETED_LOCA_KEEP_DAYS` is not set.
 pub const KEEP_DAYS_DEFAULT: u64 = 30;
@@ -45,7 +45,7 @@ pub const KEEP_DAYS_DEFAULT: u64 = 30;
 const KEEP_DAYS_MAX: u64 = 3650;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// Where the Master finds the list in the app.
-pub const WHERE_IN_THE_APP: &str = "People → Settings → Deleted locas";
+pub const WHERE_IN_THE_APP: &str = "People → Settings → Data → Deleted locas";
 
 /// Days a copy is kept: `DELETED_LOCA_KEEP_DAYS`, read on use. 0 keeps no
 /// copy at all (every delete is final at once); a value that is not a whole
@@ -106,8 +106,6 @@ pub struct CopyView {
 
 fn view(copy: &DeletedLocaCopy, dir: &Path, now: u64) -> CopyView {
     let path = dir.join(&copy.file);
-    let present =
-        real_dir(dir).is_ok() && fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file());
     CopyView {
         id: copy.id.clone(),
         loca: copy.room.clone(),
@@ -118,7 +116,7 @@ fn view(copy: &DeletedLocaCopy, dir: &Path, now: u64) -> CopyView {
         days_left: copy.expires_at.saturating_sub(now).div_ceil(DAY_MS),
         bytes: copy.bytes,
         path: path.display().to_string(),
-        missing: !present,
+        missing: !kept_zips::is_there(dir, &copy.file),
     }
 }
 
@@ -137,29 +135,7 @@ pub(super) fn title_of(room: &str, records: &LocaRecords) -> String {
         .unwrap_or_else(|| room.to_string())
 }
 
-/// `<address, safe>-<YYYYMMDD-HHMMSS>-<id>.zip`: readable to an operator,
-/// never made of anything a client sent but the sealed address.
-fn file_name(room: &str, at: u64, id: &str) -> String {
-    let safe: String = room
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(64)
-        .collect();
-    let stamp: String = utc(at)
-        .chars()
-        .filter(|c| c.is_ascii_digit() || *c == ' ')
-        .map(|c| if c == ' ' { '-' } else { c })
-        .collect();
-    format!("{safe}-{stamp}-{id}.zip")
-}
-
-fn shorten(text: &str, max: usize) -> String {
+pub(in crate::hub) fn shorten(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -191,107 +167,6 @@ pub(in crate::hub) fn notice_text(copy: &DeletedLocaCopy, path: &Path) -> (Strin
         path = path.display(),
     );
     (title, shorten(&body, NOTIFICATION_BODY_MAX))
-}
-
-/// A real directory the server owns (`0700`), made if missing; a link or a
-/// file in its place is refused.
-fn own_dir(dir: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(dir) {
-        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "the deleted-locas folder is not a real directory",
-        )),
-        Ok(_) => set_private(dir, 0o700),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            fs::create_dir(dir)?;
-            set_private(dir, 0o700)
-        }
-        Err(e) => Err(e),
-    }
-}
-
-fn set_private(_path: &Path, _mode: u32) -> io::Result<()> {
-    #[cfg(unix)]
-    fs::set_permissions(_path, fs::Permissions::from_mode(_mode))?;
-    Ok(())
-}
-
-fn sync_dir(_dir: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    fs::File::open(_dir)?.sync_all()?;
-    Ok(())
-}
-
-/// The copies' folder as it must be to be read or emptied: a real
-/// directory, not a link to somewhere else.
-fn real_dir(dir: &Path) -> io::Result<()> {
-    let m = fs::symlink_metadata(dir)?;
-    if m.file_type().is_symlink() || !m.is_dir() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "the deleted-locas folder is not a real directory",
-        ));
-    }
-    Ok(())
-}
-
-/// Is `name` one this server writes (`file_name`, or its `.part`)? Nothing
-/// else in the folder is ever removed.
-fn is_copy_file_name(name: &str) -> bool {
-    let name = name.strip_suffix(".part").unwrap_or(name);
-    let Some(stem) = name.strip_suffix(".zip") else {
-        return false;
-    };
-    let mut parts = stem.rsplitn(4, '-');
-    let (Some(id), Some(time), Some(date), Some(room)) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
-    id.len() == 16
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        && digits(time, 6)
-        && digits(date, 8)
-        && !room.is_empty()
-        && room
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-/// Write `<dir>/<file>` through `<file>.part`: created new, `0600`, never
-/// through a link, synced, then renamed and the folder synced. The zip is
-/// streamed into the file; one attachment at a time is in memory. On any
-/// failure nothing is left behind. Returns the file's size.
-fn write_zip_file(
-    dir: &Path,
-    file: &str,
-    build: impl FnOnce(BufWriter<fs::File>) -> zip::result::ZipResult<BufWriter<fs::File>>,
-) -> io::Result<u64> {
-    own_dir(dir)?;
-    let part = dir.join(format!("{file}.part"));
-    let done = dir.join(file);
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    let written = (|| {
-        let out = options.open(&part)?;
-        let out = build(BufWriter::new(out)).map_err(io::Error::other)?;
-        let out = out.into_inner().map_err(|e| e.into_error())?;
-        out.sync_all()?;
-        let bytes = out.metadata()?.len();
-        drop(out);
-        fs::rename(&part, &done)?;
-        sync_dir(dir)?;
-        Ok(bytes)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&part);
-    }
-    written
 }
 
 /// What a delete that keeps a copy has written before the records go.
@@ -342,12 +217,21 @@ impl Hub {
         let digest = records.digest;
         let now = (self.now_ms)();
         let id = crate::store::random_token("", 8);
-        let file = file_name(room, now, &id);
-        let bytes = write_zip_file(&dir, &file, |out| {
-            archive_zip(out, room, now, &records, |sha| {
-                self.store.attachment_bytes(sha)
-            })
-        })
+        let file = kept_zips::file_name(room, now, &id);
+        // Streamed into the file; one attachment at a time is in memory.
+        let bytes = kept_zips::write_file(
+            &dir,
+            &file,
+            |out| {
+                archive_zip(BufWriter::new(out), room, now, &records, |sha| {
+                    self.store.attachment_bytes(sha)
+                })
+                .map_err(io::Error::other)?
+                .into_inner()
+                .map_err(|e| e.into_error())
+            },
+            |_| Ok(()),
+        )
         .map_err(|error| {
             tracing::error!(%room, %error, dir = %dir.display(),
                 "the copy of a deleted loca could not be written; nothing was deleted");
@@ -379,14 +263,10 @@ impl Hub {
         keep_days()
     }
 
-    /// The Master's notice for a written copy: their principal and the text.
-    pub(super) fn copy_notice_parts(
-        &self,
-        written: &WrittenCopy,
-    ) -> Option<(String, String, String, String)> {
-        let master = self.store.active_master_principal()?;
+    /// The Master's notice for a written copy.
+    pub(super) fn copy_notice(&self, written: &WrittenCopy) -> Option<MasterNotice> {
         let (title, body) = notice_text(&written.copy, &written.path);
-        Some((master.id, master.display_name, title, body))
+        self.master_notice("deleted_loca", &written.copy.id, title, body)
     }
 
     /// Delete the records and record the copy in one transaction (see the
@@ -397,15 +277,7 @@ impl Hub {
         written: Option<&WrittenCopy>,
     ) -> Result<usize, LocaRemovalError> {
         let at = written.map_or_else(|| (self.now_ms)(), |w| w.copy.deleted_at);
-        let parts = written.and_then(|w| self.copy_notice_parts(w));
-        let notice = parts
-            .as_ref()
-            .map(|(master, name, title, body)| CopyNotice {
-                master,
-                master_name: name,
-                title,
-                body,
-            });
+        let notice = written.and_then(|w| self.copy_notice(w));
         let result = self.store.delete_loca_records(
             room,
             at,
@@ -413,9 +285,7 @@ impl Hub {
         );
         let refused = match result {
             Ok(DeleteOutcome::Deleted { rows, notice: told }) => {
-                if let (Some(row), Some((master, ..))) = (told, parts.as_ref()) {
-                    self.announce_notification(std::slice::from_ref(master), &row);
-                }
+                self.announce_to_master(told, notice.as_ref());
                 return Ok(rows);
             }
             Ok(DeleteOutcome::Changed) => LocaRemovalError::Changed,
@@ -470,13 +340,13 @@ impl Hub {
             .ok_or(CopyError::NoSuchCopy)?;
         // The name is the server's own; a stored name that could leave the
         // folder is never followed, nor a folder that is a link.
-        if !is_copy_file_name(&copy.file) {
+        if !kept_zips::is_finished(&copy.file) {
             return Err(CopyError::NoSuchCopy);
         }
         // A folder that is gone holds no file: a download finds none, a
         // delete removes the row. Only a link or a file in its place is
         // refused.
-        match real_dir(&dir) {
+        match kept_zips::real_dir(&dir) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 tracing::error!(%error, dir = %dir.display(), "deleted loca copies: the folder is refused");
                 Err(CopyError::Storage)
@@ -519,7 +389,7 @@ impl Hub {
         {
             return Err(CopyError::NoSuchCopy);
         }
-        remove_copy_file(&dir.join(&copy.file), &copy.room, "deleted by the Master")
+        kept_zips::remove_kept(&dir.join(&copy.file), &copy.room, "deleted by the Master")
             .map_err(|_| CopyError::FileStuck)
     }
 
@@ -550,7 +420,7 @@ impl Hub {
             return;
         }
         // Gone entirely: the rows still go. A link or a file: left alone.
-        match real_dir(&dir) {
+        match kept_zips::real_dir(&dir) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 tracing::error!(%error, dir = %dir.display(), "deleted loca copies: the sweep left the folder alone");
                 return;
@@ -560,8 +430,8 @@ impl Hub {
         for copy in due {
             let path = dir.join(&copy.file);
             match self.store.forget_expired_copy(&copy.id, now) {
-                Ok(true) if is_copy_file_name(&copy.file) => {
-                    let _ = remove_copy_file(&path, &copy.room, "its keep time ended");
+                Ok(true) if kept_zips::is_finished(&copy.file) => {
+                    let _ = kept_zips::remove_kept(&path, &copy.room, "its keep time ended");
                 }
                 Ok(_) => {}
                 Err(error) => tracing::error!(%error, loca = %copy.room, path = %path.display(),
@@ -579,16 +449,8 @@ impl Hub {
         let Some(dir) = self.store.deleted_copies_dir() else {
             return;
         };
-        match real_dir(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
-            Err(error) => {
-                tracing::error!(%error, dir = %dir.display(), "deleted loca copies: the folder is refused at start");
-                return;
-            }
-        }
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
+        let names = match kept_zips::names_in(&dir) {
+            Ok(names) => names,
             Err(error) => {
                 tracing::error!(%error, dir = %dir.display(), "deleted loca copies: the folder could not be read at start");
                 return;
@@ -603,15 +465,13 @@ impl Hub {
         };
         let known: std::collections::HashSet<&str> =
             copies.iter().map(|c| c.file.as_str()).collect();
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !is_copy_file_name(&name) {
-                continue;
-            }
-            if name.ends_with(".part") || !known.contains(name.as_str()) {
-                let _ = remove_copy_file(
-                    &entry.path(),
-                    "",
+        for name in names {
+            if kept_zips::is_leftover(&name)
+                || (kept_zips::is_finished(&name) && !known.contains(name.as_str()))
+            {
+                let _ = kept_zips::remove_kept(
+                    &dir.join(&name),
+                    "a deleted loca's copy",
                     "a delete that did not finish left it; the loca's records were not deleted",
                 );
             }
@@ -631,54 +491,5 @@ fn discard_written(room: &str, written: &WrittenCopy) {
     if let Err(e) = fs::remove_file(&written.path) {
         tracing::error!(%room, error = %e, path = %written.path.display(),
             "a copy written for a delete that did not happen could not be removed; the next start removes it");
-    }
-}
-
-/// Remove one copy's file; a file already gone is fine. Logged either way.
-fn remove_copy_file(path: &Path, room: &str, why: &str) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Ok(()) => {
-            tracing::info!(loca = %room, path = %path.display(), why, "a deleted loca's copy was removed");
-            Ok(())
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => {
-            tracing::error!(%error, loca = %room, path = %path.display(), why,
-                "a deleted loca's copy could not be removed; the server tries again when it next starts");
-            Err(error)
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_name_is_the_address_the_time_and_the_id() {
-        assert_eq!(
-            file_name("product-team", 951_782_400_000 + 3_723_000, "ab12"),
-            "product-team-20000229-010203-ab12.zip"
-        );
-        assert_eq!(file_name("../a b", 0, "x"), "---a-b-19700101-000000-x.zip");
-    }
-
-    #[test]
-    fn only_names_this_server_writes_are_its_own() {
-        let id = "0123456789abcdef";
-        assert!(is_copy_file_name(&file_name("product-team", 0, id)));
-        assert!(is_copy_file_name(&format!(
-            "{}.part",
-            file_name("a", 0, id)
-        )));
-        for other in [
-            "notes.zip",
-            "loca.db",
-            "x-19700101-000000-short.zip",
-            "../x-19700101-000000-0123456789abcdef.zip",
-            "x-19700101-000000-0123456789abcdef.zip.bak",
-        ] {
-            assert!(!is_copy_file_name(other), "{other}");
-        }
     }
 }

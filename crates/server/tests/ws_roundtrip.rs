@@ -263,6 +263,27 @@ struct ServerGuard {
     _child: tokio::process::Child,
 }
 
+impl ServerGuard {
+    /// The server's process id.
+    fn id(&self) -> u32 {
+        self._child.id().expect("the server runs")
+    }
+
+    /// Ask the server to stop, as an init system does (SIGTERM), and wait
+    /// until it has: how long that took.
+    #[cfg(unix)]
+    async fn stop(mut self) -> std::time::Duration {
+        let asked = std::time::Instant::now();
+        let kill = std::process::Command::new("kill")
+            .args(["-TERM", &self.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(kill.success());
+        self._child.wait().await.unwrap();
+        asked.elapsed()
+    }
+}
+
 // Picking an ephemeral port and handing it to a child is not atomic: after the
 // probe listener is dropped, another parallel test can select the same port
 // before this child binds it. Keep that hand-off serialized through /health so
@@ -370,6 +391,24 @@ async fn create_test_room(port: u16, master: &str, room: &str) {
         .await
         .unwrap();
     assert_eq!(response.status(), 201, "explicit fixture creation: {room}");
+}
+
+/// The name the Master writes under with the root key `admin`: the name a
+/// session minted with that key carries (AUTH-1).
+async fn master_name(base: &str, admin: &str) -> String {
+    let session: Value = reqwest::Client::new()
+        .post(format!("{base}/sessions"))
+        .header("x-admin-token", admin)
+        .json(&serde_json::json!({"name": "whoever", "kind": "user"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    session["name"].as_str().unwrap().to_string()
 }
 
 async fn connect_ws(
@@ -1801,6 +1840,8 @@ mod attention;
 mod audio;
 #[path = "ws/authority_matrix.rs"]
 mod authority_matrix;
+#[path = "ws/backups.rs"]
+mod backups;
 #[path = "ws/ban_doors.rs"]
 mod ban_doors;
 #[path = "ws/board_off.rs"]

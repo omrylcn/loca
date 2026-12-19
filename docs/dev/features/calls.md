@@ -1,5 +1,5 @@
 # Audio calls (Birebir calls)
-Verified: 0.32.6
+Verified: 0.32.8
 
 ## What it is
 Two people of an open Birebir talk by voice, browser to browser over WebRTC. The server only
@@ -9,7 +9,7 @@ A connected call outlives one side's reload or dropped channel for 20 seconds (t
 ## Sub-features
 - Place, ring (45 s, every device), accept, decline, end; busy and "answered elsewhere".
 - Call panel: two faces, live trace or bars, time, mute, their sound off, Still there?, pill; the peer's name opens their card.
-- Tones, and a system notification while a ringing tab is in the background; STUN/TURN relay.
+- Tones, and a system notification while a ringing tab is in the background (`showDesktop` in `sounds.js`: the person's switch decides); STUN/TURN relay.
 - The call line (not answered, declined, or the length), with Call back and Call again; the hold (a resume key per tab).
 
 ## Where it lives

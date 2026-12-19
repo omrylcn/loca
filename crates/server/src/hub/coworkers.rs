@@ -83,9 +83,10 @@ pub enum CoworkerError {
     RateLimited {
         retry_after_secs: u64,
     },
-    /// This human declined this agent less than a day ago.
+    /// This human, or the Master, declined the two less than a day ago.
     DeclinedRecently {
         name: String,
+        by_master: bool,
         retry_after_secs: u64,
     },
     /// A memory-only server keeps no relation.
@@ -144,6 +145,14 @@ impl CoworkerError {
             Self::RateLimited { .. } => "too many coworker requests recently, from this agent \
                                          or to this person; wait, then ask again"
                 .into(),
+            Self::DeclinedRecently {
+                name,
+                by_master: true,
+                ..
+            } => format!(
+                "the Master declined your request to @{name} less than a day ago; do not ask \
+                 again before then"
+            ),
             Self::DeclinedRecently { name, .. } => format!(
                 "@{name} declined your request less than a day ago; do not ask them again before then"
             ),
@@ -158,12 +167,21 @@ pub(super) fn storage(error: rusqlite::Error) -> CoworkerError {
     CoworkerError::Storage
 }
 
+/// Who answers a request: the human it names, or the Master (its principal)
+/// who was asked to approve what that human accepted.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Answerer<'a> {
+    Human,
+    Master(&'a str),
+}
+
 /// The state a request's notice shows its reader.
 fn notice_state(stored: &str) -> &'static str {
     match stored {
         "pending" => "pending",
         "accepted" => "accepted",
         "declined" => "declined",
+        "declined_by_master" => "declined_by_master",
         _ => "closed",
     }
 }
@@ -402,9 +420,13 @@ impl Hub {
                     retry_after_secs: retry_after_ms.div_ceil(1000).max(1),
                 })
             }
-            Asked::Declined { retry_after_ms } => {
+            Asked::Declined {
+                retry_after_ms,
+                by_master,
+            } => {
                 return Err(CoworkerError::DeclinedRecently {
                     name: human.display_name.clone(),
+                    by_master,
                     retry_after_secs: retry_after_ms.div_ceil(1000).max(1),
                 })
             }
@@ -449,7 +471,9 @@ impl Hub {
                 .active_principal(&human)
                 .map(|p| p.display_name)
                 .unwrap_or_default();
-            return self.settle_coworker_request(request, &human, &name, accept);
+            let master = viewer.principal_id.as_deref().unwrap_or("master");
+            let by = Answerer::Master(master);
+            return self.settle_coworker_request(request, (&human, &name), by, accept);
         }
         let me = Self::coworker_caller(viewer)?.to_string();
         let human = viewer.display_name.clone().unwrap_or_default();
@@ -459,10 +483,14 @@ impl Hub {
         // Off, nothing waits for the Master: an accept that waited is
         // recorded now (D14). Nor does the person's accept of the relation
         // the Master recorded with them: no coworker changes.
-        if accept && self.coworker_rules_on() && !self.names_recorded_coworker(request, &me) {
-            return self.await_master(request, &me, &human);
-        }
-        match self.settle_coworker_request(request, &me, &human, accept) {
+        let waits =
+            accept && self.coworker_rules_on() && !self.names_recorded_coworker(request, &me);
+        let answered = if waits {
+            self.await_master(request, &me, &human)
+        } else {
+            self.settle_coworker_request(request, (&me, &human), Answerer::Human, accept)
+        };
+        match answered {
             Err(CoworkerError::NoSuchRequest) => Err(self.no_longer_waiting(request, Some(&me))),
             answered => answered,
         }
@@ -495,6 +523,7 @@ impl Hub {
             Ok(Some((state, _, _))) => CoworkerError::Settled(match state.as_str() {
                 "accepted" | "ended" => "it was accepted",
                 "declined" => "it was declined",
+                "declined_by_master" => "the Master declined it",
                 "expired" => "the Master did not answer it within 72 hours",
                 _ => "it was closed",
             }),
@@ -502,32 +531,31 @@ impl Hub {
         }
     }
 
-    /// The request answered for `me` (the human it names; the Master in its
-    /// place passes that human): the relation is written, its people told,
-    /// and, while the rules are on, the door follows the new coworker.
+    /// The request answered for `me`, the human it names (id and @name), by
+    /// that human or by the Master once they accepted: the relation is
+    /// written, its people told who answered, and, while the rules are on,
+    /// the door follows the new coworker.
     pub(super) fn settle_coworker_request(
         &self,
         id: i64,
-        me: &str,
-        human: &str,
+        (me, human): (&str, &str),
+        by: Answerer<'_>,
         accept: bool,
     ) -> Result<Value, CoworkerError> {
-        let me = me.to_string();
-        let human = human.to_string();
+        let actor = match by {
+            Answerer::Human => me,
+            Answerer::Master(principal) => principal,
+        };
         let answered = self
             .store
             .answer_coworker_request(
                 id,
-                &me,
+                (me, actor),
                 accept,
                 self.now(),
                 |agent, agent_name, previous| {
                     if !accept {
-                        return vec![notice(
-                            agent,
-                            format!("@{human} declined to be your coworker"),
-                            "Your coworker is unchanged.".into(),
-                        )];
+                        return declined_notices((me, human), (agent, agent_name), by);
                     }
                     let mut told = vec![notice(
                         agent,
@@ -565,7 +593,11 @@ impl Hub {
         }
         Ok(json!({
             "id": id,
-            "state": if accept { "accepted" } else { "declined" },
+            "state": match (accept, by) {
+                (true, _) => "accepted",
+                (false, Answerer::Human) => "declined",
+                (false, Answerer::Master(_)) => "declined_by_master",
+            },
             "agent": agent_principal,
         }))
     }
@@ -649,8 +681,8 @@ impl Hub {
     }
 
     /// The coworker request a notice asks about, for its reader's list:
-    /// its id, the agent, and where it stands (`pending`, `accepted`,
-    /// `declined` or `closed`). `None` for any other notice.
+    /// its id, the agent, and where it stands (`awaiting_master`, or what
+    /// `notice_state` says). `None` for any other notice.
     pub(super) fn coworker_notice(&self, audience: &str) -> Option<Value> {
         let stored: Value = serde_json::from_str(audience).ok()?;
         let id = stored.get("coworker_request")?.as_i64()?;
@@ -667,6 +699,34 @@ impl Hub {
             "agent": person(&agent, &name),
             "state": if awaiting { "awaiting_master" } else { notice_state(&state) },
         }))
+    }
+}
+
+/// What a decline tells: the agent, and, when the Master declined what the
+/// human had accepted, that human too.
+fn declined_notices(
+    (me, human): (&str, &str),
+    (agent, agent_name): (&str, &str),
+    by: Answerer<'_>,
+) -> Vec<CoworkerNotice> {
+    match by {
+        Answerer::Human => vec![notice(
+            agent,
+            format!("@{human} declined to be your coworker"),
+            "Your coworker is unchanged.".into(),
+        )],
+        Answerer::Master(_) => vec![
+            notice(
+                agent,
+                format!("The Master declined @{human} as your coworker"),
+                format!("@{human} had accepted your request. Your coworker is unchanged."),
+            ),
+            notice(
+                me,
+                format!("The Master declined you as @{agent_name}'s coworker"),
+                format!("You had accepted its request. @{agent_name}'s coworker is unchanged."),
+            ),
+        ],
     }
 }
 

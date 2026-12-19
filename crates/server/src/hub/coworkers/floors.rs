@@ -113,7 +113,10 @@ impl Hub {
             return false;
         };
         match self.coworker_of_agent(&agent.id) {
-            Ok(Some(human)) => !(self.human_in_loca(room, &human) || self.on_floor(old, &human)),
+            Ok(Some(human)) => {
+                !(self.on_floor(old, &human)
+                    || self.person_door_on_ground(room, &human).is_allowed())
+            }
             Ok(None) => false,
             Err(_) => true,
         }

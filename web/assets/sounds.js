@@ -422,6 +422,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) deskt
 function desktopWanted() {
   try { return localStorage.getItem(DESKTOP_KEY) === "on"; } catch (error) { return false; }
 }
+function desktopSwitchedOn() { return !!window.__LOCA_NOTIFY__ || desktopWanted(); }
 function desktopAllowed() {
   return "Notification" in window && Notification.permission === "granted";
 }
@@ -471,13 +472,24 @@ function notifyDesktop(kind, sender, room, id, browser = true) {
     if (DESKTOP_HOST_KINDS.includes(hostKind)) window.__LOCA_NOTIFY__({ ...event, kind: hostKind });
     return;
   }
-  if (!browser || !desktopWanted() || !desktopAllowed() || desktopInFront() || desktopOtherTabInFront()) return;
+  if (!browser) return;
+  const shown = showDesktop(desktopTitle(kind, sender, room), { body: "Loca", tag: `loca-${kind === "notice" ? "notice" : room}` });
+  if (shown) shown.onclick = () => { shown.close(); desktopOpen(kind, room); };
+}
+
+// The one place this page puts a notification on the desktop, for a message
+// and a ringing call (calltones.js) alike: only with the person's switch on
+// and the browser's permission, and only while no Loca tab is the window in
+// front. Loca Desktop has no such switch: there the permission decides.
+// Returns what was shown, or null.
+function showDesktop(title, options) {
+  if (!desktopSwitchedOn() || !desktopAllowed() || desktopInFront() || desktopOtherTabInFront()) return null;
   try {
-    const shown = new Notification(desktopTitle(kind, sender, room), { body: "Loca", tag: `loca-${kind === "notice" ? "notice" : room}` });
-    shown.onclick = () => { shown.close(); desktopOpen(kind, room); };
+    return new Notification(title, options);
   } catch (error) {
     // A phone's browser shows notifications only through an installed app.
     console.warn("Loca: this browser refused a desktop notification", error);
+    return null;
   }
 }
 
@@ -495,7 +507,7 @@ function desktopSectionHtml() {
     `<div class="soundrow"><input type="checkbox" role="switch" class="soundswitch" id="desktopSwitch" data-desktop-notify` +
       `${on ? " checked" : ""} aria-describedby="desktopHint" />` +
     `<span class="soundtext"><label for="desktopSwitch">Show on the desktop</label>` +
-      `<small id="desktopHint">Private messages, mentions and replies to you, reminders and the Building's notifications, ` +
+      `<small id="desktopHint">Calls, private messages, mentions and replies to you, reminders and the Building's notifications, ` +
       `while Loca is not the window in front. Who and where, never the words. In this browser.</small></span></div>` +
     `<div class="appearancestatus soundstatus" id="desktopStatus" role="status"></div></section>`;
 }

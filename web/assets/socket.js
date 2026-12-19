@@ -535,7 +535,7 @@ function onFrame(f, from) {
   else if (f.t === "relabelled") { onRelabelled(f.to, f.ids, f.reply_ids); }
   else if (f.t === "renamed") { onRenamed(f.from, f.to); }
   else if (f.t === "control") {
-    if (f.cmd && f.cmd.startsWith("note-deleted:")) { const k = f.cmd.slice("note-deleted:".length); delete state.notes[k]; if (state.tab === "notes") renderNotes(); }
+    if (f.cmd && f.cmd.startsWith("note-deleted:")) { noteGone(f.cmd.slice("note-deleted:".length)); }
     else if (f.cmd && f.cmd.startsWith("live-expired:")) { addSys(liveExpiredText(f.cmd)); }
     else if (f.cmd === "birebir-access") { fetchDms(); }
     else if (f.cmd === "room-closed") {
@@ -547,7 +547,7 @@ function onFrame(f, from) {
   else if (f.t === "note") { onNoteFrame(f.note); }
   else if (f.t === "memory") { onMemoryFrame(f); }
   else if (f.t === "notewarn") {
-    addSys(`⚠ ${f.by} edited note "${f.key}" but can_write = [${f.can_write.join(", ")}]`);
+    addSys(`⚠ ${f.by || "Someone who gave no name"} ${f.deleted ? "deleted" : "edited"} note "${f.key}" but can_write = [${f.can_write.join(", ")}]`);
     if (state.tab === "chat") scrollFeed();
   }
   else if (f.t === "mode") { state.mode = f.mode; renderMode(); }

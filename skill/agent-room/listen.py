@@ -521,7 +521,7 @@ def make_delivery(
         "deadline_ms": deadline_ms,
         "received_at_ms": int(time.time() * 1000),
         "last_id": last_id or None,
-        "event": event,
+        "event": {**event, "lead": True} if is_lead else event,  # goal_context.py
     }
 
 

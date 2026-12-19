@@ -172,14 +172,12 @@ impl Hub {
                 identity.expires_at,
             )?;
         }
-        if !ended.is_empty() {
-            tracing::info!(
-                ended = ended.len(),
-                "a credential took more than its live sessions allow; its oldest were ended"
-            );
-        }
         for session_hash in &ended {
             sessions.remove(session_hash);
+            session_ended(
+                session_hash,
+                "its credential took more live sessions than it may hold",
+            );
         }
         // An invite session is filed under its invite, not under a credential
         // (above), so the credential's cap never counts it. Its own cap is
@@ -198,12 +196,12 @@ impl Hub {
                 // expire is the oldest.
                 held.sort();
                 let over = held.len() + 1 - crate::store::SESSIONS_PER_CREDENTIAL;
-                tracing::info!(
-                    ended = over,
-                    "an invite took more than its live sessions allow; its oldest were ended"
-                );
                 for (_, session_hash) in held.into_iter().take(over) {
                     sessions.remove(&session_hash);
+                    session_ended(
+                        &session_hash,
+                        "its invite took more live sessions than it may hold",
+                    );
                 }
             }
         }
@@ -224,26 +222,48 @@ impl Hub {
     /// Resolve a session token to its bound identity. An expired session (admin
     /// TTL passed) resolves to nothing — and is dropped — so a stale token is
     /// as good as no token.
+    ///
+    /// When storage cannot say whether the session still stands, this one
+    /// request is refused and the session is kept: a passing storage error
+    /// must not sign anyone out for good.
     pub fn session_identity(&self, token: Option<&str>) -> Option<SessionIdentity> {
         let session_hash = secret_hash(token?);
         let idy = self.sessions.lock_or_recover().get(&session_hash)?.clone();
-        let live = match idy.invite.as_deref() {
-            Some(invite_hash) => self.invite_session_live(&idy, invite_hash),
-            None => {
-                idy.principal_id.is_none()
-                    || !self.store.is_persistent()
-                    || self
-                        .store
-                        .principal_session_active_by_hash(&session_hash, (self.now_ms)())
-            }
+        // `Ok(None)`: it stands; `Ok(Some(why))`: it has ended.
+        let now = (self.now_ms)();
+        let ended = match idy.invite.as_deref() {
+            Some(invite_hash) => self
+                .invite_session_live(&idy, invite_hash)
+                .map(|live| (!live).then(|| "its invite, membership or person ended".to_string())),
+            None if idy.principal_id.is_none() || !self.store.is_persistent() => Ok(None),
+            None => self
+                .store
+                .principal_session_active_by_hash(&session_hash, now)
+                .map(|live| (!live).then(|| self.store.why_session_ended(&session_hash, now))),
         };
         let mut sessions = self.sessions.lock_or_recover();
-        if !live {
-            sessions.remove(&session_hash);
-            return None;
+        match ended {
+            Ok(None) => {}
+            Ok(Some(why)) => {
+                // Logged only if this request is the one that forgot it.
+                if sessions.remove(&session_hash).is_some() {
+                    session_ended(&session_hash, &why);
+                }
+                return None;
+            }
+            Err(error) => {
+                tracing::error!(
+                    session = session_ref(&session_hash),
+                    %error,
+                    "could not read whether a session stands; this request is refused, the session is kept"
+                );
+                return None;
+            }
         }
         if idy.expires_at <= (self.now_ms)() {
-            sessions.remove(&session_hash);
+            if sessions.remove(&session_hash).is_some() {
+                session_ended(&session_hash, "it expired");
+            }
             if idy.admin {
                 let _ = self.store.delete_admin_session_by_hash(&session_hash);
             }
@@ -257,27 +277,28 @@ impl Hub {
     /// credentials. Revoking, releasing or kicking the invite, suspending the
     /// member and revoking the membership all end it. The use-time half of
     /// the rule `create_session_scoped` checks when it records the session.
-    /// Takes no lock while holding another: `invites`, then the store.
+    /// Takes no lock while holding another: `invites`, then the store. A
+    /// read of the person that fails is an error, never "ended".
     pub(in crate::hub) fn invite_session_live(
         &self,
         idy: &SessionIdentity,
         invite_hash: &str,
-    ) -> bool {
+    ) -> rusqlite::Result<bool> {
         let (Some(room), Some(member)) = (idy.loca.as_deref(), idy.member.as_deref()) else {
-            return false;
+            return Ok(false);
         };
         let invite_live = self
             .invites
             .lock_or_recover()
             .get(invite_hash)
             .is_some_and(|i| i.room == room && i.member_id == member);
-        invite_live
+        Ok(invite_live
             && match idy.principal_id.as_deref() {
                 Some(principal) if self.store.is_persistent() => {
-                    self.store.active_principal(principal).is_some()
+                    self.store.active_principal_read(principal)?.is_some()
                 }
                 _ => true,
-            }
+            })
     }
 
     /// Does this request carry admin authority — either the raw admin/master
@@ -291,23 +312,55 @@ impl Hub {
 
     /// Revoke one browser/agent session immediately. Logout must end the
     /// server-side bearer credential, not merely forget it in the client.
+    ///
+    /// Whether it was held is read before anything ends it. A request served
+    /// meanwhile reads the revocation in storage and forgets the session
+    /// itself; the request that ended it is still told it did.
     pub fn revoke_session(&self, token: &str) -> rusqlite::Result<bool> {
         let session_hash = secret_hash(token);
-        let admin = self
+        let held = self
             .sessions
             .lock_or_recover()
             .get(&session_hash)
-            .is_some_and(|identity| identity.admin);
-        if admin {
+            .map(|identity| identity.admin);
+        if held == Some(true) {
             self.store.delete_admin_session_by_hash(&session_hash)?;
         }
         self.store
             .revoke_principal_session_by_hash(&session_hash, self.now())?;
-        Ok(self
-            .sessions
+        // Logged only by the request that removes it: a request that read
+        // the ending meanwhile, or a second ending, already wrote its line.
+        let removed = self.sessions.lock_or_recover().remove(&session_hash);
+        match held {
+            Some(_) if removed.is_some() => session_ended(&session_hash, "its holder ended it"),
+            Some(_) => {}
+            // `DELETE /sessions` needs no authentication: an INFO line here
+            // would be one per request, not per ending.
+            None => tracing::debug!(
+                session = session_ref(&session_hash),
+                "a session asked to end was not held (ended before, or never taken here)"
+            ),
+        }
+        Ok(held.is_some())
+    }
+
+    /// End every held session `ends` names, each logged with `why`. Every
+    /// path that ends sessions in bulk (a key, a membership, a rank or a loca
+    /// ending) goes through here, so the log names each session ended.
+    pub(in crate::hub) fn end_sessions_where(
+        &self,
+        why: &str,
+        mut ends: impl FnMut(&str, &SessionIdentity) -> bool,
+    ) {
+        self.sessions
             .lock_or_recover()
-            .remove(&session_hash)
-            .is_some())
+            .retain(|session_hash, identity| {
+                let end = ends(session_hash, identity);
+                if end {
+                    session_ended(session_hash, why);
+                }
+                !end
+            });
     }
 
     /// End what has expired without waiting for someone to present it: drop
@@ -320,7 +373,13 @@ impl Hub {
         let forgotten = {
             let mut sessions = self.sessions.lock_or_recover();
             let before = sessions.len();
-            sessions.retain(|_, identity| identity.expires_at > now);
+            sessions.retain(|session_hash, identity| {
+                let live = identity.expires_at > now;
+                if !live {
+                    session_ended(session_hash, "it expired (swept)");
+                }
+                live
+            });
             before - sessions.len()
         };
         if forgotten > 0 {
@@ -344,4 +403,15 @@ impl Hub {
             }
         }
     }
+}
+
+/// A session's name in the log: the first 12 hex digits of its token's
+/// SHA-256 (the stored id), never the token.
+pub(crate) fn session_ref(session_hash: &str) -> &str {
+    session_hash.get(..12).unwrap_or(session_hash)
+}
+
+/// The one log line for a session the server ended, with why.
+fn session_ended(session_hash: &str, why: &str) {
+    tracing::info!(session = session_ref(session_hash), why, "session ended");
 }

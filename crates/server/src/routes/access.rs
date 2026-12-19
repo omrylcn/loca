@@ -96,7 +96,8 @@ pub(crate) fn session_of(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// A mutation's author is the authenticated session, never a body claim.
-/// Only the explicitly session-optional sandbox accepts an absent session.
+/// Without a session (where sessions are optional) it is the principal a key
+/// names (`key_actor`); only where none does is the body's claim taken.
 pub(crate) fn mutation_actor(
     hub: &Hub,
     headers: &HeaderMap,
@@ -109,8 +110,76 @@ pub(crate) fn mutation_actor(
         None if headers.contains_key(SESSION_HEADER) || hub.require_sessions() => {
             Err(StatusCode::UNAUTHORIZED)
         }
-        None => Ok((claimed, kind)),
+        None => Ok(key_actor(hub, headers).unwrap_or((claimed, kind))),
     }
+}
+
+/// Who is acting, by name (AUTH-1): the session's, else the principal a key
+/// names (`key_actor`), else the body's claim, which only the open sandbox
+/// and the shared Building key leave standing. A session that is sent and
+/// not valid, or none where sessions are required, is refused.
+pub(crate) fn actor_of(
+    hub: &Hub,
+    headers: &HeaderMap,
+    claimed: &str,
+) -> Result<String, StatusCode> {
+    let sess = session_of(headers);
+    let session_identity = hub.session_identity(sess);
+    if hub.require_sessions() {
+        return session_identity
+            .map(|identity| identity.name)
+            .ok_or(StatusCode::UNAUTHORIZED);
+    }
+    if let Some(identity) = session_identity {
+        // A Building session speaks under its principal's current name.
+        let authority = hub.resolve_authority(None, sess);
+        return Ok(match (authority.principal_id, authority.display_name) {
+            (Some(_), Some(name)) => name,
+            _ => identity.name,
+        });
+    }
+    if sess.is_some() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(key_actor(hub, headers).map_or_else(|| claimed.to_string(), |(name, _)| name))
+}
+
+/// The principal a key on this request names, when no session does: the
+/// root key is the Master's (as a session minted with it is named), a
+/// Smaster's, profile or membership key its own principal's, an invite its
+/// member's. None for the shared Building key and in the open sandbox, where
+/// every key reads as the Master's and none names a person.
+fn key_actor(hub: &Hub, headers: &HeaderMap) -> Option<(String, SenderType)> {
+    let room_key = member_token_of(headers);
+    let named = |key: &str| {
+        let authority = hub.resolve_authority(Some(key), None);
+        let proven = authority.principal_id.is_some()
+            || (!hub.admin_open() && authority.building_role.is_some());
+        proven
+            .then_some(authority.display_name.zip(authority.kind))
+            .flatten()
+    };
+    if let Some(actor) = admin_token_of(headers).and_then(named) {
+        return Some(actor);
+    }
+    let member = |name: String, kind: String| {
+        let kind = if kind == "user" {
+            SenderType::User
+        } else {
+            SenderType::Agent
+        };
+        (name, kind)
+    };
+    if let Some(invite) = room_key.and_then(|key| hub.invite_by_token(key)) {
+        return Some(match hub.member_by_id(&invite.member_id) {
+            Some(record) => member(record.name, record.kind),
+            None => member(invite.name, invite.kind),
+        });
+    }
+    if let Some(record) = hub.member_for_credential(room_key) {
+        return Some(member(record.name, record.kind));
+    }
+    room_key.and_then(named)
 }
 pub(crate) fn pairing_code_of(headers: &HeaderMap) -> Option<&str> {
     headers.get(PAIRING_HEADER).and_then(|v| v.to_str().ok())

@@ -220,7 +220,7 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
         (
             "buildingsettings.css",
             "text/css",
-            "#buildingSettings .bsgrid",
+            "#buildingSettings .strow",
         ),
         ("page-manage.css", "text/css", "#adminbar"),
         ("page-content.css", "text/css", "#notesPanel"),

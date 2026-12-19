@@ -15,7 +15,7 @@
 
 use serde_json::{json, Value};
 
-use super::super::{authority_from_principal, Hub, InviteError, RequestAuthority};
+use super::super::{authority_from_principal, EnterDecision, Hub, InviteError, RequestAuthority};
 use super::rules::{storage, RulesError};
 use super::{notice, CoworkerNotice};
 use crate::store::{EntryKind, EntryRequest, EntryState, PassSeat, Place, SettingsWritten};
@@ -244,15 +244,10 @@ impl Hub {
     /// narrows the coworker, never its agent: A10, D17).
     fn entry_pass_human<'a>(&self, req: &'a EntryRequest, room: &str) -> Option<&'a str> {
         let human = req.coworker.as_deref()?;
-        let banned = self
-            .store
-            .active_principal(human)
-            .is_some_and(|person| self.is_banned(room, &person.display_name));
         (req.kind == EntryKind::Loca
             && self.pass_loca(room)
-            && !banned
-            && !self.human_in_loca(room, human))
-        .then_some(human)
+            && self.person_door(room, human) == EnterDecision::Denied)
+            .then_some(human)
     }
 
     /// Put an accepted request's people where it asked: both on the floor

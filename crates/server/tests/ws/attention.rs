@@ -99,12 +99,29 @@ async fn exact_cross_loca_caretaker_call_reaches_care_loca_without_opening_sourc
         .json()
         .await
         .unwrap();
-    // Care says who was admitted (the two caretakers above), and nothing
-    // of the summon.
-    assert!(
-        care_loca_history
-            .iter()
-            .all(|m| !m["text"].as_str().unwrap_or("").contains("monitoring line")),
+    // Care holds the two caretakers' arrival lines, word for word, and no
+    // trace of the summon in any other form.
+    let said: Vec<(&str, &str, &str)> = care_loca_history
+        .iter()
+        .map(|m| {
+            let field = |name: &str| m[name].as_str().unwrap_or("");
+            (field("sender"), field("kind"), field("text"))
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "loca",
+                "announce",
+                "`care-two` (agent) joined the Building — admitted by the Master."
+            ),
+            (
+                "loca",
+                "announce",
+                "`loca-care` (agent) joined the Building — admitted by the Master."
+            ),
+        ],
         "a summon belongs in the durable outbox, not Care chat history"
     );
 

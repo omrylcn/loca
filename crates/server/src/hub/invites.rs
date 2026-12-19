@@ -727,9 +727,9 @@ impl Hub {
     /// is revoked — the identity itself is gone, so no session proving it may
     /// survive.
     pub(in crate::hub) fn revoke_sessions_for_member(&self, member_id: &str) {
-        self.sessions
-            .lock_or_recover()
-            .retain(|_st, idy| idy.member.as_deref() != Some(member_id));
+        self.end_sessions_where("its membership was revoked", |_, idy| {
+            idy.member.as_deref() == Some(member_id)
+        });
     }
 
     /// Drop every session bound to one invite's (loca, member). Used when a
@@ -739,8 +739,8 @@ impl Hub {
         if member_id.is_empty() {
             return;
         }
-        self.sessions.lock_or_recover().retain(|_st, idy| {
-            !(idy.member.as_deref() == Some(member_id) && idy.loca.as_deref() == Some(room))
+        self.end_sessions_where("its invite was revoked", |_, idy| {
+            idy.member.as_deref() == Some(member_id) && idy.loca.as_deref() == Some(room)
         });
     }
 

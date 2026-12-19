@@ -1213,6 +1213,13 @@ const ROWS: &[Row] = &[
         &[],
     ),
     row("DELETE /building/deleted-locas/:id", Rule::MasterOnly, &[]).iso(PerRow),
+    // The whole Building in one file: the Master's alone, and even the
+    // Master is given no way to its content (PRINCIPLES "Birebir").
+    row("GET /building/backups", Rule::MasterOnly, &[]),
+    row("GET /building/space", Rule::MasterOnly, &[]),
+    row("PUT /building/backups", Rule::MasterOnly, &[]),
+    row("POST /building/backups", Rule::MasterOnly, &[]).iso(PerRow),
+    row("DELETE /building/backups/:backup", Rule::MasterOnly, &[]).iso(PerRow),
     // current behaviour, not stated in PRINCIPLES: release ends the seat
     // named by an invite or a loca-scoped session. A member signed in with its
     // membership key (the Operator, the Participant, the caretaker) is
@@ -1769,6 +1776,8 @@ struct World {
     coworker_request: String,
     /// The copy the server kept of `bygone`, a loca the Master deleted.
     deleted_copy: String,
+    /// A backup the Master asked for.
+    backup: String,
 }
 
 impl World {
@@ -1852,6 +1861,7 @@ impl World {
             notification: String::new(),
             coworker_request: String::new(),
             deleted_copy: String::new(),
+            backup: String::new(),
         };
         let url = |p: &str| format!("{base}{p}");
 
@@ -2271,6 +2281,22 @@ impl World {
             "bygone deleted",
         );
         w.deleted_copy = deleted["copy"]["id"].as_str().unwrap().to_string();
+        ok(
+            w.call(Who::Master, "POST", "/building/backups", Body::None)
+                .await,
+            "a backup begun",
+        );
+        while w.backup.is_empty() {
+            let list = w
+                .call(Who::Master, "GET", "/building/backups", Body::None)
+                .await;
+            let list = ok(list, "the backups");
+            assert_ne!(list["last"]["state"], "failed", "{list}");
+            if let Some(id) = list["backups"][0]["id"].as_str() {
+                w.backup = id.to_string();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         // A title is given after opening, from the identity panel.
         for (kind, marks) in IDENTITY_MARKS {
             let path = format!("/rooms/{}/settings", w.locas[kind]);
@@ -2824,6 +2850,7 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":lid" | ":rid" => "1".into(),
             ":tid" => w.tasks.get(&k).copied().unwrap_or(1).to_string(),
             ":gid" => w.goals.get(&k).copied().unwrap_or(1).to_string(),
+            ":backup" => w.backup.clone(),
             ":attention_id" => w
                 .attentions
                 .get(&k)
@@ -2905,6 +2932,7 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "POST /rooms/:id/admissions/:member_id/ack" => {
             j(serde_json::json!({ "claim_id": format!("cl_{t:0>40}") }))
         }
+        "PUT /building/backups" => j(serde_json::json!({"keep": 7})),
         "PUT /building/settings/master-agent" => {
             j(serde_json::json!({"on": true, "floors": [w.group]}))
         }

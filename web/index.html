@@ -433,19 +433,15 @@
     </div>
     <!-- PEOPLE (the building, from above: who belongs, where they sit, who is barred) -->
     <div class="notes hidden" id="peoplePanel">
-      <!-- The Building, from above. Groups is for the ranks (the server
-           shows each only the groups it may see); Keys and Private messages
-           are the Master's alone: the server refuses everyone else, and the
-           tabs are not drawn for them. -->
+      <!-- Floors is for the ranks (the server shows each only the floors it may see); Keys and
+           Private messages are the Master's alone: the server refuses everyone else. -->
       <div class="pphead">
         <h1 class="pptitle">People</h1>
         <span class="ppsub">Everyone in the building</span>
         <button type="button" class="btn primary ppadd hidden" id="addPeopleBtn" aria-haspopup="dialog">Add people</button>
       </div>
-      <!-- Join requests is the same pane as Members with only the requests
-           card shown (keys.js syncBuildingTabs): the card stays one element.
-           Settings is for the ranks: the Master changes the Building's
-           name there, a Smaster reads it (buildingsettings.js). -->
+      <!-- Join requests is Members' pane with only the requests card shown (keys.js syncBuildingTabs).
+           Settings is for the ranks: the Master changes it, a Smaster reads it (buildingsettings.js). -->
       <div class="buildingtabs" role="tablist" aria-label="Building views">
         <button type="button" class="btab active" role="tab" id="btabPeople" data-btab="people" aria-selected="true" aria-controls="peopleList">Members</button>
         <button type="button" class="btab hidden" role="tab" id="btabRequests" data-btab="requests" aria-selected="false" aria-controls="peopleList">Join requests <span class="btabcount hidden" id="btabRequestsCount"></span></button>
@@ -1285,7 +1281,10 @@
 <script src="/assets/personemail.js"></script>
 <script src="/assets/buildingsettings.js"></script>
 <script src="/assets/masteragent.js"></script>
+<script src="/assets/keptlist.js"></script>
 <script src="/assets/deletedlocas.js"></script>
+<script src="/assets/space.js"></script>
+<script src="/assets/backups.js"></script>
 <script src="/assets/groups.js"></script>
 <script src="/assets/notifications.js"></script>
 <script src="/assets/home.js"></script>

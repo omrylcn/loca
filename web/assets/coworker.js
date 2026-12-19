@@ -13,19 +13,22 @@
 // coworker directly (PUT /people/:id/coworker): an agent paused on a floor
 // works there again once it has its coworker there.
 
-// What a request's notice says once it no longer waits.
+// What a request's notice says once it no longer waits, by the state the
+// server gives it (hub/coworkers.rs `notice_state`).
 const COWORKER_NOTICE_DONE = {
   accepted: "You accepted: you are its coworker.",
   declined: "You declined.",
+  declined_by_master: "You accepted, and the Master declined it: its coworker is unchanged.",
   closed: "This request is closed.",
   // While the coworker rules are on, a new coworker waits for the Master.
   awaiting_master: "You accepted. While the coworker rules are on, the Master approves a new coworker.",
-  approved: "You approved: the new coworker takes effect.",
 };
 // The same, to the Master, who approves rather than accepts.
 const COWORKER_NOTICE_DONE_MASTER = {
   accepted: "The new coworker took effect.",
-  declined: "Declined: its coworker is unchanged.",
+  // By the human, or by the Master before the server told the two apart.
+  declined: "This request was declined: its coworker is unchanged.",
+  declined_by_master: "You declined: its coworker is unchanged.",
 };
 
 // The notice's part under its body: the two answers while it waits, a line
@@ -65,13 +68,9 @@ async function answerCoworkerRequest(button) {
     const notice = (state.notif.items || []).find(x => Number(x.coworker_request?.id) === id);
     if (response.ok || response.status === 404) {
       // 404: answered elsewhere, replaced or ended meanwhile; it waits no more.
-      // An accept may wait for the Master (the coworker rules are on).
-      const said = response.ok ? await response.json() : {};
-      const master = state.profile?.building_role === "master";
-      const answered = verb !== "accept" ? "declined"
-        : master ? "approved"
-        : said.state === "awaiting_master" ? "awaiting_master" : "accepted";
-      if (notice) notice.coworker_request.state = response.ok ? answered : "closed";
+      // Answered, the notice shows the state the answer says.
+      const answered = response.ok ? (await response.json()).state : "closed";
+      if (notice) notice.coworker_request.state = answered;
       renderNotifPanel();
       if (coworkerCardId) renderPersonCardCoworker(coworkerCardId, true);
       return;

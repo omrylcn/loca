@@ -64,9 +64,9 @@ impl Hub {
         match self.store.expire_unused_code(code, self.now()) {
             Ok(CodeExpiry::Nothing) => {}
             Ok(CodeExpiry::CodeEnded { sessions }) => {
-                self.sessions
-                    .lock_or_recover()
-                    .retain(|hash, _| !sessions.contains(hash));
+                self.end_sessions_where("its unused Smaster code expired", |hash, _| {
+                    sessions.iter().any(|ended| ended == hash)
+                });
                 let _ = self.lobby_tx.send(LobbyEvent::CredentialRevoked {
                     credential_id: code.credential_id.clone(),
                 });

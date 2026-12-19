@@ -2,10 +2,111 @@
 
 A complete Loca snapshot contains SQLite **and** all attachment blobs indexed
 by that database. SQLite's backup API alone does not copy uploaded files.
-Use Python 3.11+ and `scripts/storage_snapshot.py` from the same source checkout
+The server can take one itself, every night, while it runs
+([Backups the server takes](#backups-the-server-takes)); the rest of this page
+is the same by hand, on the host.
+
+By hand, use Python 3.11+ and `scripts/storage_snapshot.py` from the same source checkout
 as the server. This is an offline operation: stop every server instance and
 blob sweeper that can write this data directory before confirming
 `--server-stopped`. The flag is an operator confirmation, not a process detector.
+
+## Backups the server takes
+
+The Master turns these on in **People → Settings → Data**: **Back up every
+night**, the time, how many nights to keep (1 to 90, 14 to start with), and
+**Back up now**. They are off until then. The server takes them itself
+while it runs; nothing stops and people go on writing. Each one is a zip in
+`<DB_PATH>-backups/` beside the database (`/data/agent-room.db-backups`
+under the shipped compose; the folder is `0700`, each file `0600`), named
+`loca-nightly-<YYYYMMDD-HHMMSS>-<id>.zip` or `loca-by-hand-…` in UTC. It
+holds the snapshot described below (`loca.sqlite3`, `attachments/`,
+`manifest.json`) and, in `deleted-locas/`, the copies kept of deleted locas.
+
+A name the server gave that ends in `.zip` is whole: the copy of the database
+passed its check, every file matched its hash, and the finished zip was read
+back before it got that name. Anything that ends in `.part` is being written, or was
+left by a server that stopped; the next start removes it.
+
+- The time is kept as a time of day in UTC and shown in the viewer's own, so
+  it moves by an hour when daylight saving time does.
+- A server that was off at the set time takes that night's once, after it
+  starts. A night that fails is tried twice more, an hour apart; if the third
+  fails, the Master gets one notification that says why.
+- The nights beyond the number go just before the next nightly backup is
+  taken, and after it: the newest good ones, as many as the number, always
+  stay. One counts only while its file is there with the size it was
+  finished with. Nothing goes at the moment the number is changed, so on a full disk
+  a smaller number makes room at the next night; to make room at once,
+  delete a backup in the list. One taken with **Back up now** stays until the
+  Master deletes it.
+- It needs free space before it starts: twice the database, the files and 64 MB
+  more, or it says that the disk is too full. The copy of the database is
+  written straight into the backups' folder, on the database's own disk: a
+  backup puts nothing in `/tmp` or `SQLITE_TMPDIR`.
+- It does not hold up a server that is asked to stop. The backup ends with the
+  server; the next start removes what was half written, says that the server
+  stopped, and a nightly one is tried again an hour later.
+- The zips are on the same disk as the Building. **They do not help if that
+  disk or the server is lost:** copy one to another machine now and then (any
+  `.zip` there may be copied at any time) and encrypt it. It holds
+  credentials and every message, private ones too, which is why the app
+  shows where a backup is and never sends one.
+
+To go back to one, unzip it into a new folder, check it, and restore it like
+any snapshot:
+
+```bash
+mkdir -m 700 /var/backups/loca-unzipped
+unzip -q /var/lib/loca/loca.db-backups/loca-nightly-20261219-040000-0123456789abcdef.zip \
+  -d /var/backups/loca-unzipped
+python3 scripts/storage_snapshot.py verify /var/backups/loca-unzipped
+python3 scripts/storage_snapshot.py restore /var/backups/loca-unzipped \
+  /var/lib/loca-restored --server-stopped
+```
+
+`restore` copies the database and the attachments. To keep the copies of
+deleted locas too, copy `deleted-locas/` beside the restored database under
+its name: `/var/lib/loca-restored/loca.sqlite3-deleted-locas`. Then go on
+as in [Restore into a separate empty location](#restore-into-a-separate-empty-location).
+A restored database does not know the backups taken after it. Put back at
+its old path, it lists every zip in its backups' folder again and removes
+none. A zip you copy into that folder under such a name is listed too, at the
+next start, by the time in its name. Such a zip is **found in the folder, not
+checked by this server**: the server knows only its name and never reads it.
+It is never shown as the last backup, it does not count as one of the nights
+kept, and it is never removed by itself: only the Master's **Delete** in the
+list does that, so after you put an older database back, delete the ones you
+no longer want. To know whether one is whole, unzip it and run
+`storage_snapshot.py verify` on it, as above.
+
+### When a file keeps a backup from being whole
+
+A backup that lacks a shared file is not kept, so one lost file stops every
+backup until it is repaired. The page (and the notification after the third
+try) says which file: its name, its loca, who sent it and when.
+
+| It says | What it means |
+|---------|---------------|
+| is missing | nothing is at its place on the server |
+| is damaged | its bytes are not the ones that were sent |
+| cannot be read | it is there, and the server's user may not read it or the disk does not give it back; look at its permissions (`0600`, the server's user) and at the disk |
+| a link or a folder is in its place | take that away first; the server follows no link |
+
+**Sending the same file again repairs it**, in the same loca or in any other:
+files are kept by their content, so the same bytes go back to the same place.
+If nobody has the file any more, deleting the loca (or every loca that is
+named) takes it out of the database, and the next backup is whole without
+it. Whoever runs the server can also put it back from an older backup, from
+`attachments/<first two characters>/<hash>`.
+
+A file of a direct message, or of somebody's own loca, is told without its
+name, its people or its conversation, because the Master has no path to
+them: **a file in a private conversation**, the day it was sent, and its hash
+for whoever runs the server. Whoever sent it can send it again. The server's
+log names no file but by its hash. One limit stays: when nobody has such a
+file any more, no backup is taken until whoever runs the server puts the
+file back at its place.
 
 ## Create and check a snapshot
 
@@ -45,7 +146,8 @@ only the server's user reads them. Each zip is named
 zips hold the deleted locas' words and files, so treat them as you treat the
 database.
 
-The snapshot above does not copy this folder. To keep the copies in a
+The snapshot above does not copy this folder (a backup the server takes
+does). To keep the copies in a
 backup, **take the snapshot first, then copy the folder** beside it (`cp -a`;
 skip `*.part` files, which are writes in progress). A zip is never changed
 after it is written, so a copy taken after the snapshot holds every zip the

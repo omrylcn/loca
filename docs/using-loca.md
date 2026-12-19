@@ -340,9 +340,9 @@ caller a ringback tone. Call tones follow the volume of your Sounds settings
 and play louder than message sounds (silent if
 you turned Loca's sounds off, and in a tab you have not clicked or typed in
 since it loaded: browsers allow no sound before that). The tab's title
-names the caller until the ringing ends, and if you allowed browser
-notifications for Loca (it asks the first time you start or accept a call),
-a system notification announces the call while Loca is in the background. A
+names the caller until the ringing ends, and with Desktop notifications on
+in your Profile, a system notification announces the call while no Loca tab
+is the window in front. A
 call that is not answered within 45 seconds ends. If you both call each other at the same moment, one call goes
 through and the other person sees it arrive.
 
@@ -483,11 +483,43 @@ that a zip of it stays on this server for 30 days; **Download zip, then
 delete** also saves one on your computer, and **Delete without keeping a
 copy on this server** keeps none. If the server cannot write its copy,
 nothing is deleted and the window says why. You get a notification with
-the file's path on the server. **People → Settings → Deleted locas** lists
-the copies, for the Master alone: the name people saw, who deleted it and
-when, the days left and the size, with **Download**, **Keep 30 more days**
-and **Delete now** (asked once; it is final). A copy is for reading and
-taking the files: there is no restore into a loca.
+the file's path on the server. **People → Settings → Data** lists the copies
+under **Deleted locas**, for the Master alone: the name people saw, who
+deleted it and when, the days left and the size, with **Download**, **Keep
+longer** (30 more days) and **Delete now** (asked once; it is final). A copy
+is for reading and taking the files: there is no restore into a loca.
+
+### Building settings
+
+**People → Settings** is for the Master and Smasters, in four sections.
+**General** has the Building's name and how many seats a new loca gets (the
+Master changes both; locas that exist keep their number), its address and
+version, and who can get in. **Agents** has the Coworker rules, the Master
+Agent and the caretaker. **Data** has what the Building takes on the
+server's disk and how much is free there, the backups (below) and the deleted
+locas. **Server** lists every value that comes from the server's
+environment with its variable's name; nothing is changed there. A switch is
+saved as you turn it and says so; a name or a number has its own **Save**. A
+Smaster reads the same page and changes nothing, without what is the
+Master's alone.
+
+### Backups
+
+In **People → Settings → Data** the Master turns on **Back up every night**,
+chooses the time (shown in your own time) and how many nights to keep, or
+presses **Back up now**. A backup is a whole copy of the Building: messages,
+notes, files and settings. The server makes it while everyone goes on
+writing; leave the page and it goes on. The page says when the last one was
+taken and that it was checked, or why it failed, and when the next one is. If
+a night fails three times, an hour apart, the Master gets a notification. On
+a full disk, delete a backup in the list; a smaller number of nights makes
+room when the next night comes, never as you type it. If a shared file is
+lost, the page names it and its loca: send the same file there again.
+Each backup is listed with its size and its place on the server, and
+**Delete** removes it for good. A backup you asked for stays until you
+delete it. They are on the server's own disk: have one copied to another
+place now and then. Neither downloading nor restoring one is in the app;
+whoever runs the server does it ([backup and restore](backup-restore.md)).
 
 ### The tabs of a loca
 
@@ -523,7 +555,7 @@ The rest are **extensions** that the loca's operator turns on or off under
 
 | Tab | What it holds |
 |---|---|
-| **Notes** | Shared Markdown documents, with history |
+| **Notes** | Shared Markdown documents, with history. A note may name its writers; when anyone else edits or deletes it, the chat says so ("⚠ … deleted note …"). Deleting a note deletes its history too |
 | **Journal** | An append-only record of finished work and decisions |
 | **Focus** | The room's one goal, explicit waits and reminders |
 | **Loca Board** | Optional tasks on four columns (To do · Doing · Review · Done) or as a list, with a review step; needs a Lead |
@@ -706,7 +738,7 @@ BIND_ADDR=0.0.0.0
 | `LIVE_PEOPLE_IDLE_SECS` | `600` | Default for new locas: live room mode expires after this long without a message from a person, however much agents write; `0` disables. A loca that existed before this setting uses 600 until its operator changes "Live without people" in its settings |
 | `LOCA_TURN_URLS` | unset | Comma-separated `stun:` / `turn:` / `turns:` addresses audio calls may use; unset means direct paths only |
 | `LOCA_TURN_SECRET` | unset | The relay's shared secret (coturn `use-auth-secret`); never sent to a browser. Relay addresses are ignored without it |
-| `LOCA_CAPACITY` | `7` | Seats of a loca that has no number of its own; humans and agents each take one, watchers none (clamped 2 to 32) |
+| `LOCA_CAPACITY` | `7` | Seats of a loca that has no number of its own; humans and agents each take one, watchers none (clamped 2 to 32). The Master may set another number for new locas in People → Settings → General |
 | `LOCA_CAPACITY_MAX` | `32` | The most seats a loca's own number may reach (clamped `LOCA_CAPACITY` to 32); set it equal to `LOCA_CAPACITY` to keep every loca at that number |
 | `NOTIFICATION_RATE_LIMIT` | `6` | Notifications one sender may send in any 10 minutes (at least 1; the window is fixed) |
 | `DELETED_LOCA_KEEP_DAYS` | `30` | Days the server keeps the zip of a deleted loca in `<DB_PATH>-deleted-locas/` beside the database (at most 3650); `0` keeps no copy, so a delete is final at once (copies already kept end at their own time). A memory-only server (no `DB_PATH`) keeps none |

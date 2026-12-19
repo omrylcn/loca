@@ -272,6 +272,7 @@ test("names in the Building open their card: People, a floor and its founder, th
 
     // Building settings: the Master Agent's row.
     await page.locator("#btabSettings").click();
+    await page.locator('[data-st="agents"]').click();
     await opensBoth(page, page.locator(`#maCard .marow [data-person-ref="${robotWho.id}"]`), robotWho);
     await auditNesting(page);
     expect(page.errors).toEqual([]);

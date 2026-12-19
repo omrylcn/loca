@@ -238,9 +238,9 @@ impl Hub {
     /// Drop the in-memory sessions of a principal whose sessions the store
     /// has just ended, so none of them is honoured from the cache.
     pub(super) fn forget_sessions_of(&self, principal: &str) {
-        self.sessions
-            .lock_or_recover()
-            .retain(|_, s| s.principal_id.as_deref() != Some(principal));
+        self.end_sessions_where("its person's sessions were ended", |_, s| {
+            s.principal_id.as_deref() == Some(principal)
+        });
     }
 
     /// A Master Agent at a loca door. It enters only a loca it opened

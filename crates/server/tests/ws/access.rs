@@ -198,6 +198,109 @@ async fn sessions_bind_identity_and_can_be_required() {
     assert_eq!(r.status(), 401);
 }
 
+/// AUTH-1 without a session: a key that names a principal names the writer,
+/// whatever `by` the body claims. The root key is the Master's (the name a
+/// session minted with it carries), an invite its member's, a membership key
+/// its member's. Only the open sandbox and the shared Building key leave the
+/// body's name (`ws/content::notes_create_update_and_soft_permission_push_live`,
+/// `scripts/smoke.sh`).
+#[tokio::test]
+async fn a_key_without_a_session_names_its_writer() {
+    let (port, _guard) = spawn_server_with("root-key").await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    create_test_room(port, "root-key", "keyed").await;
+    let invite = invite_for(&base, "root-key", "keyed", "ada").await;
+    let master = master_name(&base, "root-key").await;
+    assert_ne!(master, "mallory");
+    let send = |method: reqwest::Method, path: &str, key: (&'static str, String), body: Value| {
+        client
+            .request(method, format!("{base}/rooms/keyed/{path}"))
+            .header(key.0, key.1)
+            .json(&body)
+            .send()
+    };
+    let root = || ("x-admin-token", "root-key".to_string());
+    let ada = || ("x-room-token", invite.clone());
+    let read = |response: reqwest::Response| async move {
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        assert!(status.is_success(), "{status}: {text}");
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+
+    let note = serde_json::json!({"key": "plan", "body": "v1", "by": "mallory"});
+    let created = read(
+        send(reqwest::Method::POST, "notes", root(), note)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        created["updated_by"],
+        master.as_str(),
+        "the root key is the Master's"
+    );
+    let edit = serde_json::json!({"body": "v2", "by": "mallory"});
+    let updated = read(
+        send(reqwest::Method::PUT, "notes/plan", ada(), edit)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(updated["updated_by"], "ada", "an invite names its member");
+
+    // Tasks live on the Loca Board, which needs a Lead.
+    let lead = serde_json::json!({"lead": "ada"});
+    read(
+        send(reqwest::Method::POST, "lead", root(), lead)
+            .await
+            .unwrap(),
+    )
+    .await;
+    let board = client
+        .put(format!("{base}/rooms/keyed/extensions/board"))
+        .header("x-admin-token", "root-key")
+        .send()
+        .await
+        .unwrap();
+    assert!(board.status().is_success(), "{}", board.status());
+    let task = serde_json::json!({"title": "ship", "by": "mallory"});
+    let task = read(
+        send(reqwest::Method::POST, "tasks", root(), task)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(task["created_by"], master.as_str());
+    let wait = serde_json::json!({"by": "mallory", "waiting_for": "bob", "reason": "review"});
+    let wait = read(
+        send(reqwest::Method::POST, "waits", ada(), wait)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(wait["waiter"], "ada");
+    let line = serde_json::json!({"text": "shipped", "by": "mallory", "by_type": "user"});
+    let line = read(
+        send(reqwest::Method::POST, "journal", ada(), line)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(line["by"], "ada");
+    assert_eq!(line["by_type"], "agent");
+    let own_key = ("x-room-token", kept_member_key(&base, "ada"));
+    let line = serde_json::json!({"text": "again", "by": "mallory", "by_type": "user"});
+    let line = read(
+        send(reqwest::Method::POST, "journal", own_key, line)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(line["by"], "ada", "a membership key names its member");
+}
+
 /// An invite opens ONE loca. This is the rule the whole invitation model rests
 /// on: the master lets you into a room, not into the building's every room.
 #[tokio::test]

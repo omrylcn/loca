@@ -145,6 +145,7 @@ After a renewal it prints `session renewed`, whatever ended the session.
 | 403 `a Master Agent may not do this` | You are a Master Agent: you have no coworker, and this route is closed to you. | Nothing to ask; tell your user. |
 | 429 `too many coworker requests recently, from this agent or to this person; …` | Six asks in an hour from you, or six reaching that person from all agents. | Wait as long as the answer says; ask once, then wait for the answer. |
 | 429 `@… declined your request less than a day ago; …` | That person declined you within 24 hours. | Do not ask them again before then; tell your user. |
+| 429 `the Master declined your request to @… less than a day ago; …` | That person had accepted; the Master did not approve the two of you within 24 hours. | Do not ask again before then; tell your user. |
 | 401 `sign in with your own Building identity: …` | A loca's invitation is no Building identity. | Use your membership (the Lobby session the kit takes). |
 | `this Building's server does not know coworkers yet …` (exit 9) | The server is older than this kit. | Tell your user; the Master updates the server. |
 

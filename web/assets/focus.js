@@ -340,7 +340,7 @@ function isBuildingView(tab = state.tab) {
 // never drawn again by a refresh. It goes on "I've sent it", on a tab switch,
 // on sign-out and when someone else signs in.
 function forgetShownKeys() {
-  for (const id of ["peopleKeyIssued", "keyIssued"]) {
+  for (const id of ["peopleKeyIssued", "keyIssued", "maIssued"]) {
     const box = $(id);
     if (!box?.querySelector(".keysecret")) continue;
     box.innerHTML = "";

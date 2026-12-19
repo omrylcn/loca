@@ -96,18 +96,27 @@ docs/               guides, protocol, ADRs, architecture pages
   minted before 0.29.0 were derived from the first secret and stay as they
   are; `rederived_for_migration` reproduces them for migrations only. A
   credential is resolved to its principal through `credentials.secret_hash`.
+  Without a session (where sessions are optional) a write's author (`by`
+  of a note, task, goal, wait, attention, Care ACK or Journal line) is the
+  principal the key names: the root key's is the Master (the name a session
+  minted with it carries), an invite's its member, a membership, profile or
+  Smaster key its own principal (`actor_of`, `mutation_actor`, `key_actor`).
 - Narrower today: under the legacy shared `ROOM_TOKEN` and in the open
   sandbox no credential names a person, so the `?name=` hint is the seat
-  identity (`seat_identity` falls back to `name:<name>`) and operations are
-  keyed by name and kind. Several records are keyed by the display name a
+  identity (`seat_identity` falls back to `name:<name>`), operations are
+  keyed by name and kind, and a write's body `by` names its author. A
+  message posted with the root key and no session still takes the body's
+  `sender` (`post_message`). Several records are keyed by the display name a
   credential resolved to ([V-3](#known-violations)).
 - Why: otherwise anyone can speak or act as anyone.
 - Where: `routes/access.rs` (the session, room, admin and pairing headers;
-  `RoomAccess` is the extractor for a loca's routes), `routes/join.rs`
+  `RoomAccess` is the extractor for a loca's routes; `actor_of`,
+  `mutation_actor`), `routes/join.rs`
   (`x-join-secret`) and `routes/membership.rs` (`x-claim-id`), which read
   their own headers; `hub/door.rs` (`seat_identity`, `enter_decision`,
   `operation_scope`); `store/identity.rs`.
 - Enforced by: `ws/access::sessions_bind_identity_and_can_be_required`,
+  `ws/access::a_key_without_a_session_names_its_writer`,
   `ws/authority_matrix::authority_matrix`.
 
 **AUTH-2. Every route states who may call it.**
@@ -409,10 +418,12 @@ anchor is its e-mail.**
 **DATA-4. One SQLite connection, one transaction boundary.**
 - Rule: the store holds one connection behind one mutex
   (`Store.conn`). No connection pool, second database, ORM or async
-  database layer.
+  database layer. One exception, which never writes: a backup reads the
+  database on a read-only connection of its own (DATA-15).
 - Why: ordering and atomicity are trivially correct with one writer; a
   second path makes partial commits possible.
-- Where: `crates/server/src/store.rs` (`Store::open_at`, `Store::conn`).
+- Where: `crates/server/src/store.rs` (`Store::open_at`, `Store::conn`),
+  `crates/server/src/store/backups/copy.rs` (the reader).
 - Enforced by: not enforced: review only.
 
 **DATA-5. Atomic compound store operations are never split.**
@@ -502,13 +513,15 @@ anchor is its e-mail.**
   `VACUUM INTO` on a read-only connection, then checked with
   `pragma integrity_check`. The sqlite `.backup` command is never run on a
   live database, and a live database file is never copied with `cp`. A
-  complete backup (database and attachment files) is the offline snapshot
+  complete backup (database and attachment files) is one the server takes
+  itself (DATA-15) or the offline snapshot
   in [Backup and restore](docs/backup-restore.md).
 - Why: `.backup` restarts on every page another writer changes and can
   hang for many minutes on a busy server; a copied file can be torn.
-- Where: [Backup and restore](docs/backup-restore.md) and the
-  maintainers' deployment procedure.
-- Enforced by: not enforced: review only.
+- Where: `store/backups/copy.rs`, [Backup and restore](docs/backup-restore.md)
+  and the maintainers' deployment procedure.
+- Enforced by: `crates/server/src/hub/tests/backups.rs` for the server's own
+  backups (writes go on while the database is copied); else review only.
 
 **DATA-13. A profile picture's file lives exactly as long as a card or a message cites it.**
 - Rule: the picture's file, its `attachment_blobs` row and the principal's
@@ -561,6 +574,48 @@ anchor is its e-mail.**
   repair, a missing file shown, expiry on the test clock and against a
   keep, a linked folder, the Master's notice and permissions),
   `ws/authority_matrix` (every caller on every copy route).
+
+**DATA-15. A backup is whole and checked before it has its name, and the newest good ones the Master asked to keep never go.**
+- Rule: a backup is taken beside the server's work, on a thread of its own:
+  the files the database names, then the database (`VACUUM INTO`, its own
+  read-only connection), then the files that copy names and the zip lacks;
+  if one was swept meanwhile the database is copied again. It is written
+  under `.part` in `<DB_PATH>-backups` (`0700`, files `0600`, links never
+  followed), synced, read back with every entry's hash compared, then
+  renamed, then its row says done. Its `running` row is written first and
+  an index allows one, so one runs at a time; a start turns a `running` row
+  into a failed try, or into a done one when the renamed zip is there. It
+  tries that once and serves: nothing on the way to serving waits for the
+  database to take a write, and the sweep settles what is left. A
+  finished zip no row names is listed, never removed (unlike DATA-14:
+  here the folder is the truth, so an older database restored beside newer
+  backups loses none); it takes its place by the time in its name. The server
+  never reads such a zip and says so: it is never the last backup, never
+  counts as a night, and goes only by the Master's Delete.
+  Nights beyond the Master's number go just before a nightly backup is
+  taken, so that fewer nights make room on a full disk, and after a good
+  one; never when the number is changed, and never one of the newest, as
+  many as the number, whose file has the size it was finished with. Their order is that of the
+  rows and not of the clock; the file goes first, then the row. One the
+  Master asked for goes only by the Master's Delete. A file that keeps a
+  backup from being whole is named to the Master with its loca and its
+  sender, unless the Master has no path to that conversation
+  (`KindPolicy::closed_to_master`): then only its day and its hash are told,
+  and the log names no file but by its hash. Only the Master reaches any of it, by
+  a row's id, and no route gives out a backup's content: it holds the words
+  of direct messages.
+- Why: a backup nobody checked, or one that replaced a good one, is found
+  out on the day it is needed.
+- Where: `hub/backups.rs`, `hub/backups/take.rs`, `hub/backups/kept.rs`,
+  `hub/backups/lost_file.rs`, `store/backups.rs`, `store/backups/copy.rs`, `routes/backups.rs`; the folder's rules, shared
+  with DATA-14, in `kept_zips.rs`.
+- Enforced by: `crates/server/src/hub/tests/backups.rs` (the real
+  `storage_snapshot.py`, a file added or swept between the copies, a disk
+  full before and halfway, a stop at every step, two at once, missed and
+  failed nights, a moving clock, pruning before and after, zips found in
+  the folder, links, an older database, what is told of a lost file),
+  `ws/backups` (the routes, memory, a start that cannot write, a lost file
+  of a birebir and of a person's own loca), `ws/authority_matrix`.
 
 ## Protocol and compatibility
 
@@ -972,13 +1027,14 @@ exist.**
 - Why: the two keep what they agreed between them; a third reader, or a
   rank who could add an extension, would make the conversation something
   else.
-- Where: `hub/extensions.rs` (`DM_EXTENSIONS`, `fix_dm_extensions`),
-  `hub/dm.rs` (`Hub::load_dms`), `hub/door.rs` (`private_door`),
+- Where: `hub/extensions.rs` (`DM_EXTENSIONS`, `Hub::fix_extensions`, read
+  through `Hub::settings`), `hub/door.rs` (`private_door`),
   `hub/notes.rs` (`Hub::notes_read_only`), `routes/dm.rs` (`dm_fence`),
   `routes/content.rs` (the notes routes' 409s).
 - Enforced by: `ws/dm_notes::a_direct_messages_notes_are_its_two_peoples_and_nobody_elses`,
   `ws/dm_notes::a_direct_messages_notes_follow_its_read_only_state`,
   `ws/extensions::a_dms_one_extension_is_notes_and_nobody_changes_it`,
+  `hub/tests/dm_extensions::an_old_direct_message_has_exactly_notes_after_a_restart`,
   `ws/authority_matrix` (the Notes rows), `tests/browser/dm-notes.spec.js`.
 
 **AUTH-22. With the coworker rules on, an agent enters only where its coworker is, or by an entry request its coworker answers.**
@@ -1867,10 +1923,10 @@ candidate for a check.
 | SRV-5 (part) | The store sends no frame | a source scan of `store/` for `ServerFrame` and broadcast senders |
 | PROTO-8 (part) | One mention grammar | test the web against `docs/mention-cases.json` |
 | PROTO-9 | One representation of the records | a source scan for a second `struct Task`/`Goal`/… |
-| DATA-4 | One SQLite connection | a test that `Connection::open` appears only in `Store::open_at` |
+| DATA-4 | One SQLite connection | a test that `Connection::open` appears only in `Store::open_at` and, read-only, in `store/backups/copy.rs` |
 | DATA-5 | Atomic compound store operations | failure-injection tests per operation |
 | DATA-10 | Hub lock order | a debug-build lock-order tracker, or a lint on nested `lock_or_recover` |
-| DATA-12 | `VACUUM INTO` for live snapshots | a backup script in the repository |
+| DATA-12 (part) | `VACUUM INTO` for live snapshots | a check of the maintainers' deployment script |
 | PROTO-2 | Frames built as variants or `json!` literals | a source scan for `"t"` built any other way |
 | PROTO-5 | Clients ignore unknown frames | a kit and a browser test that feed an unknown tag |
 | SEC-1 (part) | Production default for query credentials | run more suites without `LEGACY_WS_QUERY_AUTH=1` |

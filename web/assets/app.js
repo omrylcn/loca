@@ -56,7 +56,7 @@ function clearBuildingData() {
   state.groups = []; state.groupsLoaded = false; state.profilesList = null; state.groupMove = null;
   state.buildingTab = "people";
   state.evicted = null; renderEvicted();   // a seat taken from the last person
-  for (const pane of ["peopleList", "groupsPane", "keyLedger", "dmOverview"]) $(pane).innerHTML = "";
+  for (const pane of ["peopleList", "groupsPane", "keyLedger", "dmOverview", "buildingSettings"]) $(pane).innerHTML = "";
   if (typeof clearHome === "function") clearHome();   // home.js loads after this file
   syncBuildingTabs();
   renderLobby();
@@ -579,12 +579,14 @@ $("nnYou").textContent = state.name;
 $("name").addEventListener("input", () => { $("nnYou").textContent = $("name").value.trim() || "operator"; });
 $("noteList").addEventListener("click", (e) => {
   const t = e.target;
-  if (t.dataset.edit) { state.editing = t.dataset.edit; renderNotes(); }
+  if (t.dataset.edit) { editNote(t.dataset.edit); }
   else if (t.dataset.cancel) { cancelNoteEdit(); }
   else if (t.dataset.save) { saveNote(t.dataset.save); }
   else if (t.dataset.del) { deleteNote(t.dataset.del); }
   else if (t.dataset.hist) { toggleHistory(t.dataset.hist); }
   else if (t.dataset.read) { openNoteReader(t.dataset.read); }
+  else if (t.dataset.goneMove) { moveGoneDraft(t.dataset.goneMove); }
+  else if (t.dataset.goneDrop) { dropGoneDraft(t.dataset.goneDrop); }
 });
 
 // The room remembers: past versions of a note, newest first.
@@ -609,16 +611,27 @@ async function deleteNote(key) {
   const room = state.room;
   const context = state.locaContext;
   const gen = state.buildingGen;
+  const own = JSON.stringify([room, key]), id = state.notes[key]?.id, said = $("notesError");
+  ownNoteDeletes.add(own);
+  said.classList.add("hidden");
   try {
     const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/notes/${encodeURIComponent(key)}`, {
-      method: "DELETE", headers: adminHeaders({}),
+      method: "DELETE", headers: adminHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify({ by: state.name, id }),
     });
     if (state.room !== room || state.locaContext !== context) return;
-    if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
-    $("notesError").classList.add("hidden");
-    delete state.notes[key];
-    renderNotes();
+    // Already deleted by someone else (404): what this Delete asked for holds.
+    // 409: read-only, or another note is there now, which the list then shows.
+    if (!r.ok && r.status !== 404) {
+      const why = await r.text() || `HTTP ${r.status}`;
+      if (r.status === 409) await fetchNotes();
+      // The list may have said where one's words for the gone note are: that stays.
+      if (said.classList.contains("hidden") || said.dataset.read) throw new Error(why);
+      return;
+    }
+    noteGone(key, id);
   } catch (error) { if (state.room === room && state.locaContext === context && !buildingStale(gen)) noteWriteError(error); }
+  finally { ownNoteDeletes.delete(own); }
 }
 
 document.addEventListener("visibilitychange", () => {

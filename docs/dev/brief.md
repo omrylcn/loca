@@ -123,6 +123,8 @@ locally on the exact commit and posted on the PR.
 
 - The pre-push hook refuses uncommitted changes to tracked files; `make quick` itself
   reads the working tree as it is (its export check reads HEAD).
+- Add to `CHANGELOG.md` only under `## [Unreleased]`: `make quick` fails when a released
+  heading or its text is gone.
 - All web scripts share one global scope: a name may have one home (`make quick` checks),
   and a load-order mistake shows only at run time.
 - The full gate runs on a full clone, not a git worktree, one gate per machine:

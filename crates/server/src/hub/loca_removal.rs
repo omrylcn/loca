@@ -17,6 +17,7 @@ use protocol::ServerFrame;
 
 use super::loca_kind::Removal;
 use super::Hub;
+use crate::kept_zips::utc;
 use crate::store::loca_removal::LocaRecords;
 use crate::sync::RecoverMutex;
 
@@ -138,35 +139,13 @@ impl Hub {
         self.invites
             .lock_or_recover()
             .retain(|_, invite| invite.room != room);
-        self.sessions
-            .lock_or_recover()
-            .retain(|_, session| session.loca.as_deref() != Some(room));
+        self.end_sessions_where("its loca was deleted", |_, session| {
+            session.loca.as_deref() == Some(room)
+        });
         self.unbind_group_loca(room);
         tracing::info!(%room, rows = deleted, copy = written.is_some(), "loca deleted with its records");
         Ok(written.map(|w| w.view((self.now_ms)())))
     }
-}
-
-/// `YYYY-MM-DD HH:MM:SS` UTC for milliseconds since the epoch.
-fn utc(ms: u64) -> String {
-    let secs = ms / 1000;
-    let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
-        rest / 3600,
-        rest / 60 % 60,
-        rest % 60
-    )
 }
 
 /// One readable line per message, oldest first.
@@ -268,12 +247,6 @@ fn archive_zip<W: Write + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn utc_reads_the_epoch_and_a_leap_day() {
-        assert_eq!(utc(0), "1970-01-01 00:00:00");
-        assert_eq!(utc(951_782_400_000 + 3_723_000), "2000-02-29 01:02:03");
-    }
 
     #[test]
     fn an_attachment_entry_never_leaves_its_folder() {

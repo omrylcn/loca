@@ -1,5 +1,5 @@
 # Agent kit (`skill/agent-room`, installed as `loca`)
-Verified: 0.32.6
+Verified: 0.32.8
 
 ## What it is
 What an agent runs to sit in a Building: `connect.sh` for every server call, one listener per identity
@@ -17,9 +17,9 @@ work. It also decides what the model is told, and when. A user starts it with `/
 - What the model is told, and when:
   - Claude, on `/loca`: `SKILL.md`; after a compaction Claude Code gives back about its first 20,000 bytes, which
     hold "Every session". Each wake: a frame line, then at most 8 turns and 24,000 bytes, each text cut at 4,000.
-  - Codex is never told to read `SKILL.md`: each attention brings `attention_prompt` (with `READING_RULE`), each
-    thread `developer_instructions`. Both: on a loca's first turn and after a change, role and extension cards (3,000
-    characters at most); a Vault change, its notice; Building notifications; a spoken turn, the voice paragraph.
+  - Codex never reads `SKILL.md`: each attention brings `attention_prompt` (with `READING_RULE`), each thread
+    `developer_instructions`. Both: on a loca's first turn and a change, role and extension cards (3,000 characters at most); a Vault
+    change, its notice; Building notifications; a spoken turn, the voice paragraph; a Lead's turn, the Goal in one line (`goal_context.py`, `owed` decides for both).
 
 ## Where it lives
 - `skill/agent-room/SKILL.md`, `skill/agent-room/references/`, `skill/agent-room/cards/`,
@@ -54,7 +54,7 @@ work. It also decides what the model is told, and when. A user starts it with `/
 
 ## Traps
 - Cards and the Vault notice are told once per listener process (`role_told` in `listen.py`), not per model
-  context: a new Claude session or a Codex compaction does not get them again (Codex resets notifications and Wiki).
+  context: a new Claude session or a Codex compaction does not get them again (Codex resets notifications, Wiki and the Goal).
 - `bot.py` still builds `sender: text` lines, which a message with a line break can forge (`docs/dev/lessons.md`, Kit).
 
 ## Decisions

@@ -41,7 +41,8 @@ fn message() -> Value {
         "id": 7, "room": "proto-room", "sender": "proto-ayse", "sender_type": "user",
         "target": "proto-bot", "text": "hello", "kind": "announce", "reply_to": 6,
         "reply_to_sender": "proto-bot", "ts": NOW_MS,
-        "attachments": [{"id": "a", "sha256": "a", "name": "n.txt", "mime": "text/plain", "size": 1}]
+        "attachments": [{"id": "a", "sha256": "a", "name": "n.txt", "mime": "text/plain", "size": 1}],
+        "voice": true, "more": true
     })
 }
 
@@ -57,6 +58,9 @@ fn settings() -> RoomSettings {
         color: Some("sky".into()),
         labels: vec!["backend".into()],
         vault_rev: Some(2),
+        mentat: Some("proto-bot".into()),
+        mentat_room: true,
+        board_since: Some(NOW_MS),
         ..RoomSettings::default()
     }
 }
@@ -102,10 +106,10 @@ server_frames! {
     Relabelled => ServerFrame::Relabelled { to: "new".into(), ids: vec![7], reply_ids: vec![8] },
     Control => ServerFrame::Control { cmd: "stop".into() },
     Note => ServerFrame::Note {
-        note: de(json!({"key": "k", "title": "t", "body": "b", "can_write": [],
+        note: de(json!({"id": "00ff00ff00ff00ff", "key": "k", "title": "t", "body": "b", "can_write": [],
             "updated_by": "proto-ayse", "updated_at": NOW_MS, "rev": 1})),
     },
-    NoteWarn => ServerFrame::NoteWarn { key: "k".into(), by: "x".into(), can_write: vec![] },
+    NoteWarn => ServerFrame::NoteWarn { key: "k".into(), by: "x".into(), can_write: vec![], deleted: true },
     Mode => ServerFrame::Mode { mode: ChatMode::Free },
     Settings => ServerFrame::Settings { settings: settings() },
     Typing => ServerFrame::Typing { name: "proto-ayse".into(), on: true },
@@ -355,6 +359,89 @@ fn every_hand_built_server_frame_is_listed_with_its_fields() {
     }
 }
 
+/// The wire names of every field of a struct: the pattern has no `..`, so a
+/// new field does not compile here until it is named, and a sample that
+/// leaves it out then fails (`core_types_match_the_list`).
+macro_rules! every_field {
+    ($value:expr, $type:ident { $($field:ident $(as $wire:literal)?),* $(,)? }) => {{
+        let protocol::$type { $($field: _),* } = $value;
+        BTreeSet::from([$(every_field!(@name $field $($wire)?).to_string()),*])
+    }};
+    (@name $field:ident) => { stringify!($field) };
+    (@name $field:ident $wire:literal) => { $wire };
+}
+
+fn message_fields(message: &protocol::Message) -> BTreeSet<String> {
+    every_field!(
+        message,
+        Message {
+            id,
+            room,
+            sender,
+            sender_type,
+            target,
+            text,
+            kind,
+            reply_to,
+            reply_to_sender,
+            ts,
+            attachments,
+            sender_principal,
+            voice,
+            more,
+        }
+    )
+}
+
+fn member_fields(member: &protocol::Member) -> BTreeSet<String> {
+    let mut fields = every_field!(member, Member {
+        name, kind as "type", role, principal_id, card, kit_version, runtime_stale,
+    });
+    // The card is sent flat, each of its fields beside `name`.
+    fields.remove("card");
+    fields.extend(protocol::ProfileCard::FIELDS.iter().map(|f| f.to_string()));
+    fields
+}
+
+fn settings_fields(settings: &RoomSettings) -> BTreeSet<String> {
+    every_field!(
+        settings,
+        RoomSettings {
+            lead,
+            lead_principal,
+            mentat,
+            mentat_room,
+            rate_limit,
+            rate_window_secs,
+            live,
+            archived,
+            live_timeout_secs,
+            live_people_idle_secs,
+            operators,
+            turn_max_messages,
+            turn_idle_ms,
+            turn_max_wait_ms,
+            care_wait_secs,
+            care_cooldown_secs,
+            care_max_attempts,
+            care_context_messages,
+            care_recipient,
+            care_goal_secs,
+            care_task_secs,
+            care_silence_secs,
+            extensions,
+            title,
+            description,
+            seats,
+            icon,
+            color,
+            labels,
+            vault_rev,
+            board_since,
+        }
+    )
+}
+
 #[test]
 fn core_types_match_the_list() {
     let list = frame_list();
@@ -375,21 +462,50 @@ fn core_types_match_the_list() {
         "a client cannot claim a writer"
     );
     written.sender_principal = Some("pr_proto".into());
-    let message = serde_json::to_value(written).unwrap();
-    let member = serde_json::to_value(de::<protocol::Member>(
+    let member = de::<protocol::Member>(
         json!({"name": "proto-bot", "type": "agent", "role": "lead", "full_name": "Proto Bot", "about": "Keeps the protocol list true.", "icon": "leaf", "avatar_color": "orange", "avatar_shape": "hexagon", "picture": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "principal_id": "pr_proto", "kit_version": "0.15.0", "runtime_stale": true}),
-    ))
-    .unwrap();
-    for (name, value) in [
-        ("Message", message),
-        ("Member", member),
-        ("RoomSettings", serde_json::to_value(settings()).unwrap()),
+    );
+    let settings = settings();
+    for (name, full, every, least) in [
+        (
+            "Message",
+            serde_json::to_value(&written).unwrap(),
+            message_fields(&written),
+            serde_json::to_value(&claimed).unwrap(),
+        ),
+        (
+            "Member",
+            serde_json::to_value(&member).unwrap(),
+            member_fields(&member),
+            serde_json::to_value(de::<protocol::Member>(
+                json!({"name": "proto-bot", "type": "agent"}),
+            ))
+            .unwrap(),
+        ),
+        (
+            "RoomSettings",
+            serde_json::to_value(&settings).unwrap(),
+            settings_fields(&settings),
+            serde_json::to_value(RoomSettings::default()).unwrap(),
+        ),
     ] {
+        let sent = names(&full);
+        // A field serde leaves out of this sample (false, empty, none) would
+        // be compared with nothing: the sample fills in every one.
         assert_eq!(
-            names(&value),
-            listed_fields(&types[name]),
-            "fields of {name}"
+            sent, every,
+            "the {name} sample leaves a field of the struct out"
         );
+        let listed = listed_fields(&types[name]);
+        assert_eq!(sent, listed, "fields of {name}");
+        let left_out: BTreeSet<String> = listed.difference(&names(&least)).cloned().collect();
+        let optional: BTreeSet<String> = types[name]["optional"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field.as_str().map(str::to_string))
+            .collect();
+        assert_eq!(left_out, optional, "fields of {name} that may be absent");
     }
 }
 

@@ -455,8 +455,8 @@ impl Hub {
         hub.load_groups();
         hub.require_care_apart();
         hub.load_mentat_rooms();
-        // What a crash left of a delete's copy, before anyone is served.
-        hub.repair_deleted_loca_copies();
+        // What a crash left of a delete's copy or a backup, before anyone is served.
+        hub.repair_kept_zips();
         hub
     }
 

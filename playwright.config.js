@@ -9,6 +9,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "loca-browser-"));
+// Each server's own output (every session it ends, and why) is kept in
+// server-<port>.log beside the test results, so a red run explains itself.
+// LOCA_SERVER_LOG_DIR moves it (the gate points it at its log folder).
+const serverLogDir = process.env.LOCA_SERVER_LOG_DIR || path.join(__dirname, "test-results");
+const serve = (port, env) => `mkdir -p '${serverLogDir}' && exec env NO_COLOR=1 PORT=${port} ${env.join(" ")}`
+  + ` cargo run --quiet -p server > '${path.join(serverLogDir, `server-${port}.log`)}' 2>&1`;
 
 module.exports = defineConfig({
   testDir: "tests/browser",
@@ -29,9 +35,7 @@ module.exports = defineConfig({
     trace: "retain-on-failure",
   },
   webServer: [{
-    command: [
-      "env",
-      `PORT=${port}`,
+    command: serve(port, [
       "BIND_ADDR=127.0.0.1",
       "ADMIN_TOKEN=MASTER",
       `DB_PATH=${path.join(dataDir, "loca.sqlite3")}`,
@@ -41,23 +45,19 @@ module.exports = defineConfig({
       // One server for the whole suite: its notification senders must not
       // meet the default six-per-10-minutes limit (the 429 test fulfils it).
       "NOTIFICATION_RATE_LIMIT=1000",
-      "cargo run --quiet -p server",
-    ].join(" "),
+    ]),
     url: `http://127.0.0.1:${port}/health`,
     reuseExistingServer: false,
     timeout: 120_000,
   }, {
-    command: [
-      "env",
-      `PORT=${inviteOnlyPort}`,
+    command: serve(inviteOnlyPort, [
       "BIND_ADDR=127.0.0.1",
       "ADMIN_TOKEN=MASTER",
       `DB_PATH=${path.join(dataDir, "invite-only.sqlite3")}`,
       "REQUIRE_INVITE=1",
       "REQUIRE_SESSIONS=1",
       "NOTIFICATION_RATE_LIMIT=1000",
-      "cargo run --quiet -p server",
-    ].join(" "),
+    ]),
     url: `http://127.0.0.1:${inviteOnlyPort}/health`,
     reuseExistingServer: false,
     timeout: 120_000,

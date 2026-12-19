@@ -1,20 +1,11 @@
-/* ── Master Agent card (masteragent.js) ──────────────────────────────────
-   One more card in the Building settings grid, for the Master only. Plain
-   selectors and theme tokens only, like buildingsettings.css, whose card,
-   name line and note it reuses. The key shown once reuses the Keys tab's
-   .keyonce / .keysecret / .keydone. */
+/* ── Master Agent (masteragent.js) and the lists of kept copies ─────────────
+   Settings › Agents: the Master Agent's floors, limits, agents and changes,
+   for the Master only; its .malist / .marow rows also draw the deleted locas
+   and the backups. Plain selectors and theme tokens only, like
+   buildingsettings.css, whose rows and note it reuses. The key shown once
+   reuses the Keys tab's .keyonce / .keysecret / .keydone. */
 
-#buildingSettings .macard { grid-column: 1 / -1; }
 #buildingSettings .maform { display: flex; flex-direction: column; gap: 12px; margin: 0; }
-#buildingSettings .maswitch { display: inline-flex; align-items: center; gap: 10px; color: var(--txt);
-  font-size: 15px; font-weight: 600; cursor: pointer; }
-#buildingSettings .maswitch input { width: 40px; height: 22px; margin: 0; appearance: none; border-radius: 11px;
-  background: var(--panel2); border: 1px solid var(--line); position: relative; cursor: pointer; }
-#buildingSettings .maswitch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
-  border-radius: 50%; background: var(--muted); transition: left 0.12s; }
-#buildingSettings .maswitch input:checked { background: var(--accent); border-color: var(--accent); }
-#buildingSettings .maswitch input:checked::after { left: 20px; background: var(--bg); }
-#buildingSettings .maswitch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #buildingSettings .mafield { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 12px;
   border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 #buildingSettings .mafield legend { padding: 0 4px; color: var(--muted); font-size: 13px; }
@@ -35,10 +26,12 @@
 #buildingSettings .mawho { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 #buildingSettings .matag { padding: 0 6px; border-radius: 6px; background: var(--panel2); color: var(--muted); font-size: 12px; }
 #buildingSettings .mameta { flex: 1 1 220px; min-width: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+#buildingSettings .mameta b:not(.bswarn) { color: var(--txt); }
 #buildingSettings .mameta code { font: 12px var(--mono); }
+#buildingSettings .mapath { flex-basis: 100%; min-width: 0; color: var(--muted); font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
 #buildingSettings .maactions { display: inline-flex; gap: 8px; margin-left: auto; }
 #buildingSettings .maactions .btn { height: 32px; padding: 0 12px; font-size: 13px; }
-#buildingSettings .maissued { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line);
+#buildingSettings .maissued { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line);
   border-radius: 8px; }
 #buildingSettings .maissued.hidden { display: none; }
 #buildingSettings .maissued .keysecret code { overflow-wrap: anywhere; }

@@ -1,7 +1,7 @@
 //! Building settings (`GET/PUT /building/settings`): what the Building runs
 //! on, as the Master and Smasters read it, and its display name. The display
-//! name and the coworker rules switch are what the Master changes here at
-//! runtime.
+//! name, the coworker rules switch and the seats a new loca opens with are
+//! what the Master changes here at runtime.
 //!
 //! Everything else is the deployment's: it comes from the server's
 //! environment at start-up (`LOCA_CAPACITY`, `REQUIRE_INVITE`, …) and is shown
@@ -42,6 +42,28 @@ pub enum CoworkerRulesError {
     Storage,
 }
 
+/// Why the number of seats a new loca opens with was not changed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NewLocaSeatsError {
+    MasterOnly,
+    /// Outside these two, both allowed.
+    Range(usize, usize),
+    MemoryOnly,
+    Storage,
+}
+
+/// What the Master asks to change; `None` is left as it is.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SettingsChange<'a> {
+    /// `Some("")` clears the name.
+    pub name: Option<&'a str>,
+    /// The coworker rules switch.
+    pub rules: Option<bool>,
+    /// The seats a new loca opens with; `Some(None)` goes back to the
+    /// environment's number (`LOCA_CAPACITY`).
+    pub seats: Option<Option<u32>>,
+}
+
 /// What `apply_building_settings` changed: the name as saved (`Some(None)`
 /// cleared), and whether the switch changed (`None`: not asked).
 #[derive(Debug, PartialEq, Eq)]
@@ -56,6 +78,24 @@ pub struct SettingsApplied {
 pub enum SettingsRefusal {
     Name(BuildingNameError),
     Rules(CoworkerRulesError),
+    Seats(NewLocaSeatsError),
+}
+
+impl SettingsChange<'_> {
+    /// The refusal of a change that could not be made at all, told of the
+    /// first field asked for.
+    fn refused(
+        &self,
+        name: BuildingNameError,
+        rules: CoworkerRulesError,
+        seats: NewLocaSeatsError,
+    ) -> SettingsRefusal {
+        match self {
+            Self { name: Some(_), .. } => SettingsRefusal::Name(name),
+            Self { rules: Some(_), .. } => SettingsRefusal::Rules(rules),
+            _ => SettingsRefusal::Seats(seats),
+        }
+    }
 }
 
 /// Validate a Building name. `Ok(None)` clears it (empty, or only spaces).
@@ -100,32 +140,42 @@ impl Hub {
         })
     }
 
-    /// Change the Building's runtime settings: its name (`Some("")` clears
-    /// it) and the coworker rules switch, either or both. Master only. Every
-    /// refusal is found before anything is written, and both are written in
-    /// one store transaction: both change, or neither. A turn of the switch
-    /// then does what it means (`coworker_rules_turned`).
+    /// Change the Building's runtime settings, any of them. Master only.
+    /// Every refusal is found before anything is written, and all are
+    /// written in one store transaction: all change, or none. A turn of the
+    /// switch then does what it means (`coworker_rules_turned`).
     pub fn apply_building_settings(
         &self,
         actor: &RequestAuthority,
-        name: Option<&str>,
-        rules: Option<bool>,
+        change: SettingsChange<'_>,
     ) -> Result<SettingsApplied, SettingsRefusal> {
         if !actor.is_master() {
-            return Err(match name {
-                Some(_) => SettingsRefusal::Name(BuildingNameError::MasterOnly),
-                None => SettingsRefusal::Rules(CoworkerRulesError::MasterOnly),
-            });
+            return Err(change.refused(
+                BuildingNameError::MasterOnly,
+                CoworkerRulesError::MasterOnly,
+                NewLocaSeatsError::MasterOnly,
+            ));
         }
-        let name = name
+        let rules = change.rules;
+        let name = change
+            .name
             .map(validate_building_name)
             .transpose()
             .map_err(|reason| SettingsRefusal::Name(BuildingNameError::Invalid(reason)))?;
+        let (least, most) = (Self::LOCA_CAPACITY_MIN, self.loca_capacity_max());
+        if let Some(Some(seats)) = change.seats {
+            if !(least..=most).contains(&(seats as usize)) {
+                return Err(SettingsRefusal::Seats(NewLocaSeatsError::Range(
+                    least, most,
+                )));
+            }
+        }
         if !self.store.is_persistent() {
-            return Err(match name {
-                Some(_) => SettingsRefusal::Name(BuildingNameError::MemoryOnly),
-                None => SettingsRefusal::Rules(CoworkerRulesError::MemoryOnly),
-            });
+            return Err(change.refused(
+                BuildingNameError::MemoryOnly,
+                CoworkerRulesError::MemoryOnly,
+                NewLocaSeatsError::MemoryOnly,
+            ));
         }
         if let (Some(true), Some(why)) = (rules, self.coworker_rules_unavailable()) {
             return Err(SettingsRefusal::Rules(CoworkerRulesError::Unavailable(why)));
@@ -147,16 +197,18 @@ impl Hub {
             .write_building_settings(
                 name.as_ref().map(|n| n.as_deref()),
                 rules,
+                change.seats,
                 &prior,
                 actor.principal_id.as_deref(),
                 self.now(),
             )
             .map_err(|error| {
                 tracing::warn!(%error, "could not save the Building settings");
-                match name {
-                    Some(_) => SettingsRefusal::Name(BuildingNameError::Storage),
-                    None => SettingsRefusal::Rules(CoworkerRulesError::Storage),
-                }
+                change.refused(
+                    BuildingNameError::Storage,
+                    CoworkerRulesError::Storage,
+                    NewLocaSeatsError::Storage,
+                )
             })?;
         drop(lifecycle);
         if let (Some(on), true) = (rules, written.rules_changed) {
@@ -166,6 +218,27 @@ impl Hub {
             name,
             rules_changed: rules.map(|_| written.rules_changed),
         })
+    }
+
+    /// The seats the Master set for a new loca, under the ceiling in force;
+    /// `None` while the environment's number holds. A loca opened while it is
+    /// set is given the number as its own, so a later change reaches no loca
+    /// that is there.
+    pub(in crate::hub) fn chosen_new_loca_seats(&self) -> Option<u32> {
+        let most = self.loca_capacity_max() as u32;
+        self.store
+            .new_loca_seats()
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "could not read the seats of a new loca; LOCA_CAPACITY holds");
+                None
+            })
+            .map(|seats| seats.min(most))
+    }
+
+    /// The seats a loca opened now has, unless it is given its own number.
+    pub fn new_loca_seats(&self) -> usize {
+        self.chosen_new_loca_seats()
+            .map_or_else(|| self.loca_capacity(), |seats| seats as usize)
     }
 
     /// Whether the coworker rules are on (PRINCIPLES "Coworker"): turned on,
@@ -222,6 +295,9 @@ impl Hub {
         serde_json::json!({
             "name": self.building_name(),
             "name_max_chars": BUILDING_NAME_MAX_CHARS,
+            // What a loca opened now gets, and the least and most it may be.
+            "new_loca_seats": self.new_loca_seats(),
+            "new_loca_seats_range": [Self::LOCA_CAPACITY_MIN, self.loca_capacity_max()],
             "coworker_rules": self.coworker_rules_on(),
             "coworker_rules_unavailable": self.coworker_rules_unavailable(),
             // The agents paused on a floor, for the Master to give each a
@@ -232,11 +308,11 @@ impl Hub {
             } else {
                 Vec::new()
             },
-            // What this viewer may change here: the Master the name and
-            // the coworker rules, a Smaster nothing.
+            // What this viewer may change here: the Master the name, the
+            // seats of a new loca and the coworker rules, a Smaster nothing.
             "editable": match (master, self.coworker_rules_unavailable()) {
-                (true, None) => vec!["name", "coworker_rules"],
-                (true, Some(_)) => vec!["name"],
+                (true, None) => vec!["name", "new_loca_seats", "coworker_rules"],
+                (true, Some(_)) => vec!["name", "new_loca_seats"],
                 (false, _) => Vec::new(),
             },
             "version": env!("CARGO_PKG_VERSION"),
@@ -256,8 +332,8 @@ impl Hub {
                 "LOCA_CARETAKERS": self.configured_caretaker_names(),
                 "LOCA_AGENT_ROOM": self.home_room(),
             },
-            // There is no download of the whole Building: a verified snapshot
-            // is taken offline on the host (docs/backup-restore.md).
+            // There is no download of the whole Building: the Master's
+            // backups stay on the server (`hub/backups.rs`).
             "backup": {
                 "download": false,
                 "doc": "docs/backup-restore.md",

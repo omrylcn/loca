@@ -546,7 +546,7 @@ impl Store {
         let mut max_rev = 0u64;
         {
             let mut stmt = c.prepare(
-            "SELECT key, title, body, can_write, updated_by, updated_at, rev FROM notes WHERE room = ?1",
+            "SELECT key, title, body, can_write, updated_by, updated_at, rev, id FROM notes WHERE room = ?1",
         )?;
             let rows = stmt.query_map(params![room], |r| {
                 let cw: String = r.get(3)?;
@@ -564,6 +564,7 @@ impl Store {
                     updated_by: r.get(4)?,
                     updated_at: r.get(5)?,
                     rev: r.get(6)?,
+                    id: r.get(7)?,
                 })
             })?;
             for n in rows {
@@ -572,6 +573,16 @@ impl Store {
                 notes.push(n);
             }
         }
+
+        // The revision counter resumes past every stored revision too: an
+        // older server left a deleted note's, and a number reused for a note
+        // made again would meet it when that note is next archived.
+        let revised = c.query_row(
+            "SELECT COALESCE(MAX(rev), 0) FROM note_revisions WHERE room = ?1",
+            params![room],
+            |r| r.get::<_, u64>(0),
+        )?;
+        max_rev = max_rev.max(revised);
 
         // The id counter must resume past the ARCHIVE's max, not the tail's.
         let mx = c.query_row(

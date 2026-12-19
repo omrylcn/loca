@@ -55,7 +55,13 @@ fn world() -> World {
     hub.create_loca("den", &master, None).unwrap();
     hub.create_loca("nook", &master, None).unwrap();
     assert!(hub
-        .apply_building_settings(&master, None, Some(true))
+        .apply_building_settings(
+            &master,
+            super::super::SettingsChange {
+                rules: Some(true),
+                ..Default::default()
+            }
+        )
         .is_ok());
     World {
         hub,
@@ -213,7 +219,13 @@ fn the_door_epoch_flips_at_every_event_that_narrows_the_door() {
 
     // The switch off opens every door again.
     assert!(hub
-        .apply_building_settings(&w.master, None, Some(false))
+        .apply_building_settings(
+            &w.master,
+            super::super::SettingsChange {
+                rules: Some(false),
+                ..Default::default()
+            }
+        )
         .is_ok());
     assert!(w.sees("cellar", &gone), "switch off");
 }
@@ -225,7 +237,13 @@ fn an_unreadable_switch_shuts_the_door_and_refuses_a_floor_write() {
     let w = world();
     let hub = &w.hub;
     assert!(hub
-        .apply_building_settings(&w.master, None, Some(false))
+        .apply_building_settings(
+            &w.master,
+            super::super::SettingsChange {
+                rules: Some(false),
+                ..Default::default()
+            }
+        )
         .is_ok());
     assert_eq!(
         hub.coworker_door("den", &w.agent, Access::Read),

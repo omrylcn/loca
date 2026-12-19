@@ -71,7 +71,7 @@ fn a_request_waits_once_and_ends_once() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("entry.db").to_str()).unwrap();
     store
-        .write_building_settings(None, Some(true), &[], None, 500)
+        .write_building_settings(None, Some(true), None, &[], None, 500)
         .unwrap();
     let new = new_request("pr_agent");
     let first = store.file_entry_request(&new, &[]).unwrap();
@@ -143,7 +143,7 @@ fn the_store_files_and_accepts_only_while_the_switch_is_on() {
         EntryFiled::RulesOff
     );
     store
-        .write_building_settings(None, Some(true), &[], None, 500)
+        .write_building_settings(None, Some(true), None, &[], None, 500)
         .unwrap();
     let EntryFiled::New(id, _) = store
         .file_entry_request(&new_request("pr_agent"), &[])
@@ -172,7 +172,7 @@ fn a_reopen_never_makes_two_requests_wait_for_one_entry() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("reopen.db").to_str()).unwrap();
     store
-        .write_building_settings(None, Some(true), &[], None, 500)
+        .write_building_settings(None, Some(true), None, &[], None, 500)
         .unwrap();
     let EntryFiled::New(first, _) = store
         .file_entry_request(&new_request("pr_agent"), &[])
@@ -210,7 +210,7 @@ fn a_renamed_loca_keeps_its_entry_requests() {
     let hub = critical_restart_hub(Arc::new(Store::open(path.to_str()).unwrap()), ROOT);
     hub.create_loca("atelier", &master(&hub), None).unwrap();
     hub.store
-        .write_building_settings(None, Some(true), &[], None, 500)
+        .write_building_settings(None, Some(true), None, &[], None, 500)
         .unwrap();
     let EntryFiled::New(loca, _) = hub
         .store
@@ -253,16 +253,36 @@ fn the_name_and_the_switch_change_together_or_not_at_all() {
         )
         .unwrap();
     assert!(hub
-        .apply_building_settings(&master(&hub), Some("Gull House"), Some(true))
+        .apply_building_settings(
+            &master(&hub),
+            super::super::SettingsChange {
+                name: Some("Gull House"),
+                rules: Some(true),
+                ..Default::default()
+            }
+        )
         .is_err());
     assert_eq!(hub.building_name(), None, "the name did not change alone");
     assert!(!hub.coworker_rules_on());
     // A name that is refused changes nothing either.
     assert!(hub
-        .apply_building_settings(&master(&hub), Some("a\nb"), Some(false))
+        .apply_building_settings(
+            &master(&hub),
+            super::super::SettingsChange {
+                name: Some("a\nb"),
+                rules: Some(false),
+                ..Default::default()
+            }
+        )
         .is_err());
     let applied = hub
-        .apply_building_settings(&master(&hub), Some("Gull House"), None)
+        .apply_building_settings(
+            &master(&hub),
+            super::super::SettingsChange {
+                name: Some("Gull House"),
+                ..Default::default()
+            },
+        )
         .unwrap();
     assert_eq!(applied.name, Some(Some("Gull House".to_string())));
     assert_eq!(hub.building_name().as_deref(), Some("Gull House"));
@@ -275,6 +295,12 @@ fn turn(
     actor: &crate::hub::RequestAuthority,
     on: bool,
 ) -> Result<bool, crate::hub::SettingsRefusal> {
-    hub.apply_building_settings(actor, None, Some(on))
-        .map(|applied| applied.rules_changed == Some(true))
+    hub.apply_building_settings(
+        actor,
+        super::super::SettingsChange {
+            rules: Some(on),
+            ..Default::default()
+        },
+    )
+    .map(|applied| applied.rules_changed == Some(true))
 }

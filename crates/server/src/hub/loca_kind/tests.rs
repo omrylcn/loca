@@ -130,6 +130,8 @@ impl Old {
             // ws.rs: `is_dm || is_group_loca` → no such loca; door.rs: a pair or a
             // group answered at its own door.
             existence_private: dm || group,
+            // Told to the Master by no path before it: a pair or its id space.
+            closed_to_master: pair,
             // lobby.rs `settle_lobby_call`, ws.rs `in_lobby`.
             all_call_by_rank: lobby,
             // routes/content.rs, ws.rs: `is_lobby_room` → session required.
@@ -369,6 +371,7 @@ fn own_has_private_personal_seats_without_rank_or_care_relay() {
     let row = LocaKind::Own.policy();
     assert_eq!(row.seats, SeatSource::Own);
     assert!(!row.seats.limits_capacity());
+    assert!(row.closed_to_master);
     assert!(row.existence_private);
     assert!(!row.operator && !row.appointed_operator && !row.has_identity);
     assert!(!row.listed && !row.shown_as_where && !row.on_floors);

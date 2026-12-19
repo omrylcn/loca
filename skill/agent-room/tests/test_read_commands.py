@@ -64,7 +64,7 @@ class ReadCommandTest(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(case.body)
 
-            do_GET = do_POST = do_DELETE = _answer
+            do_GET = do_POST = do_PUT = do_DELETE = _answer
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -118,6 +118,22 @@ class ReadCommandTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, self.body.decode())
         self.assertTrue(all(token == "dv_reviewer" for _, path, token in self.seen if path != "/rooms"))
+
+    def test_a_note_key_is_one_path_part_whatever_it_holds(self):
+        # A key with a space, `/`, `?`, `#` or `%` reached another route, or
+        # none, when it went into the URL as it was typed.
+        env = {**self.env, "LOCA_ENV": str(self.identity(self.root / "reviewer.env", "reviewer", "dv_reviewer"))}
+        key = "Q3 plan/v2?draft#1 100%"
+        encoded = "Q3%20plan%2Fv2%3Fdraft%231%20100%25"
+        self.body = json.dumps({"key": key, "body": "two words"}).encode()
+        for command, args, method in [
+            ("note-get", ["sb-dev", key], "GET"),
+            ("note-update", ["sb-dev", "reviewer", key, "new body"], "PUT"),
+        ]:
+            with self.subTest(command=command):
+                result = self.run_connect(command, self.origin, *args, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.seen[-1][:2], (method, f"/rooms/sb-dev/notes/{encoded}"))
 
     def test_recent_reads_the_latest_messages_not_the_oldest(self):
         # `since ROOM 0` is the OLDEST 200. `recent` asks for the room's

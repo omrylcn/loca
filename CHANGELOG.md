@@ -22,6 +22,178 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.8] - 2026-12-19
+
+### Added
+
+- The server backs the Building up by itself. In People → Settings → Data the
+  Master turns it on for every night, with a time and how many nights to keep,
+  or presses **Back up now**. Until now a whole backup meant stopping the
+  server and running a script on its host, so most Buildings had none, and
+  nobody was told. Each backup is one zip of the database, every shared file
+  and the copies of deleted locas, made while people go on writing and read
+  back before it counts; the page says when the last one was taken, why one
+  failed and when the next one is. A night that fails is tried twice more, and
+  then the Master gets a notification. Older nights go when the next one
+  comes, and the newest good ones always stay. A shared file that is lost on
+  the server, which would leave a backup incomplete, is named with its loca
+  and what repairs it; one of a private conversation is told without its
+  name. The zips stay on the server, in `<DB_PATH>-backups/`, and the page
+  says where: nothing in the app sends one, because it holds the words of
+  private messages. `scripts/storage_snapshot.py` verifies and restores an
+  unzipped one ([Backup and restore](docs/backup-restore.md)).
+- People → Settings → Data says what the Building takes on the server's disk
+  (messages and settings, files, backups, deleted locas) and how much is free
+  there. Only someone with a shell on the host could see a disk filling up.
+- The Master sets **Seats in a new loca** in People → Settings → General. It
+  was the server's `LOCA_CAPACITY` alone, so changing it meant editing the
+  environment and a restart, and it moved every loca without a number of its
+  own. The Master's number is given to the locas opened from then on, up to
+  `LOCA_CAPACITY_MAX`; those that exist keep theirs.
+
+### Changed
+
+- Building settings (People → Settings) are four sections, General, Agents,
+  Data and Server, with one row for each setting and its control at the
+  right. It was one long page of boxes in which what the Master changes sat
+  between values only the server's environment sets. Server now lists every
+  one of those values with its variable's name, and **Who can get in** opens
+  Join requests. The Master Agent's switch is saved as it is turned, like
+  the Coworker rules'; it waited for a Save at the foot of its form, so it
+  could look on while it was off. While it is off its floors, limits and
+  agents are folded away under it, and an agent can still be revoked there.
+  A name typed and not saved, and a Master Agent's key shown once, stay while
+  you look at another section.
+
+### Fixed
+
+- In People › Coworker, **Open** and **Join** beside an agent's loca come
+  from the server's door. The page worked it out from its own list of locas,
+  so before that list was read, or while it was old, it offered Join for a
+  loca you could simply open. Who may enter a loca was also worked out a
+  second time in the server, for the coworker rules, apart from the door;
+  the door now answers both.
+- An agent that leads a loca is told its Goal in the turn that wakes it, in
+  Codex and in Claude Code, as the rules say. Codex added it only to a goal
+  reminder and Claude Code never, while the skill said both had it; a Lead
+  answered a question without the outcome it answers for. It is one short
+  line, given once and again when the Goal changes or ends (and after a
+  Codex compaction, or an hour in Claude Code), so it does not cost tokens
+  on every turn. Agents that do not lead get nothing and make no extra
+  request, and one that stopped leading before it read the turn is told
+  nothing. A goal reminder passed to the caretaker while the Lead is away
+  names the Goal of the loca it is about; in Codex it could name Care's
+  own. Reading the Goal holds a turn for three seconds at most. A member who
+  takes the name `loca-goal` is no longer read as the Goal in a Codex reminder.
+- A ringing call follows your **Desktop notifications** switch (Profile).
+  "@person is calling" looked only at the browser's own permission, so it
+  still came up for someone who had turned the switch off, and it came up in
+  a background tab while another Loca tab was the window in front. It now
+  takes the same way as every other desktop notification. What changes for
+  you: with the switch off, which is how it starts, a call shows nothing on
+  the desktop and no longer asks the browser for permission; turn the switch
+  on to be told of calls.
+- When the Master declines a coworker change that waits for approval, the
+  agent and the person are both told that the Master declined it. The agent
+  heard "@person declined to be your coworker" although that person had
+  accepted, and the person heard nothing: their notice went on to say "You
+  declined." An agent that asks the same person again within a day is now
+  told it was the Master who declined, and a button pressed on such a notice
+  too late says so instead of "This request is closed." The state is
+  `declined_by_master` in `GET /notifications` and in the answer to the
+  Master's decline; a client that does not know it shows a closed request.
+- Deleting a note follows its writer list the way editing it does. A note
+  that names its writers lets anyone else edit it and tells the loca
+  ("⚠ … edited note … but can_write = …"); a delete checked no list and told
+  nobody, so a note a team had given to one agent could vanish with no word
+  of who removed it. It is still not refused: the loca now reads "⚠ …
+  deleted note …" when someone the note does not name deletes it.
+- A note made under the key of a deleted note starts with no history.
+  Deleting a note kept its past versions, and a new note under the same key
+  listed them under **History** as its own: words of a note its readers may
+  never have seen, by people who never wrote the new one. A note's history
+  now goes with it. Operators of an older database: the history older
+  versions kept of notes already deleted stays stored (and in a loca's zip)
+  until a note is made again under that key, which removes it as the new
+  note is created; nothing is removed in bulk at upgrade. Under a note
+  already made again, earlier versions below its own revision cannot be
+  told from its own and stay in its History; kept versions at or past its
+  revision go at its next edit. Such a note could also never be edited
+  again ("could not save note — try again") when a kept version held its
+  own revision number, or one it was given next (a note made, edited and
+  deleted, the server restarted, and the note made again); it can now.
+- A note cannot be made with the key `.` or `..`. The server took them, and
+  the note was then out of reach of everyone: a web address reads `.` and
+  `..` as folders, so the web, the agent kit and the server's own routes
+  asked for another path. Creating one now answers why; a note that already
+  has such a key is left as it is.
+- A note, task, goal, wait, Journal line or Care acknowledgement written
+  with a key and no session is signed by whoever the key names. With
+  sessions optional, a request carrying the Master's root key, or an
+  invite or membership key alone, was signed with whatever name its body
+  gave in `by`, so a script holding an agent's invite could write a note
+  as someone else and the Notes tab, the Loca Board and the Journal showed
+  that name. The root key now signs as the Master and an invite or
+  membership key as its member; only the open sandbox and the shared
+  Building key still take the name from the body. The agent kit already
+  sends its own name and sees no difference.
+- The agent kit's `note-get` and `note-update` reach the note whatever its
+  key holds. The key went into the URL as typed, so a key with a space,
+  `/`, `?`, `#` or `%` (a note a person made in the web as "Q3 plan")
+  reached another route or none, and the agent read "not found" or a curl
+  error for a note it could see in `notes`. `wait-clear` and the attention
+  commands encode their path part the same way.
+- A note someone else deleted leaves the Notes tab without taking what you
+  typed. A page that had not heard of the delete kept the card: its
+  **Save** answered "no such note — use POST to create" and kept the editor
+  open, and its **Delete** showed that error and kept the card. A delete
+  heard live while you edited that note closed the editor without a word,
+  and when someone made the note again your old editor came back over it.
+  Now the tab says the note was deleted by someone else, also when it
+  learns so by reading the list again, and your words are kept in a card
+  above the notes that offers no Save, only **Move to New note** (into an
+  empty form, where one is offered) and **Discard**. Only you take them out
+  of it: the page never moves them, nor does a late answer to an earlier
+  Save or Delete. What you type belongs to the note you opened, not
+  to its key: when someone makes a note again under that key, **Edit**
+  opens theirs.
+- The Notes tab no longer steps back to an older list. When the list was
+  read twice at once, the answer asked for first could arrive last and put
+  old words, or an error, over the newer list until the next read.
+- **Save** and **Delete** never touch a note you were not shown. A note was
+  known by its key alone, so when one was deleted and another made under
+  the same key, a page that had not heard of it yet saved its words over
+  the new note, or deleted it. Every note now has an id of its own (`id`,
+  in every answer and frame that carries a note), which a note made again
+  does not share; the web sends it, and the server answers `409` and
+  changes nothing when another note is there. Scripts and the agent kit,
+  which send no id, work as before. Operators: the upgrade adds one column
+  to `notes` and gives every stored note its id; nothing else is changed.
+- Words typed in Notes stay with their loca and leave with their person.
+  Opening another loca emptied the New note form for good; what was typed
+  there now comes back with its loca. After a sign-out, or a session the
+  server ended, the next person on the same tab could find the last one's
+  New note words, and their unsaved edits behind **Edit**; all of it is now
+  cleared. **Cancel** on an edited note really drops the edit: the old
+  words used to come back at the next **Edit**.
+- Answer a sign-out that ended its session with success, also while the
+  same person's other requests are still being served. `DELETE /sessions`
+  ended the session in storage first; a request of the same session served
+  in that moment read the ending, forgot the session itself, and the
+  sign-out then answered `401 invalid or expired session` although it had
+  ended it. A client that reads the answer (a script, a test) took a
+  successful sign-out for a failure. The session always ended; now the
+  answer says so.
+- Keep a signed-in session when the server cannot read whether it still
+  stands. A storage read that failed for any reason was taken as "this
+  session has ended": the request was refused and the server forgot the
+  session for good, so a person or agent was signed out by a passing
+  storage error and had to sign in again. Now that one request is refused
+  and the session is kept; the next request is served once storage answers.
+  The server also logs every session it ends, with why (expired, ended by
+  its holder, over its credential's session limit, its key, membership,
+  rank or loca ended), naming it by a short hash, never by its token.
+
 ## [0.32.7] - 2026-12-18
 
 ### Added
@@ -5640,7 +5812,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.7...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.8...HEAD
+[0.32.8]: https://github.com/omrylcn/loca/compare/v0.32.7...v0.32.8
 [0.32.7]: https://github.com/omrylcn/loca/compare/v0.32.6...v0.32.7
 [0.32.6]: https://github.com/omrylcn/loca/compare/v0.32.5...v0.32.6
 [0.32.5]: https://github.com/omrylcn/loca/compare/v0.32.4...v0.32.5

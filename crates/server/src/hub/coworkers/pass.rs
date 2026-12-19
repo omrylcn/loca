@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::sync::RecoverMutex;
 
-use super::super::{Hub, RequestAuthority, SeatSource, SenderType};
+use super::super::{EnterDecision, Hub, RequestAuthority, SeatSource, SenderType};
 use super::holds::HoldReason;
 use super::rules::{storage, RulesError};
 use crate::store::{EntryRequest, PrincipalIdentity};
@@ -169,19 +169,14 @@ impl Hub {
         let Some(human) = coworker else {
             return true;
         };
-        // A coworker banned from the loca cannot enter it: not told of it.
-        let banned = self
-            .store
-            .active_principal(human)
-            .is_some_and(|person| self.is_banned(room, &person.display_name));
-        !banned
-            && match self.group_of(room) {
-                Some(floor) => self.on_floor(&floor, human),
-                None => {
-                    self.human_in_loca(room, human)
-                        || (rules_on && self.pass_grant(agent, room, human))
-                }
+        match self.person_door(room, human) {
+            EnterDecision::Allowed => true,
+            // Banned from the loca, it cannot enter it: not told of it.
+            EnterDecision::Banned => false,
+            EnterDecision::Denied => {
+                rules_on && self.group_of(room).is_none() && self.pass_grant(agent, room, human)
             }
+        }
     }
 
     /// What the pass opens for coworker `human` in Ground loca `room`: its
@@ -241,14 +236,14 @@ impl Hub {
         let floor = self.group_of(room);
         let floor_name = floor.as_deref().and_then(|f| self.floor_label(f));
         let present = coworker.is_some_and(|c| self.connected_in(room, c));
+        // What the page offers: to open a loca the door lets its reader into
+        // (the Master, every one), or to join one only the pass opens. The
+        // pass never joins a mentat room.
+        let can_open = coworker.is_none_or(|human| self.person_door(room, human).is_allowed());
+        let can_join = rules_on && !can_open && self.pass_loca(room);
         // A mentat room never seats the coworker: being apart there is no
         // call to act.
-        let away = match (floor.as_deref(), coworker) {
-            (_, None) => false,
-            _ if self.is_mentat_room(room) => false,
-            (Some(floor), Some(human)) => !self.on_floor(floor, human),
-            (None, Some(human)) => !self.human_in_loca(room, human),
-        };
+        let away = !can_open && !self.is_mentat_room(room);
         let mut view = json!({
             "loca": room,
             "loca_name": self.loca_label(room),
@@ -257,6 +252,8 @@ impl Hub {
             "coworker_present": present,
             "needs_attention": rules_on && (away || held.is_some()),
             "hidden": false,
+            "can_open": can_open,
+            "can_join": can_join,
         });
         // The pass never joins a mentat room: a page offers no Join. Off,
         // the view is as it was (round 8, LOW-2).
@@ -375,7 +372,7 @@ impl Hub {
         if self.loca_policy(room).seats == SeatSource::Group {
             return Ok(PassJoin::Already);
         }
-        if self.human_in_loca(room, &human) {
+        if self.person_door(room, &human).is_allowed() {
             return Ok(PassJoin::Already);
         }
         // The pass opens only what this coworker, or the Master for it, let

@@ -719,3 +719,30 @@ fn a_v0_13_0_approval_keeps_its_key_copy_until_24_hours_after_the_stored_approva
         }
     }
 }
+
+/// A note from before notes had ids gets one at the upgrade, and keeps it.
+#[test]
+fn a_note_from_v0_13_0_gets_an_id_once_and_keeps_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = fixture_copy(directory.path());
+    let ids = || -> Vec<(String, String)> {
+        drop(Store::open(Some(path.to_str().unwrap())).unwrap());
+        let conn = Connection::open(&path).unwrap();
+        let mut found = conn
+            .prepare("SELECT key, id FROM notes ORDER BY room, key")
+            .unwrap();
+        let rows = found
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let upgraded = ids();
+    assert!(!upgraded.is_empty(), "the fixture holds a note");
+    for (key, id) in &upgraded {
+        assert!(
+            id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{key}: {id:?}"
+        );
+    }
+    assert_eq!(ids(), upgraded, "opened again, every note keeps its id");
+}

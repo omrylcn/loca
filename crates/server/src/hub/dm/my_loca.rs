@@ -73,7 +73,7 @@ impl Hub {
         settings.live = false;
         settings.lead = None;
         settings.operators = Vec::new();
-        crate::hub::extensions::fix_dm_extensions(&mut settings);
+        settings.extensions = crate::hub::extensions::dm_extensions();
         let made = self
             .store
             .create_my_loca(

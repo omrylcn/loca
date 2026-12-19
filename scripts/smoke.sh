@@ -295,8 +295,10 @@ assert "second linked task completed -> 200" "200" \
 assert "all linked tasks achieve goal" "achieved" \
   "$(curl -sS -H "$AH" "$B/rooms/general/goals" | jq -r --argjson id "$GOAL_ID" '.[] | select(.id==$id) | .status')"
 
+# The shared Building key names nobody, so the body's `by` is the waiter;
+# the root key would name the Master (ARCHITECTURE.md AUTH-1).
 assert "explicit wait declared -> 201" "201" \
-  "$(code POST /rooms/general/waits '{"by":"smoke-agent","waiting_for":"reviewer","reason":"review needed"}' -H "$AH")"
+  "$(code POST /rooms/general/waits '{"by":"smoke-agent","waiting_for":"reviewer","reason":"review needed"}' -H "$RH")"
 assert "wait list contains edge" "reviewer" \
   "$(curl -sS -H "$AH" "$B/rooms/general/waits" | jq -r '.[] | select(.waiter=="smoke-agent") | .waiting_for')"
 assert "operator clears wait -> 204" "204" \

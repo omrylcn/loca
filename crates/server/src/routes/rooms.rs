@@ -742,31 +742,6 @@ pub(crate) fn is_room_operator_req(hub: &Hub, room: &str, headers: &HeaderMap) -
     !name.is_empty()
         && hub.is_loca_operator(room, admin_token_of(headers), session_of(headers), &name)
 }
-/// Resolve who is acting: a session token binds identity; otherwise the body
-/// claim stands (dev/localhost trust, same posture as messages).
-pub(crate) fn actor_of(
-    hub: &Hub,
-    headers: &HeaderMap,
-    claimed: &str,
-) -> Result<String, StatusCode> {
-    let sess = headers.get(SESSION_HEADER).and_then(|v| v.to_str().ok());
-    let session_identity = hub.session_identity(sess);
-    if hub.require_sessions() {
-        return session_identity
-            .map(|identity| identity.name)
-            .ok_or(StatusCode::UNAUTHORIZED);
-    }
-    let authority = hub.resolve_authority(admin_token_of(headers), sess);
-    let legacy_root = admin_token_of(headers).is_some() && hub.is_master(admin_token_of(headers));
-    if !legacy_root && authority.principal_id.is_some() && authority.display_name.is_some() {
-        return Ok(authority.display_name.unwrap_or_default());
-    }
-    match session_identity {
-        Some(idy) => Ok(idy.name),
-        None if sess.is_some() => Err(StatusCode::UNAUTHORIZED),
-        None => Ok(claimed.to_string()),
-    }
-}
 pub(crate) fn room_decision_of(hub: &Hub, room: &str, headers: &HeaderMap) -> hub::EnterDecision {
     let session = headers
         .get(SESSION_HEADER)

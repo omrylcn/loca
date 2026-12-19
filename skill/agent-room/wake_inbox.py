@@ -12,6 +12,7 @@ import sys
 from typing import Any
 
 import claude_wake as wake
+import goal_context
 import orchestrator_queue as queue
 
 # Inbox lines this process already reported as unreadable (said once each).
@@ -212,3 +213,13 @@ def remember_notices(paths: wake.WakePaths, owner: str, records) -> None:
         given.update(notice_ids(record.get("event")))
     # Bounded like the listener's own cache of 128 notices.
     wake.write_json(paths.notices, {"owner": owner, "given": sorted(given)[-256:]})
+
+
+def add_goals(paths: wake.WakePaths, owner: str, records, connect_sh: str, server: str):
+    """``records`` with the Goal each loca's Lead is owed (goal_context.py),
+    and what to remember once they are printed."""
+    held = wake.read_json(paths.goals)
+    told = held.get("told") if held and held.get("owner", "") == owner else None
+    records, told = goal_context.attach(
+        records, told if isinstance(told, dict) else {}, connect_sh, server, wake.now_ms())
+    return records, {"owner": owner, "told": told}

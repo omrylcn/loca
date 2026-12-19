@@ -294,7 +294,7 @@ impl Hub {
         let r = Self::room_mut(&mut rooms, room, &self.default_settings);
         r.settings = settings.clone();
         r.history.push(msg.clone());
-        let settings = self.shown_settings(settings);
+        let settings = self.shown_settings(room, settings);
         let _ = r.tx.send(ServerFrame::Settings {
             settings: settings.clone(),
         });
@@ -358,7 +358,7 @@ impl Hub {
                 .map(|r| r.settings.clone())
                 .unwrap_or_else(|| self.default_settings.clone())
         };
-        self.shown_settings(settings)
+        self.shown_settings(room, settings)
     }
 
     /// Update settings (admin action), broadcast, and persist.
@@ -462,7 +462,7 @@ impl Hub {
             r.last_person_ms = now;
         }
         r.settings = s.clone();
-        let s = self.shown_settings(s);
+        let s = self.shown_settings(room, s);
         let _ = r.tx.send(ServerFrame::Settings {
             settings: s.clone(),
         });

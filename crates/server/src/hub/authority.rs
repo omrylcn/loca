@@ -236,9 +236,9 @@ impl Hub {
         ended: &crate::store::RankEnded,
     ) -> SmasterRemoval {
         self.smasters.lock_or_recover().remove(principal_id);
-        self.sessions
-            .lock_or_recover()
-            .retain(|_, session| session.principal_id.as_deref() != Some(principal_id));
+        self.end_sessions_where("its person's Smaster rank was removed", |_, session| {
+            session.principal_id.as_deref() == Some(principal_id)
+        });
         for credential_id in &ended.credential_ids {
             let _ = self.lobby_tx.send(LobbyEvent::CredentialRevoked {
                 credential_id: credential_id.clone(),

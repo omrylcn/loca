@@ -942,7 +942,9 @@ identity"). Besides its name it may have:
   never below the seats held right now. The Building has two numbers, both
   set by whoever runs it: the default (`LOCA_CAPACITY`, 7), which a loca
   without a number of its own has, and the ceiling (`LOCA_CAPACITY_MAX`, 32,
-  never below the default), which no loca's number passes. If the ceiling is
+  never below the default), which no loca's number passes. The Master may set
+  another number for the locas opened from then on (People → Settings →
+  General); those that exist keep theirs. If the ceiling is
   lowered under a loca's number, the loca has the ceiling's seats and shows
   that number; its own number is kept and returns if the ceiling rises;
 - **an icon and a colour** — from a closed list of 24 icons and a 7-colour

@@ -316,6 +316,7 @@ fn note_replacement_failure_rolls_back_archived_revision() {
     let path = temp.path().join("loca.db");
     let store = Store::open(Some(path.to_str().unwrap())).unwrap();
     let previous = protocol::Note {
+        id: "00ff00ff00ff00ff".into(),
         key: "proof".into(),
         title: "old".into(),
         body: "old".into(),
@@ -324,7 +325,7 @@ fn note_replacement_failure_rolls_back_archived_revision() {
         updated_at: 1,
         rev: 1,
     };
-    store.upsert_note("r", &previous).unwrap();
+    store.create_note("r", &previous).unwrap();
     let mut updated = previous.clone();
     updated.rev = 2;
     updated.body = "new".into();
