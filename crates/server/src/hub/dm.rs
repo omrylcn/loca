@@ -143,22 +143,12 @@ impl Hub {
         self.dms.lock_or_recover().get(room).cloned()
     }
 
-    /// Restore the direct messages at boot, after their rooms. Each room's
-    /// extension set is fixed (`DM_EXTENSIONS`) whatever was saved: one
-    /// opened before it had Notes saved none.
+    /// Restore the direct messages at boot, after their rooms.
     pub(super) fn load_dms(&self) {
         let loaded = self
             .store
             .load_dms()
             .expect("persistent direct messages are unreadable; refusing to start");
-        {
-            let mut rooms = self.rooms.lock_or_recover();
-            for b in &loaded {
-                if let Some(r) = rooms.get_mut(&b.room) {
-                    super::extensions::fix_dm_extensions(&mut r.settings);
-                }
-            }
-        }
         let mut dms = self.dms.lock_or_recover();
         for b in loaded {
             dms.insert(b.room.clone(), b);
@@ -302,9 +292,9 @@ impl Hub {
         settings.lead = None;
         settings.operators = Vec::new();
         // A direct message has one extension, Notes, always on (PRINCIPLES
-        // "Loca extensions"). `Hub::extension_enabled` also decides by room
-        // kind, whatever was saved.
-        super::extensions::fix_dm_extensions(&mut settings);
+        // "Loca extensions"). Read back, the room's kind decides it, whatever
+        // was saved (`Hub::fix_extensions`).
+        settings.extensions = super::extensions::dm_extensions();
         let fresh = Dm {
             room: room.clone(),
             a,

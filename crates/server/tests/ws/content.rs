@@ -848,6 +848,457 @@ async fn notes_create_update_and_soft_permission_push_live() {
     assert_eq!(del2.status(), 404);
 }
 
+/// Deleting follows the rule writing does (`update_note`): anyone at the
+/// table may, and one the note does not name as a writer is announced to the
+/// loca with a `notewarn`, marked as a delete.
+#[tokio::test]
+async fn deleting_a_note_warns_like_writing_it() {
+    let (port, _guard) = spawn_server().await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let mut watcher = connect_ws(port, "general", "watcher", "user").await;
+    wait_for_member(&client, &base, "general", "watcher", None).await;
+    for key in ["kept-by-backend", "taken-by-web"] {
+        let created = client
+            .post(format!("{base}/rooms/general/notes"))
+            .json(&serde_json::json!({
+                "key": key, "body": "v1", "by": "backend", "can_write": ["backend"]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), 201);
+    }
+    let web: Value = client
+        .post(format!("{base}/sessions"))
+        .json(&serde_json::json!({"name": "web", "kind": "agent"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // A listed writer deletes (the open sandbox: the body names them).
+    let listed = client
+        .delete(format!("{base}/rooms/general/notes/kept-by-backend"))
+        .json(&serde_json::json!({"by": "backend"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(listed.status(), 204);
+    // One the note does not name deletes: it is done, and the loca is told.
+    let unlisted = client
+        .delete(format!("{base}/rooms/general/notes/taken-by-web"))
+        .header("x-session-token", web["session_token"].as_str().unwrap())
+        .json(&serde_json::json!({"by": "backend"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unlisted.status(), 204);
+
+    let seen = std::cell::RefCell::new(Vec::new());
+    let warn = wait_for(&mut watcher, |v| {
+        seen.borrow_mut().push(v.clone());
+        v["t"] == "notewarn" && v["key"] == "taken-by-web"
+    })
+    .await;
+    assert_eq!(warn["by"], "web", "the session names the deleter");
+    assert_eq!(warn["deleted"], true);
+    assert_eq!(warn["can_write"], serde_json::json!(["backend"]));
+    assert!(
+        !seen
+            .borrow()
+            .iter()
+            .any(|v| v["t"] == "notewarn" && v["key"] == "kept-by-backend"),
+        "a listed writer's delete warns nobody"
+    );
+}
+
+/// A note's history ends with the note: a new note later made under the same
+/// key starts with none, so nobody reads a deleted note's words as its past.
+/// What an older server left of a deleted note stays stored until a note is
+/// made again under its key, and the room's revision counter never meets it.
+#[tokio::test]
+async fn a_deleted_notes_history_does_not_become_a_new_notes() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = directory.path().join("loca.db");
+    let env = [("DB_PATH", db.to_string_lossy().into_owned())];
+    let client = reqwest::Client::new();
+    let history = |base: String, key: &'static str| {
+        let client = client.clone();
+        async move {
+            client
+                .get(format!("{base}/rooms/general/notes/{key}/history"))
+                .send()
+                .await
+                .unwrap()
+                .json::<Vec<Value>>()
+                .await
+                .unwrap()
+        }
+    };
+    let write = |method: reqwest::Method, url: String, by: &'static str, body: &'static str| {
+        let client = client.clone();
+        async move {
+            client
+                .request(method, url)
+                .json(&serde_json::json!({ "key": "plan", "body": body, "by": by }))
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    {
+        let (port, _guard) = spawn_server_env("", &env).await;
+        let base = format!("http://127.0.0.1:{port}");
+        let notes = format!("{base}/rooms/general/notes");
+        let plan = format!("{notes}/plan");
+        assert_eq!(
+            write(reqwest::Method::POST, notes.clone(), "ada", "old v1").await,
+            201
+        );
+        assert_eq!(
+            write(reqwest::Method::PUT, plan.clone(), "ada", "old v2").await,
+            200
+        );
+        assert_eq!(history(base.clone(), "plan").await.len(), 1);
+        let deleted = client.delete(&plan).send().await.unwrap();
+        assert_eq!(deleted.status(), 204);
+        assert_eq!(
+            write(reqwest::Method::POST, notes, "bob", "new v1").await,
+            201
+        );
+        assert_eq!(
+            history(base.clone(), "plan").await,
+            Vec::<Value>::new(),
+            "the new note has no past yet"
+        );
+        assert_eq!(
+            write(reqwest::Method::PUT, plan, "bob", "new v2").await,
+            200
+        );
+        let past = history(base, "plan").await;
+        assert_eq!(past.len(), 1);
+        assert_eq!(past[0]["body"], "new v1");
+    }
+
+    // What an older server left: a deleted note's revisions under a key with
+    // no note, and, under a key made again after a restart, one at a number
+    // past the living note's own.
+    let sql = rusqlite::Connection::open(&db).unwrap();
+    let rev: i64 = sql
+        .query_row(
+            "SELECT rev FROM notes WHERE room = 'general' AND key = 'plan'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    for (key, at) in [("gone", 1), ("plan", rev + 1)] {
+        sql.execute(
+            "INSERT INTO note_revisions (room, key, rev, title, body, updated_by, updated_at)
+             VALUES ('general', ?1, ?2, '', 'left behind', 'mallory', 1)",
+            rusqlite::params![key, at],
+        )
+        .unwrap();
+    }
+    drop(sql);
+    let (port, _guard) = spawn_server_env("", &env).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let notes = format!("{base}/rooms/general/notes");
+    // The living note keeps being written, and the leftover past its number,
+    // which can never be its own past, is gone at its first edit.
+    for body in ["new v3", "new v4"] {
+        assert_eq!(
+            write(reqwest::Method::PUT, format!("{notes}/plan"), "bob", body).await,
+            200
+        );
+    }
+    let past = history(base.clone(), "plan").await;
+    assert_eq!(past.len(), 3, "{past:?}");
+    assert!(past.iter().all(|v| v["body"] != "left behind"), "{past:?}");
+    // A deleted note's leftover stays stored until its key is used again;
+    // the note made then starts with no past.
+    assert_eq!(history(base.clone(), "gone").await.len(), 1);
+    let made = client
+        .post(&notes)
+        .json(&serde_json::json!({ "key": "gone", "body": "fresh", "by": "bob" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(made.status(), 201);
+    assert_eq!(history(base.clone(), "gone").await, Vec::<Value>::new());
+    assert_eq!(
+        write(
+            reqwest::Method::PUT,
+            format!("{notes}/gone"),
+            "bob",
+            "fresh v2"
+        )
+        .await,
+        200
+    );
+    let past = history(base, "gone").await;
+    assert_eq!(past.len(), 1);
+    assert_eq!(past[0]["body"], "fresh");
+}
+
+/// What an older server leaves when a note is made, edited, deleted and,
+/// after a restart, made again: the new note's revision number is one a kept
+/// revision of the old note already holds. The note is still edited: at its
+/// first edit what is stored under the key at or past its own number goes.
+#[tokio::test]
+async fn a_note_made_again_over_a_kept_revision_of_its_number_can_be_edited() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = directory.path().join("loca.db");
+    let env = [("DB_PATH", db.to_string_lossy().into_owned())];
+    let client = reqwest::Client::new();
+    {
+        let (port, _guard) = spawn_server_env("", &env).await;
+        let made = client
+            .post(format!("http://127.0.0.1:{port}/rooms/general/notes"))
+            .json(&serde_json::json!({"key": "plan", "body": "new v1", "by": "bob"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(made.status(), 201);
+    }
+    let sql = rusqlite::Connection::open(&db).unwrap();
+    let rev: i64 = sql
+        .query_row(
+            "SELECT rev FROM notes WHERE room = 'general' AND key = 'plan'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    sql.execute(
+        "INSERT INTO note_revisions (room, key, rev, title, body, updated_by, updated_at)
+         VALUES ('general', 'plan', ?1, '', 'left behind', 'mallory', 1)",
+        rusqlite::params![rev],
+    )
+    .unwrap();
+    drop(sql);
+    let (port, _guard) = spawn_server_env("", &env).await;
+    let base = format!("http://127.0.0.1:{port}");
+    for body in ["new v2", "new v3"] {
+        let edited = client
+            .put(format!("{base}/rooms/general/notes/plan"))
+            .json(&serde_json::json!({"body": body, "by": "bob"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            edited.status(),
+            200,
+            "{body}: {}",
+            edited.text().await.unwrap()
+        );
+    }
+    let past: Vec<Value> = client
+        .get(format!("{base}/rooms/general/notes/plan/history"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let bodies: Vec<&str> = past.iter().map(|v| v["body"].as_str().unwrap()).collect();
+    assert_eq!(bodies, ["new v2", "new v1"]);
+}
+
+/// Asks `url` as `method` with `body`; the status and the answer's text.
+async fn ask_note(method: reqwest::Method, url: String, body: Value) -> (u16, String) {
+    let answer = reqwest::Client::new()
+        .request(method, url)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    (answer.status().as_u16(), answer.text().await.unwrap())
+}
+
+/// A note is its id, not its key. A write that names the note it was started
+/// from (`id`) never lands in another one made under the same key: it is
+/// refused under the lock that writes, and nothing is written. Without an id
+/// it goes to whatever note wears the key, as older clients and the kit ask.
+/// On a server with no database, where the ids are in memory alone.
+#[tokio::test]
+async fn a_write_for_a_note_made_again_under_its_key_is_refused() {
+    use reqwest::Method;
+    let (port, _guard) = spawn_server().await;
+    let notes = format!("http://127.0.0.1:{port}/rooms/general/notes");
+    let plan = format!("{notes}/plan");
+    let note = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    let make = serde_json::json!({"key": "plan", "body": "first", "by": "ada"});
+    let first = note(&ask_note(Method::POST, notes.clone(), make).await.1);
+    let id = first["id"].as_str().unwrap_or_default().to_string();
+    assert!(
+        id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "a note carries its id: {first}"
+    );
+    let edit = serde_json::json!({"body": "first, edited", "by": "ada", "id": id});
+    let (status, edited) = ask_note(Method::PUT, plan.clone(), edit).await;
+    assert_eq!(status, 200, "{edited}");
+    assert_eq!(note(&edited)["id"], id.as_str(), "an update keeps the id");
+
+    let gone = serde_json::json!({"by": "bob"});
+    assert_eq!(ask_note(Method::DELETE, plan.clone(), gone).await.0, 204);
+    let again = serde_json::json!({"key": "plan", "body": "another note", "by": "bob"});
+    let second = note(&ask_note(Method::POST, notes, again).await.1);
+    assert_ne!(
+        second["id"],
+        id.as_str(),
+        "a note made again is another note"
+    );
+    for (method, body) in [
+        (
+            Method::PUT,
+            serde_json::json!({"body": "late words", "by": "ada", "id": id}),
+        ),
+        (Method::DELETE, serde_json::json!({"by": "ada", "id": id})),
+    ] {
+        let (status, why) = ask_note(method.clone(), plan.clone(), body).await;
+        assert_eq!(status, 409, "{method}: {why}");
+        assert!(why.contains("deleted") && why.contains("another"), "{why}");
+    }
+    let (_, now) = ask_note(Method::GET, plan.clone(), Value::Null).await;
+    assert_eq!(note(&now), second, "nothing was written or deleted");
+
+    let older = serde_json::json!({"body": "no id sent", "by": "kit"});
+    let (status, written) = ask_note(Method::PUT, plan.clone(), older).await;
+    assert_eq!(status, 200, "{written}");
+    assert_eq!(note(&written)["body"], "no id sent");
+    assert_eq!(ask_note(Method::DELETE, plan, Value::Null).await.0, 204);
+}
+
+/// The id outlives a restart. The revision number does not tell two notes
+/// apart there: the counter resumes past what is stored, and a deleted note
+/// left nothing, so a note made again can carry the old one's number.
+#[tokio::test]
+async fn a_note_keeps_its_id_over_a_restart_and_one_made_again_gets_another() {
+    use reqwest::Method;
+    let directory = tempfile::tempdir().unwrap();
+    let db = directory.path().join("loca.db");
+    let env = [("DB_PATH", db.to_string_lossy().into_owned())];
+    let make = || serde_json::json!({"key": "plan", "body": "v1", "by": "ada"});
+    let note = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    let first = {
+        let (port, _guard) = spawn_server_env("", &env).await;
+        let notes = format!("http://127.0.0.1:{port}/rooms/general/notes");
+        note(&ask_note(Method::POST, notes, make()).await.1)
+    };
+    assert!(first["id"].is_string(), "a note carries its id: {first}");
+    {
+        let (port, _guard) = spawn_server_env("", &env).await;
+        let plan = format!("http://127.0.0.1:{port}/rooms/general/notes/plan");
+        let (_, kept) = ask_note(Method::GET, plan.clone(), Value::Null).await;
+        assert_eq!(note(&kept), first);
+        assert_eq!(ask_note(Method::DELETE, plan, Value::Null).await.0, 204);
+    }
+    let (port, _guard) = spawn_server_env("", &env).await;
+    let notes = format!("http://127.0.0.1:{port}/rooms/general/notes");
+    let second = note(&ask_note(Method::POST, notes, make()).await.1);
+    assert_eq!(second["rev"], first["rev"], "the number comes back");
+    assert_ne!(second["id"], first["id"], "the id does not");
+}
+
+/// A delete's body is optional and read only for its `by`: whatever else
+/// comes (no body, an empty one, another content type, `null`, another
+/// shape), the note is deleted as before the body was read.
+#[tokio::test]
+async fn a_delete_takes_any_body_it_was_sent() {
+    let (port, _guard) = spawn_server().await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let sent: [(&str, &str); 5] = [
+        ("application/json", ""),
+        ("text/plain", "bye"),
+        ("application/json", "null"),
+        ("application/json", "[1, 2]"),
+        ("application/json", "{\"by\": 7}"),
+    ];
+    for (i, (kind, body)) in sent.into_iter().enumerate() {
+        let key = format!("k{i}");
+        let made = client
+            .post(format!("{base}/rooms/general/notes"))
+            .json(&serde_json::json!({"key": key, "body": "v1", "by": "ada"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(made.status(), 201);
+        let deleted = client
+            .delete(format!("{base}/rooms/general/notes/{key}"))
+            .header("content-type", kind)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(deleted.status(), 204, "{kind} {body:?}");
+    }
+}
+
+/// A delete that names its note with something no id can be is refused: to
+/// read it as "no note named" would delete one the caller did not mean.
+#[tokio::test]
+async fn a_note_delete_with_an_id_that_is_no_text_is_refused() {
+    use reqwest::Method;
+    let (port, _guard) = spawn_server().await;
+    let notes = format!("http://127.0.0.1:{port}/rooms/general/notes");
+    let plan = format!("{notes}/plan");
+    let make = serde_json::json!({"key": "plan", "body": "v1", "by": "ada"});
+    assert_eq!(ask_note(Method::POST, notes, make).await.0, 201);
+    for id in [
+        serde_json::json!(7),
+        serde_json::json!(["x"]),
+        serde_json::json!(false),
+    ] {
+        let body = serde_json::json!({"by": "ada", "id": id});
+        let (status, why) = ask_note(Method::DELETE, plan.clone(), body).await;
+        assert_eq!(status, 400, "{id}: {why}");
+        assert!(why.contains("nothing was deleted"), "{why}");
+    }
+    assert_eq!(
+        ask_note(Method::GET, plan.clone(), Value::Null).await.0,
+        200
+    );
+    // `null` is how a client says it names none.
+    let none = serde_json::json!({"by": "ada", "id": null});
+    assert_eq!(ask_note(Method::DELETE, plan, none).await.0, 204);
+}
+
+/// A key a URL path reads as a folder (`.`, `..`) or no key at all is
+/// refused at creation, with why: such a note could never be reached again.
+#[tokio::test]
+async fn a_note_key_must_be_reachable() {
+    let (port, _guard) = spawn_server().await;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    for key in [".", "..", "", "  "] {
+        let made = client
+            .post(format!("{base}/rooms/general/notes"))
+            .json(&serde_json::json!({"key": key, "body": "v1", "by": "ada"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(made.status(), 400, "{key:?}");
+        let why = made.text().await.unwrap();
+        assert!(why.contains("key"), "{key:?}: {why}");
+        if key.starts_with('.') {
+            assert!(why.contains("never be read"), "{key:?}: {why}");
+        }
+    }
+    let fine = client
+        .post(format!("{base}/rooms/general/notes"))
+        .json(&serde_json::json!({"key": "...", "body": "v1", "by": "ada"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(fine.status(), 201, "three dots are a name, not a folder");
+}
+
 #[tokio::test]
 async fn note_history_and_room_memory_search() {
     // Persistent DB so revisions and the archive actually go somewhere.

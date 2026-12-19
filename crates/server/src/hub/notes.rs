@@ -6,7 +6,26 @@
 //! edits and deletes any of them, and they are read-only exactly when the
 //! conversation is.
 
-use super::{CreateNote, Hub, Note, NoteError, RecoverMutex, ServerFrame, UpdateNote};
+use super::{CreateNote, Hub, Note, RecoverMutex, ServerFrame, UpdateNote};
+
+/// Why a note was not created, updated or deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteError {
+    /// POST to a key that already exists — caller should PUT instead.
+    Exists,
+    /// No note under the key — to write one, POST instead.
+    NotFound,
+    /// The request names a note (`id`) that is gone; the one under the key
+    /// now is another.
+    Replaced,
+    Storage,
+}
+
+/// Is `note` the one the request was made for? One that names none asks for
+/// whatever note wears the key, as clients from before notes had ids do.
+fn is_asked(note: &Note, id: Option<&str>) -> bool {
+    id.is_none_or(|id| id == note.id)
+}
 
 impl Hub {
     /// Why no note in `room` may be written now, or `None` when one may: a
@@ -62,6 +81,7 @@ impl Hub {
         }
         let rev = rooms.get(room).map(|r| r.next_rev).unwrap_or(1);
         let note = Note {
+            id: crate::store::random_token("", 8),
             key: req.key.clone(),
             title: req.title,
             body: req.body,
@@ -71,7 +91,7 @@ impl Hub {
             rev,
         };
         self.store
-            .upsert_note(room, &note)
+            .create_note(room, &note)
             .map_err(|_| NoteError::Storage)?;
         let r = Self::room_mut(&mut rooms, room, &self.default_settings);
         r.next_rev = rev + 1;
@@ -81,11 +101,12 @@ impl Hub {
     }
 
     /// Update an existing note in place. Errors if it doesn't exist (use
-    /// `create_note`). Soft permissions: an unassigned writer still succeeds,
-    /// but a `NoteWarn` frame is broadcast. `can_write` is only reassigned when
-    /// `is_operator` — derived by the caller from the admin token, never from
-    /// the request body. A direct message has no operator: there nobody
-    /// reassigns it, the Master as one of the two included.
+    /// `create_note`) or is another than the one `req.id` names. Soft
+    /// permissions: an unassigned writer still succeeds, but a `NoteWarn`
+    /// frame is broadcast. `can_write` is only reassigned when `is_operator`
+    /// — derived by the caller from the admin token, never from the request
+    /// body. A direct message has no operator: there nobody reassigns it, the
+    /// Master as one of the two included.
     pub fn update_note(
         &self,
         room: &str,
@@ -98,6 +119,9 @@ impl Hub {
         let r = rooms.get_mut(room).ok_or(NoteError::NotFound)?;
         // (note: room must already exist; we don't create on update)
         let previous = r.notes.get(key).cloned().ok_or(NoteError::NotFound)?;
+        if !is_asked(&previous, req.id.as_deref()) {
+            return Err(NoteError::Replaced);
+        }
         let mut note = previous.clone();
         // Direction 3 (team memory): archive the version being replaced, so
         // "when and by whom did this change" stays answerable forever.
@@ -111,6 +135,7 @@ impl Hub {
                 key: key.to_string(),
                 by: req.by.clone(),
                 can_write: note.can_write.clone(),
+                deleted: false,
             })
         };
 
@@ -150,23 +175,42 @@ impl Hub {
         self.store.note_history(room, key)
     }
 
-    /// Delete a note by key. Returns whether it existed. Broadcasts a
-    /// tombstone note (empty body, key prefixed) is overkill for v0 — clients
-    /// simply refetch on the next `note` frame; here we just drop it and push a
-    /// control so watchers can refresh.
-    pub fn delete_note(&self, room: &str, key: &str) -> rusqlite::Result<bool> {
+    /// Delete a note by key, as `by`; with an `id`, only that note. Deleting
+    /// follows the rule writing does (`update_note`): anyone may, and one the
+    /// note does not name as a writer is announced with a `NoteWarn`. Watchers
+    /// learn of the delete from the `note-deleted:<key>` control.
+    pub fn delete_note(
+        &self,
+        room: &str,
+        key: &str,
+        by: &str,
+        id: Option<&str>,
+    ) -> Result<(), NoteError> {
         let mut rooms = self.rooms.lock_or_recover();
-        let Some(r) = rooms.get_mut(room) else {
-            return Ok(false);
-        };
-        if !r.notes.contains_key(key) {
-            return Ok(false);
+        let r = rooms.get_mut(room).ok_or(NoteError::NotFound)?;
+        let note = r.notes.get(key).ok_or(NoteError::NotFound)?;
+        if !is_asked(note, id) {
+            return Err(NoteError::Replaced);
         }
-        self.store.delete_note(room, key)?;
+        let warn =
+            (!note.can_write.is_empty() && !note.can_write.iter().any(|w| w == by)).then(|| {
+                ServerFrame::NoteWarn {
+                    key: key.to_string(),
+                    by: by.to_string(),
+                    can_write: note.can_write.clone(),
+                    deleted: true,
+                }
+            });
+        self.store
+            .delete_note(room, key)
+            .map_err(|_| NoteError::Storage)?;
         r.notes.remove(key);
         let _ = r.tx.send(ServerFrame::Control {
             cmd: format!("note-deleted:{key}"),
         });
-        Ok(true)
+        if let Some(w) = warn {
+            let _ = r.tx.send(w);
+        }
+        Ok(())
     }
 }

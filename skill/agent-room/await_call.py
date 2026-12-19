@@ -55,6 +55,7 @@ from credentials import CredentialError, load_local_env
 from wake_inbox import (  # noqa: F401
     AnotherSession,
     acknowledge,
+    add_goals,
     drop_given_notices,
     record_meta,
     remember_notices,
@@ -62,7 +63,7 @@ from wake_inbox import (  # noqa: F401
     settle_previous,
 )
 import voice_turn
-from wake_output import MAX_BYTES, MAX_TURNS, frame, select  # noqa: F401
+from wake_output import MAX_BYTES, MAX_TURNS, connect_path, frame, select, turn_line  # noqa: F401
 
 TERMINATING_SIGNALS = ("SIGTERM", "SIGHUP", "SIGINT")
 
@@ -242,8 +243,13 @@ def stat_key(path):
 
 
 def emit(args, paths, server, name, owner, pending) -> int:
-    records, lines = select(pending, args.max_turns, args.max_bytes, server, name,
-                            os.environ.get("LOCA_ENV"))
+    env_file = os.environ.get("LOCA_ENV")
+    chosen, lines = select(pending, args.max_turns, args.max_bytes, server, name, env_file)
+    records, goals = add_goals(paths, owner, chosen, connect_path(), server)
+    # A Goal line is added after the byte bound was kept: at most one short
+    # line a loca, well inside what the harness still shows.
+    lines = [line if record is before else turn_line(record, server, name, env_file)
+             for record, before, line in zip(records, chosen, lines)]
     spoken = any(voice_turn.spoken(record.get("event")) for record in records)
     text = frame(server, name, len(records), len(pending) - len(records), spoken) + "\n"
     text += "".join(line + "\n" for line in lines)
@@ -264,6 +270,7 @@ def emit(args, paths, server, name, owner, pending) -> int:
             "records": [record_meta(record) for record in records],
         })
         remember_notices(paths, owner, records)
+        wake.write_json(paths.goals, goals)
         # Done: a stop that arrived meanwhile must not turn a delivered
         # batch into an empty-looking exit 143.
         for signum in blocked:

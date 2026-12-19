@@ -12,7 +12,7 @@
 use serde_json::{json, Value};
 
 use super::super::Hub;
-use super::{notice, storage, CoworkerError};
+use super::{notice, storage, Answerer, CoworkerError};
 use crate::store::{WaitingApproval, ENTRY_REQUEST_TTL_MS};
 
 /// How long a wait for the Master is kept once its request ended, so a late
@@ -63,8 +63,8 @@ impl Hub {
         }
         let settled = self.settle_coworker_request(
             approval.request,
-            &approval.human,
-            &approval.human_name,
+            (&approval.human, &approval.human_name),
+            Answerer::Human,
             true,
         );
         if settled.is_err() {

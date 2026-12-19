@@ -1219,7 +1219,7 @@ impl Hub {
         if let Err(error) = self.store.save_room(room, &r.mode, &r.settings) {
             tracing::error!(room, %error, "could not persist the mentat room's settings");
         }
-        let settings = self.shown_settings(r.settings.clone());
+        let settings = self.shown_settings(room, r.settings.clone());
         let _ = r.tx.send(ServerFrame::Settings { settings });
     }
 

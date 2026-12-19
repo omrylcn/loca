@@ -1,6 +1,7 @@
 //! `GET/PUT /building/settings`: the Building settings view. The Master and
 //! Smasters read it; only the Master changes its runtime settings, the
-//! Building's display name and the coworker rules switch. See
+//! Building's display name, the seats of a new loca and the coworker rules
+//! switch. See
 //! `hub/building_settings.rs` and `hub/coworkers/rules.rs`.
 use crate::{
     admin_token_of, hub, is_admin_req, session_of, HeaderMap, Hub, IntoResponse, Json, State,
@@ -29,9 +30,11 @@ pub(crate) fn public_server() -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// `PUT /building/settings {"name": "…" | null, "coworker_rules": bool}` —
-/// the Master names the Building (an empty string or null clears the name)
-/// and turns the coworker rules on or off; either field alone, or both.
+/// `PUT /building/settings {"name": "…" | null, "new_loca_seats": n | null,
+/// "coworker_rules": bool}` — the Master names the Building (an empty string
+/// or null clears the name), sets how many seats a new loca opens with (null
+/// goes back to `LOCA_CAPACITY`) and turns the coworker rules on or off; any
+/// of them alone, or together.
 /// Nothing else is accepted: every other setting comes from the environment.
 pub(crate) async fn put_building_settings(
     State(hub): State<Hub>,
@@ -47,12 +50,12 @@ pub(crate) async fn put_building_settings(
     };
     if let Some(key) = fields
         .keys()
-        .find(|key| !matches!(key.as_str(), "name" | "coworker_rules"))
+        .find(|key| !matches!(key.as_str(), "name" | "new_loca_seats" | "coworker_rules"))
     {
         return (
             StatusCode::BAD_REQUEST,
             format!(
-                "unknown field `{key}`: only name and coworker_rules are set here; the rest comes from the server's environment"
+                "unknown field `{key}`: only name, new_loca_seats and coworker_rules are set here; the rest comes from the server's environment"
             ),
         )
             .into_response();
@@ -68,28 +71,50 @@ pub(crate) async fn put_building_settings(
                 .into_response()
         }
     };
+    let seats = match fields.get("new_loca_seats") {
+        None => None,
+        Some(serde_json::Value::Null) => Some(None),
+        Some(value) => match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
+            Some(n) => Some(Some(n)),
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "new_loca_seats must be a whole number",
+                )
+                    .into_response()
+            }
+        },
+    };
     let raw = match fields.get("name") {
         Some(serde_json::Value::String(name)) => Some(name.as_str()),
         Some(serde_json::Value::Null) => Some(""),
         Some(_) => {
             return (StatusCode::BAD_REQUEST, "name must be a string or null").into_response()
         }
-        None if rules.is_none() => {
+        None if rules.is_none() && seats.is_none() => {
             return (
                 StatusCode::BAD_REQUEST,
-                "name or coworker_rules is required",
+                "name, new_loca_seats or coworker_rules is required",
             )
                 .into_response()
         }
         None => None,
     };
-    // Both fields are checked before either is written, and written
+    // Every field is checked before any is written, and they are written
     // together: a refusal changes nothing.
-    match hub.apply_building_settings(&actor, raw, rules) {
+    let change = hub::SettingsChange {
+        name: raw,
+        rules,
+        seats,
+    };
+    match hub.apply_building_settings(&actor, change) {
         Ok(applied) => {
             let mut answer = serde_json::Map::new();
             if let Some(name) = applied.name {
                 answer.insert("name".into(), name.into());
+            }
+            if seats.is_some() {
+                answer.insert("new_loca_seats".into(), hub.new_loca_seats().into());
             }
             if let (Some(on), Some(changed)) = (rules, applied.rules_changed) {
                 answer.insert("coworker_rules".into(), on.into());
@@ -99,6 +124,7 @@ pub(crate) async fn put_building_settings(
         }
         Err(hub::SettingsRefusal::Name(error)) => name_refused(error),
         Err(hub::SettingsRefusal::Rules(error)) => rules_refused(error),
+        Err(hub::SettingsRefusal::Seats(error)) => seats_refused(error),
     }
 }
 
@@ -124,6 +150,27 @@ fn name_refused(error: hub::BuildingNameError) -> axum::response::Response {
         hub::BuildingNameError::Storage => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not save the Building name — try again",
+        )
+            .into_response(),
+    }
+}
+
+fn seats_refused(error: hub::NewLocaSeatsError) -> axum::response::Response {
+    match error {
+        hub::NewLocaSeatsError::MasterOnly => master_only(),
+        hub::NewLocaSeatsError::Range(least, most) => (
+            StatusCode::BAD_REQUEST,
+            format!("a new loca has {least} to {most} seats on this server"),
+        )
+            .into_response(),
+        hub::NewLocaSeatsError::MemoryOnly => (
+            StatusCode::CONFLICT,
+            "this Building runs without a database (DB_PATH), so the number cannot be kept",
+        )
+            .into_response(),
+        hub::NewLocaSeatsError::Storage => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not save the seats of a new loca — try again",
         )
             .into_response(),
     }

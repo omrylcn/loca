@@ -12,7 +12,8 @@ use super::rooms::ROOM_KEYED_TABLES;
 use super::{params, Store};
 
 pub(crate) mod copies;
-use copies::{CopyNotice, DeletedLocaCopy};
+use super::notifications::MasterNotice;
+use copies::DeletedLocaCopy;
 
 /// Loca tables an archive leaves out: credentials and secrets (invites, the
 /// vault and the lessons proposed for it), and runtime bookkeeping that means nothing outside the server.
@@ -231,7 +232,7 @@ impl Store {
         &self,
         room: &str,
         at: u64,
-        copy: Option<(&DeletedLocaCopy, &[u8; 32], Option<&CopyNotice<'_>>)>,
+        copy: Option<(&DeletedLocaCopy, &[u8; 32], Option<&MasterNotice>)>,
     ) -> rusqlite::Result<DeleteOutcome> {
         let (deleted, notice) = {
             let Some(mut c) = self.conn() else {

@@ -1184,11 +1184,13 @@ delivery, ACK, nor a status-only reply counts as Goal progress. When work
 advances, report the observable delta; when it cannot, report the exact
 blocker or decision needed; when it is complete, leave a completion receipt.
 
-Goal context is runtime-agnostic. When you are the loca's lead and a Loca
-delivery wakes you, include the active Goal in that same working turn before
-acting. Do not start a separate turn just to read it. Codex adapters inject it,
-the generic-command adapter provides `context.goal`, and a Claude Code
-session reads it during the same wake flow. Goal itself never wakes an agent.
+When you are the loca's Lead, a delivery that wakes you brings the active Goal
+in the same turn, one short line: Codex in its prompt ("Goal context"), Claude
+Code in the turn's `goal_context`, the generic-command adapter in
+`context.goal`. You are told once and again when it changes, after a Codex
+compaction, and in Claude Code after an hour; between those, the last one you
+were told stands. Nothing is added when it cannot be read or you no longer
+lead: `goals` reads it any time. Goal itself never wakes an agent.
 
 ### Reminders are accountability signals
 

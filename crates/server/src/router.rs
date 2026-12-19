@@ -5,18 +5,18 @@ use axum::routing::{delete, patch, post, put};
 
 use crate::routes::{
     accept_coworker, accept_entry_request, ack_admission, add_my_loca_agent, admit_into_loca,
-    answer_summons, approve_key_claim, ask_coworker, ask_master_for_entry, ban_fence,
-    clear_own_profile_picture, clear_profile_picture_of, coworker_agents, coworker_of,
-    coworker_pass_join, coworker_pass_leave, coworker_stay, decline_coworker,
-    decline_entry_request, delete_mentat, door_claim, end_mentat_consultation,
-    get_master_agent_setting, get_mentat, get_mentat_history, get_profile_card_of,
-    get_profile_picture, give_new_key_route, join_mentat_request, list_master_agents, list_mentats,
-    master_agent_fence, merge_mentat_request, my_loca_agents, open_mentat_request, own_coworker,
-    own_email, pause_mentat_line, people_emails, put_master_agent_setting, put_mentat,
-    put_profile_card_of, put_profile_picture, put_profile_picture_of, put_profile_seats,
-    refuse_key_claim, remove_my_loca_agent, resume_mentat_line, revoke_master_agent_route,
-    set_coworker_of, set_own_email, set_person_email, withdraw_door_claim, withdraw_mentat_request,
-    PICTURE_BODY_LIMIT,
+    answer_summons, approve_key_claim, ask_coworker, ask_master_for_entry, backup_drop, backup_now,
+    backups_change, backups_list, ban_fence, building_space, clear_own_profile_picture,
+    clear_profile_picture_of, coworker_agents, coworker_of, coworker_pass_join,
+    coworker_pass_leave, coworker_stay, decline_coworker, decline_entry_request, delete_mentat,
+    door_claim, end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
+    get_profile_card_of, get_profile_picture, give_new_key_route, join_mentat_request,
+    list_master_agents, list_mentats, master_agent_fence, merge_mentat_request, my_loca_agents,
+    open_mentat_request, own_coworker, own_email, pause_mentat_line, people_emails,
+    put_master_agent_setting, put_mentat, put_profile_card_of, put_profile_picture,
+    put_profile_picture_of, put_profile_seats, refuse_key_claim, remove_my_loca_agent,
+    resume_mentat_line, revoke_master_agent_route, set_coworker_of, set_own_email,
+    set_person_email, withdraw_door_claim, withdraw_mentat_request, PICTURE_BODY_LIMIT,
 };
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
@@ -62,10 +62,7 @@ use crate::{
 pub(crate) fn router(hub: Hub) -> Router {
     Router::new()
         .route("/", get(index))
-        // The principles are served under their file names, so the language
-        // links inside them work here as they do in the repository:
-        // PRINCIPLES.md is the English text, PRINCIPLES.tr.md the Turkish.
-        // /PRINCIPLES.en.md, the English text's address before PRINCIPLES.md, keeps old links.
+        // Under their file names, so the links inside them work; .en.md keeps old links.
         .route("/PRINCIPLES.md", get(principles_en))
         .route("/PRINCIPLES.tr.md", get(principles_tr))
         .route("/PRINCIPLES.en.md", get(principles_en))
@@ -248,7 +245,13 @@ pub(crate) fn router(hub: Hub) -> Router {
             "/building/settings/master-agent",
             get(get_master_agent_setting).put(put_master_agent_setting),
         )
-        // The copies kept of deleted locas: the Master's alone.
+        // The Building's backups and the copies kept of deleted locas: the Master's alone.
+        .route(
+            "/building/backups",
+            get(backups_list).put(backups_change).post(backup_now),
+        )
+        .route("/building/backups/{backup}", delete(backup_drop))
+        .route("/building/space", get(building_space))
         .route("/building/deleted-locas", get(deleted_locas_list))
         .route("/building/deleted-locas/{id}", delete(deleted_loca_drop))
         .route("/building/deleted-locas/{id}/zip", get(deleted_loca_zip))
@@ -412,19 +415,16 @@ pub(crate) fn router(hub: Hub) -> Router {
         .route("/building/birebirs/{room}/messages", get(dm_witness_route))
         .route("/building/birebirs/{room}/close", post(dm_close_route))
         .route("/building/birebirs/{room}/seal", post(dm_seal_route))
-        // Innermost: by the time it runs, the direct message fence has already
-        // answered for a direct message and the membership gate for a stranger.
+        // Innermost: the direct message fence and the membership gate answered before it.
         .route_layer(from_fn_with_state(hub.clone(), extension_fence))
-        // A person banned from a loca reaches none of its routes, management
-        // included; after the private-loca fences, so a hidden loca stays
-        // hidden from them.
+        // A person banned from a loca reaches none of its routes, management included;
+        // after the private-loca fences, so a hidden loca stays hidden from them.
         .route_layer(from_fn_with_state(hub.clone(), ban_fence))
         .route_layer(from_fn_with_state(hub.clone(), dm_fence))
         // A group loca is invisible to everyone outside its group.
         .route_layer(from_fn_with_state(hub.clone(), group_fence))
         .route_layer(from_fn_with_state(hub.clone(), require_membership))
-        // Outermost: a Master Agent reaches its few routes and nothing else,
-        // and nothing at all while the Building switch is off.
+        // Outermost: a Master Agent reaches its few routes, none while the switch is off.
         .route_layer(from_fn_with_state(hub.clone(), master_agent_fence))
         .with_state(hub)
         .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))

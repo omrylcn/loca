@@ -36,9 +36,16 @@ pub(super) fn add_column(
     }
 }
 
-/// The columns the messages table gained after its first shape; each is a
-/// no-op once present.
-pub(super) fn add_message_columns(conn: &Connection) -> rusqlite::Result<()> {
+/// The columns the messages and notes tables gained after their first shape;
+/// each is a no-op once present.
+pub(super) fn add_loca_columns(conn: &Connection) -> rusqlite::Result<()> {
+    // A note from before notes had ids gets one; so does one an older server
+    // wrote to a database that has the column (it leaves the default).
+    add_column(conn, "notes", "id TEXT NOT NULL DEFAULT ''")?;
+    conn.execute(
+        "UPDATE notes SET id = lower(hex(randomblob(8))) WHERE id = ''",
+        [],
+    )?;
     // Older databases predate message kinds; existing rows are plain speech.
     add_column(conn, "messages", "kind TEXT NOT NULL DEFAULT 'say'")?;
     add_column(conn, "messages", "principal TEXT")?;

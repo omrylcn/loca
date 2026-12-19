@@ -84,6 +84,7 @@ impl From<&str> for super::OperationScope {
 }
 
 mod agent_presence;
+mod backups;
 mod card_about;
 mod care_arrivals;
 mod caretakers;
@@ -93,6 +94,7 @@ mod coworker_door_memo;
 mod coworker_entry;
 mod coworker_switch;
 mod deleted_copies;
+mod dm_extensions;
 mod invite_delivery;
 mod join_window;
 mod key_claim_answer;
@@ -105,6 +107,7 @@ mod mentat;
 mod name_claims;
 mod notification_limit;
 mod operator_authority;
+mod person_door;
 mod profile_card;
 mod reissue;
 mod roster_runtime;

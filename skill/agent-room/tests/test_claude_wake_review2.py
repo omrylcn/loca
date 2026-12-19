@@ -88,7 +88,11 @@ class SameProcessTests(unittest.TestCase):
         harness = live_harness(self)
         old_lease = self.start_lease(home, "before-clear", harness)
         wait_for(lambda: claude_wake.session_lease_fresh(home.paths), what="the lease")
-        old_waiter = home.start_waiter(session="before-clear", claude_pid=harness.pid)
+        # A lease grace the test cannot run out, however loaded the machine:
+        # only the takeover ends the old waiter. (Its end once the lease stays
+        # stale, exit 6, is test_claude_wake_review's clock-step test.)
+        old_waiter = home.start_waiter("--lease-grace-seconds", "600",
+                                       session="before-clear", claude_pid=harness.pid)
         home.wait_armed(old_waiter)
         # The model's context was cleared: same process, new session id.
         new_lease = self.start_lease(home, "after-clear", harness)
@@ -98,9 +102,7 @@ class SameProcessTests(unittest.TestCase):
         new_waiter = home.start_waiter(session="after-clear", claude_pid=harness.pid)
         old_waiter.wait(timeout=10)
         home.wait_armed(new_waiter)
-        # Replaced (143), or gone first because its lease's grace ran out
-        # under load (6): either way the old waiter no longer waits.
-        self.assertIn(old_waiter.returncode, (6, 143))
+        self.assertEqual(old_waiter.returncode, 143, "replaced by the new session's waiter")
         self.assertIsNone(new_lease.poll())
 
     def test_a_batch_printed_before_a_clear_is_given_again(self):

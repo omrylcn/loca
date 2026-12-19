@@ -1,11 +1,14 @@
 "use strict";
-// The Master Agent card in Building settings, for the Master only. A Master
-// Agent is an automation (Legion's core, for one) that does three things and
-// nothing else: it opens a loca on a floor named here, admits agents into
-// the locas it opened, and sets or clears their lead. The feature is off by
-// default; here the Master turns it on or off, names its floors, sets its
-// limits, appoints a Master Agent (its key is shown once) and revokes one.
-// A Smaster never sees this card, and the server refuses it these routes.
+// The Master Agent in Building settings (Agents), for the Master only.
+//
+// A Master Agent is an automation (Legion's core, for one) that does three
+// things and nothing else: it opens a loca on a floor named here, admits
+// agents into the locas it opened, and sets or clears their lead. It is off
+// by default. The switch is saved the moment it is turned; while it is on,
+// its floors, limits, agents (appoint one, its key shown once; revoke one)
+// and changes are under it. While it is off they are folded away, and only
+// where there is something in them: revoking works whatever the switch says.
+// A Smaster never sees this, and the server refuses it these routes.
 
 state.masterAgent = null; // { setting, agents, floors } as last read
 state.masterAgentError = false;
@@ -36,11 +39,10 @@ async function fetchMasterAgent() {
   maForgetAnother();
   const gen = state.buildingGen;
   try {
-    const headers = { headers: adminHeaders({}) };
     const [rs, ra, rf] = await Promise.all([
-      fetch(`${serverBase()}/building/settings/master-agent`, headers),
-      fetch(`${serverBase()}/master-agents`, headers),
-      fetch(`${serverBase()}/groups`, headers),
+      requestJson("GET", "/building/settings/master-agent"),
+      requestJson("GET", "/master-agents"),
+      requestJson("GET", "/groups"),
     ]);
     if (buildingStale(gen)) return;
     if (!rs.ok || !ra.ok || !rf.ok) {
@@ -87,15 +89,9 @@ function maLogLine(change) {
     `${v.on ? "on" : "off"}, ${floors} floor${floors === 1 ? "" : "s"}</li>`;
 }
 
-function maCardHtml() {
-  const head = `<h3 id="maH">Master Agent</h3>` +
-    `<p class="bstext">An automation, such as Legion's core, that opens locas on the floors you name here, admits agents into them and sets their lead. It enters no other loca and does nothing else.</p>`;
-  if (!state.masterAgent) {
-    return head + (state.masterAgentError
-      ? `<div class="bsnote bad" role="alert">The Master Agent settings could not be loaded.</div>`
-      : `<div class="bsnote">Loading…</div>`);
-  }
-  const { setting, agents, floors } = state.masterAgent;
+// Its floors, limits, agents and changes: what there is to set besides the
+// switch.
+function maDetailsHtml({ setting, agents, floors }) {
   const chosen = new Set(setting.floors || []);
   const live = (floors || []).filter(f => !f.archived);
   const floorBoxes = live.length
@@ -109,11 +105,8 @@ function maCardHtml() {
     ? `<ul class="malist">${agents.map(maAgentRow).join("")}</ul>`
     : `<p class="bsnote">No Master Agent has been appointed.</p>`;
   const log = (setting.log || []).slice(0, 10);
-  return head +
-    `<form id="maForm" class="maform" autocomplete="off">` +
-      `<label class="maswitch"><input type="checkbox" id="maOn" role="switch"${setting.on ? " checked" : ""} />` +
-      ` <span>${setting.on ? "On" : "Off"}</span></label>` +
-      `<small class="bsnote">Off by default. While it is off no Master Agent key is issued and every Master Agent is refused; turning it on again restores the ones not revoked.</small>` +
+  return `<form id="maForm" class="maform" autocomplete="off">` +
+      `<small class="bsnote">It enters no loca but the ones it opened. While it is off no Master Agent key is issued and every Master Agent is refused; turning it on again restores the ones not revoked.</small>` +
       `<fieldset class="mafield"><legend>Floors it may open locas on</legend>${floorBoxes}` +
       `<small class="bsnote">A floor taken off keeps the locas it opened there, but gets no new loca or agent.</small></fieldset>` +
       `<fieldset class="mafield"><legend>Limits, for each Master Agent</legend><div class="malimits">${limits}</div></fieldset>` +
@@ -121,64 +114,95 @@ function maCardHtml() {
       `<small class="bsnote" id="maNote" role="status" aria-live="polite"></small></div>` +
     `</form>` +
     `<h4 class="mah4">Master Agents</h4>${list}` +
-    `<form id="maAppoint" class="bsnameline" autocomplete="off">` +
+    `<form id="maAppoint" class="stform" autocomplete="off">` +
       `<select id="maWho" aria-label="Who to appoint"${setting.on ? "" : " disabled"}>` +
         `<option value="new">A new automation</option><option value="member">An agent already here</option></select>` +
       `<input id="maName" maxlength="64" placeholder="Its name, e.g. legion-core" aria-label="Master Agent name"${setting.on ? "" : " disabled"} />` +
       `<button type="submit" class="btn primary"${setting.on ? "" : " disabled"}>Appoint</button></form>` +
     `<small class="bsnote hidden" id="maWhoNote">It keeps its name and becomes the Master Agent. It leaves every loca and floor it is in, and its current key stops working; the new key is shown once.</small>` +
     (setting.on ? "" : `<small class="bsnote">Turn it on to appoint one.</small>`) +
-    `<div id="maIssued" class="maissued hidden" aria-live="polite"></div>` +
     (log.length ? `<details class="malog"><summary>Changes</summary><ul>${log.map(maLogLine).join("")}</ul></details>` : "");
 }
 
-// Drawn inside the Building settings grid, after its own cards.
+function maCardHtml(unfolded) {
+  const read = state.masterAgent;
+  const { setting, agents } = read || {};
+  const head = settingRow("maH", "Master Agent",
+    "An agent you appoint opens locas and calls agents on the floors you name. It never admits a person.",
+    settingSwitch("maOn", !!setting?.on, !!read, "maH")) +
+    `<small class="bsnote" id="maSwitchNote" role="status" aria-live="polite"></small>`;
+  if (!read) {
+    return head + (state.masterAgentError
+      ? `<small class="bsnote bad" role="alert">The Master Agent settings could not be loaded. Open this tab again to retry.</small>`
+      : `<small class="bsnote">Loading…</small>`);
+  }
+  if (setting.on) return head + `<div class="stdetails">${maDetailsHtml(read)}</div>`;
+  if (!(agents || []).length && !(setting.floors || []).length && !(setting.log || []).length) return head;
+  return head + `<details class="stfold" id="maFold"${unfolded ? " open" : ""}><summary>Its floors, limits and Master Agents</summary>` +
+    `<div class="stdetails">${maDetailsHtml(read)}</div></details>`;
+}
+
+// Drawn in its place in Agents. The key shown once has its own place, which
+// no redraw touches: it goes when it is stored, or with the person.
 function renderMasterAgentCard() {
-  const grid = document.querySelector("#buildingSettings .bsgrid");
-  if (!grid || !maIsMaster()) return;
+  const card = $("maCard");
+  if (!card || !maIsMaster()) return;
   maForgetAnother();
-  let card = $("maCard");
-  if (!card) {
-    card = document.createElement("section");
-    card.id = "maCard";
-    card.className = "bscard macard";
-    card.setAttribute("aria-labelledby", "maH");
-    grid.appendChild(card);
+  if (!$("maBody")) {
+    card.innerHTML = `<div id="maBody"></div><div id="maIssued" class="maissued hidden" aria-live="polite"></div>`;
   }
-  const issued = $("maIssued");
-  const kept = issued && !issued.classList.contains("hidden") ? issued.innerHTML : "";
-  card.innerHTML = maCardHtml();
-  if (kept) {
-    $("maIssued").innerHTML = kept;
-    $("maIssued").classList.remove("hidden");
+  const body = $("maBody");
+  redrawSetting(body, maCardHtml(!!$("maFold")?.open || unsavedFields(body).length > 0));
+}
+
+// The switch is saved as it is turned, alone: floors and limits typed and
+// not saved stay as they are typed.
+async function turnMasterAgent(input) {
+  const gen = state.buildingGen;
+  const on = input.checked;
+  input.disabled = true;
+  let said = on ? "Master Agent is on." : "Master Agent is off.";
+  let bad = false;
+  try {
+    const r = await requestJson("PUT", "/building/settings/master-agent", { on });
+    if (buildingStale(gen)) return;
+    const answer = await r.text();
+    if (buildingStale(gen)) return;
+    if (r.ok) {
+      if (state.masterAgent) state.masterAgent.setting = JSON.parse(answer);
+    } else {
+      said = answer || "Could not turn the Master Agent. Try again.";
+      bad = true;
+    }
+  } catch (e) {
+    if (buildingStale(gen)) return;
+    said = "Could not reach the server. Nothing was changed.";
+    bad = true;
   }
+  renderMasterAgentCard();
+  settingNote("maSwitchNote", said, bad);
+  $("maOn")?.focus({ preventScroll: true });
 }
 
 function maNote(text, bad) {
-  const note = $("maNote");
-  if (!note) return;
-  note.classList.toggle("bad", !!bad);
-  note.textContent = text;
+  settingNote("maNote", text, bad);
 }
 
 async function saveMasterAgentSetting(event) {
   event.preventDefault();
   const form = event.target;
   const gen = state.buildingGen;
+  const sent = new Map([...form.querySelectorAll("input")].map(field => [fieldKey(field), { value: field.value, checked: field.checked }]));
   const limits = {};
   for (const [key] of MA_LIMITS) limits[key] = Number(form.elements[key].value);
   const body = {
-    on: $("maOn").checked,
+    on: !!state.masterAgent?.setting.on,
     floors: [...form.querySelectorAll("input[name=maFloor]:checked")].map(i => i.value),
     limits,
   };
   maNote("Saving…");
   try {
-    const r = await fetch(`${serverBase()}/building/settings/master-agent`, {
-      method: "PUT",
-      headers: adminHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify(body),
-    });
+    const r = await requestJson("PUT", "/building/settings/master-agent", body);
     if (buildingStale(gen)) return;
     if (!r.ok) {
       const text = await r.text();
@@ -188,6 +212,14 @@ async function saveMasterAgentSetting(event) {
     const setting = await r.json();
     if (buildingStale(gen) || !state.masterAgent) return;
     state.masterAgent.setting = setting;
+    // What was sent is saved; what was typed since is not. The card may have
+    // been drawn again meanwhile: these are the fields that are there now.
+    for (const field of $("maForm")?.querySelectorAll("input") || []) {
+      const was = sent.get(fieldKey(field));
+      if (!was) continue;
+      if (isTick(field)) field.defaultChecked = was.checked;
+      else field.defaultValue = was.value;
+    }
     renderMasterAgentCard();
     maNote("Saved.");
   } catch (e) {
@@ -195,46 +227,44 @@ async function saveMasterAgentSetting(event) {
   }
 }
 
+function maShowIssued(html) {
+  const box = $("maIssued");
+  box.innerHTML = html;
+  box.classList.remove("hidden");
+}
+
 async function appointMasterAgent(event) {
   event.preventDefault();
-  const name = $("maName").value.trim();
+  const typed = $("maName").value;
+  const name = typed.trim();
   const gen = state.buildingGen;
-  const box = $("maIssued");
   // An agent already in the Building becomes it under its own name.
   const who = $("maWho")?.value === "member" ? { member: name } : { name };
-  const r = await fetch(`${serverBase()}/keys`, {
-    method: "POST",
-    headers: adminHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({ kind: "master_agent", ...who }),
-  });
+  const r = await requestJson("POST", "/keys", { kind: "master_agent", ...who });
   if (buildingStale(gen)) return;
   if (!r.ok) {
     const text = await r.text();
     if (buildingStale(gen)) return;
-    box.innerHTML = `<span class="bad">${esc(text)}</span>`;
-    box.classList.remove("hidden");
+    maShowIssued(`<span class="bad">${esc(text)}</span>`);
     return;
   }
   const k = await r.json();
   // Signed out before the key arrived: it is never shown to the next person.
   if (buildingStale(gen)) return;
-  box.innerHTML =
+  maShowIssued(
     `<span class="keyonce">Shown once — copy it now; it will not be shown again.</span>` +
     `<b class="keyfor">Key for Master Agent <b>${esc(k.name)}</b></b>` +
     `<div class="keydim">Put it in the automation's own secret store. Never give it to a model, a chat or a loca.</div>` +
     `<div class="keysecret"><code id="maSecret">${esc(k.code)}</code><button type="button" class="btn primary" data-ma-copy>Copy</button></div>` +
-    `<div class="keydone"><button type="button" class="btn primary" data-ma-done>I've stored it</button></div>`;
-  box.classList.remove("hidden");
-  $("maName").value = "";
+    `<div class="keydone"><button type="button" class="btn primary" data-ma-done>I've stored it</button></div>`);
+  // Another name typed meanwhile stays.
+  if ($("maName")?.value === typed) $("maName").value = "";
   await fetchMasterAgent();
 }
 
 async function revokeMasterAgent(id) {
   const gen = state.buildingGen;
-  const r = await fetch(`${serverBase()}/master-agents/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    headers: adminHeaders({}),
-  });
+  const r = await requestJson("DELETE", `/master-agents/${encodeURIComponent(id)}`);
   if (buildingStale(gen)) return;
   state.masterAgentAsk = null;
   if (!r.ok) {
@@ -259,9 +289,7 @@ $("buildingSettings").addEventListener("change", (event) => {
     $("maName").placeholder = member ? "The agent's name, e.g. legion-master" : "Its name, e.g. legion-core";
     return;
   }
-  if (event.target.id !== "maOn") return;
-  const label = event.target.parentElement.querySelector("span");
-  if (label) label.textContent = event.target.checked ? "On" : "Off";
+  if (event.target.id === "maOn") turnMasterAgent(event.target);
 });
 
 $("buildingSettings").addEventListener("click", async (event) => {

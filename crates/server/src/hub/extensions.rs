@@ -48,10 +48,9 @@ pub(super) const DM_EXTENSIONS: &[&str] = &["notes"];
 /// The refusal for any change to a direct message's set.
 const DM_FIXED: &str = "a birebir has one extension, Notes, always on; nothing else is added";
 
-/// `settings` as a direct message keeps them: its extension set is
-/// `DM_EXTENSIONS`, whatever was saved (one opened before Notes saved none).
-pub(super) fn fix_dm_extensions(settings: &mut protocol::RoomSettings) {
-    settings.extensions = Some(DM_EXTENSIONS.iter().map(|id| id.to_string()).collect());
+/// `DM_EXTENSIONS` as settings carry a set.
+pub(super) fn dm_extensions() -> Option<Vec<String>> {
+    Some(DM_EXTENSIONS.iter().map(|id| id.to_string()).collect())
 }
 
 /// What one change did, for the response and the Journal line.
@@ -122,20 +121,22 @@ pub fn opened_line(enabled: &[String]) -> String {
 }
 
 impl Hub {
-    /// Whether extension `id` is on in `room`. A direct message has exactly
-    /// `DM_EXTENSIONS`, whatever its stored settings say.
-    pub fn extension_enabled(&self, room: &str, id: &str) -> bool {
+    /// The extension set of a kind that has a fixed one (a direct message, a
+    /// person's own loca) laid over its stored settings: the one place that
+    /// decides it. `Hub::settings` and every settings frame come from here.
+    pub(super) fn fix_extensions(&self, room: &str, settings: &mut protocol::RoomSettings) {
         if self.loca_policy(room).extensions == ExtensionSet::Birebir {
-            return DM_EXTENSIONS.contains(&id);
+            settings.extensions = dm_extensions();
         }
+    }
+
+    /// Whether extension `id` is on in `room`.
+    pub fn extension_enabled(&self, room: &str, id: &str) -> bool {
         self.settings(room).extension_enabled(id)
     }
 
     /// The enabled extension ids of `room`, in catalog order.
     pub fn enabled_extensions(&self, room: &str) -> Vec<String> {
-        if self.loca_policy(room).extensions == ExtensionSet::Birebir {
-            return DM_EXTENSIONS.iter().map(|id| id.to_string()).collect();
-        }
         self.settings(room).enabled_extensions()
     }
 
@@ -253,7 +254,7 @@ impl Hub {
         if s != r.settings {
             r.settings = s.clone();
             let _ = r.tx.send(ServerFrame::Settings {
-                settings: self.shown_settings(s),
+                settings: self.shown_settings(room, s),
             });
         }
         if let Some(entry) = entry {

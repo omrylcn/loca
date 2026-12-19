@@ -1,5 +1,7 @@
-//! What the Master sets for the whole Building at runtime, one row per
-//! setting: the Building's display name and the coworker rules switch.
+//! What the Master sets for the whole Building at runtime, one row per setting.
+//!
+//! The Building's display name, the coworker rules switch and the seats of a
+//! new loca are written here, the backups' settings through `store/backups.rs`.
 //! Everything else a Building runs on comes from its environment and is not
 //! stored here.
 use super::coworker_rules::{rules_on_in, switch_off_in, switch_on_in, EntryRequest, PassSeat};
@@ -28,12 +30,39 @@ pub(super) const SCHEMA: &str = r#"
     );
 "#;
 
+/// Write one setting: its key, its value, who changed it, when.
+pub(super) const UPSERT: &str =
+    "INSERT INTO building_settings (key, value, updated_by_principal, updated_at)
+     VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+         updated_by_principal = excluded.updated_by_principal,
+         updated_at = excluded.updated_at";
+
 const NAME_KEY: &str = "name";
 /// Present (value `on`) while the coworker rules are on; absent means off,
 /// the default (PRINCIPLES "Coworker").
 pub(super) const COWORKER_RULES_KEY: &str = "coworker_rules";
 
+/// The seats a new loca opens with; absent means the environment's number
+/// (`LOCA_CAPACITY`).
+const NEW_LOCA_SEATS_KEY: &str = "new_loca_seats";
+
 impl Store {
+    /// The seats the Master set for a new loca, if any.
+    pub fn new_loca_seats(&self) -> rusqlite::Result<Option<u32>> {
+        let Some(c) = self.conn() else {
+            return Ok(None);
+        };
+        let value: Option<String> = c
+            .query_row(
+                "SELECT value FROM building_settings WHERE key = ?1",
+                params![NEW_LOCA_SEATS_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.and_then(|text| text.parse().ok()))
+    }
+
     /// The Building's display name, or `None` when it has none (or there is
     /// no database).
     pub fn building_name(&self) -> rusqlite::Result<Option<String>> {
@@ -61,8 +90,9 @@ impl Store {
         Ok(value.as_deref() == Some("on"))
     }
 
-    /// Write the name (`Some(None)` clears it) and the switch together, in
-    /// one transaction: both change, or neither. The switch going off drops
+    /// Write the name and the seats of a new loca (`Some(None)` clears
+    /// either) and the switch together, in one transaction: all change, or
+    /// none. The switch going off drops
     /// every waiting entry request and takes the pass seats in the same
     /// transaction (`coworker_rules.rs`). The hub validates and checks the
     /// Master first.
@@ -70,6 +100,7 @@ impl Store {
         &self,
         name: Option<Option<&str>>,
         rules: Option<bool>,
+        seats: Option<Option<u32>>,
         prior: &[(String, Option<String>, Option<String>)],
         by_principal: Option<&str>,
         at: u64,
@@ -79,26 +110,25 @@ impl Store {
         };
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let upsert = |key: &str, value: &str| {
-            tx.execute(
-                "INSERT INTO building_settings (key, value, updated_by_principal, updated_at)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value,
-                     updated_by_principal = excluded.updated_by_principal,
-                     updated_at = excluded.updated_at",
-                params![key, value, by_principal, at as i64],
-            )
+            tx.execute(UPSERT, params![key, value, by_principal, at as i64])
         };
-        match name {
-            Some(Some(name)) => {
-                upsert(NAME_KEY, name)?;
+        let seats = seats.map(|seats| seats.map(|n| n.to_string()));
+        for (key, value) in [
+            (NAME_KEY, name),
+            (
+                NEW_LOCA_SEATS_KEY,
+                seats.as_ref().map(|seats| seats.as_deref()),
+            ),
+        ] {
+            match value {
+                Some(Some(value)) => {
+                    upsert(key, value)?;
+                }
+                Some(None) => {
+                    tx.execute("DELETE FROM building_settings WHERE key = ?1", params![key])?;
+                }
+                None => {}
             }
-            Some(None) => {
-                tx.execute(
-                    "DELETE FROM building_settings WHERE key = ?1",
-                    params![NAME_KEY],
-                )?;
-            }
-            None => {}
         }
         let mut written = SettingsWritten::default();
         if let Some(on) = rules {

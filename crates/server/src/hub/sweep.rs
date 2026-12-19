@@ -7,7 +7,8 @@ impl Hub {
     /// live locas, mentat rooms, the wiki, unused Smaster keys, join-request
     /// bootstraps, invite deliveries, coworker entry requests past their 72
     /// hours, stale agent runtimes on the rosters, deleted locas' copies past
-    /// their keep time, and sessions. Each step
+    /// their keep time, the nightly backup (begun here, taken on a thread of
+    /// its own), and sessions. Each step
     /// logs its own failure; none stops it.
     pub fn sweep_tick(&self) {
         self.expire_live();
@@ -24,6 +25,15 @@ impl Hub {
         self.mark_stale_runtimes();
         // A deleted loca's copy whose keep time ended.
         self.sweep_deleted_loca_copies();
+        // The night's backup when its time has come, and what a start left of one.
+        self.sweep_backups();
         let _ = self.sweep_sessions();
+    }
+
+    /// At start-up, before anyone is served: what a stop left in the folders
+    /// the server keeps zips in.
+    pub(super) fn repair_kept_zips(&self) {
+        self.repair_deleted_loca_copies();
+        self.repair_backups();
     }
 }

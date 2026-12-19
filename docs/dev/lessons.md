@@ -30,10 +30,12 @@ for it again. Read "Every task" and the part you will change, after the
   mark to the commit that wrote the mark.
 - Before you edit a file, look for it in `scripts/arch-baseline.json`: a file or
   function at its ceiling may not grow by one line.
-- After `master` takes a release, look where your changelog entry landed: a
-  clean merge can leave it under the version that is already out.
-- Resolve a conflict by hand, then compare the file with both parents
-  (`git diff --stat`). A one-line resolver took 5,661 lines of the changelog.
+- After a merge, compare each conflicted file with both parents
+  (`git diff --stat`), and never chain the commit to the command that
+  resolves it. A resolver took 5,661 lines; `make quick` now guards the changelog.
+- A fix that comes back in a second review means the structure is wrong: stop
+  patching and ask who owns the fact. The page guessed which note a draft
+  belonged to through four rounds (0.32.8), until the server gave notes an id.
 
 ## Tests
 
@@ -45,14 +47,17 @@ for it again. Read "Every task" and the part you will change, after the
   before typing. The test's Delete key went to another field.
 - A step that creates something can break a later step that expects its
   absence. Put it last, or give it its own test.
-- `--repeat-each` fails a spec with fixed names on its second pass. To prove
-  a flake, start the spec again, each time on a fresh server.
+- A run cut off while it links leaves a broken test binary that cargo calls
+  fresh ("Exec format error"). Run `cargo clean -p server`; the code is fine.
 - See the new test fail without the fix, for the reason you meant. One failed
   in both cases, for a third reason; another passed in both.
 - A fake that answers at once hides what happens before the answer. Give a
   fake of something a person must allow a mode that waits.
 - Only hub unit tests have a clock (`TEST_NOW`). Prove a rule about time there,
   and keep one test on the real server for the wiring; that one cost 75 s.
+- A copy broken on purpose gets its own cargo target folder. In a shared one
+  cargo, which compares file times, kept the broken server for the real tree,
+  and three good tests failed.
 
 ## Web
 
@@ -63,6 +68,9 @@ for it again. Read "Every task" and the part you will change, after the
   read back from the page (open, typed, chosen) is tied to its loca first.
 - `maxlength` counts UTF-16 units; the server counts characters. An emoji
   line stopped at half its length while the counter said so.
+- After a change to CSS or JS alone, run the whole `ws_roundtrip` too:
+  `ws/server.rs` looks for words inside the served files. The changed
+  screens' specs were green while it was red.
 
 ## Server
 
@@ -79,6 +87,9 @@ for it again. Read "Every task" and the part you will change, after the
   folder shared `deleted-locas`, and each one's start-up swept the other's files.
 - Tests read `router.rs` as text: routes stay one literal chain (no `.merge`).
   A new table is classified twice: for a rename and as a work record or not.
+- A sample whose field is false or empty proves nothing about it: serde leaves
+  it out. `voice` was sent and unlisted while the test passed; name every field
+  in a pattern without `..` (`protocol_frames.rs`).
 
 ## Kit
 

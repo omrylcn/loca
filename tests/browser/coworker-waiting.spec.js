@@ -142,3 +142,60 @@ test("D14: an accept that waits for the Master is in its Coworker tab, and Appro
     await page.context().close();
   }
 });
+
+test("the Master's decline of an accepted request reads as the Master's, to the human and to the Master", async ({ browser, request }) => {
+  const t = tag();
+  const human = `cw-dunlin-${t}`, name = `cw-knot-${t}`, later = `cw-ruff-${t}`;
+  await setRules(request, false);
+  const page = await openPerson(browser, request, human);
+  const askAs = async who => {
+    const asked = await request.put("/profile/coworker", { headers: await agentSession(request, who), data: { name: human } });
+    expect(asked.status()).toBe(202);
+    return (await asked.json()).pending.id;
+  };
+  const declined = await askAs(name), approved = await askAs(later);
+  const notice = (on, id) => on.locator(".notifcoworker", { has: on.locator(`[data-coworker-request="${id}"]`) });
+  const lineOf = (on, id) => on.evaluate(id => coworkerNoticeHtml(state.notif.items.find(n => Number(n.coworker_request?.id) === id) || {}), Number(id));
+  const reread = on => on.evaluate(() => { state.notif.loaded = false; return pollNotifications(); });
+  const master = await masterPage(browser, request);
+  try {
+    await setRules(request, true);
+    await expect.poll(() => lineOf(page, approved), TICK).toContain("Accept");
+    await page.evaluate(() => openNotifPanel());
+    for (const id of [declined, approved]) {
+      await notice(page, id).locator("[data-coworker-answer=accept]").click();
+      await expect.poll(() => lineOf(page, id)).toContain("the Master approves a new coworker");
+    }
+    // The Master answers both from its own notices.
+    await expect.poll(() => lineOf(master, approved), TICK).toContain("Accept");
+    await master.evaluate(() => openNotifPanel());
+    await notice(master, declined).locator("[data-coworker-answer=decline]").click();
+    await expect.poll(() => lineOf(master, declined)).toContain("You declined: its coworker is unchanged.");
+    await notice(master, approved).locator("[data-coworker-answer=accept]").click();
+    await expect.poll(() => lineOf(master, approved)).toContain("The new coworker took effect.");
+    // Read again from the server, both pages say the same.
+    await reread(master);
+    await expect.poll(() => lineOf(master, declined)).toContain("You declined: its coworker is unchanged.");
+    await expect.poll(() => lineOf(master, approved)).toContain("The new coworker took effect.");
+    await reread(page);
+    await expect.poll(() => lineOf(page, declined)).toContain("the Master declined it");
+    await expect.poll(() => lineOf(page, approved)).toContain("you are its coworker");
+    const told = await page.evaluate(() => state.notif.items.map(n => n.title));
+    expect(told).toContain(`The Master declined you as @${name}'s coworker`);
+    expect(master.dialogs).toEqual([]);
+  } finally {
+    await setRules(request, false);
+    await master.context().close();
+    await page.context().close();
+  }
+});
+
+// An older server stored the Master's decline as the human's: such a row
+// reads `declined`, so the page may not tell the Master who declined it.
+test("a decline whose author is not known is told to the Master without naming one", async ({ browser, request }) => {
+  const master = await masterPage(browser, request);
+  const line = state => master.evaluate(state => coworkerNoticeHtml({ coworker_request: { id: 1, state } }), state);
+  expect(await line("declined")).toContain(">This request was declined: its coworker is unchanged.<");
+  expect(await line("declined_by_master")).toContain(">You declined: its coworker is unchanged.<");
+  await master.context().close();
+});

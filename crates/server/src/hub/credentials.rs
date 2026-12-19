@@ -385,9 +385,9 @@ impl Hub {
     /// is refused at the handshake: the key is revoked).
     fn forget_ended_keys(&self, issued: &IssuedCredential) {
         if !issued.ended_sessions.is_empty() {
-            self.sessions
-                .lock_or_recover()
-                .retain(|hash, _| !issued.ended_sessions.contains(hash));
+            self.end_sessions_where("its key ended", |hash, _| {
+                issued.ended_sessions.iter().any(|ended| ended == hash)
+            });
         }
         for credential_id in &issued.ended_credentials {
             let _ = self.lobby_tx.send(LobbyEvent::CredentialRevoked {
@@ -403,9 +403,8 @@ impl Hub {
     ) -> Result<(), CredentialError> {
         self.store
             .revoke_credential(principal_id, credential_id, self.now())?;
-        self.sessions.lock_or_recover().retain(|session_hash, _| {
-            !self
-                .store
+        self.end_sessions_where("its key was revoked", |session_hash, _| {
+            self.store
                 .session_uses_credential_by_hash(session_hash, credential_id)
         });
         // Door B: the Lobby sockets opened with this credential close. Its

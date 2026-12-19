@@ -463,6 +463,234 @@ fn a_storage_error_in_the_sweep_is_returned_and_memory_is_still_swept() {
     assert_eq!(row(&path, &expiring), None);
 }
 
+/// A read of the session's row that fails says nothing about the session:
+/// that one request is refused (it fails closed), and the session is kept,
+/// so the next request, once storage answers, is served. Forgetting it would
+/// sign the person out for good over a passing storage error.
+#[test]
+fn a_failed_liveness_read_refuses_that_request_and_keeps_the_session() {
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("liveness-error.db");
+    let (hub, _store) = persistent(&path, "");
+    at(T0);
+    let master = take(&hub, None, Some(hub.master_pairing_grant(TTL))).session_token;
+    assert!(live(&hub, &master));
+    // Storage cannot answer: the table the read needs is out of reach.
+    let guard = rusqlite::Connection::open(&path).unwrap();
+    guard
+        .execute_batch("ALTER TABLE principal_sessions RENAME TO principal_sessions_away;")
+        .unwrap();
+    assert!(
+        !live(&hub, &master),
+        "the request storage cannot vouch for is refused"
+    );
+    assert!(in_memory(&hub, &master), "but the session is not forgotten");
+
+    guard
+        .execute_batch("ALTER TABLE principal_sessions_away RENAME TO principal_sessions;")
+        .unwrap();
+    assert!(
+        live(&hub, &master),
+        "storage back: the same session is served"
+    );
+    assert!(
+        hub.revoke_session(&master).unwrap(),
+        "and its holder can still end it"
+    );
+}
+
+/// The same for an invite session: a read of the member's person that fails
+/// refuses that one request and keeps the session; a session storage says
+/// has ended (its person disabled) is still refused and forgotten at once.
+#[test]
+fn a_failed_read_of_an_invite_sessions_person_refuses_that_request_and_keeps_the_session() {
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("invite-liveness-error.db");
+    let (hub, _store) = persistent(&path, "");
+    at(T0);
+    let (_key, invite) = member_with_invite(&hub, "ada", "general");
+    let session = invite_session(&hub, &invite);
+    assert!(live(&hub, &session));
+    let guard = rusqlite::Connection::open(&path).unwrap();
+    guard
+        .execute_batch("ALTER TABLE principals RENAME TO principals_away;")
+        .unwrap();
+    let refused = !live(&hub, &session);
+    let kept = in_memory(&hub, &session);
+    guard
+        .execute_batch("ALTER TABLE principals_away RENAME TO principals;")
+        .unwrap();
+    assert!(refused && kept, "refused={refused} kept={kept}");
+    assert!(
+        live(&hub, &session),
+        "storage back: the same session is served"
+    );
+    guard
+        .execute_batch("UPDATE principals SET disabled_at = 1;")
+        .unwrap();
+    assert!(
+        !live(&hub, &session),
+        "a person storage says is gone ends it"
+    );
+    assert!(!in_memory(&hub, &session), "and it is forgotten at once");
+}
+
+/// Ending a session while the person's other requests are still being served
+/// (a page signing out while it loads): one of them can read the revocation
+/// in storage and forget the session before the ending request does. The
+/// request that ended it is still told it did, never "invalid or expired
+/// session" (the red `host-master-session.spec.js` of 2026-12-16).
+#[test]
+fn ending_a_session_while_another_request_reads_it_says_it_was_ended() {
+    use std::sync::atomic::AtomicBool;
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("end-while-read.db");
+    let (hub, _store) = persistent(&path, "");
+    at(T0);
+    // A slow revocation widens the moment between storage and memory that a
+    // loaded server gives by chance.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER slow_revocation AFTER UPDATE OF revoked_at ON principal_sessions
+             BEGIN SELECT count(*) FROM (WITH RECURSIVE n(i) AS
+                 (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000) SELECT i FROM n);
+             END;",
+        )
+        .unwrap();
+    for round in 0..50 {
+        let master = take(&hub, None, Some(hub.master_pairing_grant(TTL))).session_token;
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let (hub, master, stop) = (hub.clone(), master.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    hub.session_identity(Some(&master));
+                }
+            })
+        };
+        let ended = hub.revoke_session(&master).unwrap();
+        stop.store(true, Ordering::Relaxed);
+        reader.join().unwrap();
+        assert!(
+            ended,
+            "round {round}: the request that ended the session is told so"
+        );
+        assert!(!live(&hub, &master));
+        assert!(
+            !hub.revoke_session(&master).unwrap(),
+            "ending it again finds nothing"
+        );
+    }
+}
+
+/// A log that keeps what is written to it at INFO and above, for a test to
+/// read; pass its `Dispatch` to every thread whose lines it should hold.
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    fn dispatch(&self) -> tracing::Dispatch {
+        let sink = self.clone();
+        tracing::Dispatch::new(
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(move || sink.clone())
+                .finish(),
+        )
+    }
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+/// One ending is one line: ending a session while another request of it
+/// reads the ending in storage, or two endings of one token at once, write
+/// "session ended" once, by the request that removed it.
+#[test]
+fn one_ending_of_a_session_writes_one_line() {
+    use std::sync::atomic::AtomicBool;
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("one-line.db");
+    let (hub, _store) = persistent(&path, "");
+    at(T0);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER slow_revocation AFTER UPDATE OF revoked_at ON principal_sessions
+             BEGIN SELECT count(*) FROM (WITH RECURSIVE n(i) AS
+                 (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000) SELECT i FROM n);
+             END;",
+        )
+        .unwrap();
+    for round in 0..20 {
+        let log = Log::default();
+        let master = take(&hub, None, Some(hub.master_pairing_grant(TTL))).session_token;
+        let stop = Arc::new(AtomicBool::new(false));
+        let others: Vec<_> = (0..2)
+            .map(|second_ending| {
+                let (hub, master, stop, dispatch) =
+                    (hub.clone(), master.clone(), stop.clone(), log.dispatch());
+                std::thread::spawn(move || {
+                    tracing::dispatcher::with_default(&dispatch, || {
+                        if second_ending == 1 {
+                            let _ = hub.revoke_session(&master);
+                        }
+                        while !stop.load(Ordering::Relaxed) {
+                            hub.session_identity(Some(&master));
+                        }
+                    })
+                })
+            })
+            .collect();
+        tracing::dispatcher::with_default(&log.dispatch(), || {
+            hub.revoke_session(&master).unwrap();
+        });
+        stop.store(true, Ordering::Relaxed);
+        for other in others {
+            other.join().unwrap();
+        }
+        let lines = log.text();
+        assert_eq!(
+            lines.matches("session ended").count(),
+            1,
+            "round {round}:\n{lines}"
+        );
+    }
+}
+
+/// Asking to end a token nobody holds (the route needs no authentication)
+/// writes no INFO line: one line per ending, not per request.
+#[test]
+fn ending_an_unknown_session_writes_no_info_line() {
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let directory = tempfile::tempdir().unwrap();
+    let (hub, _store) = persistent(&directory.path().join("unknown.db"), "");
+    at(T0);
+    let log = Log::default();
+    tracing::dispatcher::with_default(&log.dispatch(), || {
+        for _ in 0..3 {
+            assert!(!hub.revoke_session("st_nobody_holds_this").unwrap());
+        }
+    });
+    assert_eq!(log.text(), "");
+}
+
 /// Guard: ending a seat, a membership's access or a sign-out works as it did;
 /// the sweep only deletes what those already ended, and resuming a member
 /// revives nothing.

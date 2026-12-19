@@ -248,6 +248,51 @@ test("a direct message keeps Notes for its two people: shown beside Chat and Fil
   await page.close();
 });
 
+// A closed conversation offers no New note form: words whose note is gone
+// stay on a card there, to read and copy, and move only once it is open again.
+test("words for a note deleted in a conversation that was closed stay in sight", async ({ browser, request }) => {
+  const tag = tagOf();
+  const a = `notes-dm-c-${tag}`, b = `notes-dm-d-${tag}`;
+  const aInfo = await rankSession(request, a);
+  const bInfo = await rankSession(request, b);
+  const master = await rankSession(request, "MASTER");
+  const opened = await request.post("/birebirs", { headers: { "x-session-token": aInfo.session_token }, data: { name: b } });
+  expect(opened.ok()).toBeTruthy();
+  const page = await openAs(browser, aInfo, a);
+  const room = await openConversation(page, b);
+  await writeNote(request, bInfo.session_token, room, { key: "plan", body: "original" });
+  await page.locator("#tabNotes").click();
+  await cardOf(page, "plan").locator("[data-edit]").click();
+  await page.fill("#ed-body", "a's unsaved words");
+  // The page does not hear of the delete, only that the conversation closes.
+  await page.evaluate(() => {
+    const heard = window.onFrame;
+    window.onFrame = frame => { if (!String(frame.cmd).startsWith("note-deleted:")) heard(frame); };
+  });
+  expect((await request.delete(`/rooms/${encodeURIComponent(room)}/notes/plan`, { headers: { "x-session-token": bInfo.session_token } })).status()).toBe(204);
+  const close = archived => request.post(`/building/birebirs/${room}/close`, {
+    headers: { "x-session-token": master.session_token }, data: { archived },
+  });
+  expect((await close(true)).ok()).toBeTruthy();
+  await expect(page.locator("#notesReadOnly")).toBeVisible();
+  await page.evaluate(() => fetchNotes());
+  const kept = page.locator(".gonedraft textarea");
+  await expect(kept).toBeVisible();
+  await expect(kept).toHaveValue("a's unsaved words");
+  await kept.focus();
+  await page.keyboard.press("Control+A");
+  expect(await kept.evaluate(box => box.value.slice(box.selectionStart, box.selectionEnd))).toBe("a's unsaved words");
+  await expect(page.locator("#nnBody")).toHaveValue("");
+  await expect(page.locator("[data-gone-move]")).toHaveCount(0);
+  await expect(page.locator("[data-gone-drop]")).toBeVisible();
+  // Open again: the card offers the form, which is there now.
+  expect((await close(false)).ok()).toBeTruthy();
+  await expect(page.locator("#notesCreate")).toBeVisible();
+  await page.locator("[data-gone-move]").click();
+  await expect(page.locator("#nnBody")).toHaveValue("a's unsaved words");
+  await page.close();
+});
+
 test("a direct message whose other side left the Building keeps its notes read-only", async ({ browser, request }) => {
   const tag = tagOf();
   const a = `notes-gone-a-${tag}`, peer = `notes-gone-b-${tag}`;

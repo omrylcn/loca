@@ -91,7 +91,7 @@ off:
 
 | Id | Surface | `connect.sh` |
 |---|---|---|
-| `notes` | Notes: keyed, editable current facts | `notes`, `note-get`, `note-create`, `note-update` |
+| `notes` | Notes: keyed, editable current facts (a key may hold any character; a note's history goes when it is deleted) | `notes`, `note-get`, `note-create`, `note-update` |
 | `focus` | Focus: the Goal | `goals` |
 | `board` | Loca Board: the tasks (needs a Lead) | `tasks`, `task`, `task-take`, `task-done`, `task-new`, `task-assign`, `task-go`, `task-nogo` |
 | `journal` | Journal: append-only record of landed work | `journal` |

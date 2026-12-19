@@ -145,9 +145,11 @@ function ringing(p, incoming = false, id = "call-test") {
   return { t: "ringing", call_id: id, room: p.room, caller: { principal_id: p.caller.id, name: p.caller.name }, callee: { principal_id: p.callee.id, name: p.callee.name }, incoming };
 }
 // A browser's Notification as far as Loca uses it, with the permission the
-// test gives; window.__away reports the tab hidden and unfocused.
-async function mockNotifications(page, permission) {
-  await page.addInitScript(permission => {
+// test gives and Profile's Desktop notifications switch on, or as `wanted`
+// says; window.__away reports the tab hidden and unfocused.
+async function mockNotifications(page, permission, wanted = "on") {
+  await page.addInitScript(({ permission, wanted }) => {
+    if (wanted) localStorage.setItem("loca-desktop-notify", wanted);
     window.notices = { shown: [], requests: 0 };
     class FakeNotification {
       constructor(title, options = {}) { this.title = title; this.options = options; this.closed = false; notices.shown.push(this); }
@@ -164,7 +166,7 @@ async function mockNotifications(page, permission) {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__away });
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (window.__away ? "hidden" : "visible") });
     document.hasFocus = () => !window.__away;
-  }, permission);
+  }, { permission, wanted });
 }
 const notices = page => page.evaluate(() => ({
   requests: notices.requests,
@@ -530,6 +532,43 @@ test("starting a call asks for the notification permission when it was never giv
   await expect.poll(() => signal.frames.some(f => f.t === "invite")).toBe(true);
   expect(await notices(page)).toEqual({ requests: 1, shown: [] });
   expect(await page.evaluate(() => window.requestOrder)).toEqual(["microphone", "notification"]);
+});
+
+for (const [how, wanted] of [["turned off", "off"], ["never turned on", null]]) {
+  test(`Desktop notifications ${how}: a ringing call shows none, and a call asks for no permission`, async ({ page, request }) => {
+    const p = await pair(request);
+    await mockMedia(page);
+    await mockNotifications(page, "granted", wanted);
+    const signal = await mockSignaling(page, p.callee);
+    await openAs(page, p.callee);
+    await page.evaluate(() => { window.__away = true; });
+    signal.send(ringing(p, true, "call-one"));
+    await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+    // The page draws the ring and announces it in one step: nothing is left to come.
+    expect((await notices(page)).shown).toEqual([]);
+    await page.evaluate(() => { window.__away = false; Notification.permission = "default"; });
+    await page.locator("#audioCallAccept").click();
+    await expect.poll(() => signal.frames.some(f => f.t === "accept")).toBe(true);
+    expect(await page.evaluate(() => window.requestOrder)).toEqual(["microphone"]);
+  });
+}
+
+test("a ringing call shows no notification while another Loca tab is in front", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await mockNotifications(page, "granted");
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  await page.evaluate(() => {
+    window.__away = true;
+    localStorage.setItem("loca-front-tab", `another-tab ${Date.now() + 60_000}`);
+  });
+  signal.send(ringing(p, true, "call-one"));
+  await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+  expect((await notices(page)).shown).toEqual([]);
+  // That tab is left too: the ring, still on, is announced here at the next look.
+  await page.evaluate(() => { localStorage.removeItem("loca-front-tab"); document.dispatchEvent(new Event("visibilitychange")); });
+  expect((await notices(page)).shown.map(n => n.title)).toEqual([`@${p.caller.name} is calling`]);
 });
 
 test("the notification follows the tab: it comes when a ringing tab is left and goes when the person is back", async ({ page, request }) => {

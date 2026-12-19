@@ -4,9 +4,9 @@
 use super::access::mutation_actor;
 use crate::{
     actor_of, admin_token_of, caretaker_of_request, caretaker_viewer, hub, is_admin_req,
-    is_master_req, member_token_of, CreateNote, HashMap, HeaderMap, Hub, IntoResponse, Json,
-    NoteError, Path, PostMessage, Query, RoomAccess, SenderType, ServerFrame, State, StatusCode,
-    UpdateNote, SESSION_HEADER,
+    is_master_req, member_token_of, unexpected_answer, CreateNote, HashMap, HeaderMap, Hub,
+    IntoResponse, Json, NoteError, Path, PostMessage, Query, RoomAccess, SenderType, ServerFrame,
+    State, StatusCode, UpdateNote, SESSION_HEADER,
 };
 
 /// PRINCIPLES "Wiki editor": "there is no separate Memory role or second owner
@@ -390,6 +390,9 @@ pub(crate) async fn get_note(
         None => (StatusCode::NOT_FOUND, "no such note").into_response(),
     }
 }
+/// A write that names a note which is gone (`NoteError::Replaced`).
+const NOTE_REPLACED: &str = "the note you opened was deleted, and another one was made under its \
+     name since; nothing was changed";
 pub(crate) async fn create_note(
     State(hub): State<Hub>,
     access: RoomAccess,
@@ -401,7 +404,15 @@ pub(crate) async fn create_note(
         return (StatusCode::CONFLICT, why).into_response();
     }
     if body.key.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "empty key").into_response();
+        return (StatusCode::BAD_REQUEST, "a note needs a key").into_response();
+    }
+    // A URL path reads these as folders: `/notes/..` is never this note.
+    if matches!(body.key.as_str(), "." | "..") {
+        return (
+            StatusCode::BAD_REQUEST,
+            "a note's key cannot be \".\" or \"..\": a web address reads them as folders, so the note could never be read again",
+        )
+            .into_response();
     }
     body.by = match actor_of(&hub, &headers, &body.by) {
         Ok(actor) => actor,
@@ -413,6 +424,7 @@ pub(crate) async fn create_note(
             (StatusCode::CONFLICT, "note exists — use PUT to update").into_response()
         }
         Err(NoteError::NotFound) => (StatusCode::NOT_FOUND, "no such room").into_response(),
+        Err(NoteError::Replaced) => unexpected_answer("create note"),
         Err(NoteError::Storage) => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not save note — try again",
@@ -444,7 +456,8 @@ pub(crate) async fn update_note(
         Err(NoteError::NotFound) => {
             (StatusCode::NOT_FOUND, "no such note — use POST to create").into_response()
         }
-        Err(NoteError::Exists) => (StatusCode::CONFLICT, "conflict").into_response(),
+        Err(NoteError::Replaced) => (StatusCode::CONFLICT, NOTE_REPLACED).into_response(),
+        Err(NoteError::Exists) => unexpected_answer("update note"),
         Err(NoteError::Storage) => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not save note — try again",
@@ -452,23 +465,40 @@ pub(crate) async fn update_note(
             .into_response(),
     }
 }
+/// The body may say who deletes (`by`, read only where no credential names
+/// them, AUTH-1) and which note (`id`). It is optional, and what is not there
+/// or not JSON says nothing. An `id` that is no text is refused: the caller
+/// meant one note, and the key alone might delete another.
 pub(crate) async fn delete_note(
     State(hub): State<Hub>,
     access: RoomAccess,
     Path((_id, key)): Path<(String, String)>,
     headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> impl IntoResponse {
-    if let Err(status) = mutation_actor(&hub, &headers, String::new(), SenderType::User) {
-        return status.into_response();
-    }
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    let by = match actor_of(&hub, &headers, body["by"].as_str().unwrap_or_default()) {
+        Ok(actor) => actor,
+        Err(status) => return status.into_response(),
+    };
     let id = access.room;
     if let Some(why) = hub.notes_read_only(&id) {
         return (StatusCode::CONFLICT, why).into_response();
     }
-    match hub.delete_note(&id, &key) {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => (StatusCode::NOT_FOUND, "no such note").into_response(),
-        Err(_) => (
+    let asked = &body["id"];
+    if !asked.is_null() && !asked.is_string() {
+        return (
+            StatusCode::BAD_REQUEST,
+            "a note's id is text, as the server sent it; nothing was deleted",
+        )
+            .into_response();
+    }
+    match hub.delete_note(&id, &key, &by, asked.as_str()) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(NoteError::NotFound) => (StatusCode::NOT_FOUND, "no such note").into_response(),
+        Err(NoteError::Replaced) => (StatusCode::CONFLICT, NOTE_REPLACED).into_response(),
+        Err(NoteError::Exists) => unexpected_answer("delete note"),
+        Err(NoteError::Storage) => (
             StatusCode::SERVICE_UNAVAILABLE,
             "could not delete note — try again",
         )

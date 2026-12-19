@@ -382,9 +382,13 @@ impl Hub {
         }
     }
 
-    /// Settings as answers and frames show them (see [`shown`]).
-    pub fn shown_settings(&self, settings: RoomSettings) -> RoomSettings {
-        shown(settings, self.seat_numbers())
+    /// `room`'s settings as answers and frames show them (see [`shown`]),
+    /// with the extension set its kind fixes, whatever is stored. Asks for
+    /// the kind, so never under `dms` or `groups` (DATA-10).
+    pub fn shown_settings(&self, room: &str, settings: RoomSettings) -> RoomSettings {
+        let mut settings = shown(settings, self.seat_numbers());
+        self.fix_extensions(room, &mut settings);
+        settings
     }
 
     /// Seats in `room`: its own number (under the ceiling), or the

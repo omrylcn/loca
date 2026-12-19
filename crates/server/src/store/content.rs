@@ -17,6 +17,7 @@ impl Store {
         )?;
         let rows = stmt.query_map(params![room, key], |r| {
             Ok(Note {
+                id: String::new(),
                 key: key.to_string(),
                 rev: r.get(0)?,
                 title: r.get(1)?,
@@ -117,6 +118,9 @@ impl Store {
         rows.collect()
     }
     /// Archive and replace in one transaction; a failed write creates no phantom revision.
+    /// What is stored under the key at or past the living note's number first goes: it can
+    /// never be its past (an older server kept a deleted note's history), and would block
+    /// the archive of the note's own number.
     pub fn replace_note(
         &self,
         room: &str,
@@ -127,30 +131,52 @@ impl Store {
             return Ok(());
         };
         let tx = c.transaction()?;
+        tx.execute(
+            "DELETE FROM note_revisions WHERE room = ?1 AND key = ?2 AND rev >= ?3",
+            params![room, previous.key, previous.rev],
+        )?;
         tx.execute("INSERT INTO note_revisions (room,key,rev,title,body,updated_by,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![room, previous.key, previous.rev, previous.title, previous.body, previous.updated_by, previous.updated_at])?;
         let cw = serde_json::to_string(&updated.can_write)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-        tx.execute("INSERT OR REPLACE INTO notes (room,key,title,body,can_write,updated_by,updated_at,rev) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![room, updated.key, updated.title, updated.body, cw, updated.updated_by, updated.updated_at, updated.rev])?;
+        tx.execute("INSERT OR REPLACE INTO notes (room,key,title,body,can_write,updated_by,updated_at,rev,id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![room, updated.key, updated.title, updated.body, cw, updated.updated_by, updated.updated_at, updated.rev, updated.id])?;
         tx.commit()
     }
-    pub fn upsert_note(&self, room: &str, n: &Note) -> rusqlite::Result<()> {
-        let Some(c) = self.conn() else { return Ok(()) };
-        let cw = serde_json::to_string(&n.can_write).unwrap_or_else(|_| "[]".into());
-        c.execute(
-            "INSERT OR REPLACE INTO notes (room, key, title, body, can_write, updated_by, updated_at, rev)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![room, n.key, n.title, n.body, cw, n.updated_by, n.updated_at, n.rev],
-        )
-        .inspect_err(|e| tracing::error!(error = %e, "upsert_note failed"))
-        .map(|_| ())
+    /// Store a new note. Revisions an older server left under its key (it
+    /// kept a deleted note's history) go in the same transaction: the note
+    /// starts with no past.
+    pub fn create_note(&self, room: &str, n: &Note) -> rusqlite::Result<()> {
+        let Some(mut c) = self.conn() else {
+            return Ok(());
+        };
+        let cw = serde_json::to_string(&n.can_write)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let tx = c.transaction()?;
+        tx.execute(
+            "DELETE FROM note_revisions WHERE room = ?1 AND key = ?2",
+            params![room, n.key],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO notes (room, key, title, body, can_write, updated_by, updated_at, rev, id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![room, n.key, n.title, n.body, cw, n.updated_by, n.updated_at, n.rev, n.id],
+        )?;
+        tx.commit()
+            .inspect_err(|e| tracing::error!(error = %e, "create_note failed"))
     }
+    /// Delete a note and its history in one transaction: a note made later
+    /// under the same key starts with no past.
     pub fn delete_note(&self, room: &str, key: &str) -> rusqlite::Result<()> {
-        let Some(c) = self.conn() else { return Ok(()) };
-        c.execute(
-            "DELETE FROM notes WHERE room = ?1 AND key = ?2",
-            params![room, key],
-        )
-        .inspect_err(|e| tracing::error!(error = %e, "delete_note failed"))
-        .map(|_| ())
+        let Some(mut c) = self.conn() else {
+            return Ok(());
+        };
+        let tx = c.transaction()?;
+        for table in ["notes", "note_revisions"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE room = ?1 AND key = ?2"),
+                params![room, key],
+            )?;
+        }
+        tx.commit()
+            .inspect_err(|e| tracing::error!(error = %e, "delete_note failed"))
     }
 }

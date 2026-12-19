@@ -113,9 +113,12 @@ pub enum Asked {
     /// The agent asked `max` times within the window, or `max` asks from
     /// all agents reached this human within it: nothing was written.
     Limited { retry_after_ms: u64 },
-    /// This human declined this agent within [`DECLINE_COOLDOWN_MS`]:
-    /// nothing was written.
-    Declined { retry_after_ms: u64 },
+    /// This human, or the Master in an approval, declined the two within
+    /// [`DECLINE_COOLDOWN_MS`]: nothing was written.
+    Declined {
+        retry_after_ms: u64,
+        by_master: bool,
+    },
     /// The agent or the human is no longer active: nothing was written.
     Gone,
 }
@@ -405,8 +408,9 @@ impl Store {
 
     /// Where request `id` stands now, for the notice that asked: `pending`
     /// or `accepted` while its row is there, else the last thing logged
-    /// about it (`declined`, `replaced`, `dropped`, `ended`, `left`), and
-    /// the agent's id and current name. `None` for an id never written.
+    /// about it (`declined`, `declined_by_master` when its human did not
+    /// decline it, `replaced`, `dropped`, `ended`, `left`), and the agent's
+    /// id and current name. `None` for an id never written.
     pub fn coworker_request_state(
         &self,
         id: i64,
@@ -425,8 +429,9 @@ impl Store {
             Some(found) => Some(found),
             None => c
                 .query_row(
-                    "SELECT event, agent_principal FROM coworker_log
-                      WHERE request_id = ?1 ORDER BY id DESC LIMIT 1",
+                    "SELECT CASE WHEN event = 'declined' AND actor <> human_principal
+                                 THEN 'declined_by_master' ELSE event END, agent_principal
+                       FROM coworker_log WHERE request_id = ?1 ORDER BY id DESC LIMIT 1",
                     params![id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
@@ -481,22 +486,25 @@ impl Store {
         {
             return Ok(Some(Asked::Waiting));
         }
-        let declined: Option<i64> = tx.query_row(
-            "SELECT MAX(at) FROM coworker_log
-              WHERE agent_principal = ?1 AND human_principal = ?2 AND event = 'declined' AND at > ?3",
-            params![
-                agent,
-                human,
-                at.saturating_sub(DECLINE_COOLDOWN_MS) as i64
-            ],
-            |r| r.get(0),
-        )?;
-        if let Some(when) = declined {
+        let declined: Option<(i64, bool)> = tx
+            .query_row(
+                "SELECT at, actor <> human_principal FROM coworker_log
+                  WHERE agent_principal = ?1 AND human_principal = ?2 AND event = 'declined'
+                    AND at > ?3
+                  ORDER BY at DESC, id DESC LIMIT 1",
+                params![agent, human, at.saturating_sub(DECLINE_COOLDOWN_MS) as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((when, by_master)) = declined {
             let retry_after_ms = (when.max(0) as u64)
                 .saturating_add(DECLINE_COOLDOWN_MS)
                 .saturating_sub(at)
                 .max(1);
-            return Ok(Some(Asked::Declined { retry_after_ms }));
+            return Ok(Some(Asked::Declined {
+                retry_after_ms,
+                by_master,
+            }));
         }
         for (sql, key) in [
             (
@@ -545,17 +553,18 @@ impl Store {
         Ok(Some(Asked::New { notice }))
     }
 
-    /// `human` answers request `id`. Accepted, it becomes the agent's
+    /// Request `id`, which names `human`, is answered by `actor` (that
+    /// human, or the Master once the human accepted). Accepted, it becomes the agent's
     /// current relation in place of the previous one (logged `ended`);
-    /// declined, it is deleted. Only the human the request names may
-    /// answer it, only while it waits and only while its agent is active
-    /// (not suspended): anything else is `NotFound`.
+    /// declined, it is deleted. It is answered only for the human it
+    /// names, only while it waits and only while its agent is active (not
+    /// suspended): anything else is `NotFound`.
     /// `notices(agent, agent's name, previous relation)` says what to tell
     /// whom, written here; it must not use the store.
     pub fn answer_coworker_request(
         &self,
         id: i64,
-        human: &str,
+        (human, actor): (&str, &str),
         accept: bool,
         at: u64,
         notices: impl FnOnce(&str, &str, Option<&CoworkerRow>) -> Vec<CoworkerNotice>,
@@ -591,7 +600,7 @@ impl Store {
                     &agent,
                     Some(&old.human_principal),
                     "ended",
-                    human,
+                    actor,
                     at,
                 )?;
             }
@@ -600,10 +609,10 @@ impl Store {
                   WHERE id = ?1",
                 params![id, human, at as i64],
             )?;
-            log(&tx, Some(id), &agent, Some(human), "accepted", human, at)?;
+            log(&tx, Some(id), &agent, Some(human), "accepted", actor, at)?;
         } else {
             tx.execute("DELETE FROM coworkers WHERE id = ?1", params![id])?;
-            log(&tx, Some(id), &agent, Some(human), "declined", human, at)?;
+            log(&tx, Some(id), &agent, Some(human), "declined", actor, at)?;
         }
         let mut told = Vec::new();
         for notice in notices(&agent, &agent_name.unwrap_or_default(), previous.as_ref()) {

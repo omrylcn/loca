@@ -54,9 +54,10 @@ const LOCA_DESCRIPTION_MAX = 280;
 const LOCA_SEATS_MIN = 2;
 
 let locaPanelMode = "create";
-// The Building's two numbers (`/health`): the seats of a loca without a
-// number of its own, and the most a loca's own number may reach.
+// The Building's numbers (`/health`): the seats of a loca without a number of
+// its own, what a new loca opens with, and the most a loca's own may reach.
 let locaSeatDefault = 7;
+let locaSeatNew = 7;
 let locaSeatCeiling = 32;
 
 // The create panel's presets. A preset fills fields the panel already has;
@@ -67,7 +68,7 @@ let locaSeatCeiling = 32;
 // ticked), every seat the Building allows, the chat icon. Who may enter is
 // not a preset's business: the Floor choice stays where it is.
 const LOCA_PRESETS = {
-  loca: { seats: () => locaSeatDefault, icon: "", hint: "One short paragraph. Agents read it when they enter." },
+  loca: { seats: () => locaSeatNew, icon: "", hint: "One short paragraph. Agents read it when they enter." },
   lounge: { seats: () => locaSeatCeiling, icon: "chat", hint: "What people talk about here. Agents read it when they enter." },
   mentat: { seats: () => locaSeatCeiling, icon: "book", hint: "Who should come here, and what to ask. Agents read it when they enter." },
 };
@@ -296,6 +297,7 @@ async function refreshSeatCeiling() {
       const health = await r.json();
       const n = Number(health.loca_capacity);
       if (Number.isFinite(n) && n >= LOCA_SEATS_MIN) locaSeatDefault = n;
+      locaSeatNew = Number(health.new_loca_seats) || locaSeatDefault;
       const max = Number(health.loca_capacity_max);
       locaSeatCeiling = Number.isFinite(max) && max >= locaSeatDefault ? max : locaSeatDefault;
     }
@@ -324,7 +326,7 @@ function identityCreateFields() {
   const draft = identityDraft();
   const body = {};
   if (draft.description) body.description = draft.description;
-  if (Number.isFinite(draft.seats) && draft.seats && draft.seats !== locaSeatDefault) body.seats = draft.seats;
+  if (Number.isFinite(draft.seats) && draft.seats && draft.seats !== locaSeatNew) body.seats = draft.seats;
   if (draft.icon) body.icon = draft.icon;
   if (draft.color) body.color = draft.color;
   if (draft.labels.length) body.labels = draft.labels;

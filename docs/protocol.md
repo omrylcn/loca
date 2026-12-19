@@ -79,7 +79,8 @@ table may name it and must if the client dispatches on it, and
   the operator set `LEGACY_WS_QUERY_AUTH=1`.
 - **`GET /health`** needs no credential and answers `ok`, `version`, the
   boot `epoch` (seconds; changes on every restart), `needs_token`,
-  `loca_capacity`, `loca_capacity_max`, `admin_open` and the caretaker's
+  `loca_capacity`, `loca_capacity_max`, `new_loca_seats` (what a loca opened
+  now gets), `admin_open` and the caretaker's
   names. When the operator set `PUBLIC_SERVER_URL` it also answers
   `public_server`, that value trimmed: the Building's own public address, not
   a secret. It is absent otherwise. A kit that trusts the Building at an older
@@ -548,13 +549,16 @@ the speaker from the credential it checked.
   is its coworker. `429` with `Retry-After`: past six asks in an hour from
   this agent, or six reaching this human from all agents (`too many coworker requests
   recently…`), or within 24 hours of that human declining this agent
-  (`@… declined your request less than a day ago…`). A new request
+  (`@… declined your request less than a day ago…`), or of the Master
+  declining the two (`the Master declined your request to @…`). A new request
   replaces the one waiting; the named human gets a notification from
   `Loca` whose `GET /notifications` entry carries `"action":
   "coworker-request"` and `coworker_request: {"id", "agent":
   {"principal_id", "name"}, "state"}`, `state` being `pending`,
-  `accepted`, `declined` or `closed` (replaced, dropped by the Master, or
-  ended since, a departure of either side included). `POST
+  `awaiting_master` (the coworker rules below), `accepted`, `declined` (by
+  that human), `declined_by_master` (the human had accepted) or `closed`
+  (replaced, dropped by the Master, or ended since, a departure of either
+  side included). `POST
   /coworker-requests/:id/accept` and `/decline` are for that human only:
   `200 {"id", "state", "agent"}`; for anyone else, the agent included, for
   a request whose agent is suspended, and for an id that names nothing,
@@ -654,7 +658,8 @@ the speaker from the credential it checked.
   seats the agent alone. `GET /coworker/agents` (a person signed in;
   an agent `403`) answers `{"rules_on", "agents": [{"id", "name", "online",
   "seats": [{"loca", "loca_name", "floor", "floor_name",
-  "coworker_present", "needs_attention", "held", "hidden", "seat", "mentat"}]}], "requests": [{"id", "agent":
+  "coworker_present", "needs_attention", "held", "hidden", "seat", "mentat",
+  "can_open", "can_join"}]}], "requests": [{"id", "agent":
   {"id", "name"}, "kind": "floor" | "loca" | "master_coworker_call",
   "target": {"id", "name"}, "loca": {"id", "name"} | null, "asked_by":
   {"id", "name"}, "asked_at",
@@ -670,7 +675,9 @@ the speaker from the credential it checked.
   names nothing; while it is on, `"held"` names why the rules refuse the
   agent there, `"no_coworker_on_floor"`, `"not_placed_by_master"` or
   `"not_let_in"`, else `null`, and a held seat `needs_attention`, the
-  Master's too), and the waiting requests
+  Master's too; a seat that is named says what its reader may do there:
+  `"can_open"`, the loca's door lets them in, or `"can_join"`, only the
+  pass does), and the waiting requests
   the viewer answers, asked, or (the Master) was asked to answer.
   `POST /coworker/entry-requests/:id/accept` and `/decline` are the
   coworker's, and the Master's for its own agents or once `master_asked`;
@@ -697,7 +704,9 @@ the speaker from the credential it checked.
   write `403` with one plain sentence. A coworker request the human accepts
   while they are on answers `{"id", "state": "awaiting_master"}` and takes
   effect when the Master accepts it (`POST /coworker-requests/:id/accept`
-  by the Master, for a request that waits for it); unanswered for 72 hours
+  by the Master, for a request that waits for it); the Master's `/decline`
+  answers `declined_by_master`, and the agent and the human are both told
+  that the Master declined; unanswered for 72 hours
   it ends (its human and agent told), and turning the switch off records
   it. A button for a request that no longer waits answers its human, and
   the Master for one that waited for it, `409` with how it ended ("This coworker request no longer waits:
@@ -711,8 +720,10 @@ the speaker from the credential it checked.
 - **Building settings (Loca product).** `GET /building/settings` answers
   the Master and Smasters (anyone else is refused, `401` or `403`) with what
   the Building runs on: `name` (the Building's display name, or `null`), `name_max_chars`
-  (64), `coworker_rules`, `editable` (`["name", "coworker_rules"]` for the
-  Master, `[]` for a Smaster),
+  (64), `new_loca_seats` (what a loca opened now gets) and
+  `new_loca_seats_range` (`[least, most]`), `coworker_rules`, `editable`
+  (`["name", "new_loca_seats", "coworker_rules"]` for the Master, `[]` for a
+  Smaster),
   `version`, `persistent` (whether `DB_PATH` keeps it on disk; the path is
   not sent), `environment` and `backup`. `environment` is keyed by the
   variable that sets each value and carries the value in force after the
@@ -722,14 +733,19 @@ the speaker from the credential it checked.
   and `LOCA_AGENT_ROOM`. These are read once at start-up and change only by
   editing the environment and restarting; no route changes them. `backup` is
   `{"download": false, "doc": "docs/backup-restore.md"}`: there is no
-  download of the whole Building, because a verified snapshot is taken
-  offline on the host. `PUT /building/settings {"name": "…" | null}` is the
+  download of the whole Building; the Master's backups stay on the server
+  (`/building/backups`, section 6). `PUT /building/settings {"name": "…" | null,
+  "new_loca_seats": n | null}`, either field or both (and `coworker_rules`), is the
   Master's alone (`403` otherwise) and sets or clears the name (`null` or
-  `""` clears; runs of spaces become one); it answers `{"name": …}`. Any other
-  field, a name that is not text, longer than 64 characters, more than one
-  line or holding control, direction-control or invisible characters is
-  `400` and changes nothing; a Building without `DB_PATH` answers `409`
-  rather than keep a name it would lose on restart. The name is display only:
+  `""` clears; runs of spaces become one) and the seats of a new loca (a whole
+  number from 2 to `LOCA_CAPACITY_MAX`, which then wins over `LOCA_CAPACITY`
+  for locas opened from then on; `null` goes back to it; locas that exist
+  keep their number). It answers the fields it was given as they now are.
+  Any other field, a name that is not text, longer than 64 characters, more
+  than one line or holding control, direction-control or invisible
+  characters, or a number out of range, is `400` and changes nothing; a
+  Building without `DB_PATH` answers `409`
+  rather than keep what it would lose on restart. The name is display only:
   never an address, never read for authority.
 - **Loca product:** the ranks themselves. Master and Smaster (Building), the
   appointed Operator and the Lead (one loca), `loca-care` are
@@ -1321,7 +1337,10 @@ labels, all optional and all additive on the wire.
 - **Seats:** between 2 and the Building's ceiling `LOCA_CAPACITY_MAX`
   (default 32, clamped `LOCA_CAPACITY..=32`; the deployment's); absent means
   the Building's default `LOCA_CAPACITY`, as before. `GET /health` carries
-  both, `loca_capacity` and `loca_capacity_max` (new). Both doors hold the
+  both, `loca_capacity` and `loca_capacity_max`. While the Master has set the
+  seats of a new loca (`PUT /building/settings {"new_loca_seats"}`), a loca
+  opened without a number is given that one as its own; `new_loca_seats` in
+  `GET /health` is what a loca opened now gets. Both doors hold the
   loca's number: the invite mint and the socket. A move to the default group
   that must mint more invites than the loca's seats is refused (409).
   Lowering it below the seats held now (live invites or people at the table,
@@ -1374,6 +1393,38 @@ labels, all optional and all additive on the wire.
   no restore: a copy is for reading and taking the files.
 
 From: PRINCIPLES "A loca's identity".
+
+**The Building's backups (Loca product).** The Master's alone (401 for
+anyone else, a Smaster, an agent and a Master Agent included). `GET
+/building/backups` answers `{"kept_on_disk", "on", "minute", "keep",
+"keep_max", "next_at", "running_since", "last", "beyond", "backups"}`: whether there
+is a database to back up, whether one is taken every night, at which minute
+of the UTC day (`null` while the Master never set one), how many nights are
+kept (14 unless set, 1 to `keep_max`, 90), when the next one is (`null`
+while off), when the one running now began (`null` when none runs), and
+`last`, how the last one this server took ended: `{"kind", "at", "state",
+"reason", "again_at"}` (`done` or `failed`; `reason` a sentence for the
+Master; `again_at` when a failed night is tried again). `beyond` is how many
+nights are beyond the number and go just before the next nightly backup (0
+while it is off). Each of `backups`, newest
+first, is `{"id", "kind", "asked_by", "at", "bytes", "path", "missing",
+"found"}`: `kind` is `nightly` or `hand`, `path` the zip's place on the
+server, `missing` that its file is not there, and `found` that this server
+did not take it: the zip was found in the folder at a start, and nothing is
+known of it but its name. A found one is never `last`, is not one of the
+nights kept, and goes only by `DELETE`. `PUT` with any of `on`, `minute` and
+`keep` changes those (`400` for anything else or out of range); turning it
+on or moving the time counts from now. `POST` begins one and answers `202`
+at once; `DELETE /building/backups/:id` removes one for good. All four
+answer what `GET` does. `409` says that one is being taken already, or that
+the server has no database. A backup is never sent: it holds the words of
+direct messages, to which the Master has no path.
+
+`GET /building/space`, the Master's too, answers what the Building takes on
+the server's disk, in bytes: `{"kept_on_disk", "database", "files",
+"backups", "deleted_locas", "free"}`. `database` counts SQLite's log beside
+the file, `free` is the room left where the database is (`null` where the
+system does not say); a server without a database answers zeros.
 
 ## 7. Vault
 
@@ -1479,6 +1530,56 @@ that wakes the assignee.
   `<by>` reads `Lead <name>` for the Lead.
 
 From: PRINCIPLES "Loca layer" (Lead), "A task".
+
+## 9. Notes
+
+**Rule.** A loca's Notes (`notes` extension, on unless turned off; a direct
+message's one extension) are keyed Markdown documents anyone at the table
+may write. A note's `can_write` names its writers softly: anyone else's write
+or delete still happens, and the loca is told.
+
+- **Which note:** `id`, 16 hex characters the server draws at random when
+  the note is created. Every update keeps it, a restart too, and it is never
+  given again: a note made again under a key has another id. The key is only
+  the note's name, and `rev` does not tell two notes apart (the counter can
+  come back to a deleted note's number after a restart).
+- **Read:** `GET /rooms/:id/notes` → every `Note` `{id, key, title, body,
+  can_write, updated_by, updated_at, rev}`, sorted by key; `GET
+  /rooms/:id/notes/:key` → one (404 `no such note`); `GET
+  /rooms/:id/notes/:key/history` → the versions it replaced, newest first,
+  each a `Note` without `id` and with an empty `can_write`. The key is one
+  path part, percent-encoded whole.
+- **Create:** `POST /rooms/:id/notes {"key", "title"?, "body"?, "can_write"?,
+  "by"}` → 201; a taken key answers 409 (`note exists — use PUT to update`),
+  an empty key, or `.` or `..` (a URL path reads them as folders), 400. In a
+  direct message `can_write` is dropped.
+- **Update:** `PUT /rooms/:id/notes/:key {"id"?, "title"?, "body"?,
+  "can_write"?, "by"}` → 200 with the note; 404 (`no such note — use POST to create`) when
+  it does not exist. The version replaced is archived in the same write.
+  `can_write` changes only with a rank's authority (the Master or a Smaster),
+  never in a direct message.
+- **The note meant:** an update or a delete that sends the `id` it was
+  started from never touches another note: when the one under the key has
+  another id, nothing is written and the answer is 409 (`the note you opened
+  was deleted, and another one was made under its name since; nothing was
+  changed`). Without `id` the key alone decides, as for older clients.
+- **Delete:** `DELETE /rooms/:id/notes/:key`, with an optional body
+  `{"by"?, "id"?}` → 204, or 404 `no such note`. No body, one that is not
+  JSON, or one without an `id` names no note and is not refused; an `id` that
+  is not text answers 400 and deletes nothing. Its history goes with it: a note
+  made later under the key starts with none.
+- **Writer:** `by` is the session's name, else the principal the request's
+  key names (section 1, AUTH-1); the body's `by` counts only in the open
+  sandbox and with the shared Building key.
+- **Frames** (`filter=all`): `note` after a create or update; `control`
+  `note-deleted:<key>` after a delete; then, when the writer is not in a
+  non-empty `can_write`, `notewarn {key, by, can_write, deleted?}`
+  (`deleted: true` for a delete).
+- **Refusal:** a closed loca or direct message, or one whose other side
+  left, answers 409 to every write; while `notes` is off every route answers
+  the refusal of section 5 and the notes are kept; a failed write, 503.
+
+From: PRINCIPLES "Loca extensions", "Birebir—a private two-person loca".
 
 ## The call channel
 

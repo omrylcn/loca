@@ -13,6 +13,7 @@
 
 mod audio_ws;
 mod hub;
+mod kept_zips;
 mod picture_format;
 mod relay;
 mod router;
@@ -469,6 +470,7 @@ async fn health(State(hub): State<Hub>) -> impl IntoResponse {
         // reach (LOCA_CAPACITY_MAX).
         "loca_capacity": hub.loca_capacity(),
         "loca_capacity_max": hub.loca_capacity_max(),
+        "new_loca_seats": hub.new_loca_seats(),
         // true when no ADMIN_TOKEN is configured: admin actions are open to all
         // (dev mode), so clients can surface admin controls without a token.
         "admin_open": hub.is_admin(None),

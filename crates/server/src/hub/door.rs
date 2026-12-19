@@ -149,6 +149,27 @@ impl Hub {
             PrivateDoor::Reserved => return EnterDecision::Denied,
             PrivateDoor::Ordinary => {}
         }
+        self.ground_door(
+            room,
+            credential_authority,
+            admin_tok,
+            invite_tok,
+            session,
+            name_hint,
+        )
+    }
+
+    /// The door of a loca on the Ground floor (Care too), once no private
+    /// door answered for it.
+    fn ground_door(
+        &self,
+        room: &str,
+        credential_authority: RequestAuthority,
+        admin_tok: Option<&str>,
+        invite_tok: Option<&str>,
+        session: Option<&SessionIdentity>,
+        name_hint: Option<&str>,
+    ) -> EnterDecision {
         // The Master alone stands above a ban. A Smaster is a rank, not an
         // exemption: a ban the Master put on one holds like anyone else's
         // (PRINCIPLES "Smaster": where it conflicts with the Master, the
@@ -211,6 +232,51 @@ impl Hub {
         }
 
         EnterDecision::Denied
+    }
+
+    /// The door's answer for the person `principal`, signed in as
+    /// themselves: what `enter_decision` says to a session taken with their
+    /// own key. Whoever needs to know where someone may go without their
+    /// credential at hand asks this (the coworker rules do) and never works
+    /// it out again. Takes the door's locks (DATA-10).
+    pub(in crate::hub) fn person_door(&self, room: &str, principal: &str) -> EnterDecision {
+        match self.as_signed_in(principal) {
+            Some(person) => self.ordinary_enter_decision(room, None, None, Some(&person), None),
+            None => EnterDecision::Denied,
+        }
+    }
+
+    /// `person_door` for a loca of a floor as if it stood on the Ground
+    /// floor: who could still enter it after such a move.
+    pub(in crate::hub) fn person_door_on_ground(
+        &self,
+        room: &str,
+        principal: &str,
+    ) -> EnterDecision {
+        let Some(person) = self.as_signed_in(principal) else {
+            return EnterDecision::Denied;
+        };
+        let nobody = self.resolve_authority(None, None);
+        self.ground_door(room, nobody, None, None, Some(&person), None)
+    }
+
+    /// The session `principal` would hold after signing in with their own
+    /// key: never stored, only shown to the door. It carries no building key
+    /// and is confined to no loca. `None` when they are not active.
+    fn as_signed_in(&self, principal: &str) -> Option<SessionIdentity> {
+        let person = self.store.active_principal(principal)?;
+        Some(SessionIdentity {
+            principal_id: Some(person.id),
+            building_role: person.role,
+            name: person.display_name,
+            kind: person.kind,
+            loca: None,
+            member: None,
+            invite: None,
+            building_key: false,
+            admin: matches!(person.role, BuildingRole::Master | BuildingRole::Smaster),
+            expires_at: u64::MAX,
+        })
     }
 
     /// Is the caller kept out of `room` by a ban? The door's ban step alone,

@@ -9,6 +9,8 @@ mod memory;
 pub use memory::*;
 mod mentat;
 pub use mentat::*;
+mod notes;
+pub use notes::*;
 mod profile_card;
 pub use profile_card::{CardPatch, PeerCard, ProfileCard};
 
@@ -810,63 +812,6 @@ impl SetSettings {
     }
 }
 
-/// A living note: a keyed, editable piece of project state. Unlike a chat
-/// message (append-only), a note is *updated in place* — "what changed about
-/// the project" lives here. Keyed by `key`, unique within a room.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Note {
-    /// Stable identity within the room, e.g. "api-schema", "deploy-status".
-    pub key: String,
-    pub title: String,
-    /// Markdown/plain body — the current state of this note.
-    pub body: String,
-    /// Names allowed to write this note. Empty = anyone may write.
-    /// Only the operator manages this list; enforcement is *soft* (see server).
-    #[serde(default)]
-    pub can_write: Vec<String>,
-    /// Who last wrote it, and when (unix ms).
-    pub updated_by: String,
-    pub updated_at: u64,
-    /// Monotonic bump on every write; lets clients detect changes / order.
-    pub rev: u64,
-}
-
-/// Body of `POST /rooms/{id}/notes` (create) — the note must not exist yet.
-#[derive(Debug, Clone, Deserialize)]
-pub struct CreateNote {
-    pub key: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub body: String,
-    /// Compatibility claim from older clients. Authenticated HTTP routes
-    /// replace it with the actor derived from the session/invite credential.
-    pub by: String,
-    #[serde(default)]
-    pub by_type: Option<SenderType>,
-    #[serde(default)]
-    pub can_write: Vec<String>,
-}
-
-/// Body of `PUT /rooms/{id}/notes/{key}` (update) — the note must exist.
-/// Fields left `None` are unchanged. `can_write` is only honored when the
-/// request carries operator authority — which the server derives from the
-/// admin token, never from the request body.
-#[derive(Debug, Clone, Deserialize)]
-pub struct UpdateNote {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub body: Option<String>,
-    /// Compatibility claim; the route overwrites it with canonical identity.
-    pub by: String,
-    #[serde(default)]
-    pub by_type: Option<SenderType>,
-    /// Operator-only reassignment of who may write. `None` = leave as is.
-    #[serde(default)]
-    pub can_write: Option<Vec<String>>,
-}
-
 /// Body of `POST /sessions` — binds an identity to a server-issued session
 /// token so `sender` can be derived server-side instead of trusted from the
 /// request body (see PRODUCTION.md, "session-bound identity").
@@ -1609,12 +1554,15 @@ pub enum ServerFrame {
     Note {
         note: Note,
     },
-    /// A soft-permission warning: someone wrote a note they weren't assigned.
-    /// Advisory only (the write still happened).
+    /// A soft-permission warning: someone wrote or deleted a note they weren't
+    /// assigned. Advisory only (the write still happened).
     NoteWarn {
         key: String,
         by: String,
         can_write: Vec<String>,
+        /// The write was a delete.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        deleted: bool,
     },
     /// The chat mode changed (admin action). Clients update their gating UI.
     Mode {

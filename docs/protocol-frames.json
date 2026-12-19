@@ -133,8 +133,9 @@
       "socket": "loca",
       "layer": "loca",
       "source": "ServerFrame::NoteWarn",
-      "fields": { "key": "string", "by": "string", "can_write": "string[]" },
-      "when": "Advisory: someone wrote a note they were not listed for. filter=all only."
+      "fields": { "key": "string", "by": "string", "can_write": "string[]", "deleted": "bool" },
+      "optional": ["deleted"],
+      "when": "Advisory: someone wrote, or deleted (`deleted`), a note they were not listed for. filter=all only."
     },
     "mode": {
       "socket": "loca",
@@ -545,9 +546,11 @@
         "reply_to_sender": "string",
         "ts": "u64",
         "attachments": "Attachment[]",
-        "sender_principal": "string"
+        "sender_principal": "string",
+        "voice": "bool",
+        "more": "bool"
       },
-      "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal"]
+      "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal", "voice", "more"]
     },
     "Member": {
       "fields": { "name": "string", "type": "agent | user", "role": "string", "full_name": "string", "about": "string", "icon": "string", "avatar_color": "string", "avatar_shape": "string", "picture": "string", "principal_id": "string", "kit_version": "string", "runtime_stale": "bool" },
@@ -560,6 +563,8 @@
       "fields": {
         "lead": "string",
         "lead_principal": "string",
+        "mentat": "string",
+        "mentat_room": "bool",
         "rate_limit": "u32",
         "rate_window_secs": "u32",
         "live": "bool",
@@ -585,9 +590,10 @@
         "icon": "string",
         "color": "string",
         "labels": "string[]",
-        "vault_rev": "u64"
+        "vault_rev": "u64",
+        "board_since": "u64"
       },
-      "optional": ["lead", "lead_principal", "extensions", "title", "description", "seats", "icon", "color", "labels", "vault_rev"]
+      "optional": ["lead", "lead_principal", "mentat", "mentat_room", "extensions", "title", "description", "seats", "icon", "color", "labels", "vault_rev", "board_since"]
     },
     "Rejoined": {
       "fields": {

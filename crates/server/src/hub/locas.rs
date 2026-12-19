@@ -75,7 +75,7 @@ impl Hub {
             r.settings.live = false;
             let s = r.settings.clone();
             let _ = r.tx.send(ServerFrame::Settings {
-                settings: self.shown_settings(s.clone()),
+                settings: self.shown_settings(name, s.clone()),
             });
             let _ = r.tx.send(ServerFrame::Control { cmd: end.control() });
             if let Err(error) = self.store.save_room(name, &r.mode, &s) {
@@ -183,8 +183,7 @@ impl Hub {
         if self.is_deleted(room) || self.loca_policy(room).founding == Founding::Refused {
             return Err(OperatorAssignmentError::Conflict.into());
         }
-        // Founding a loca in a group takes turns with archiving or deleting
-        // that group: the check below must still hold when the loca is bound.
+        // In turn with archiving or deleting the group: the check below must hold at the bind.
         let group_turn = group.map(|_| self.member_lifecycle.lock_or_recover());
         if let Some(group) = group {
             if self.loca_policy(room).founding == Founding::Ground {
@@ -205,6 +204,7 @@ impl Hub {
         settings.mentat = mentat.as_ref().and_then(|record| record.mentat.clone());
         identity::apply(&mut settings, &identity);
         let opened_identity = identity::opened_line(&settings, numbers);
+        settings.seats = settings.seats.or(self.chosen_new_loca_seats());
         let mut rooms = self.rooms.lock_or_recover();
         if rooms.contains_key(room) {
             return Err(OperatorAssignmentError::Conflict.into());

@@ -133,16 +133,14 @@ print(json.dumps(tasks, ensure_ascii=False))' "$mine"
     server="$1"; room="$2"; name="$3"; attention_id="$4"
     use_loca "$room"
     payload=$(jq -n --arg by "$name" '{by:$by}')
-    encoded_id=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$attention_id")
-    curl_json -X POST "$server/rooms/$(_room_path "$room")/attentions/$encoded_id/claim" -d "$payload"
+    curl_json -X POST "$server/rooms/$(_room_path "$room")/attentions/$(_room_path "$attention_id")/claim" -d "$payload"
     ;;
 
   attention-resolve)
     server="$1"; room="$2"; name="$3"; attention_id="$4"
     use_loca "$room"
     payload=$(jq -n --arg by "$name" '{by:$by}')
-    encoded_id=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$attention_id")
-    curl_json -X POST "$server/rooms/$(_room_path "$room")/attentions/$encoded_id/resolve" -d "$payload"
+    curl_json -X POST "$server/rooms/$(_room_path "$room")/attentions/$(_room_path "$attention_id")/resolve" -d "$payload"
     ;;
 
   brief)
@@ -182,6 +180,6 @@ print(json.dumps(tasks, ensure_ascii=False))' "$mine"
     server="$1"; room="$2"; name="$3"
     use_loca "$room"
     payload=$(jq -n --arg by "$name" '{by:$by}')
-    curl_json -X DELETE "$server/rooms/$(_room_path "$room")/waits/$name" -d "$payload"
+    curl_json -X DELETE "$server/rooms/$(_room_path "$room")/waits/$(_room_path "$name")" -d "$payload"
     ;;
 esac

@@ -9,6 +9,7 @@ mod actor;
 mod admin_console;
 mod attachments;
 mod attention;
+mod backups;
 mod board_off;
 mod building_settings;
 mod care_reply;
@@ -63,15 +64,16 @@ pub(crate) use wiki::{
 pub(crate) use access::mutation_actor;
 
 pub(crate) use access::{
-    admin_token_of, ban_fence, is_admin_req, is_master_req, member_token_of, no_such_loca,
-    pairing_code_of, require_membership, session_of, socket_sees_nothing, valid_identity_name,
-    RoomAccess, SESSION_HEADER,
+    actor_of, admin_token_of, ban_fence, is_admin_req, is_master_req, member_token_of,
+    no_such_loca, pairing_code_of, require_membership, session_of, socket_sees_nothing,
+    valid_identity_name, RoomAccess, SESSION_HEADER,
 };
 pub(crate) use attachments::{get_attachment, upload_attachment};
 pub(crate) use attention::{
     ack_care, claim_attention, create_attention, list_attentions, report_runtime_health,
     resolve_attention,
 };
+pub(crate) use backups::{backup_drop, backup_now, backups_change, backups_list, building_space};
 pub(crate) use building_settings::{get_building_settings, public_server, put_building_settings};
 pub(crate) use care_reply::answer_summons;
 pub(crate) use content::{
@@ -157,10 +159,10 @@ pub(crate) use profile_picture::{
 };
 pub(crate) use rank_seats::put_profile_seats;
 pub(crate) use rooms::{
-    actor_of, caller_reach, create_invite, create_loca_route, delete_room, get_members,
-    get_messages, get_mod, get_mode, get_settings, implicit_loca_refusal, list_building_bans,
-    list_invites, list_rooms, moderate, post_typing, revoke_invite, room_decision_of, set_lead,
-    set_mode, set_settings,
+    caller_reach, create_invite, create_loca_route, delete_room, get_members, get_messages,
+    get_mod, get_mode, get_settings, implicit_loca_refusal, list_building_bans, list_invites,
+    list_rooms, moderate, post_typing, revoke_invite, room_decision_of, set_lead, set_mode,
+    set_settings,
 };
 pub(crate) use search::search_building;
 pub(crate) use sessions::{

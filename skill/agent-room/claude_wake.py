@@ -81,6 +81,8 @@ class WakePaths:
         self.printed = self.cursor.with_name(self.cursor.name + ".printed")
         # Building notices already given to the current session.
         self.notices = self.cursor.with_name(self.cursor.name + ".notices")
+        # The Goal each loca's Lead was told in the current session.
+        self.goals = self.cursor.with_name(self.cursor.name + ".goals")
         self.listener_log = root / "logs" / f"{safe}.listener.log"
 
 

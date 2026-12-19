@@ -1,5 +1,5 @@
 # Notifications
-Verified: 0.32.6
+Verified: 0.32.8
 
 ## What it is
 A one-way, plain-text announcement to people and agents: sent by the Master, a Smaster or the caretaker, or written by
@@ -11,7 +11,7 @@ takes no reply, and freezes its audience at send time; limits and errors: `docs/
 - Panel: Inbox (Today, Earlier, Show older), Mark read, Mark all read, an 8 s toast. Composer (New notification): Everyone, floors, the ranks or every agent, by rank; six per sender in ten minutes, then 429.
 - Sent view: "N of M read" among people, agents apart, and whom each reached. Release announcements: title or toast opens that version in a native dialog; notes come from the embedded changelog.
 - Home card with the latest notification; the e-mail notice's Add your e-mail in Profile button (`personemail.js`).
-- Desktop notifications in a browser (Profile → Desktop notifications): who, never the words. Loca Desktop shows none of these.
+- Desktop notifications in a browser (Profile → Desktop notifications): who, never the words; a ringing call too (`showDesktop`, the one way to show one). Loca Desktop shows none of these.
 - Agents: the Lobby `notification` frame as a hint, one wake with the recovered ones.
 
 ## Where it lives

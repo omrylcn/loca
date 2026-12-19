@@ -305,8 +305,14 @@ fn turn(
     actor: &crate::hub::RequestAuthority,
     on: bool,
 ) -> Result<bool, crate::hub::SettingsRefusal> {
-    hub.apply_building_settings(actor, None, Some(on))
-        .map(|applied| applied.rules_changed == Some(true))
+    hub.apply_building_settings(
+        actor,
+        super::super::SettingsChange {
+            rules: Some(on),
+            ..Default::default()
+        },
+    )
+    .map(|applied| applied.rules_changed == Some(true))
 }
 
 fn pass_rows(path: &std::path::Path) -> i64 {
@@ -617,6 +623,83 @@ fn d14_settled_approvals_are_forgotten_after_30_days() {
     TEST_NOW.fetch_add(30 * 24 * HOUR_MS + 1, Ordering::Relaxed);
     hub.expire_coworker_entry_requests();
     assert!(!hub.store.waited_for_master(request).unwrap());
+}
+
+/// The Master declines a request its human had accepted: the agent and the
+/// human both hear that the Master declined it, the notices read so, and
+/// the agent is not told that the human refused it.
+#[test]
+fn the_masters_decline_is_told_as_the_masters_to_the_agent_and_the_human() {
+    let _clock = TEST_CLOCK_LOCK.lock().expect("clock test lock");
+    let f = fixture();
+    let hub = &f.hub;
+    let master = hub.resolve_authority(Some(ROOT), None);
+    let (id, plover) = waiting_accept(&f, "plover-no");
+    let human = plover.principal_id.clone().unwrap();
+
+    let said = hub.answer_coworker_request(&master, &id, false).unwrap();
+
+    let to_agent = titles_of(hub, &f.agent);
+    assert!(
+        to_agent.contains(&"The Master declined @plover-no as your coworker".to_string()),
+        "{to_agent:?}"
+    );
+    assert!(
+        !to_agent.iter().any(|t| t.contains("@plover-no declined")),
+        "the human accepted: {to_agent:?}"
+    );
+    let to_human = titles_of(hub, &human);
+    assert!(
+        to_human.contains(&"The Master declined you as @rover-entry's coworker".to_string()),
+        "{to_human:?}"
+    );
+    let notice = hub
+        .coworker_notice(&format!(r#"{{"person":true,"coworker_request":{id}}}"#))
+        .unwrap();
+    assert_eq!(notice["state"], "declined_by_master");
+    assert_eq!(said["state"], "declined_by_master");
+
+    // A late button, and the agent's next ask, name the Master too.
+    use crate::hub::coworkers::CoworkerError;
+    assert_eq!(
+        hub.answer_coworker_request(&plover, &id, true),
+        Err(CoworkerError::Settled("the Master declined it"))
+    );
+    let agent = authority_from_principal(hub.store.active_principal(&f.agent)).unwrap();
+    let refused = hub.ask_coworker(&agent, "plover-no").unwrap_err();
+    assert_eq!(refused.status(), 429);
+    assert!(
+        refused
+            .message()
+            .starts_with("the Master declined your request"),
+        "{}",
+        refused.message()
+    );
+}
+
+/// The human's own decline stays theirs, also after their accept began to
+/// wait for the Master.
+#[test]
+fn a_humans_decline_is_told_as_the_humans_while_it_waits_for_the_master() {
+    let _clock = TEST_CLOCK_LOCK.lock().expect("clock test lock");
+    let f = fixture();
+    let hub = &f.hub;
+    let (id, plover) = waiting_accept(&f, "plover-back");
+    let said = hub.answer_coworker_request(&plover, &id, false).unwrap();
+    assert_eq!(said["state"], "declined");
+    assert!(
+        titles_of(hub, &f.agent).contains(&"@plover-back declined to be your coworker".to_string())
+    );
+}
+
+/// The titles of `principal`'s notices.
+fn titles_of(hub: &Hub, principal: &str) -> Vec<String> {
+    let page = crate::store::NotificationPage {
+        limit: 50,
+        ..Default::default()
+    };
+    let (told, _) = hub.store.notifications_for(principal, page).unwrap();
+    told.into_iter().map(|n| n.title).collect()
 }
 
 /// The agent asks a new human `name`, the switch turns on, and that human

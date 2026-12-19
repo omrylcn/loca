@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { createHash } = require("node:crypto");
 
 // Loca Host (the desktop app with its own server) hands its page a Master
 // session it mints from the Host's admin token: at start, and again when the
@@ -42,9 +43,12 @@ async function openPage(page, request, { provisioning, initial, mint }) {
   await page.goto("/");
 }
 
+// A refusal names the session as the server's log does (server-<port>.log:
+// `session ended session="<ref>" why=...`), so a red run says what ended it.
 async function endOnServer(request, token) {
   const ended = await request.delete("/sessions", { headers: { "x-session-token": token } });
-  expect(ended.status()).toBe(204);
+  const ref = createHash("sha256").update(token).digest("hex").slice(0, 12);
+  expect(ended.status(), `ending session ${ref}`).toBe(204);
 }
 
 test("Loca Host: a Master session ended on the server is renewed by the Host, with no sign-in view", async ({ page, request }) => {

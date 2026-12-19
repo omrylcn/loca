@@ -30,17 +30,20 @@ test("Master Agent: the Master's switch, floors and limits; a key shown once; re
     const page = await signIn(browser, master, "Master", width);
     await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
     await page.locator("#btabSettings").click();
+    await page.locator('[data-st="agents"]').click();
     const card = page.locator("#maCard");
     await expect(card).toBeVisible();
     await expect(card.locator("#maH")).toHaveText("Master Agent");
 
     if (width === 1280) {
-      // Off by default; appointing waits for the switch.
+      // Off by default, with nothing under it; the switch is saved as it
+      // is turned, and its details appear.
+      await expect(card.locator("#maOn")).toBeEnabled();
       await expect(card.locator("#maOn")).not.toBeChecked();
-      await expect(card.locator("#maAppoint button")).toBeDisabled();
-
-      await card.locator("#maOn").check();
-      await expect(card.locator(".maswitch span")).toHaveText("On");
+      await card.locator("#maOn").click();
+      await expect(card.locator("#maSwitchNote")).toHaveText("Master Agent is on.");
+      await expect(card.locator("#maOn")).toBeChecked();
+      expect((await (await request.get("/building/settings/master-agent", { headers: MASTER })).json()).on).toBe(true);
       await card.locator(`input[name=maFloor][value="${floor.id}"]`).check();
       await card.locator("input[name=live_agents]").fill("5");
       await card.locator("#maForm button[type=submit]").click();
@@ -68,6 +71,12 @@ test("Master Agent: the Master's switch, floors and limits; a key shown once; re
       await expect(card.locator("#maIssued")).toContainText("Never give it to a model");
       await expect(card.locator(".marow", { hasText: "legion-core" })).toContainText("automation");
       await page.screenshot({ path: shot(`master-agent-key-${width}.png`) });
+      // Still there after another section and a fresh read of the settings.
+      const key = await secret.textContent();
+      await page.locator('[data-st="data"]').click();
+      await page.evaluate(() => fetchBuildingSettings());
+      await page.locator('[data-st="agents"]').click();
+      await expect(secret).toHaveText(key);
       await card.locator("[data-ma-done]").click();
       await expect(card.locator("#maIssued")).toBeHidden();
       await expect(page.locator("body")).not.toContainText(/ma_[0-9a-f]{8}/);
@@ -80,17 +89,61 @@ test("Master Agent: the Master's switch, floors and limits; a key shown once; re
     await page.close();
   }
 
-  // Revoke, asked in words under the row.
+  // Revoke, asked in words under the row; with the switch off too, where the
+  // details are folded away.
   const page = await signIn(browser, master, "Master", 1280);
   await page.locator("#btabSettings").click();
+  await page.locator('[data-st="agents"]').click();
   const card = page.locator("#maCard");
+  await card.locator("#maOn").click();
+  await expect(card.locator("#maSwitchNote")).toHaveText("Master Agent is off.");
+  await card.locator("#maFold > summary").click();
+  await expect(card.locator("#maAppoint button")).toBeDisabled();
+  await expect(card.locator(`input[name=maFloor][value="${floor.id}"]`)).toBeChecked();
+  // What is ticked and typed and not saved stays through the switch and a
+  // visit to another tab; nothing of it was saved by the way.
+  const box = card.locator(`input[name=maFloor][value="${floor.id}"]`);
+  await box.uncheck();
+  await card.locator("input[name=live_agents]").fill("7");
+  await card.locator("#maOn").click();
+  await expect(card.locator("#maSwitchNote")).toHaveText("Master Agent is on.");
+  await expect(box).not.toBeChecked();
+  await expect(card.locator("input[name=live_agents]")).toHaveValue("7");
+  await card.locator("#maName").fill("half-typed");
+  await page.locator("#btabPeople").click();
+  const read = page.waitForResponse(r => r.url().endsWith("/building/space"));
+  await page.locator("#btabSettings").click();
+  await read;
+  await expect(box).not.toBeChecked();
+  await expect(card.locator("input[name=live_agents]")).toHaveValue("7");
+  await expect(card.locator("#maName")).toHaveValue("half-typed");
+  expect((await (await request.get("/building/settings/master-agent", { headers: MASTER })).json()).floors).toEqual([floor.id]);
+  // Saved, it is what the server keeps; a name typed beside it stays.
+  await box.check();
+  await card.locator("input[name=live_agents]").fill("5");
+  await card.locator("#maForm button[type=submit]").click();
+  await expect(card.locator("#maNote")).toHaveText("Saved.");
+  await expect(card.locator("#maName")).toHaveValue("half-typed");
+  await card.locator("#maOn").click();
+  await expect(card.locator("#maSwitchNote")).toHaveText("Master Agent is off.");
+  await expect(card.locator("#maFold")).toHaveJSProperty("open", true);
   const row = card.locator(".marow", { hasText: "legion-core" });
   await row.locator("[data-ma-revoke]").click();
   await expect(card.locator(".maask")).toContainText("Revoke legion-core?");
   await page.screenshot({ path: shot("master-agent-revoke-1280.png") });
   await card.locator("[data-ma-yes]").click();
   await expect(card.locator(".marow.marevoked", { hasText: "legion-core" })).toContainText("revoked");
+  // A key shown once goes when the tab is left.
+  await card.locator("#maOn").click();
+  await card.locator("#maName").fill("ledger-core");
+  await card.locator("#maAppoint button[type=submit]").click();
+  await expect(card.locator("#maSecret")).toHaveText(/^ma_/);
+  await page.locator("#btabPeople").click();
+  await page.locator("#btabSettings").click();
+  await expect(card.locator("#maSecret")).toHaveCount(0);
   const agents = await (await request.get("/master-agents", { headers: MASTER })).json();
+  const ledger = agents.find(a => a.name === "ledger-core");
+  expect((await request.delete(`/master-agents/${ledger.id}`, { headers: MASTER })).ok()).toBe(true);
   expect(agents.find(a => a.name === "legion-core").revoked_at).not.toBeNull();
   await page.close();
 
@@ -99,6 +152,8 @@ test("Master Agent: the Master's switch, floors and limits; a key shown once; re
   await expect.poll(() => smaster.evaluate(() => state.profile?.building_role)).toBe("smaster");
   await smaster.locator("#btabSettings").click();
   await expect(smaster.locator("#buildingSettings .bbtag")).toHaveText("Read only");
+  await smaster.locator('[data-st="agents"]').click();
+  await expect(smaster.locator("#cwRulesCard")).toBeVisible();
   await expect(smaster.locator("#maCard")).toHaveCount(0);
   const status = await smaster.evaluate(async () => (await fetch("/building/settings/master-agent", { headers: adminHeaders({}) })).status);
   expect(status).toBe(403);
@@ -107,4 +162,53 @@ test("Master Agent: the Master's switch, floors and limits; a key shown once; re
   // Leave the Building as it was: the switch off.
   const off = await request.put("/building/settings/master-agent", { headers: MASTER, data: { on: false, floors: [] } });
   expect(off.ok()).toBe(true);
+});
+
+// The same for the Master Agent's form, and for a name typed while the
+// appointment of another was under way.
+test("Master Agent: limits saved while the card was drawn again do not hide newer ones, and a name typed meanwhile stays", async ({ browser, request }) => {
+  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
+  const master = await (await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } })).json();
+  const url = "/building/settings/master-agent";
+  const put = data => request.put(url, { headers: MASTER, data });
+  expect((await put({ on: true, floors: [], limits: { live_agents: 50 } })).ok()).toBe(true);
+  const page = await signIn(browser, master, "Master", 1280);
+  await page.locator("#btabSettings").click();
+  await page.locator('[data-st="agents"]').click();
+  const card = page.locator("#maCard");
+  const live = card.locator("input[name=live_agents]");
+  await expect(live).toHaveValue("50");
+  let answer;
+  let held = new Promise(resolve => { answer = resolve; });
+  const hold = async (route, method) => {
+    if (route.request().method() !== method) return route.fallback();
+    await held;
+    await route.fulfill({ response: await route.fetch() });
+  };
+  await page.route(`**${url}`, route => hold(route, "PUT"));
+  await live.fill("12");
+  const sent = page.waitForRequest(r => r.url().endsWith(url) && r.method() === "PUT");
+  await card.locator("#maForm button[type=submit]").click();
+  await sent;
+  await page.evaluate(() => fetchMasterAgent());
+  answer();
+  await expect(card.locator("#maNote")).toHaveText("Saved.");
+  expect((await put({ on: true, limits: { live_agents: 33 } })).ok()).toBe(true);
+  await page.evaluate(() => fetchMasterAgent());
+  await expect(live).toHaveValue("33");
+
+  held = new Promise(resolve => { answer = resolve; });
+  await page.route("**/keys", route => hold(route, "POST"));
+  await card.locator("#maName").fill("harbour-core");
+  const asked = page.waitForRequest(r => r.url().endsWith("/keys") && r.method() === "POST");
+  await card.locator("#maAppoint button[type=submit]").click();
+  await asked;
+  await card.locator("#maName").fill("quay-core");
+  answer();
+  await expect(card.locator("#maSecret")).toHaveText(/^ma_/);
+  await expect(card.locator("#maName")).toHaveValue("quay-core");
+  await page.close();
+  const agent = (await (await request.get("/master-agents", { headers: MASTER })).json()).find(a => a.name === "harbour-core");
+  expect((await request.delete(`/master-agents/${agent.id}`, { headers: MASTER })).ok()).toBe(true);
+  expect((await put({ on: false, floors: [], limits: { live_agents: 50 } })).ok()).toBe(true);
 });

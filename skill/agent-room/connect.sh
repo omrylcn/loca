@@ -121,8 +121,8 @@ _credential_key_allowed() {
   [[ "$1" =~ ^DAVET_[A-Za-z0-9_]+$ ]]
 }
 
-# A loca name may hold spaces and any letter ("DOB İLE ALAKALI İŞ :D"); it
-# is always percent-encoded before it goes into a URL path.
+# One URL path part (a loca name, a note key, an id), percent-encoded whole:
+# a loca name may hold spaces and any letter ("DOB İLE ALAKALI İŞ :D").
 _room_path() {
   python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"
 }

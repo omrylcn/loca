@@ -44,17 +44,66 @@ function notesReadOnly(room = state.room) {
 // stays with its draft while its Save waits. A loca keeps every button and
 // shows the server's refusal when a write meets a closed loca.
 function notesReadOnlyShown() { return isDm(state.room) ? notesReadOnly() : ""; }
-function noteDraftKey(room, key) { return JSON.stringify([room, key]); }
+// Writing is offered once the list is read, and never while read-only.
+function newNoteOffered() { return notesLoad.room === state.room && notesLoad.status === "ready" && !notesReadOnlyShown(); }
+// A draft belongs to one note, never to a key: [room, key, id]. The server
+// gives every note its id once, so a note made again under a key is another
+// one, and refuses a Save that names a note which is gone. `state.editing` is
+// the open editor's draft. Words whose note is gone are no draft any more:
+// `keptWords` holds them, by a number of their own, each shown as a card. Only
+// the person takes them from there, into an empty New note form or away; the
+// page never moves them, and no answer can end them.
+function noteDraftKey(room, key, id) { return JSON.stringify([room, key, id]); }
+const DRAFT_WORDS = ["title", "body", "write"];
+const keptWords = new Map();
+let keptCount = 0;
+function sameWords(a, b) { return DRAFT_WORDS.every(field => a[field] === b[field]); }
+// New note fields by loca: what was typed there comes back with its loca.
+const newNoteDrafts = new Map();
+const NEW_NOTE_FIELDS = ["nnKey", "nnTitle", "nnBody", "nnWrite"];
+function newNoteFields() { return NEW_NOTE_FIELDS.map(id => $(id).value); }
+function fillNewNote(values) { NEW_NOTE_FIELDS.forEach((id, i) => { $(id).value = values[i] || ""; }); }
+// The form shows this loca's words: the last one's are put by for it. Called
+// before anything reads or fills the form, drawn or not.
+function newNoteFormHere() {
+  if (notesDrawnRoom === state.room) return;
+  if (notesDrawnRoom !== null) newNoteDrafts.set(notesDrawnRoom, newNoteFields());
+  fillNewNote(newNoteDrafts.get(state.room) || []);
+  newNoteDrafts.delete(state.room);
+  notesDrawnRoom = state.room;
+}
+// The note the form asked for exists: its words leave the form, on screen or
+// put by, unless they were changed since.
+function newNoteMade(room, sent) {
+  const drawn = notesDrawnRoom === room;
+  if (JSON.stringify(drawn ? newNoteFields() : newNoteDrafts.get(room)) !== JSON.stringify(sent)) return;
+  if (drawn) fillNewNote([]);
+  else newNoteDrafts.delete(room);
+}
+function writerNames(text) { return text.split(",").map(name => name.trim()).filter(Boolean); }
+function editNote(key) {
+  captureNoteDraft();
+  const n = state.notes[key];
+  if (!n) return;
+  const at = noteDraftKey(state.room, key, n.id), kept = noteDrafts.get(at);
+  const fresh = !kept || sameWords(kept, kept.start);
+  const draft = fresh ? { room: state.room, key, id: n.id, title: n.title, body: n.body, write: (n.can_write || []).join(", ") } : kept;
+  noteDrafts.set(at, draft);
+  state.editing = at;
+  renderNotes();
+  // What the fields made of the note (a textarea has its own line ends) is
+  // what "nothing typed" is measured by.
+  if (fresh) { captureNoteDraft(); draft.start = { ...draft }; }
+}
+// The open editor into its draft. Only the open editor writes: one left in
+// the page after its note went is not the open one, and writes nothing.
 function captureNoteDraft() {
-  const editor = $("ed-body");
-  if (!editor) return;
-  noteDrafts.set(noteDraftKey(editor.dataset.room, editor.dataset.key), {
-    title: $("ed-title").value, body: $("ed-body").value,
-    write: $("ed-write")?.value,
-  });
+  const editor = $("ed-body"), draft = noteDrafts.get(state.editing);
+  if (!draft || editor?.dataset.draft !== state.editing) return;
+  Object.assign(draft, { title: $("ed-title").value, body: editor.value, write: $("ed-write")?.value ?? draft.write });
 }
 function cancelNoteEdit() {
-  noteDrafts.delete(noteDraftKey(state.room, state.editing));
+  noteDrafts.delete(state.editing);
   state.editing = null;
   renderNotes();
 }
@@ -63,16 +112,106 @@ function noteWriteError(error) {
   $("notesError").classList.remove("hidden");
   delete $("notesError").dataset.read;
 }
+// Notes this page is deleting itself, so that nobody else is named for it.
+const ownNoteDeletes = new Set();
+// Drafts of `key` whose note is gone (none under the key now, or another):
+// their words leave every note, and typed ones are kept as a card.
+function retireDrafts(key) {
+  const note = state.notes[key];
+  let open = false, kept = false;
+  for (const [at, d] of noteDrafts) {
+    if (d.room !== state.room || d.key !== key || note?.id === d.id) continue;
+    noteDrafts.delete(at);
+    if (at === state.editing) { state.editing = null; open = true; }
+    if (sameWords(d, d.start)) continue;
+    keptWords.set(String(++keptCount), d);
+    kept = true;
+  }
+  const who = ownNoteDeletes.has(JSON.stringify([state.room, key])) ? "" : " by someone else";
+  if (open || kept) noteWriteError(`Note "${key}" was deleted${who}.${kept ? " What you wrote is kept above the notes." : ""}`);
+}
+// A note deleted: a live `note-deleted:` control, or the answer to this page's
+// own Delete or Save. An answer names the note it was asked about (`id`): one
+// made under the key since is not touched.
+function noteGone(key, id = state.notes[key]?.id) {
+  if (state.notes[key]?.id !== id) return;
+  noteHeard.set(key, ++noteNews);
+  captureNoteDraft();
+  delete state.notes[key];
+  retireDrafts(key);
+  if (state.tab === "notes") renderNotes();
+}
+// The kept words of this loca, each set as a card that offers no Save: only
+// moving them to an empty New note form where one is offered, or discarding them.
+function goneDraftCards() {
+  const cards = [], move = newNoteOffered();
+  for (const [id, kept] of keptWords) {
+    if (kept.room !== state.room) continue;
+    const el = document.createElement("article");
+    el.className = "note notecard gonedraft";
+    el.innerHTML = `
+      <div class="nhead"><h3 class="nkey">${esc(kept.key)}</h3><span class="ntitle">${kept.title && kept.title !== kept.key ? `${esc(kept.title)} · ` : ""}your words, not saved in any note</span></div>
+      <textarea readonly aria-label="${esc(`Your unsaved words for ${kept.key}`)}">${esc(kept.body)}</textarea>
+      <div class="nactions">${move ? `<button data-gone-move="${id}">Move to New note</button>` : ""}<button data-gone-drop="${id}">Discard</button></div>`;
+    cards.push(el);
+  }
+  return cards;
+}
+function moveGoneDraft(id) {
+  const kept = keptWords.get(id);
+  if (!kept || !newNoteOffered()) return;
+  if (newNoteFields().some(Boolean)) {
+    noteWriteError(`Empty the New note form first: it holds other words, and these would replace them.`);
+    return;
+  }
+  fillNewNote([kept.key, kept.title, kept.body, kept.write]);
+  keptWords.delete(id);
+  $("notesError").classList.add("hidden");
+  renderNotes();
+  $("nnBody").focus();
+}
+function dropGoneDraft(id) {
+  const kept = keptWords.get(id);
+  if (!kept || !confirm(`Discard what you wrote for "${kept.key}"?`)) return;
+  keptWords.delete(id);
+  renderNotes();
+  // The next kept card, else the New note form, else (none offered) a note's card.
+  const next = $("noteList").querySelector(newNoteOffered() ? ".gonedraft button" : "button:not(.hidden)");
+  (next || $("nnKey")).focus();
+}
+// Every word typed in Notes is the signed-out person's: drafts, kept cards,
+// the New note form of every loca. Heard from `clearBuildingData`.
+function forgetNotesWords() {
+  noteDrafts.clear();
+  keptWords.clear();
+  noteHeard.clear();
+  newNoteDrafts.clear();
+  state.editing = null;
+  fillNewNote([]);
+  notesDrawnRoom = null;
+  $("notesError").classList.add("hidden");
+  $("noteList").replaceChildren();
+}
+document.addEventListener("loca-building-cleared", forgetNotesWords);
 // A list that could not be read: said in the same place, and taken away by
 // the next good read. A write's error stays until the person acts again.
 function noteReadError(error) {
   noteWriteError(error);
   $("notesError").dataset.read = "1";
 }
+// What this page heard of single notes, counted, and each key's latest: a list
+// asked for before that may be older, and is not believed about those keys.
+let noteNews = 0;
+const noteHeard = new Map();
+// The reads of the list, counted, and the latest one shown: of two that
+// cross, the one asked for first is not used once the other was shown.
+let notesAsked = 0, notesShown = 0;
 // Durable shared notes and note-frame updates. Notes are not loca memory.
 function onNoteFrame(note) {
-  const isNew = !state.notes[note.key];
+  noteHeard.set(note.key, ++noteNews);
+  captureNoteDraft();
   state.notes[note.key] = note;
+  retireDrafts(note.key);
   if (state.tab === "notes") renderNotes(note.key);
   else { $("notesDot").classList.add("on"); }  // unseen change indicator
 }
@@ -89,19 +228,24 @@ async function fetchNotes() {
     notesLoad = { room, status: "loading" };
     if (state.tab === "notes") renderNotes();
   }
+  const news = noteNews, asked = ++notesAsked;
   try {
     const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/notes`, { headers: adminHeaders({}) });
     if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
     const list = await r.json();
-    if (state.room !== room || state.locaContext !== context) return;
-    state.notes = {};
-    for (const n of list) state.notes[n.key] = n;
+    if (state.room !== room || state.locaContext !== context || asked < notesShown) return;
+    notesShown = asked;
+    captureNoteDraft();
+    const heard = n => (noteHeard.get(n.key) || 0) > news;
+    const now = [...list.filter(n => !heard(n)), ...Object.values(state.notes).filter(heard)];
+    state.notes = Object.fromEntries(now.map(n => [n.key, n]));
     notesLoad = { room, status: "ready" };
+    for (const key of new Set([...noteDrafts.values()].map(d => d.key))) retireDrafts(key);
     // A read that failed before is over: its words go.
     if ($("notesError").dataset.read) $("notesError").classList.add("hidden");
     if (state.tab === "notes") renderNotes();
   } catch (e) {
-    if (state.room !== room || state.locaContext !== context || buildingStale(gen)) return;
+    if (state.room !== room || state.locaContext !== context || buildingStale(gen) || asked < notesShown) return;
     if (notesLoad.status !== "ready") notesLoad = { room, status: "error" };
     noteReadError(e);
     if (state.tab === "notes") renderNotes();
@@ -141,41 +285,36 @@ function renderNotes(flashKey) {
   const box = $("noteList");
   const readOnly = notesReadOnlyShown();
   notesReadOnlyDrawn = readOnly;
-  // Another loca: nothing typed into the last one's New note form comes along.
-  if (notesDrawnRoom !== state.room) {
-    for (const id of ["nnKey", "nnTitle", "nnBody", "nnWrite"]) $(id).value = "";
-    notesDrawnRoom = state.room;
-  }
+  newNoteFormHere();
   const shown = notesLoad.room === state.room;
-  // Writing is offered once the list is read, and never while read-only.
-  renderNotesFrame(readOnly, shown && notesLoad.status === "ready" && !readOnly);
+  renderNotesFrame(readOnly, newNoteOffered());
   const keys = shown ? Object.keys(state.notes).sort() : [];
   if (!keys.length) {
     $("noteReader")?.close();
     const status = shown ? notesLoad.status : "loading";
-    box.replaceChildren(notesListLine(
+    box.replaceChildren(...goneDraftCards(), notesListLine(
       status === "loading" ? "Loading notes…"
         : status === "error" ? `The notes of ${notesPlace()} could not be read. Refresh to try again.`
         : readOnly ? "No notes." : "No notes yet. Create one below."));
     return;
   }
   const dm = isDm(state.room);
-  box.innerHTML = "";
+  box.replaceChildren(...goneDraftCards());
   for (const key of keys) {
     const n = state.notes[key];
     // An open editor stays open, draft and all, when the notes turn
     // read-only; only its Save waits.
-    const editing = state.editing === key;
+    const at = noteDraftKey(state.room, key, n.id), editing = state.editing === at;
     const el = document.createElement("article");
     el.className = "note notecard" + (editing ? " editing" : "") + (key === flashKey ? " flash" : "");
     const cw = dm ? "" : n.can_write && n.can_write.length ? `assigned: <b>${n.can_write.map(esc).join(", ")}</b>` : "anyone may write";
     if (editing) {
-      const draft = noteDrafts.get(noteDraftKey(state.room, key));
+      const draft = noteDrafts.get(at);
       el.innerHTML = `
         <div class="nhead"><h3 class="nkey">${esc(key)}</h3></div>
-        <input class="nedit" id="ed-title" value="${esc(draft?.title ?? n.title)}" />
-        <textarea id="ed-body" data-room="${esc(state.room)}" data-key="${esc(key)}">${esc(draft?.body ?? n.body)}</textarea>
-        ${isOperator() && !dm ? `<input class="nedit" id="ed-write" value="${esc(draft?.write ?? (n.can_write||[]).join(", "))}" placeholder="can_write (comma), blank = anyone" />` : ""}
+        <input class="nedit" id="ed-title" value="${esc(draft.title)}" />
+        <textarea id="ed-body" data-draft="${esc(at)}">${esc(draft.body)}</textarea>
+        ${isOperator() && !dm ? `<input class="nedit" id="ed-write" value="${esc(draft.write)}" placeholder="can_write (comma), blank = anyone" />` : ""}
         <div class="nactions">
           <button data-save="${esc(key)}"${readOnly ? ` disabled aria-describedby="notesReadOnly"` : ""}>Save</button>
           <button data-cancel="1">Cancel</button>
@@ -278,58 +417,63 @@ async function createNote() {
   const key = $("nnKey").value.trim();
   if (!key || !state.room) return;
   // A direct message's notes name no writers (the server drops any).
-  const can_write = isDm(state.room) ? [] : $("nnWrite").value.split(",").map(s => s.trim()).filter(Boolean);
+  const can_write = isDm(state.room) ? [] : writerNames($("nnWrite").value);
   const body = {
     key, title: $("nnTitle").value.trim() || key, body: $("nnBody").value,
     by: state.name, by_type: "user", can_write,
   };
+  const sent = newNoteFields();
   const room = state.room;
   const context = state.locaContext;
   const gen = state.buildingGen;
   try {
     const r = await postNote(room, body);
+    if (r.ok && !buildingStale(gen)) newNoteMade(room, sent);
     if (state.room !== room || state.locaContext !== context) return;
     if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
     $("notesError").classList.add("hidden");
-    if ($("nnKey").value.trim() === key && $("nnBody").value === body.body
-        && ($("nnTitle").value.trim() || key) === body.title
-        && (isDm(room) || JSON.stringify($("nnWrite").value.split(",").map(s => s.trim()).filter(Boolean)) === JSON.stringify(can_write))) {
-      $("nnKey").value = $("nnTitle").value = $("nnBody").value = $("nnWrite").value = "";
-    }
   } catch (error) { if (state.room === room && state.locaContext === context && !buildingStale(gen)) noteWriteError(error); }
   // live "note" frame will refresh the list.
 }
 
 async function saveNote(key) {
+  captureNoteDraft();
+  const at = state.editing, draft = noteDrafts.get(at);
+  if (!draft || noteSaves.has(at)) return;
   const room = state.room;
   const context = state.locaContext;
-  const operation = noteDraftKey(room, key);
-  if (noteSaves.has(operation)) return;
-  captureNoteDraft();
-  const body = { by: state.name, by_type: "user" };
-  body.title = $("ed-title").value;
-  body.body = $("ed-body").value;
-  if (isOperator() && !isDm(room) && $("ed-write")) {
-    body.can_write = $("ed-write").value.split(",").map(s => s.trim()).filter(Boolean);
-  }
-  // Operator authority is carried by the x-admin-token header, not the body.
-  noteSaves.add(operation);
   const gen = state.buildingGen;
+  const sent = { ...draft };
+  // `id`: saved only into the note the words were started from. Operator
+  // authority is carried by the credential, not the body.
+  const body = { by: state.name, by_type: "user", id: sent.id, title: sent.title, body: sent.body };
+  if (isOperator() && !isDm(room)) body.can_write = writerNames(sent.write);
+  noteSaves.add(at);
   try {
     const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/notes/${encodeURIComponent(key)}`, {
       method: "PUT", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify(body),
     });
-    if (state.room !== room || state.locaContext !== context) return;
-    if (!r.ok) throw new Error(await r.text() || `HTTP ${r.status}`);
-    $("notesError").classList.add("hidden");
-    if (state.editing === key && $("ed-body")?.value === body.body && $("ed-title")?.value === body.title
-        && (!body.can_write || JSON.stringify($("ed-write").value.split(",").map(s => s.trim()).filter(Boolean)) === JSON.stringify(body.can_write))) {
-      noteDrafts.delete(operation);
-      state.editing = null;
-      renderNotes();
+    const why = r.ok ? "" : await r.text() || `HTTP ${r.status}`;
+    // A conflict: read-only, or another note is there. The list, read again,
+    // retires the draft of a note that is gone; any other keeps its editor.
+    if (r.status === 409 && state.room === room) await fetchNotes();
+    if (buildingStale(gen)) return;
+    // Saved: the draft is done in whatever loca one is now, unless it was
+    // typed on since. One whose note went meanwhile is no draft any more.
+    captureNoteDraft();
+    const open = noteDrafts.get(at);
+    if (r.ok && open && sameWords(open, sent)) {
+      noteDrafts.delete(at);
+      if (state.editing === at) { state.editing = null; renderNotes(); }
     }
+    if (state.room !== room || state.locaContext !== context) return;
+    if (r.status === 404) return noteGone(key, sent.id);
+    // Its words are kept apart, and the line on screen says where.
+    if (!open) return;
+    if (!r.ok) throw new Error(why);
+    $("notesError").classList.add("hidden");
   } catch (error) { if (state.room === room && state.locaContext === context && !buildingStale(gen)) noteWriteError(error); }
-  finally { noteSaves.delete(operation); }
+  finally { noteSaves.delete(at); }
 }
 
 /* ---- restart-epoch: detect a server restart and resync ---- */

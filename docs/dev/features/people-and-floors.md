@@ -1,5 +1,5 @@
 # People and floors
-Verified: 0.32.7
+Verified: 0.32.8
 
 ## What it is
 Who is in the Building and where: People (a rank's Building view), the floors, a loca's table with who is away, and the
@@ -27,7 +27,7 @@ floor for the default), the code says group. A floor's founder or the Master add
   `web/assets/extensions.js`, `web/assets/personal.css`, `web/assets/mylocaagents.js` (My loca's Agents tab: away too),
   `crates/server/src/hub/attention/runtime_health.rs` (`report_runtime`), `crates/server/src/hub/sweep.rs`, `web/assets/locamenu.js`
   (the loca row menu: Rename, Close, Delete; a loca's own life has no page) (no page)
-- also uses: `web/assets/coworkerrules.js` (People › Coworker; see `docs/dev/features/coworker-rules.md`)
+- also uses: `web/assets/coworkerrules.js` (People › Coworker; see `docs/dev/features/coworker-rules.md`); People › Settings has its own page (`docs/dev/features/building-settings.md`)
 
 ## Wire
 - REST: `GET/POST /groups`, `GET/PATCH/DELETE /groups/{id}`, `GET /groups/{id}/log`, `PUT/DELETE /groups/{id}/members/{principal_id}`,

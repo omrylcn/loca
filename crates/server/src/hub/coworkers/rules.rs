@@ -340,27 +340,14 @@ impl Hub {
         self.groups.lock_or_recover().has_member(floor, principal)
     }
 
-    /// Can the human `principal` enter Ground loca `room`: a rank (who
-    /// enters every ordinary loca), its Operator, or holding a seat there,
-    /// and not banned from it? Its reach, never its consent (`coworker_call_gate`).
-    pub(in crate::hub) fn human_in_loca(&self, room: &str, principal: &str) -> bool {
-        self.human_at(room, principal, true)
-    }
-
-    /// Is the human `principal` at `room` itself: a seat there or its
-    /// Operator, not banned; never by rank (the Master's call, review 4 L-a).
+    /// Is the human `principal` at Ground loca `room` itself: a seat there or
+    /// its Operator, where the door lets it in; never by rank (the Master's
+    /// call, review 4 L-a). Where it may go at all is the door's own answer
+    /// (`Hub::person_door`).
     pub(in crate::hub) fn human_seated(&self, room: &str, principal: &str) -> bool {
-        self.human_at(room, principal, false)
-    }
-
-    fn human_at(&self, room: &str, principal: &str, by_rank: bool) -> bool {
-        let Some(person) = self.store.active_principal(principal) else {
-            return false;
-        };
-        !self.is_banned(room, &person.display_name)
-            && ((by_rank && matches!(person.role, BuildingRole::Master | BuildingRole::Smaster))
-                || self.is_operator_principal(room, principal)
-                || self.principal_holds_invite(room, principal))
+        (self.is_operator_principal(room, principal)
+            || self.principal_holds_invite(room, principal))
+            && self.person_door(room, principal).is_allowed()
     }
 
     /// The Master's principal id, if the Building has one.

@@ -197,9 +197,11 @@ impl Store {
         sweep_session_rows(&c, now)
     }
 
-    /// Is the principal session whose token hashes to `session_hash` live?
-    pub fn principal_session_active_by_hash(&self, session_hash: &str, now: u64) -> bool {
-        let Some(c) = self.conn() else { return true };
+    /// Is this principal session live? A failed read is an error, not "no".
+    pub fn principal_session_active_by_hash(&self, hash: &str, now: u64) -> rusqlite::Result<bool> {
+        let Some(c) = self.conn() else {
+            return Ok(true);
+        };
         c.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM principal_sessions s
@@ -209,11 +211,9 @@ impl Store {
                   AND s.expires_at > ?2
                   AND c.revoked_at IS NULL AND p.disabled_at IS NULL
              )",
-            params![session_hash, now],
-            |row| row.get::<_, i64>(0),
+            params![hash, now],
+            |row| row.get::<_, bool>(0),
         )
-        .map(|exists| exists != 0)
-        .unwrap_or(false)
     }
 
     /// Restore authority from the credential binding, never from a legacy
@@ -268,16 +268,10 @@ impl Store {
         master.ok().flatten()
     }
 
+    /// The active principal, or None when there is none or the read failed
+    /// (`active_principal_read` tells the two apart).
     pub fn active_principal(&self, principal_id: &str) -> Option<PrincipalIdentity> {
-        let c = self.conn()?;
-        let mut statement = c
-            .prepare_cached(
-                "SELECT id, display_name, kind, building_role FROM principals
-                 WHERE id = ?1 AND disabled_at IS NULL",
-            )
-            .ok()?;
-        let principal = statement.query_row(params![principal_id], principal_from_row);
-        principal.optional().ok().flatten()
+        self.active_principal_read(principal_id).ok().flatten()
     }
 
     pub fn active_principals(&self) -> Vec<PrincipalIdentity> {

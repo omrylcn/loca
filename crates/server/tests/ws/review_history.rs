@@ -99,6 +99,8 @@ async fn the_review_history_survives_a_restart() {
             .await
             .unwrap();
         let id = id_of(&task);
+        // The root key writes as the Master (AUTH-1), whatever `by` says.
+        assert_eq!(task["created_by"], master_name(&base, "MASTER").await);
         for body in [
             serde_json::json!({"status": "review", "note": "please look", "by": "operator"}),
             serde_json::json!({"status": "taken", "reason": "not yet", "by": "operator"}),
@@ -115,6 +117,7 @@ async fn the_review_history_survives_a_restart() {
         id
     };
     let (port, _guard) = spawn_server_env("MASTER", &[("DB_PATH", db)]).await;
+    let master = master_name(&format!("http://127.0.0.1:{port}"), "MASTER").await;
     let task: Value = client
         .get(format!("http://127.0.0.1:{port}/rooms/proj/tasks/{id}"))
         .header("x-admin-token", "MASTER")
@@ -127,12 +130,8 @@ async fn the_review_history_survives_a_restart() {
     assert_eq!(
         history(&task),
         [
-            (
-                "asked".into(),
-                "operator".into(),
-                Some("please look".into())
-            ),
-            ("nogo".into(), "operator".into(), Some("not yet".into())),
+            ("asked".into(), master.clone(), Some("please look".into())),
+            ("nogo".into(), master, Some("not yet".into())),
         ]
     );
 }

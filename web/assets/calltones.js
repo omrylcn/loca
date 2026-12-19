@@ -70,34 +70,31 @@ const callTones = (() => {
 
   let ringTimer = null, ringKind = "";
   // A tab in the background, or not focused, rings unseen and often unheard
-  // (no sound before the tab was used, none with Loca's sounds off): with
-  // the browser's permission, the system announces the call too. One
-  // notification per call, tagged with it so the person's other tabs replace
-  // rather than stack it; it names the caller and nothing else, and goes when
-  // the ringing ends, however it ends.
+  // (no sound before the tab was used, none with Loca's sounds off): the
+  // system announces the call too, when the person's Desktop notifications
+  // are on (sounds.js `showDesktop`, which decides it). One notification per
+  // call, tagged with it so the person's other tabs replace rather than stack
+  // it; it names the caller and nothing else, and goes when the ringing ends,
+  // however it ends.
   let notice = null;
   function announce(call) {
     const id = call?.phase === "incoming" ? call.id : null;
     if (notice && notice.id !== id) { try { notice.shown.close(); } catch {} notice = null; }
-    if (!id || notice || typeof Notification !== "function" || Notification.permission !== "granted") return;
-    if (!document.hidden && document.hasFocus()) return;
-    try {
-      const shown = new Notification(`@${call.peer?.name || "someone"} is calling`,
-        { body: "Loca audio call", tag: `loca-call-${id}`, requireInteraction: true });
-      shown.onclick = () => { try { window.focus(); } catch {} shown.close(); };
-      notice = { id, shown };
-    } catch {}
+    if (!id || notice) return;
+    const shown = showDesktop(`@${call.peer?.name || "someone"} is calling`,
+      { body: "Loca audio call", tag: `loca-call-${id}`, requireInteraction: true });
+    if (!shown) return;
+    shown.onclick = () => { try { window.focus(); } catch {} shown.close(); };
+    notice = { id, shown };
   }
-  // The permission is asked for only at a call gesture (start or accept),
-  // never on load, and after the microphone: a browser shows one prompt at a
-  // time, and the microphone's must not wait behind it while the call rings.
-  // The call never waits for the answer.
+  // With the switch on and the browser not asked yet (its permission was
+  // reset, or Loca Desktop), the permission is asked for only at a call
+  // gesture (start or accept), never on load, and after the microphone: a
+  // browser shows one prompt at a time, and the microphone's must not wait
+  // behind it while the call rings. The call never waits for the answer.
   function ask() {
-    try {
-      if (typeof Notification === "function" && Notification.permission === "default") {
-        Promise.resolve(Notification.requestPermission()).catch(() => {});
-      }
-    } catch {}
+    if (!desktopSwitchedOn() || !("Notification" in window) || Notification.permission !== "default") return;
+    try { Promise.resolve(Notification.requestPermission()).catch(() => {}); } catch {}
   }
   function follow(call) {
     announce(call);
@@ -115,7 +112,7 @@ const callTones = (() => {
   // to the tab, where the incoming panel is, takes the notification away
   // (it comes again only if the tab is left again while it rings).
   function seenOrLeft(call) {
-    if (document.hidden || !document.hasFocus()) { announce(call); return; }
+    if (!desktopInFront()) { announce(call); return; }
     if (notice) { try { notice.shown.close(); } catch {} notice = null; }
   }
   return { play, follow, ask, seenOrLeft };

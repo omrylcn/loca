@@ -12,10 +12,11 @@ use axum::http::header;
 use tokio::io::AsyncReadExt;
 
 use crate::hub::{CopyError, Hub};
+use crate::kept_zips::open_no_follow;
 use crate::routes::access::is_master_req;
 use crate::{HeaderMap, IntoResponse, Path, State, StatusCode};
 
-fn refused() -> axum::response::Response {
+pub(in crate::routes) fn refused() -> axum::response::Response {
     (StatusCode::UNAUTHORIZED, "the Master's alone").into_response()
 }
 
@@ -42,18 +43,6 @@ pub(crate) async fn deleted_locas_list(
     }
 }
 
-/// Open a copy's file for reading, never through a link.
-fn open_copy(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    options.open(path)
-}
-
 pub(crate) async fn deleted_loca_zip(
     State(hub): State<Hub>,
     Path(id): Path<String>,
@@ -66,7 +55,7 @@ pub(crate) async fn deleted_loca_zip(
         Ok(found) => found,
         Err(error) => return refusal(error),
     };
-    let file = match tokio::task::spawn_blocking(move || open_copy(&path)).await {
+    let file = match tokio::task::spawn_blocking(move || open_no_follow(&path)).await {
         Ok(Ok(file)) => file,
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
             return refusal(CopyError::FileGone)

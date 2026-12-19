@@ -161,6 +161,7 @@ RUST_USE = re.compile(r"\buse\s+[\w:{},\s*]+;")
 # one function, and a rename or split must update this list (exit 2 until then).
 CENTRAL_FUNCTIONS = (
     ("crates/server/src/hub/door.rs", "Hub::ordinary_enter_decision"),
+    ("crates/server/src/hub/door.rs", "Hub::ground_door"),
     ("crates/server/src/hub/door.rs", "Hub::private_door"),
     ("crates/server/src/hub/post.rs", "Hub::post_ranked"),
     ("crates/server/src/ws.rs", "ws_handler"),

@@ -1,11 +1,21 @@
 "use strict";
-// Building settings (BuildingSettings.dc.html): the Building's Settings tab,
-// for the Master and Smasters (GET /building/settings). It offers only what
-// the server lets someone change at runtime, and that is one thing: the
-// Building's name, which only the Master changes (PUT /building/settings).
-// Everything else comes from the server's environment at start-up and is
-// shown read-only under its variable's name, with the value in force. A
-// Smaster sees the same page with nothing to change.
+// Building settings: People's Settings tab in four sections (General, Agents, Data, Server), for the Master and Smasters.
+//
+// This file owns the shell (the sections and which one is open), General and
+// Server. The rest draw into their own places here: the Coworker rules
+// (coworkerrules.js), the Master Agent (masteragent.js), the space
+// and the backups (space.js, backups.js) and the deleted locas (deletedlocas.js). GET /building/settings says what the Building
+// runs on. What the Master changes is a row with its control at the right;
+// what the server's environment sets is in Server, under its variable's
+// name, with nothing to change. A Smaster reads the same page and changes
+// nothing, and gets none of what is the Master's alone.
+//
+// All four sections stay in the page and one is shown: what a person typed,
+// or a key shown once, is still there when they come back to its section.
+// One rule for every redraw: it never takes what the person typed or ticked
+// and did not save (`redrawSetting`). A field holds that while its value is
+// not its default, the value it was drawn with; saving makes it the default
+// (`settleField`). A switch is no such field: it is saved as it is turned.
 
 state.buildingSettings = null;
 state.buildingSettingsError = false;
@@ -13,166 +23,297 @@ state.buildingSettingsError = false;
 // never sees what was read for the one before.
 state.buildingSettingsGen = null;
 
+const SETTINGS_SECTIONS = [
+  ["general", "General", ""],
+  ["agents", "Agents", ""],
+  ["data", "Data", "Everything in this Building lives on your own server."],
+  ["server", "Server", "For whoever runs the server. These are set in its environment and change when it restarts."],
+];
+let settingsSection = "general";
+const settingsDrawn = {}; // place id -> the html last put there
+
 function forgetBuildingSettingsOfAnother() {
   if (state.buildingSettingsGen === state.buildingGen) return;
   state.buildingSettingsGen = state.buildingGen;
   state.buildingSettings = null;
   state.buildingSettingsError = false;
+  settingsSection = "general";
+  $("buildingSettings").innerHTML = "";
 }
 
 async function fetchBuildingSettings() {
-  const box = $("buildingSettings");
-  if (!box) return;
   const role = state.profile?.building_role;
   if (role !== "master" && role !== "smaster") return;
   forgetBuildingSettingsOfAnother();
   if (!state.buildingSettings) renderBuildingSettings();
   const gen = state.buildingGen;
   try {
-    const r = await fetch(`${serverBase()}/building/settings`, { headers: adminHeaders({}) });
+    const r = await requestJson("GET", "/building/settings");
     if (buildingStale(gen)) return;
-    if (!r.ok) {
-      state.buildingSettingsError = true;
-    } else {
-      const settings = await r.json();
-      if (buildingStale(gen)) return;
-      state.buildingSettings = settings;
-      state.buildingSettingsError = false;
-    }
+    const settings = r.ok ? await r.json() : null;
+    if (buildingStale(gen)) return;
+    if (settings) state.buildingSettings = settings;
+    state.buildingSettingsError = !settings;
   } catch (e) {
     if (buildingStale(gen)) return;
     state.buildingSettingsError = true;
   }
   renderBuildingSettings();
-  if (role === "master") { fetchMasterAgent(); fetchDeletedLocas(); }
+  if (role === "master") { fetchMasterAgent(); fetchSpace(); fetchBackups(); fetchDeletedLocas(); }
 }
 
-// A value the environment sets, with the variable that sets it.
-function bsEnvRow(label, value, variable) {
-  return `<div class="bsrow"><dt>${esc(label)}</dt>` +
-    `<dd><span class="bsvalue">${value}</span> <code class="bsvar">${esc(variable)}</code></dd></div>`;
+// ---- The shell ------------------------------------------------------------
+
+// One setting: what it is, what it means, and its control at the right
+// (under the words on a phone).
+function settingRow(id, title, note, control) {
+  return `<div class="strow"><div class="sttext"><h3 id="${id}" tabindex="-1">${esc(title)}</h3>` +
+    `${note ? `<p>${note}</p>` : ""}</div>${control ? `<div class="stcontrol">${control}</div>` : ""}</div>`;
 }
 
-function bsBackupDocUrl(settings) {
-  const version = String(settings.version || "").replace(/[^0-9A-Za-z.+-]/g, "");
-  const ref = version ? `v${version}` : "main";
-  return `https://github.com/omrylcn/loca/blob/${ref}/${settings.backup?.doc || "docs/backup-restore.md"}`;
+function settingSwitch(id, on, can, labelledBy) {
+  return `<input type="checkbox" class="stswitch" id="${id}" role="switch" aria-labelledby="${labelledBy}"` +
+    `${on ? " checked" : ""}${can ? "" : " disabled"} />`;
+}
+
+function settingsShell(master) {
+  return `<nav class="stnav" aria-label="Settings sections">` +
+    SETTINGS_SECTIONS.map(([id, name]) => `<button type="button" data-st="${id}">${name}</button>`).join("") +
+    `</nav><div class="stmain">` +
+    `<div class="sthead"><h2 id="stTitle"></h2>${master ? "" : `<span class="bbtag">Read only</span>`}<p id="stIntro"></p></div>` +
+    `<div id="stStatus"></div>` +
+    `<div class="stpane" data-st-pane="general" id="stGeneral"></div>` +
+    `<div class="stpane" data-st-pane="agents"><section id="cwRulesCard" aria-labelledby="cwRulesH"></section>` +
+      (master ? `<section id="maCard" aria-labelledby="maH"></section>` : "") + `<section id="stCare"></section></div>` +
+    `<div class="stpane" data-st-pane="data">` + (master
+      ? `<section id="spCard" aria-labelledby="spH"></section><section id="bkCard" aria-labelledby="bkH"></section><section id="dlCard" aria-labelledby="dlH"></section>`
+      : `<section id="stBackup"></section>`) + `</div>` +
+    `<div class="stpane" data-st-pane="server" id="stServer"></div></div>`;
+}
+
+const isTick = field => field.type === "checkbox" || field.type === "radio";
+// The same field before and after a redraw: its id, or its name (and, for a
+// tick, its value).
+const fieldKey = field => field.id || `${field.name}=${isTick(field) ? field.value : ""}`;
+
+function unsavedFields(place) {
+  return [...place.querySelectorAll("input:not([role=switch]), select")].filter(field => (field.id || field.name) &&
+    (isTick(field) ? field.checked !== field.defaultChecked
+      : field.tagName === "SELECT" ? !field.selectedOptions[0]?.defaultSelected && field.selectedIndex > 0
+        : field.value !== field.defaultValue));
+}
+
+// `value` is what the server keeps now. Typed over meanwhile, the field
+// stays unsaved.
+function settleField(field, value, typed = field.value) {
+  const meanwhile = field.value !== typed;
+  field.defaultValue = value;
+  if (!meanwhile) field.value = value;
+}
+
+// Draw `html` in `place`, and put back what was typed there and where the
+// focus was.
+function redrawSetting(place, html) {
+  const unsaved = unsavedFields(place);
+  const focused = place.contains(document.activeElement) ? document.activeElement : null;
+  const caret = focused?.selectionStart ?? null;
+  const focusKey = focused && (focused.id || focused.name) ? fieldKey(focused) : "";
+  place.innerHTML = html;
+  const fields = new Map([...place.querySelectorAll("input, select, button[id]")].map(field => [fieldKey(field), field]));
+  for (const was of unsaved) {
+    const field = fields.get(fieldKey(was));
+    if (!field) continue;
+    if (isTick(field)) field.checked = was.checked;
+    else field.value = was.value;
+    if (field.tagName === "SELECT") field.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const again = focusKey && fields.get(focusKey);
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  if (caret !== null) again.setSelectionRange(caret, caret);
+}
+
+// Put `html` in its place, unless that is what is there already.
+function drawSetting(id, html) {
+  const place = $(id);
+  if (!place || (settingsDrawn[id] === html && place.innerHTML)) return;
+  settingsDrawn[id] = html;
+  redrawSetting(place, html);
+}
+
+function showSettingsSection() {
+  const loaded = !!state.buildingSettings;
+  const [, name, intro] = SETTINGS_SECTIONS.find(([id]) => id === settingsSection);
+  $("stTitle").textContent = name;
+  $("stIntro").textContent = intro;
+  for (const button of document.querySelectorAll("#buildingSettings [data-st]")) {
+    if (button.dataset.st === settingsSection) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+  for (const pane of document.querySelectorAll("#buildingSettings [data-st-pane]")) {
+    pane.classList.toggle("hidden", !loaded || pane.dataset.stPane !== settingsSection);
+  }
 }
 
 function renderBuildingSettings() {
-  const box = $("buildingSettings");
-  if (!box) return;
   forgetBuildingSettingsOfAnother();
   const s = state.buildingSettings;
   const master = state.profile?.building_role === "master";
-  const head =
-    `<div class="bbhead"><h2 class="bbtitle">Building settings</h2>` +
-    `<span class="bbtag">${master ? "Master only" : "Read only"}</span>` +
-    `<small>${master
-      ? "The name is yours to change here. The rest is set in the server's environment and changes when it is edited and the server restarts."
-      : "Only the Master changes the Building's name. The rest is set in the server's environment."}</small></div>`;
-  if (!s) {
-    box.innerHTML = head + (state.buildingSettingsError
-      ? `<div class="bbempty" role="alert">The Building settings could not be loaded.</div>`
-      : `<div class="bbempty">Loading…</div>`);
-    return;
-  }
-  const env = s.environment || {};
-  const canName = master && Array.isArray(s.editable) && s.editable.includes("name");
-  const address = env.PUBLIC_SERVER_URL
-    ? `<span class="bsmono">${esc(env.PUBLIC_SERVER_URL)}</span>`
-    : `<span class="bsdim">not set</span>`;
-  const name = canName
-    ? `<form class="bsname" id="bsNameForm" autocomplete="off">` +
-        `<label for="bsName">Name</label>` +
-        `<div class="bsnameline"><input id="bsName" maxlength="${Number(s.name_max_chars) || 64}" value="${esc(s.name || "")}" placeholder="This Building has no name yet" />` +
-        `<button type="submit" class="btn primary">Save</button></div>` +
-        `<small class="bsnote" id="bsNameNote" role="status" aria-live="polite"></small>` +
-      `</form>`
-    : `<dl class="bslist"><div class="bsrow"><dt>Name</dt><dd>${s.name ? esc(s.name) : `<span class="bsdim">no name yet</span>`}</dd></div></dl>`;
-  const caretakers = (env.LOCA_CARETAKERS || []).map(n =>
-    `<span class="bsagent"><span class="kindmark agent" aria-hidden="true"></span> ${esc(n)}</span>`).join(", ");
-  const storage = s.persistent
-    ? `kept on disk`
-    : `<span class="bswarn">memory only: everything clears on restart</span>`;
-
-  box.innerHTML = head + `<div class="bsgrid">` +
-    `<section class="bscard" aria-labelledby="bsBuildingH"><h3 id="bsBuildingH">The building</h3>${name}` +
-      `<dl class="bslist">` +
-        bsEnvRow("Address", address, "PUBLIC_SERVER_URL") +
-        `<div class="bsrow"><dt>Version</dt><dd><span class="bsvalue">${esc(s.version || "")}</span></dd></div>` +
-      `</dl></section>` +
-    `<section class="bscard" aria-labelledby="bsDoorH"><h3 id="bsDoorH">Who can get in</h3>` +
-      `<p class="bstext">People and agents can ask to join; nobody enters until the Master or a Smaster approves.</p>` +
-      `<dl class="bslist">` +
-        bsEnvRow("Invitation only", env.REQUIRE_INVITE
-          ? "on — every loca door needs its own invite"
-          : "off — a shared Building key also opens loca doors, if one is set", "REQUIRE_INVITE") +
-        bsEnvRow("Sessions required", env.REQUIRE_SESSIONS
-          ? "on — who posts is always the signed-in identity"
-          : "off", "REQUIRE_SESSIONS") +
-      `</dl></section>` +
-    `<section class="bscard" aria-labelledby="bsLocasH"><h3 id="bsLocasH">Locas</h3>` +
-      `<dl class="bslist">` +
-        bsEnvRow("Seats by default", esc(String(env.LOCA_CAPACITY ?? "")), "LOCA_CAPACITY") +
-        bsEnvRow("At most", esc(String(env.LOCA_CAPACITY_MAX ?? "")), "LOCA_CAPACITY_MAX") +
-        bsEnvRow("Messages per loca, to start", `${esc(String(env.RATE_LIMIT ?? ""))} every ${esc(String(env.RATE_WINDOW_SECS ?? ""))} s`, "RATE_LIMIT · RATE_WINDOW_SECS") +
-        bsEnvRow("Notifications per sender", `${esc(String(env.NOTIFICATION_RATE_LIMIT ?? ""))} every 10 minutes`, "NOTIFICATION_RATE_LIMIT") +
-      `</dl>` +
-      `<p class="bsnote">A seat is one person or one agent; someone only viewing takes none.</p></section>` +
-    `<section class="bscard" aria-labelledby="bsCareH"><h3 id="bsCareH">Caretakers and backups</h3>` +
-      `<dl class="bslist">` +
-        bsEnvRow("Caretakers", caretakers || `<span class="bsdim">none</span>`, "LOCA_CARETAKERS") +
-        bsEnvRow("Their loca", `<span class="bsmono">${esc(env.LOCA_AGENT_ROOM || "")}</span>`, "LOCA_AGENT_ROOM") +
-        bsEnvRow("Storage", storage, "DB_PATH") +
-      `</dl>` +
-      `<p class="bstext">A backup is taken on the server's host with the server stopped, database and attachments together. There is no download of the whole Building here.</p>` +
-      `<a class="bslink" href="${esc(bsBackupDocUrl(s))}" target="_blank" rel="noopener noreferrer">Backup and restore (docs/backup-restore.md)</a>` +
-    `</section>` +
-  `</div>`;
-  // The Coworker rules switch (coworkerrules.js); the Master Agent card
-  // (masteragent.js) and the deleted locas (deletedlocas.js) are the Master's.
+  const box = $("buildingSettings");
+  if (!$("stTitle")) box.innerHTML = settingsShell(master);
+  showSettingsSection();
+  drawSetting("stStatus", s ? "" : state.buildingSettingsError
+    ? `<div class="bbempty" role="alert">The Building settings could not be loaded. Open this tab again to retry.</div>`
+    : `<div class="bbempty">Loading…</div>`);
+  if (!s) return;
+  drawSetting("stGeneral", generalHtml(s, master));
+  drawSetting("stCare", caretakerHtml(s.environment || {}));
+  drawSetting("stBackup", backupHelpHtml(s));
+  drawSetting("stServer", serverHtml(s));
   renderCoworkerRulesCard();
-  if (master) { renderMasterAgentCard(); renderDeletedLocasCard(); }
+  if (master) { renderMasterAgentCard(); renderSpaceCard(); renderBackupsCard(); renderDeletedLocasCard(); }
 }
 
-async function saveBuildingName(event) {
-  event.preventDefault();
-  const input = $("bsName");
-  const note = $("bsNameNote");
-  const button = event.target.querySelector("button[type=submit]");
+// ---- General ---------------------------------------------------------------
+
+function generalHtml(s, master) {
+  const env = s.environment || {};
+  const canName = master && Array.isArray(s.editable) && s.editable.includes("name");
+  const canSeats = master && Array.isArray(s.editable) && s.editable.includes("new_loca_seats");
+  const [least, most] = s.new_loca_seats_range || [];
+  const seats = canSeats
+    ? `<form id="bsSeatsForm" class="stform" autocomplete="off">` +
+        `<input type="number" id="bsSeats" aria-labelledby="bsSeatsH" min="${Number(least)}" max="${Number(most)}" step="1" required value="${Number(s.new_loca_seats)}" />` +
+        `<button type="submit" class="btn primary">Save</button></form>`
+    : `<span class="stvalue" id="bsSeats">${esc(String(s.new_loca_seats ?? ""))}</span>`;
+  const name = canName
+    ? `<form id="bsNameForm" class="stform" autocomplete="off">` +
+        `<input id="bsName" aria-labelledby="bsNameH" maxlength="${Number(s.name_max_chars) || 64}" value="${esc(s.name || "")}" placeholder="No name yet" />` +
+        `<button type="submit" class="btn primary">Save</button></form>`
+    : `<span class="stvalue">${s.name ? esc(s.name) : `<span class="bsdim">no name yet</span>`}</span>`;
+  return settingRow("bsNameH", "Name", "What people see at the door and in the header.", name) +
+      `<small class="bsnote" id="bsNameNote" role="status" aria-live="polite"></small>` +
+    settingRow("bsAddressH", "Address", env.PUBLIC_SERVER_URL ? esc(env.PUBLIC_SERVER_URL)
+      : "Not set. Whoever runs the server sets it there: see Server.") +
+    settingRow("bsVersionH", "Version", esc(s.version || "")) +
+    settingRow("bsDoorH", "Who can get in",
+      `People and agents ask to join. Nobody enters until ${master ? "you" : "the Master"} or a Smaster approves.`,
+      `<button type="button" class="btn" id="bsRequests">Join requests</button>`) +
+    settingRow("bsSeatsH", "Seats in a new loca",
+      "One person or one agent takes one seat. A loca can be given its own number.",
+      seats) +
+      `<small class="bsnote" id="bsSeatsNote" role="status" aria-live="polite"></small>`;
+}
+
+function settingNote(id, text, bad) {
+  const note = $(id);
+  if (!note) return;
+  note.classList.toggle("bad", !!bad);
+  note.textContent = text;
+}
+
+// Save the field `id` of the settings: `said` gives the note for the value
+// the server kept; a refusal is the server's own sentence. The page may be
+// drawn again while the answer is out, so the field and its button are
+// looked up again after it.
+async function saveBuildingSetting(id, key, value, note, said) {
+  const typed = $(id).value;
+  const button = () => $(id)?.form.querySelector("button[type=submit]");
   const gen = state.buildingGen;
-  button.disabled = true;
-  note.classList.remove("bad");
-  note.textContent = "Saving…";
+  button().disabled = true;
+  settingNote(note, "Saving…");
   try {
-    const r = await fetch(`${serverBase()}/building/settings`, {
-      method: "PUT",
-      headers: adminHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ name: input.value }),
-    });
+    const r = await requestJson("PUT", "/building/settings", { [key]: value });
+    if (buildingStale(gen)) return;
+    const answer = await r.text();
     if (buildingStale(gen)) return;
     if (!r.ok) {
-      const text = await r.text();
-      if (buildingStale(gen)) return;
-      note.classList.add("bad");
-      note.textContent = text || "Could not save the name.";
+      settingNote(note, answer || "Could not save it. Try again.", true);
       return;
     }
-    const saved = await r.json();
-    if (buildingStale(gen)) return;
-    if (state.buildingSettings) state.buildingSettings.name = saved.name;
-    input.value = saved.name || "";
-    note.textContent = saved.name ? "Saved." : "Saved: the Building has no name.";
+    const kept = JSON.parse(answer)[key];
+    if (state.buildingSettings) state.buildingSettings[key] = kept;
+    if ($(id)) settleField($(id), String(kept ?? ""), typed);
+    settingNote(note, said(kept));
   } catch (e) {
     if (buildingStale(gen)) return;
-    note.classList.add("bad");
-    note.textContent = "Could not reach the server.";
+    settingNote(note, "Could not reach the server. Nothing was saved.", true);
   } finally {
-    button.disabled = false;
+    if (button()) button().disabled = false;
   }
+}
+
+const saveBuildingName = () => saveBuildingSetting("bsName", "name", $("bsName").value, "bsNameNote",
+  name => name ? "Saved." : "Saved: the Building has no name.");
+
+async function saveNewLocaSeats() {
+  await saveBuildingSetting("bsSeats", "new_loca_seats", Number($("bsSeats").value), "bsSeatsNote",
+    seats => `Saved: a loca opened from now on has ${seats} seats. The others keep theirs.`);
+  refreshSeatCeiling();
+}
+
+// ---- Agents: the caretaker; Data: how a backup is taken ---------------------
+
+function caretakerHtml(env) {
+  const names = env.LOCA_CARETAKERS || [];
+  const who = names.map(n => `<b>${esc(n)}</b>`).join(", ");
+  return settingRow("stCareH", "Caretaker", names.length
+    ? `${who} look${names.length === 1 ? "s" : ""} after the Building from the loca <b>${esc(env.LOCA_AGENT_ROOM || "")}</b>.`
+    : "No caretaker is named. Whoever runs the server names one: see Server.");
+}
+
+function backupDocLink(settings) {
+  const version = String(settings.version || "").replace(/[^0-9A-Za-z.+-]/g, "");
+  const ref = version ? `v${version}` : "main";
+  const doc = settings.backup?.doc || "docs/backup-restore.md";
+  return `<a class="bslink" href="https://github.com/omrylcn/loca/blob/${ref}/${esc(doc)}" target="_blank" rel="noopener noreferrer">Backup and restore (${esc(doc)})</a>`;
+}
+
+// What a Smaster reads; the Master has the backups themselves here.
+function backupHelpHtml(settings) {
+  return settingRow("stBackupH", "Backups",
+    `The Master turns nightly backups on and keeps them on this server. ${backupDocLink(settings)}`);
+}
+
+// ---- Server ------------------------------------------------------------------
+
+function serverHtml(s) {
+  const env = s.environment || {};
+  const onOff = value => value ? "on" : "off";
+  const none = `<span class="bsdim">not set</span>`;
+  const rows = [
+    ["Address", env.PUBLIC_SERVER_URL ? esc(env.PUBLIC_SERVER_URL) : none, "PUBLIC_SERVER_URL"],
+    ["Invitation only", env.REQUIRE_INVITE ? "on" : "off: a shared Building key, if one is set, also opens loca doors", "REQUIRE_INVITE"],
+    ["Sessions required", onOff(env.REQUIRE_SESSIONS), "REQUIRE_SESSIONS"],
+    ["Seats in a loca, by default", esc(String(env.LOCA_CAPACITY ?? "")), "LOCA_CAPACITY"],
+    ["Seats in a loca, at most", esc(String(env.LOCA_CAPACITY_MAX ?? "")), "LOCA_CAPACITY_MAX"],
+    ["Messages in a loca, to start", `${esc(String(env.RATE_LIMIT ?? ""))} every ${esc(String(env.RATE_WINDOW_SECS ?? ""))} s`, "RATE_LIMIT", "RATE_WINDOW_SECS"],
+    ["Notifications per sender", `${esc(String(env.NOTIFICATION_RATE_LIMIT ?? ""))} every 10 minutes`, "NOTIFICATION_RATE_LIMIT"],
+    ["Caretakers", (env.LOCA_CARETAKERS || []).map(esc).join(", ") || `<span class="bsdim">none</span>`, "LOCA_CARETAKERS"],
+    ["The caretakers' loca", esc(env.LOCA_AGENT_ROOM || ""), "LOCA_AGENT_ROOM"],
+    ["Storage", s.persistent ? "kept on disk" : `<span class="bswarn">memory only: everything clears on restart</span>`, "DB_PATH"],
+  ];
+  return `<dl class="stserver">` + rows.map(([label, value, ...variables]) =>
+    `<div><dt>${esc(label)}</dt><dd>${value}</dd><dd class="stvars">${variables.map(v => `<code class="bsvar">${v}</code>`).join(" ")}</dd></div>`).join("") + `</dl>`;
 }
 
 $("buildingSettings").addEventListener("submit", (event) => {
-  if (event.target.id === "bsNameForm") saveBuildingName(event);
+  const save = { bsNameForm: saveBuildingName, bsSeatsForm: saveNewLocaSeats }[event.target.id];
+  if (!save) return;
+  event.preventDefault();
+  save();
+});
+
+$("buildingSettings").addEventListener("click", async (event) => {
+  const section = event.target.closest("[data-st]");
+  if (section) {
+    settingsSection = section.dataset.st;
+    showSettingsSection();
+    return;
+  }
+  if (event.target.closest("#bsRequests")) {
+    // The tab is drawn once its list has been asked for (keys.js).
+    if (!joinRequestsKnown()) await fetchJoinRequests();
+    setBuildingTab("requests");
+  }
 });

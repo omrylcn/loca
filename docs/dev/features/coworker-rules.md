@@ -1,5 +1,5 @@
 # Coworker rules
-Verified: 0.32.7
+Verified: 0.32.8
 
 ## What it is
 The Master's Building switch (off by default) that makes an agent enter only where its coworker is.
@@ -17,7 +17,7 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
   room, or beside a coworker seated there or its Operator, never by rank); a floor (or a call into one of its locas) the
   coworker is not on. An agent with no coworker: a rank's call into a Ground loca goes ahead and the Master is told;
   a floor loca or a mentat room asks the Master. Accept puts both in (never the coworker into a mentat room).
-- A human's accept to be an agent's coworker waits for the Master's Approve while the switch is on (72 hours). Ask the Master: the asker or the coworker lets the Master answer in the coworker's place; never a request the Master asked.
+- A human's accept to be an agent's coworker waits for the Master's Approve while the switch is on (72 hours). A decline names who declined (`Answerer`), to the agent and, when it was the Master, to the human. Ask the Master: the asker or the coworker lets the Master answer in the coworker's place; never a request the Master asked.
   The pass: join (a seat in the coworker's own name, recorded) and leave (the agent's seat ends; by loca or by a seat handle).
 - Off: waiting requests drop (both sides told), pass seats end; seats from a call, invite or floor stay.
 
@@ -27,7 +27,7 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
   `DoorMemo`), `holds.rs`, `hold_notices.rs`, `floors.rs`, `floor_view.rs` (a held floor shows no more), `listing.rs`.
 - `crates/server/src/ws/wanted.rs` (the door only for frames a socket sends), `crates/server/src/store/coworker_rules.rs` (entry
   requests, pass seats), `crates/server/src/store/coworker_holds.rs` (holds told), `crates/server/src/routes/coworker_rules.rs` (`pending`).
-- `web/assets/coworkerrules.js`: the switch card and paused agents in Building settings; People › Coworker.
+- `web/assets/coworkerrules.js`: the switch and the paused agents in People › Settings › Agents; People › Coworker.
 - also uses: `crates/server/src/hub/coworkers.rs`, `crates/server/src/routes/coworkers.rs`, `crates/server/src/store/coworkers.rs`, `crates/server/src/store/coworker_list.rs`
   (the relation), `crates/server/src/*/building_settings.rs` (the switch's row), `crates/server/src/hub/invites.rs` (`call_member_to_room`), `crates/server/src/hub/sweep.rs` (no page)
 - also uses: `crates/server/src/routes/groups.rs`, `crates/server/src/hub/groups.rs` (`add_group_member`: the one floor add),
@@ -41,7 +41,7 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
   has no Lobby socket, so whatever a person must act on is also a notification, and the page reads `GET /coworker/agents` again.
 
 ## How a user reaches it
-- The Master: Building settings, Coworker rules on/off, paused agents with Let it stay; People › Coworker: Approve or Decline.
+- The Master: People › Settings › Agents, Coworker rules on/off, paused agents with Let it stay; People › Coworker: Approve or Decline.
 - A coworker: a notification "… asks to bring @agent into …"; People › Coworker: Accept, Decline, Ask the Master, Join, Take out.
 
 ## How to drive it in a test
@@ -61,6 +61,7 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
 - Never call `invite_member_to_room` for a person's call: it is the raw mint; the gate is in `call_member_to_room`.
 
 ## Decisions
+- Where a human may go is the door's answer (`Hub::person_door`), sent to the page as `can_open`/`can_join`; replaced copies in `rules.rs` and the page.
 - One door (`coworker_door`) decides every read and write of a ruled agent from current state, each time (AUTH-25, f7806836):
   the rules had sat where access is created, and three reviews found a hole there. Replaced gates at each grant only. A socket
   keeps the answer per coworker epoch (`DoorMemo`, c7ca0aec), so a frame costs one compare.

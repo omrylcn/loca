@@ -1,7 +1,7 @@
 "use strict";
 // The Coworker rules in the page: the Master's switch in Building settings, and the People panel's Coworker tab.
 //
-// buildingsettings.js draws the switch's card with its own; keys.js
+// buildingsettings.js gives the switch its place in Settings › Agents; keys.js
 // syncBuildingTabs shows the tab while `coworkerTabShown()`.
 //
 // The switch is the Master's: one click turns it (PUT /building/settings
@@ -58,34 +58,25 @@ function cwIsMaster() {
 
 // ---- The Building switch -------------------------------------------------
 
-// Drawn into the Building settings grid each time it is drawn, before the
-// Master Agent card. An older server, with no such setting, gets no card.
+// Drawn into its place in Settings › Agents (buildingsettings.js) each time
+// the settings are. An older server, with no such setting, gets nothing.
 function renderCoworkerRulesCard() {
-  const grid = document.querySelector("#buildingSettings .bsgrid");
   const s = state.buildingSettings;
-  if (!grid || !s || typeof s.coworker_rules !== "boolean") return;
+  const card = $("cwRulesCard");
+  if (!card || !s || typeof s.coworker_rules !== "boolean") return;
   cwForgetAnother();
   const can = cwIsMaster() && Array.isArray(s.editable) && s.editable.includes("coworker_rules");
   // The server says why the rules cannot be on here (the door is not
-  // invite-only): then nobody turns them, and the card says why.
+  // invite-only): then nobody turns them, and the row says why.
   const why = typeof s.coworker_rules_unavailable === "string" ? s.coworker_rules_unavailable : "";
-  let card = $("cwRulesCard");
-  if (!card) {
-    card = document.createElement("section");
-    card.id = "cwRulesCard";
-    card.className = "bscard";
-    card.setAttribute("aria-labelledby", "cwRulesH");
-    grid.appendChild(card);
-  }
   const on = s.coworker_rules;
-  card.innerHTML = `<h3 id="cwRulesH">Coworker rules</h3>` +
-    `<label class="maswitch"><input type="checkbox" id="cwRules" role="switch"${on ? " checked" : ""}${can ? "" : " disabled"} />` +
-    ` <span>${on ? "On" : "Off"}</span></label>` +
-    `<small class="bsnote">While on, an agent sits only where its coworker is, its coworker may join it there, and entries elsewhere wait for the coworker's answer. Off by default.</small>` +
+  redrawSetting(card, settingRow("cwRulesH", "Coworker rules",
+    "An agent sits only where its coworker is; other entries wait for the coworker's word.",
+    settingSwitch("cwRules", on, can, "cwRulesH")) +
     (why ? `<small class="bsnote bad" id="cwRulesWhy">${esc(why)}</small>`
       : can ? "" : `<small class="bsnote">Only the Master turns it.</small>`) +
     `<small class="bsnote${cwRulesNoteBad ? " bad" : ""}" id="cwRulesNote" role="status" aria-live="polite">${esc(cwRulesNote)}</small>` +
-    (on && can ? cwPausedHtml(s.coworker_paused) : "");
+    (on && can ? cwPausedHtml(s.coworker_paused) : ""));
 }
 
 // The paused agents (the server's holds on floors), each with why, and the
@@ -353,17 +344,15 @@ function cwSeatHtml(agent, seat) {
   const mark = seat.held ? cwPausedMark()
     : seat.needs_attention
     ? `<span class="pstatus warn" title="It sits where you are not: join it here, or take it out.">Not with you</span>` : "";
-  // In it now: said so. A loca this viewer may already open (a seat, a
-  // floor of theirs, a rank's reach): Open. Out of their reach: Join, the
-  // coworker pass, which gives a seat there; never in a mentat room, where
-  // the pass seats nobody (Take out only).
+  // In it now: said so. Otherwise what the server offers this viewer:
+  // `can_open` (its door lets them in) or `can_join` (only the coworker pass
+  // does, which gives a seat there); neither in a mentat room they are not
+  // in (Take out only).
   const here = seat.coworker_present ? `<span class="pkind">you are here</span>` : "";
   const named = `#${esc(seat.loca_name || seat.loca)}`;
-  const reach = (state.rooms || []).some(room => room.room === seat.loca);
   const join = seat.coworker_present ? ""
-    : seat.mentat && !reach ? ""
-    : reach ? `<button type="button" class="btn" data-cw-open="${esc(seat.loca)}" aria-label="Open ${named}">Open</button>`
-    : `<button type="button" class="btn" data-cw-agent="${esc(agent.id)}" data-cw-loca="${esc(seat.loca)}" data-cw-act="join" aria-label="Join @${esc(agent.name)} in ${named}">Join</button>`;
+    : seat.can_open ? `<button type="button" class="btn" data-cw-open="${esc(seat.loca)}" aria-label="Open ${named}">Open</button>`
+    : seat.can_join ? `<button type="button" class="btn" data-cw-agent="${esc(agent.id)}" data-cw-loca="${esc(seat.loca)}" data-cw-act="join" aria-label="Join @${esc(agent.name)} in ${named}">Join</button>` : "";
   const out = `<button type="button" class="btn danger" data-cw-agent="${esc(agent.id)}" data-cw-loca="${esc(seat.loca)}" data-cw-act="leave" aria-label="Take @${esc(agent.name)} out of #${esc(seat.loca_name || seat.loca)}">Take out</button>`;
   return `<div class="grpmember cwseat${seat.needs_attention ? " attention" : ""}">` +
     `<span class="pname"><b>#${esc(seat.loca_name || seat.loca)}</b><span class="pkind">${esc(where)}</span>${mark}${here}</span>` +

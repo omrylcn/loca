@@ -15,8 +15,9 @@
 // SQLite lifecycle over it (quotas, pending→referenced, refcount, sweep).
 mod account_checks;
 mod attachment_index;
-mod attachments;
+pub(crate) mod attachments;
 mod attention;
+pub(crate) mod backups;
 mod building_settings;
 mod care_reply;
 mod caretakers;
@@ -67,6 +68,7 @@ mod content;
 mod credentials;
 mod groups;
 mod identity;
+mod kept_folders;
 mod keys;
 mod lessons;
 mod loca_files;
@@ -81,7 +83,7 @@ mod mentat;
 mod messages;
 mod migrations;
 mod my_loca;
-mod notifications;
+pub(crate) mod notifications;
 mod operators;
 mod preferences;
 mod profile_card;
@@ -89,6 +91,7 @@ mod profile_picture;
 mod rank_seats;
 mod rooms;
 mod schema;
+mod session_end;
 mod smasters;
 mod task_reviews;
 mod vault;
@@ -346,7 +349,7 @@ impl Store {
         // NULL on every other row; it is what lets the requester be told
         // "expired" rather than "already finalized".
         add_column(&conn, "join_requests", "bootstrap_expired_at INTEGER")?;
-        migrations::add_message_columns(&conn)?;
+        migrations::add_loca_columns(&conn)?;
         // Unknown legacy decisions are Master-protected, never downgraded
         // during migration. A column that cannot be added stops the open.
         add_column(&conn, "bans", "authority_rank INTEGER NOT NULL DEFAULT 3")?;

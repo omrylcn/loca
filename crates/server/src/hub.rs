@@ -10,6 +10,7 @@ mod admission;
 pub mod attention;
 pub(crate) mod audio;
 mod authority;
+mod backups;
 mod build;
 mod building_settings;
 mod caretakers;
@@ -49,13 +50,17 @@ mod room;
 mod roster;
 mod search;
 mod sessions;
+mod space;
 mod sweep;
 mod vault;
 mod wiki;
 mod work;
 
 pub use authority::NameClaimError;
-pub use building_settings::{BuildingNameError, CoworkerRulesError, SettingsRefusal};
+pub use backups::{BackupChange, BackupError};
+pub use building_settings::{
+    BuildingNameError, CoworkerRulesError, NewLocaSeatsError, SettingsChange, SettingsRefusal,
+};
 pub use claims::ClaimRefusal;
 pub use credentials::{counted, NewKeyError, SamePerson};
 pub use dm::{DmCandidate, DmError, DmView, MyLocaAgentError};
@@ -72,6 +77,7 @@ pub use loca_removal::{CopyError, LocaRemovalError};
 pub use master_agent::MasterAgentError;
 pub use master_agent_admissions::AdmissionError;
 pub use mentat::{FoundMentatError, MentatError, MENTAT_NO_EXTENSIONS};
+pub use notes::NoteError;
 pub use notifications::{NotificationAudience, NotificationError, NOTIFICATION_SEND_LIMIT};
 pub use post::PostRank;
 pub use vault::VaultError;
@@ -122,11 +128,9 @@ const BROADCAST_CAP: usize = 256;
 type ModerationRanks = HashMap<(String, String, String), u8>;
 /// Most attachments one message may cite (RFC limits & security).
 const MAX_ATTACHMENTS_PER_MESSAGE: usize = 4;
-// Attachment limits: compile-time defaults, each overridable by an env var so
-// an operator (and the test suite) can tune them without a rebuild — the RFC's
-// attachments.*_max_bytes knobs. Read on use: uploads are infrequent, so the
-// env lookup cost is irrelevant and there is no config to thread through the
-// Hub. A non-positive or unparseable override falls back to the default.
+// Attachment limits: defaults, each overridable by an env var (the RFC's
+// attachments.*_max_bytes knobs), read on use: uploads are infrequent. A
+// non-positive or unparseable override falls back to the default.
 const ATTACHMENT_MAX_BYTES_DEFAULT: u64 = 10 * 1024 * 1024;
 const ATTACHMENT_ROOM_MAX_BYTES_DEFAULT: u64 = 200 * 1024 * 1024;
 const ATTACHMENT_BUILDING_MAX_BYTES_DEFAULT: u64 = 2 * 1024 * 1024 * 1024;
@@ -139,9 +143,8 @@ fn attachment_env_u64(key: &str, default: u64) -> u64 {
         .filter(|&v| v > 0)
         .unwrap_or(default)
 }
-/// Per-file upload cap (bytes). `ATTACHMENT_MAX_BYTES` overrides. The upload
-/// route also caps the streamed body at this so an oversize file is rejected
-/// before it is ever fully buffered.
+/// Per-file upload cap (bytes), `ATTACHMENT_MAX_BYTES` overrides; the upload
+/// route also caps the streamed body at it.
 pub(crate) fn attachment_max_bytes() -> u64 {
     attachment_env_u64("ATTACHMENT_MAX_BYTES", ATTACHMENT_MAX_BYTES_DEFAULT)
 }
@@ -172,9 +175,8 @@ struct CareDraft {
 
 struct Room {
     history: Vec<Message>,
-    /// Recently accepted operation ids, including memory-only development
-    /// servers. SQLite is the durable authority in production; this bounded
-    /// mirror closes the same-process race/retry gap when no DB is configured.
+    /// Recently accepted operation ids. SQLite is the durable authority; this
+    /// bounded mirror closes the race/retry gap when no DB is configured.
     operations: HashMap<(String, String), Message>,
     operation_order: VecDeque<(String, String)>,
     tx: broadcast::Sender<ServerFrame>,
@@ -197,8 +199,7 @@ struct Room {
     seat_kits: HashMap<String, (u64, kit_version::KitVersion)>,
     /// Living notes, keyed by `Note::key`.
     notes: HashMap<String, Note>,
-    /// What has already been done here, oldest first. Append-only: entries are
-    /// pushed and read, never edited or removed.
+    /// What has already been done here, oldest first; only ever added to.
     journal: Vec<protocol::JournalEntry>,
     next_journal_id: u64,
     /// Per-note monotonic revision counter source.
@@ -1214,16 +1215,6 @@ pub enum AttentionError {
     NoRecipient,
     Forbidden,
     Conflict,
-    Storage,
-}
-
-/// Why a note create/update was rejected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoteError {
-    /// POST to a key that already exists — caller should PUT instead.
-    Exists,
-    /// PUT to a key that does not exist — caller should POST instead.
-    NotFound,
     Storage,
 }
 
