@@ -2,6 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 PYTHON ?= python3
+SHELLCHECK ?= shellcheck
 
 SHELL_SCRIPTS := \
 	skill/agent-room/connect.sh \
@@ -89,8 +90,9 @@ arch-check:
 # check fails. cargo fmt and clippy are not here: they need the toolchain of the
 # CI image and run in `make check`. The export check reads HEAD, not the working
 # tree; it classifies only where the private list exists (the public tree
-# has none and is the export's output). QUICK_TESTS are the unit tests of the
-# scripts these checks and the gate record use.
+# has none and is the export's output). ShellCheck runs where it is installed;
+# where it is not, the line says it was skipped. QUICK_TESTS are the unit tests
+# of the scripts these checks and the gate record use.
 QUICK_TESTS := test_arch_ratchet test_code_map test_export_public_tree test_skill_bundles test_change_insight test_feature_map test_area_status test_gate_record test_check_changelog
 .PHONY: quick hooks
 quick:
@@ -111,6 +113,8 @@ quick:
 	run "documentation links" $(PYTHON) scripts/check-doc-links.py; \
 	run "brief and feature pages" $(PYTHON) scripts/check-feature-map.py; \
 	run "panic surface" $(PYTHON) scripts/check-panic-surface.py; \
+	if command -v $(SHELLCHECK) >/dev/null 2>&1; then run "shellcheck" $(SHELLCHECK) $(SHELL_SCRIPTS); \
+	else echo "skip  shellcheck (not installed: the shell scripts were not checked; make check runs it)"; fi; \
 	run "scripts unit tests" sh -c 'cd skill/agent-room/tests && $(PYTHON) -m unittest -q $(QUICK_TESTS)'; \
 	exit $$failed
 
@@ -148,7 +152,7 @@ python-check:
 
 shell-check:
 	bash -n $(SHELL_SCRIPTS)
-	shellcheck $(SHELL_SCRIPTS)
+	$(SHELLCHECK) $(SHELL_SCRIPTS)
 
 docs-check:
 	$(PYTHON) scripts/check-doc-links.py

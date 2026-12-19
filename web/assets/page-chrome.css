@@ -358,7 +358,10 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
   .top .goalbar .goalproof { display: none; }
   :root:not([data-layout="classic"]) .top .tabs { gap: 18px; padding: 0 6px; overflow-x: auto; }
   :root:not([data-layout="classic"]) .top .tab { flex: 0 0 auto; padding: 10px 0; }
-  /* The four places, at the thumb. */
+  /* The four places, at the thumb. The open drawer and its shade stop above
+     them: covered, the bar's Notifications could not be tapped. */
+  body:not(.locked) .side { height: auto; bottom: 62px; }
+  .sidebackdrop { bottom: 62px; }
   .mobilenav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 0 0 62px; height: 62px;
     border-top: 1px solid color-mix(in srgb, var(--line) 60%, var(--panel)); background: var(--bg); }
   .mnavbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 0;

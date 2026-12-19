@@ -19,6 +19,15 @@
 .omem .obadges { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0;
   overflow: hidden; white-space: nowrap; }
 .omem .obadges > * { flex: 0 0 auto; margin-left: 0; }
+/* The kit version stands on no room of its own: from nothing it grows into
+   what the name and the badges leave, and it is the first thing cut. Inside
+   the badges it took the room the lead's name needed ("@revi…"). It shows
+   whole or not at all: a part that does not fit wraps to a second line the
+   box hides, under a first line held open by an empty ::before. */
+.omem .okit { flex: 1 1 0; min-width: 0; height: 1.4em; overflow: hidden; display: flex; flex-wrap: wrap;
+  align-items: center; align-content: flex-start; column-gap: 4px; white-space: nowrap; }
+.omem .okit::before { content: ""; width: 0; height: 100%; }
+.omem .okit > * { flex: 0 0 auto; margin-left: 0; }
 .omem .seatstate { color: var(--dim); font-size: 10px; }
 .omem .mflag { display: inline-flex; color: var(--bad); }
 .omem .mflag svg { width: 12px; height: 12px; }

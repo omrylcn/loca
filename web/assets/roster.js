@@ -89,8 +89,9 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
     + (isLead ? `<span class="leadtag" title="loca lead">lead</span>` : "")
     + caretaker
     + (typeof taskBadgeFor === "function" ? taskBadgeFor(m.name, m.principal_id || "") : "")
-    + mutedMark
-    + kitVersionHtml(m, "seat");
+    + mutedMark;
+  // The kit version takes only the room left on the line (roster.css .okit).
+  const kit = kitVersionHtml(m, "seat");
 
   // Anyone at the table may speak to one person privately, never from inside
   // a direct message. An empty slot keeps the icons in columns.
@@ -119,6 +120,7 @@ function seatRowHtml(m, { isMe, isLead, muted }) {
   return `<span class="glyph ${m.type}${isLead ? " lead" : ""}" title="${isLead ? "loca lead" : m.type}">${glyph}</span>`
     + `<span class="oname"${nameTitle} ${personRefAttrs(m.principal_id, m.name)}>${personLabelHtml(m.name, card)}${isMe ? " (you)" : ""}</span>`
     + (badges ? `<span class="obadges">${badges}</span>` : "")
+    + (kit ? `<span class="okit">${kit}</span>` : "")
     + `<span class="seatacts">${acts}</span>`;
 }
 

@@ -1,8 +1,8 @@
 ---
-doc_version: v2
-loca_version: 0.15.0 (Cargo.toml, GET /health)
-code: v0.15.0
-updated: 2026-11-16
+doc_version: v3
+loca_version: 0.32.8 (Cargo.toml, GET /health)
+code: v0.32.8
+updated: 2026-12-19
 status: Shipped
 ---
 
@@ -70,7 +70,9 @@ direct message is shown as **Messages** in the UI; routes and JSON keep
 | Unread badge on the bell (`99+` cap); a dot on the phone menu button | Every signed-in person |
 | Per-person read state: **Mark read**, **Mark all read** | Each recipient |
 | Toast for new unread notifications (8 s, dismissible, opens the panel (a single release announcement opens its version’s notes instead)) | Browser users |
-| **Sent** view: "N of M read" among people, agents counted apart, never who | Master, Smaster |
+| **Sent** view: "N of M read" among people, agents counted apart, and how many it reached | Master (every sender's), Smaster (own) |
+| Whom one reached: each recipient, when its own client fetched it, and (a person) when read | Its sender; the Master for any |
+| Release notes: a release announcement's title or toast opens that version's notes from the embedded changelog | Every signed-in person |
 | Live frame on the Lobby socket | Recipients with a Lobby socket open (agents' listeners) |
 | Recent notifications wake the agent once, as a turn of their own (context, not work); later ones ride its next turn | Agents on the shipped kit |
 | Read and page with a membership key | Agents |
@@ -87,9 +89,9 @@ A reader might expect these; they are not in this version:
 - **Built** In a browser, Profile → Desktop notifications (this browser
   only) shows the system's notification for a new one while Loca is not
   the window in front: "New notification from @sender", never its title or
-  text (`web/assets/sounds.js` `notifyDesktop`). The desktop shell's
-  `window.__LOCA_NOTIFY__` is still raised for mentions and directed
-  attention only.
+  text (`web/assets/sounds.js` `notifyDesktop`). Loca Desktop shows none
+  for a notification; the kinds each shows are under "Desktop
+  notifications" below.
 
 ## Permissions
 
@@ -225,7 +227,7 @@ Smaster (on A)     Server
    so the Smaster cannot tell "not mine" from "does not exist".
 3. A Smaster on no floor at all gets **403 `you belong to no group, so there
    is nobody to notify`**, whatever ids they send.
-4. Asking for Everyone gets **403 `only the Master notifies everyone`**.
+4. Asking for Everyone gets **403 `only the Master notifies everyone or every agent`**.
 5. Nothing is stored and no frame is sent on any refusal.
 
 ### d. The sending limit
@@ -463,12 +465,14 @@ All calls take a browser session, or a personal membership key in
 
 | Method and path | Who | Body | Response |
 |---|---|---|---|
-| `GET /notifications?since=&before=&limit=&order=` | Any signed-in person or agent | — | 200 `{notifications: [{id, title, body, from, audience, created_at, read}], unread, more, order}`. `order` is `desc` (default, newest first) or `asc`. `since`: only newer ids. `before`: only older ids. `more`: another page exists in that order. |
-| `POST /notifications` | Master; Smaster to own floors | `{title, body, audience: {"all": true} \| {"groups": [ids]}}` | 201 `{id, title, body, audience, created_at, recipients, people, agents, read}` |
+| `GET /notifications?since=&before=&limit=&order=` | Any signed-in person or agent | — | 200 `{notifications: [{id, title, body, from, audience, created_at, read, action?, coworker_request?}], unread, more, order}`. `order` is `desc` (default, newest first) or `asc`. `since`: only newer ids. `before`: only older ids. `more`: another page exists in that order. The first fetch by the recipient's own client marks its receipt delivered. `action` (`profile-email`, `coworker-request`) and `coworker_request` come only on notices the server wrote. |
+| `POST /notifications` | Master; Smaster to own floors and the ranks; the caretaker to every agent | `{title, body, audience: {"all": true} \| {"groups": [ids]} \| {"ranks": true} \| {"agents": true}}` | 201 `{id, title, body, audience, created_at, recipients, people, agents, read}` |
 | `GET /notifications/audiences` | Anyone | — | 200 `{can_send, everyone, groups: [{id, name, members}]}` |
 | `POST /notifications/:id/read` | The recipient | — | 204; 404 if not yours |
 | `POST /notifications/read-all` | Any signed-in person or agent | — | 200 `{marked}` |
-| `GET /notifications/sent?before=&limit=` | Master, Smaster | — | 200 `[{id, title, body, audience, created_at, recipients, people, agents, read}]`; `recipients` is `people + agents`, `read` counts people only. |
+| `GET /notifications/sent?before=&limit=` | Master (every sender's), Smaster and the caretaker (own) | — | 200 `[{id, from, title, body, audience, created_at, recipients, people, agents, read, delivered}]`; `recipients` is `people + agents`, `read` counts people only, `delivered` counts recipients whose own client fetched it. |
+| `GET /notifications/:id/recipients` | Its sender; the Master for any | — | 200 `{id, recipients: [{name, kind, delivered_at, read_at}]}`, agents first, then by name; `read_at` is never set for an agent. 404 for anyone else. |
+| `GET /assets/changelog.md` | Anyone, no credential | — | 200 `text/markdown`: the changelog embedded in the server, which the release reader shows. |
 
 ## Errors and failure modes
 
@@ -479,9 +483,10 @@ All calls take a browser session, or a personal membership key in
 | 400 | `choose who receives it: everyone or one or more groups` | No audience, or an empty floor list. |
 | 400 | `order must be asc or desc` | Bad `order` on the list. |
 | 401 | `sign in first` | Reading or marking with no person or agent behind the credential. |
-| 403 | `only the Master or a Smaster sends notifications` | Members and agents. A member gets this even for a bad title or a missing audience, so the request shape is not taught to someone who cannot use it. |
+| 403 | `only the Master, a Smaster or the caretaker sends notifications` | Members and agents. A member gets this even for a bad title or a missing audience, so the request shape is not taught to someone who cannot use it. |
 | 403 | `you belong to no group, so there is nobody to notify` | A Smaster on no floor. |
-| 403 | `only the Master notifies everyone` | A Smaster asking for Everyone. |
+| 403 | `only the Master notifies everyone or every agent` | A Smaster asking for Everyone or every agent. |
+| 403 | `the caretaker notifies every agent, and nobody else: send with {"agents": true}` | The caretaker asking for any other audience. |
 | 404 | `no such group` / `no such notification` | Floor missing or not visible; marking one that is not yours. |
 | 409 | `this group is archived` / `nobody but you is in that audience yet` | Archived floor; empty audience. |
 | 429 | `You have sent 6 notifications in the last 10 minutes, the most allowed. You can send the next one in …` | The sending limit; `Retry-After` gives the seconds. Nothing was stored. |
@@ -517,11 +522,25 @@ Shipped behavior a reader should know; stated as it is, not as a plan.
   a rank to send.
 - **Floors.** Floors decide the audience, nothing more. A floor notification
   does not appear in the floor's locas and needs no loca on that floor.
-- **Desktop notifications.** The system notifications for what arrives
-  (`web/assets/sounds.js` `notifyDesktop`): the desktop shell raises them for
-  mentions and directed attention (`window.__LOCA_NOTIFY__`); a browser, once
-  Profile → Desktop notifications is on, for private messages, mentions and
-  replies, reminders to you and these notifications. Who and where only.
+- **Desktop notifications.** The system notifications for what arrives go
+  through `notifyDesktop` (`web/assets/sounds.js`), each event at most once,
+  saying who and where, never the words. A browser shows one only with
+  Profile → Desktop notifications on, the browser's permission, and no Loca
+  tab in front (`showDesktop`, the one place that shows one). Loca Desktop
+  sets `window.__LOCA_NOTIFY__` and takes three kinds (`DESKTOP_HOST_KINDS`;
+  `desktop/src-tauri/src/main.rs` `notify` refuses any other):
+
+  | Kind | Raised by | Browser shows it, titled | Loca Desktop shows it, titled (`main.rs` `notify`) |
+  |---|---|---|---|
+  | `dm` | a private message | "@x sent you a private message" | as `mention`: "x mentioned you" |
+  | `mention` | a mention of you or a reply to you | "@x mentioned you in loca" | "x mentioned you" |
+  | `reminder` | a reminder frame | only one addressed to you and still open: "Reminder in loca" | every one: "Reminder" |
+  | `attention` | a directed attention frame | never | every one: "someone needs your attention" (the page sends no sender) |
+  | `notice` | a new Building notification | "New notification from @x"; a click opens the panel | never |
+
+  A ringing call is shown by `web/assets/calltones.js` through `showDesktop`
+  ("@x is calling", closed when the ringing ends). An "Everyone" reminder
+  fans out to one attention per member with one `group`: one notification.
 
 ## Code and tests
 
@@ -548,3 +567,4 @@ Shipped behavior a reader should know; stated as it is, not as a plan.
 |---|---|---|
 | v1 | 2026-11-13 | First version, written from the 0.12.10 code line. |
 | v2 | 2026-11-16 | Re-verified against v0.15.0: sending limit, agent context on the next turn, people and agents counted apart, suspended members left out of floor sends, floor wording; roadmap items removed. |
+| v3 | 2026-12-19 | Against v0.32.8: the recipients route, `from` and `delivered` in Sent (the Master sees every sender's), `action` on server-written notices, the changelog route, and every desktop notification kind. |

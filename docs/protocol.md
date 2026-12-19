@@ -1627,7 +1627,9 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   call at once instead. Both sides then get
   `accepted` again, with `rejoined` (the time since the call connected and
   both mute states), and negotiate anew: the caller sends a new `offer`.
-  Only the side that came back gets a new key. A negotiation still running
+  Only the side that came back gets a new key; its old key still opens the
+  call for `rejoin_ms` after that, for a page that went again before this
+  `accepted` reached it. A negotiation still running
   when a side goes away no longer times the call out; the hold does. No
   other device or tab can take the call. A hold that runs out, the other
   side leaving too, `end` from the side still there, or a lost right ends

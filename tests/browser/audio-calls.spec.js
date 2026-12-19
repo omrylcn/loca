@@ -1711,6 +1711,25 @@ test("a call channel that drops without a reload keeps the call: it rejoins when
   expect(signal.frames.slice(before).some(f => f.t === "end")).toBe(false);
 });
 
+// Dismissed while the channel was down, the call was put down here only:
+// the server held it, and the other side waited out the whole hold.
+test("a dropped call dismissed before its channel is back ends with its key when the channel returns", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await micPermission(page, "granted");
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await keyedCall(page, signal, p);
+  const before = signal.frames.length, channels = signal.connections.length;
+  await signal.connections.at(-1).close();
+  await expect(page.locator("#audioCallStatus")).toHaveText("The connection dropped. Rejoining the call…");
+  await page.locator("#audioCallDismiss").click();
+  await expect.poll(() => signal.connections.length, { timeout: 10000 }).toBe(channels + 1);
+  await expect.poll(() => signal.frames.slice(before).filter(f => f.call_id === "call-test"))
+    .toEqual([{ t: "end", call_id: "call-test", resume: "key-one" }]);
+  await expect(page.locator("#audioCallPanel")).toBeHidden();
+});
+
 test("the person called reloads: their page rejoins and answers the caller's new offer", async ({ page, request }) => {
   const p = await pair(request);
   await mockMedia(page);

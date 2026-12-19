@@ -76,7 +76,7 @@ function markdownHref(href) {
   return /^(https?:\/\/|mailto:|\/(?!\/)|#)/i.test(String(href));
 }
 
-function renderMarkdownInline(text) {
+function renderMarkdownInline(text, linkHref = href => (markdownHref(href) ? href : "")) {
   const source = String(text);
   // A link's text holds no `[`, and its address may hold one level of
   // balanced parentheses (`…/wiki/Foo_(bar)`). Each alternative starts with
@@ -99,9 +99,9 @@ function renderMarkdownInline(text) {
     if (token.startsWith("`")) {
       html += `<code class="inline">${esc(token.slice(1, -1))}</code>`;
     } else {
-      const link = token.match(/^\[([^\]]+)\]\((.+)\)$/);
-      if (link && markdownHref(link[2])) {
-        html += `<a href="${esc(link[2])}" target="_blank" rel="noopener noreferrer">${esc(link[1])}</a>`;
+      const link = token.match(/^\[([^\]]+)\]\((.+)\)$/), href = link && linkHref(link[2]);
+      if (href) {
+        html += `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(link[1])}</a>`;
       } else {
         html += renderPlain(token);
       }
@@ -118,8 +118,9 @@ function markdownTableCells(line) {
 
 // `breaks`: a line break the writer typed stays a line break, as in a chat;
 // without it (Notes, Wiki, Vault) the lines of a paragraph join, as in
-// Markdown.
-function renderMarkdown(text, { breaks = false } = {}) {
+// Markdown. `linkHref` turns a link's address into the one to open, or "".
+function renderMarkdown(text, { breaks = false, linkHref } = {}) {
+  const inline = line => renderMarkdownInline(line, linkHref);
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   const html = [];
   let paragraph = [];
@@ -130,18 +131,18 @@ function renderMarkdown(text, { breaks = false } = {}) {
 
   const flushParagraph = () => {
     if (paragraph.length) {
-      const body = breaks ? paragraph.map(renderMarkdownInline).join("<br>") : renderMarkdownInline(paragraph.join(" "));
+      const body = breaks ? paragraph.map(inline).join("<br>") : inline(paragraph.join(" "));
       html.push(`<p>${body}</p>`);
     }
     paragraph = [];
   };
   const flushList = () => {
-    if (listType) html.push(`<${listType}>${listItems.map(item => `<li>${renderMarkdownInline(item)}</li>`).join("")}</${listType}>`);
+    if (listType) html.push(`<${listType}>${listItems.map(item => `<li>${inline(item)}</li>`).join("")}</${listType}>`);
     listType = null;
     listItems = [];
   };
   const flushQuote = () => {
-    if (quote.length) html.push(`<blockquote>${quote.map(renderMarkdownInline).join("<br>")}</blockquote>`);
+    if (quote.length) html.push(`<blockquote>${quote.map(inline).join("<br>")}</blockquote>`);
     quote = [];
   };
   const flushText = () => { flushParagraph(); flushList(); flushQuote(); };
@@ -182,8 +183,8 @@ function renderMarkdown(text, { breaks = false } = {}) {
         lineIndex += 1;
       }
       lineIndex -= 1;
-      const header = headerCells.map((cell, index) => `<th style="text-align:${alignments[index]}">${renderMarkdownInline(cell)}</th>`).join("");
-      const body = rows.map(cells => `<tr>${headerCells.map((_, index) => `<td style="text-align:${alignments[index]}">${renderMarkdownInline(cells[index] || "")}</td>`).join("")}</tr>`).join("");
+      const header = headerCells.map((cell, index) => `<th style="text-align:${alignments[index]}">${inline(cell)}</th>`).join("");
+      const body = rows.map(cells => `<tr>${headerCells.map((_, index) => `<td style="text-align:${alignments[index]}">${inline(cells[index] || "")}</td>`).join("")}</tr>`).join("");
       html.push(`<div class="tablewrap"><table><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>`);
       continue;
     }
@@ -192,7 +193,7 @@ function renderMarkdown(text, { breaks = false } = {}) {
     if (heading) {
       flushText();
       const level = heading[1].length;
-      html.push(`<h${level}>${renderMarkdownInline(heading[2])}</h${level}>`);
+      html.push(`<h${level}>${inline(heading[2])}</h${level}>`);
       continue;
     }
     if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {

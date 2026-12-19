@@ -144,9 +144,15 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
                 process.kill()
                 process.wait(timeout=5)
 
-    def call_into(self, room):
+    def call_worker(self, room):
         master(self.base, "/rooms", {"name": room})
         master(self.base, f"/rooms/{room}/invites", {"name": "worker"})
+
+    def call_into(self, room):
+        """Call the worker and read the invite at a Lobby socket of the test's
+        own. Only while no listener runs: a listener enters with the invite,
+        and a used invite is not sent to a later connection."""
+        self.call_worker(room)
         return lobby_invite(self.base, self.member["token"], room)
 
     def write_env(self, lines):
@@ -302,7 +308,7 @@ class SessionExpiryEndToEndTests(unittest.TestCase):
 
         # The Lobby connection never held a session: a call still arrives and
         # the new loca's listener renews from its fresh invite.
-        self.call_into("gamma")
+        self.call_worker("gamma")
         listening("gamma", 1, 60)
         say("gamma", "@worker after-call")
         delivered("after-call", 60)

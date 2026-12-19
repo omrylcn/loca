@@ -48,17 +48,25 @@ def lobby_invite(base, membership, room, timeout=WAIT_SECONDS):
     url = base.replace("http://", "ws://", 1) + "/lobby/ws"
     sock, leftover = listen_ws.connect(url, ["loca.v1", f"loca.membership.{membership}"])
     deadline = time.monotonic() + timeout
+    missing = AssertionError(f"no invite for {room} reached the Lobby within {timeout}s")
+
+    def within_deadline():
+        # Asked at every read, a ping included: the server's pings keep the
+        # socket from timing out, so the deadline is checked here too.
+        if time.monotonic() > deadline:
+            raise missing
+
     try:
         sock.settimeout(timeout)
-        for text in listen_ws.frames(sock, leftover):
+        for text in listen_ws.frames(sock, leftover, on_activity=within_deadline):
             frame = json.loads(text)
             if frame.get("t") == "called" and frame.get("room") == room:
                 return frame["token"]
-            if time.monotonic() > deadline:
-                break
+    except TimeoutError:
+        pass
     finally:
         sock.close()
-    raise AssertionError(f"no invite for {room} reached the Lobby within {timeout}s")
+    raise missing
 
 
 class DurableBackfillEndToEndTests(unittest.TestCase):

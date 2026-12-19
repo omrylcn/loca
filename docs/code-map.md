@@ -532,7 +532,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/keys.js` — The Master's key desk in the Building view: issuing a code, and the ledger of every code ever issued. — ~800 lines
 - `web/assets/masteragent.css` — Master Agent (masteragent.js) and the lists of kept copies — under 100 lines
 - `web/assets/masteragent.js` — The Master Agent in Building settings (Agents), for the Master only. — ~300 lines
-- `web/assets/notifications.js` — Building notifications in the page (docs/concepts.md "Notifications"): the bell, the list, read marks and the senders' form. — ~700 lines
+- `web/assets/notifications.js` — Building notifications in the page (docs/concepts.md "Notifications"): the bell, the list, read marks and the senders' form. — ~800 lines
 - `web/assets/page-people.css` — The Building view, as the design boards draw it — ~500 lines
 - `web/assets/personemail.js` — A person's e-mail in the page: their own in Profile, everyone's for the ranks in People, and the Master's answer to a free key. — ~300 lines
 - `web/assets/personkeys.js` — A person's key, given by the Master: the same person, a new key. — ~200 lines

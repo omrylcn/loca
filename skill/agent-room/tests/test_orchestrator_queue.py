@@ -1,12 +1,15 @@
 import importlib.util
 import json
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
+# The queue imports its siblings (wiki_state, listen_addressing) by name.
+sys.path.insert(0, str(SKILL_DIR))
 QUEUE = SKILL_DIR / "orchestrator_queue.py"
 SPEC = importlib.util.spec_from_file_location("loca_orchestrator_queue", QUEUE)
 assert SPEC and SPEC.loader

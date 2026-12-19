@@ -191,6 +191,8 @@ function ensureNotifPanel() {
 
 async function openNotifPanel(full = false) {
   const n = state.notif;
+  // Another identity's panel (or none yet) is reset now, not by the poll below, which would close this opening.
+  if (n.principal !== notifIdentity()) notifReset();
   const panel = ensureNotifPanel();
   n.full = !!full;
   panel.classList.toggle("notiffull", n.full);
@@ -285,6 +287,14 @@ function notifReleaseVersion(notice) {
 }
 
 let notifReleaseReader = null;
+// A release note's link opens in a new tab only as https: a relative docs path
+// goes to the public repository at that version; anything else stays text.
+function releaseNoteHref(version, href) {
+  if (/^https:\/\//i.test(href)) return href;
+  if (/^[\w-][\w.\/-]*(#[\w-]+)?$/.test(href) && !href.includes("..")) return `https://github.com/omrylcn/loca/blob/v${version}/${href}`;
+  return "";
+}
+
 function closeNotifRelease() {
   const view = notifReleaseReader;
   if (!view) return;
@@ -326,7 +336,7 @@ async function openNotifRelease(notice) {
     const sections = history.split(/(?=^## \[)/m);
     const notes = sections.find(section => section.startsWith(`## [${version}]`));
     dialog.querySelector('[role="status"]').textContent = notes ? "" : "These release notes are not included in this server yet. You can read the announcement above or view the release on GitHub.";
-    if (notes) dialog.querySelector(".markdown").innerHTML = renderMarkdown(notes.trim());
+    if (notes) dialog.querySelector(".markdown").innerHTML = renderMarkdown(notes.trim(), { linkHref: href => releaseNoteHref(version, href) });
   } catch (error) {
     if (notifReleaseReader === view) dialog.querySelector('[role="status"]').textContent = "Could not load release notes. You can still read the announcement above or view the release on GitHub.";
   }

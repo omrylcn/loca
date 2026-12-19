@@ -359,9 +359,10 @@ function joinRequestsHtml() {
   if (!loaded && !state.joinRequestsError) return "";
   const jr = loaded ? state.joinRequests : [];
   const stock = state.admissionStock;
+  // A record, not a limit: Approve makes the right it uses when none is unused.
   const gauge = stock
-    ? `${stock.available} of ${stock.total} admissions left`
-    : "admissions —";
+    ? `${stock.available} unused admission ${stock.available === 1 ? "right" : "rights"} · Approve needs none`
+    : "admission rights —";
   let rows;
   if (state.joinRequestsError && !jr.length) {
     // A failed fetch is shown AS an error — never as "no pending requests".

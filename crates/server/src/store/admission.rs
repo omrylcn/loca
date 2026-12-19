@@ -189,9 +189,8 @@ impl Store {
         let Some(mut c) = self.conn() else {
             return ApproveTxn::Failed;
         };
-        let tx = match c.transaction() {
-            Ok(tx) => tx,
-            Err(_) => return ApproveTxn::Failed,
+        let Ok(tx) = c.transaction() else {
+            return ApproveTxn::Failed;
         };
 
         // 1) The request must still be pending. Flip it to `approving` INSIDE the
@@ -246,7 +245,8 @@ impl Store {
         }
 
         // 3) Use exactly one admission right (`take_admission_right`).
-        if take_admission_right(&tx, &name, minted_by, now).is_err() {
+        if let Err(error) = take_admission_right(&tx, &name, minted_by, now) {
+            tracing::error!(%error, request_id, "Approve could not use an admission right");
             let _ = tx.rollback();
             return ApproveTxn::Failed;
         }

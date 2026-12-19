@@ -62,8 +62,9 @@ facts decided it.
 Every lane runs `make quick` before it pushes. It takes seconds and needs no
 Docker, cargo or npm: the arch ratchet (against `origin/master` too), the
 code map, the skill bundle file list, the export classification, the
-documentation links, the brief and feature pages, the panic surface and the
-scripts' unit tests. `make hooks` installs a pre-push hook that runs it;
+documentation links, the brief and feature pages, the panic surface,
+ShellCheck on the shell scripts (where it is not installed the line says
+it was skipped; the full gate runs it) and the scripts' unit tests. `make hooks` installs a pre-push hook that runs it;
 `git push --no-verify` skips it deliberately. `make quick` reads the working
 tree, so the hook checks the pushed commit by refusing a push while tracked
 files have uncommitted changes or when the pushed commit is not the

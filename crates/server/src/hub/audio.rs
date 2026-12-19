@@ -54,6 +54,10 @@ struct AudioCall {
     muted: HashMap<u64, bool>,
     /// Each side's key for `rejoin` (caller, callee), made with `accepted`.
     resume: [String; 2],
+    /// Each side's key before its last `rejoin`, and until when it still
+    /// opens the call: a page that went again before `accepted` reached it
+    /// has only that one (resume.rs).
+    handover: [Option<(String, Instant)>; 2],
     /// The side whose page went away from the connected call (resume.rs).
     away: Option<resume::Away>,
 }
@@ -486,6 +490,7 @@ impl Hub {
                 ice: HashMap::new(),
                 muted: HashMap::new(),
                 resume: Default::default(),
+                handover: Default::default(),
                 away: None,
             },
         );

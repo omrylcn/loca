@@ -441,6 +441,48 @@ test("after the page lets a person go, the bell opens a whole panel for whoever 
   await master.context().close();
 });
 
+// The phone's bottom bar: a person's tap (touch, not a script's click) on
+// Notifications opens the panel, from the chat and from the open drawer.
+test("on a phone a tap on the bottom bar's Notifications opens the panel", async ({ browser, request }) => {
+  const name = `ntf-phone-${Date.now()}`;
+  const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "user" } });
+  const { token } = await admitted.json();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  await page.goto("/");
+  await page.locator("#name").fill(name);
+  await page.locator("#roomToken").fill(token);
+  await page.locator("#doorEmail").fill(doorEmail(token));
+  await page.locator("#connectBtn").click();
+  await expect.poll(() => page.evaluate(() => state.authStatus), TICK).toBe("authenticated");
+  const button = page.locator('#mobileNav [data-mobile-nav="notifications"]');
+  const panel = page.locator("#notifPanel");
+  await expect(button).toBeVisible();
+  await button.tap();
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".notifhead h2")).toContainText("Notifications");
+  await page.locator('#mobileNav [data-mobile-nav="locas"]').tap();
+  await expect(panel).toBeHidden();
+  await button.tap();
+  await expect(panel).toBeVisible();
+  await context.close();
+});
+
+// A fresh page whose first poll runs inside the opening: that poll took
+// the panel for a new identity's and closed it again, so the first tap on
+// the bell did nothing.
+test("the first opening on a fresh page stays open when it runs the first poll", async ({ browser, request }) => {
+  const { page } = await openMember(browser, request, `ntf-fresh-${Date.now()}`);
+  // As before the first poll: no identity's panel yet.
+  await page.evaluate(() => { state.notif.principal = null; state.notif.inflight = false; });
+  await page.locator("#notifBell").click();
+  await expect.poll(() => page.evaluate(() => state.notif.principal), TICK).not.toBeNull();
+  await expect(page.locator("#notifPanel")).toBeVisible();
+  await expect(page.locator("#notifPanel .notifhead h2")).toContainText("Notifications");
+  await page.context().close();
+});
+
 for (const width of [1280, 390]) {
   test(`release notes open in place at ${width}px and keep the selected version`, async ({ browser, request }) => {
     const { page } = await openMember(browser, request, `release-${width}-${Date.now()}`);
@@ -478,6 +520,29 @@ test("release toast opens its notes; unavailable notes retain the announcement a
   await expect(dialog.getByRole("link", { name: "View release on GitHub" })).toHaveAttribute("href", "https://github.com/omrylcn/loca/releases/tag/v99.1.0");
   await dialog.getByRole("button", { name: "Close release notes" }).click();
   await expect(dialog).toHaveCount(0);
+  await page.context().close();
+});
+
+test("release notes render their links: docs at that version's public tree, https only, in a new tab", async ({ browser, request }) => {
+  const { page } = await openMember(browser, request, `release-links-${Date.now()}`);
+  const title = `Loca links ${Date.now()}`;
+  await notify(request, MASTER, title, { all: true }, "Read https://github.com/omrylcn/loca/releases/tag/v0.32.2");
+  const notes = "## [0.32.2] - 2026-12-01\n\n- Back up the Building ([Backup and restore](docs/backup-restore.md)).\n" +
+    "- See [the copies](docs/backup-restore.md#the-copies-of-deleted-locas) and [the site](https://example.test/loca).\n" +
+    "- Not links: [plain](http://example.test/x), [script](javascript:alert(1)), [up](../secret.md), [root](/admin).\n\n## [0.32.1] - 2026-11-30\n";
+  await page.route("**/assets/changelog.md", route => route.fulfill({ status: 200, contentType: "text/markdown", body: notes }));
+  await page.evaluate(() => openNotifPanel());
+  await page.locator(".notifitem").filter({ hasText: title }).getByRole("button", { name: title, exact: true }).click();
+  const markdown = page.getByRole("dialog", { name: "Loca 0.32.2 — Release notes" }).locator(".markdown");
+  const backup = markdown.getByRole("link", { name: "Backup and restore" });
+  await expect(backup).toHaveAttribute("href", "https://github.com/omrylcn/loca/blob/v0.32.2/docs/backup-restore.md");
+  await expect(backup).toHaveAttribute("target", "_blank");
+  await expect(backup).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(markdown).toContainText("Back up the Building (Backup and restore).");
+  await expect(markdown.getByRole("link", { name: "the copies" })).toHaveAttribute("href", "https://github.com/omrylcn/loca/blob/v0.32.2/docs/backup-restore.md#the-copies-of-deleted-locas");
+  await expect(markdown.getByRole("link", { name: "the site" })).toHaveAttribute("href", "https://example.test/loca");
+  await expect(markdown.locator("a")).toHaveCount(3);
+  await page.keyboard.press("Escape");
   await page.context().close();
 });
 
