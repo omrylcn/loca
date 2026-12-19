@@ -112,10 +112,13 @@ impl AudioBook {
     /// `accepted` to both sides, each with the relay credential made for it
     /// now and its key for `rejoin`; with where the call stands when it had
     /// connected (a side came back). New keys for both when the call is
-    /// answered; on a rejoin only for the side that came back (`renew`, the
-    /// caller's side or not), so a key the other page kept stays good while
-    /// this `accepted` is on its way. False if either could not be told.
-    pub(super) fn send_accepted(&mut self, id: &str, renew: Option<bool>) -> bool {
+    /// answered; on a rejoin only for the side that came back (`renew`: the
+    /// caller's side or not, and the key its page came back with), so a key
+    /// the other page kept stays good while this `accepted` is on its way;
+    /// the key the page came back with stays good for `REJOIN_MS` too
+    /// (`handover`), for a page that goes again before this `accepted`
+    /// reaches it. False if either could not be told.
+    pub(super) fn send_accepted(&mut self, id: &str, renew: Option<(bool, &str)>) -> bool {
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -126,8 +129,20 @@ impl AudioBook {
             return false;
         };
         match renew {
-            None => call.resume = [new_key(), new_key()],
-            Some(caller_side) => call.resume[usize::from(!caller_side)] = new_key(),
+            None => {
+                call.resume = [new_key(), new_key()];
+                call.handover = Default::default();
+            }
+            // The key it came back with (its current one or the one handed
+            // over) stays good for one wait more.
+            Some((caller_side, presented)) => {
+                let side = usize::from(!caller_side);
+                call.resume[side] = new_key();
+                call.handover[side] = Some((
+                    presented.to_string(),
+                    Instant::now() + Duration::from_millis(REJOIN_MS),
+                ));
+            }
         }
         let elapsed_ms = call
             .connected_at
@@ -240,7 +255,7 @@ impl Hub {
             call.muted.insert(socket, muted);
         }
         book.sockets.remove(&old);
-        if !book.send_accepted(&id, Some(caller_side)) {
+        if !book.send_accepted(&id, Some((caller_side, resume))) {
             book.finish(self, &id, "disconnected");
         }
     }
@@ -277,17 +292,22 @@ impl Hub {
         principal: &str,
         resume: &str,
     ) -> Option<u64> {
+        let now = Instant::now();
         let caller_side = [true, false].into_iter().find(|&caller_side| {
-            let (who, key) = if caller_side {
-                (&call.caller.principal_id, &call.resume[0])
+            let side = usize::from(!caller_side);
+            let who = if caller_side {
+                &call.caller.principal_id
             } else {
-                (&call.callee.principal_id, &call.resume[1])
+                &call.callee.principal_id
             };
-            who == principal && same_key(key, resume)
+            let handed_over = call.handover[side]
+                .as_ref()
+                .is_some_and(|(key, until)| *until > now && same_key(key, resume));
+            who == principal && (same_key(&call.resume[side], resume) || handed_over)
         })?;
         // A wait that ran out is over, even before the sweep ends the call.
         let open = call.connected_at.is_some()
-            && !call.hold_expired(Instant::now())
+            && !call.hold_expired(now)
             && call
                 .away
                 .as_ref()
@@ -517,6 +537,70 @@ mod tests {
         rejoin(a3, after[0].clone());
         assert!(matches!(
             rx3.try_recv().unwrap(),
+            AudioServerFrame::Error {
+                code: "forbidden_call",
+                ..
+            }
+        ));
+    }
+
+    /// The page sent `rejoin` and went again before `accepted`, with the
+    /// new key, reached it: the next page has only the key it came back
+    /// with. That key still opens the call for a moment, then never.
+    #[test]
+    fn a_key_renewed_by_a_rejoin_still_opens_the_call_for_a_moment() {
+        let c = call(true);
+        let page = |c: &Call| {
+            let (tx, rx) = mpsc::channel(64);
+            (c.hub.audio_register(c.a_token.clone(), tx).unwrap().0, rx)
+        };
+        let rejoin = |socket, resume: String| {
+            c.hub.audio_frame(
+                socket,
+                AudioClientFrame::Rejoin {
+                    call_id: c.id.clone(),
+                    resume,
+                },
+            )
+        };
+        let kept = c.hub.audio.lock_or_recover().calls[&c.id].resume[0].clone();
+        c.hub.audio_disconnect(c.a);
+        let (a2, _rx2) = page(&c);
+        rejoin(a2, kept.clone());
+        c.hub.audio_disconnect(a2);
+        let (a3, mut rx3) = page(&c);
+        rejoin(a3, kept.clone());
+        assert!(
+            matches!(rx3.try_recv(), Ok(AudioServerFrame::Accepted { .. })),
+            "the key the page came back with is still good"
+        );
+        // Gone again before this `accepted` too: the same key still opens it.
+        c.hub.audio_disconnect(a3);
+        let (a3b, mut rx3b) = page(&c);
+        rejoin(a3b, kept.clone());
+        assert!(
+            matches!(rx3b.try_recv(), Ok(AudioServerFrame::Accepted { .. })),
+            "a second quick reload keeps the call too"
+        );
+        // The moment is over: that key opens nothing any more.
+        c.hub.audio_disconnect(a3b);
+        for until in c
+            .hub
+            .audio
+            .lock_or_recover()
+            .calls
+            .get_mut(&c.id)
+            .unwrap()
+            .handover
+            .iter_mut()
+            .flatten()
+        {
+            until.1 = Instant::now() - Duration::from_secs(1);
+        }
+        let (a4, mut rx4) = page(&c);
+        rejoin(a4, kept);
+        assert!(matches!(
+            rx4.try_recv().unwrap(),
             AudioServerFrame::Error {
                 code: "forbidden_call",
                 ..

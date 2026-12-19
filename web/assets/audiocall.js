@@ -14,8 +14,8 @@
   // at all once the server has said this session may not have one.
   // waitingRing: a call that arrived while this tab was starting its own.
   let retryDelay = 3000, refused = "", waitingRing = null;
-  // How long the server holds a connected call for a page that went away (ready).
-  let rejoinMs = 0;
+  // How long the server holds a connected call for a page that went away (ready); dismissed: a dropped call put down meanwhile.
+  let rejoinMs = 0, dismissed = null;
 
   function context() { return JSON.stringify([state.buildingGen, state.server, state.session]); }
   function signedIn() { return !!state.session && !document.body.classList.contains("locked"); }
@@ -113,10 +113,9 @@
     if (old) { old.onclose = null; old.onmessage = null; try { old.close(); } catch {} }
     render();
   }
-  function reset() { blockedScope = context(); teardown(); }
-  // A connected call outlives a reload of its tab (hub/audio/resume.rs): it
-  // is kept in this tab's sessionStorage only, with this side's key, and the
-  // next page takes it back once, in time. Where storage is off or full,
+  function reset() { blockedScope = context(); dismissed = null; teardown(); }
+  // A connected call outlives a reload of its tab (hub/audio/resume.rs): it is kept in this tab's sessionStorage
+  // only, with this side's key, and the next page takes it back once, in time. Where storage is off or full,
   // keepCall is false and the call ends as before.
   const RESUME_KEY = "loca-call-resume";
   function keepCall(record) {
@@ -153,11 +152,12 @@
     return !!call.resume && !!rejoinMs && held && keepCall({ owner, id: call.id, room: call.room, peer: call.peer,
       incoming: call.incoming, resume: call.resume, muted: call.muted, until });
   }
-  // A page that has not taken its side back ends the call with its key.
+  // A page that has not taken its side back ends the call with its key, as does a channel back after Dismiss.
   function endFrame(call) {
     const back = ["rejoin", "rejoining"].includes(call.phase) && call.resume;
     return back ? { t: "end", call_id: call.id, resume: call.resume } : { t: "end", call_id: call.id };
   }
+  function endDismissed() { if (dismissed?.until > Date.now()) send({ t: "end", call_id: dismissed.id, resume: dismissed.resume }); dismissed = null; }
   // The call this tab held before it loaded again: taken back at once where
   // the browser kept the microphone permission, else after a press (Rejoin).
   async function resumeCall() {
@@ -669,7 +669,7 @@
       connectivity = frame.connectivity || "direct-only";
       negotiationTimeout = Math.max(5000, Math.min(Number(frame.negotiation_timeout_ms) || 45000, 120000));
       rejoinMs = Math.max(0, Math.min(Number(frame.rejoin_ms) || 0, 60000));
-      ready = true; retryDelay = 3000; refused = ""; render(); resumeCall(); return;
+      ready = true; retryDelay = 3000; refused = ""; render(); endDismissed(); resumeCall(); return;
     }
     if (frame.t === "ringing") {
       if (!ready || !frame.call_id || !frame.room || !frame.caller?.principal_id || !frame.callee?.principal_id) return;
@@ -852,8 +852,8 @@
   // The pill itself is the way back too, for a pointer; its buttons keep
   // their own presses, and Show call panel is the same for the keyboard.
   $("audioCallLine").addEventListener("click", () => { if (minimized) returnToCall(); });
-  // Dismissing a dropped call puts it down: it is not taken back (takeCall).
-  key("audioCallDismiss", "dismiss", () => { if (current) return; if (view?.rejoining) takeCall(owner); view = null; lingerTick(); render(); callPanel.focus("left"); });
+  // Dismissing a dropped call puts it down: it is not taken back (takeCall), and the server's hold ends (endDismissed).
+  key("audioCallDismiss", "dismiss", () => { if (current) return; if (view?.rejoining) dismissed = takeCall(owner); view = null; lingerTick(); render(); callPanel.focus("left"); });
   callPanel.onHold(on => { held = on; lingerTick(); });
   // Call back, on a call line of this Birebir (chat.js): as the header's phone.
   $("feed").addEventListener("click", event => { if (event.target.closest("[data-call-back]")) startCall(thisPeer()); });

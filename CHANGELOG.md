@@ -22,6 +22,50 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.32.9] - 2026-12-19
+
+### Fixed
+
+- Say under People → Join requests how many admission rights are unused,
+  and that Approve needs none. The line read "0 of 5 admissions left"
+  beside **Mint 5**, as if approving had to wait for more, although Approve
+  has made the right it uses since 0.31.8. Add people says the same. A
+  storage error while Approve uses a right is now written to the server's
+  log; it left the request pending without a word.
+- Open the links in release notes. A link such as "([Backup and
+  restore](docs/backup-restore.md))" showed as raw Markdown in the window a
+  release notice opens, because the link points into the repository, not to
+  a web address. Now a link to a document opens that document as it was in
+  that version on GitHub, an https link opens as it is, both in a new tab,
+  and anything else stays plain text.
+- Show names whole where there is room. At the table in This Loca the
+  lead's name was cut to "@revi…" while its kit version kept its place; now
+  the kit version takes only the room left on the line, whole or not at
+  all, and the @name is the last part of a name to give way. In People → Members at 1280 px an agent's full name was cut to
+  "Bui…" beside its @name; the @name now goes under the full name instead.
+- Lay out Wiki settings one choice to a line. "Review after new messages"
+  ran on from the checkbox's words and into its number field with no space;
+  each now has its own line, the number apart from its words.
+- On a phone, keep the bottom bar in reach while the drawer is open. The
+  drawer and its shade covered the bar, so a tap on Notifications (or
+  Messages, Me) after opening Locas landed on the drawer and opened
+  nothing; from the chat it always worked. The drawer now stops above the
+  bar.
+- Keep the notifications panel open the first time it opens on a fresh
+  page. When the page's first check for notifications ran inside that
+  opening, it took the panel for someone else's and closed it again, so a
+  tap on the bell, or on Notifications in a phone's bottom bar, right after
+  the page loaded did nothing.
+- End an audio call for the other side when a dropped call is dismissed.
+  Dismiss on "The connection dropped. Rejoining the call…" put the call
+  down only on this page; when the call channel came back nothing told the
+  server, and the other side waited the whole 20 seconds for a page that
+  would not return. Now the channel's return ends the call with this tab's
+  key. A page that went again right after taking its call back, before the
+  server's answer reached it, could not take the call back a second time:
+  the key it had was already replaced. That key now stays good for the
+  same 20 seconds.
+
 ## [0.32.8] - 2026-12-19
 
 ### Added
@@ -5812,7 +5856,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.8...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.32.9...HEAD
+[0.32.9]: https://github.com/omrylcn/loca/compare/v0.32.8...v0.32.9
 [0.32.8]: https://github.com/omrylcn/loca/compare/v0.32.7...v0.32.8
 [0.32.7]: https://github.com/omrylcn/loca/compare/v0.32.6...v0.32.7
 [0.32.6]: https://github.com/omrylcn/loca/compare/v0.32.5...v0.32.6

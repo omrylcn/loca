@@ -63,7 +63,10 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
 // name was cut short ("Deniz K…"). The name and @name keep the line; the
 // e-mail is a line under them.
 test("People at 1280: a full name and @name show whole, with the e-mail under them", async ({ browser, request }) => {
-  const people = [["lale-a", "Lale Arın", "lale-a@example.test"], ["deniz-k", "Deniz Kaya", null], ["mira-t", "Mira Toprak", null]];
+  // The last is long enough that name and @name do not fit side by side:
+  // the @name goes under the full name, and neither is cut ("Bui…").
+  const people = [["lale-a", "Lale Arın", "lale-a@example.test"], ["deniz-k", "Deniz Kaya", null], ["mira-t", "Mira Toprak", null],
+    ["pa-builder-agent", "Builder Agent", null]];
   for (const [name, fullName, email] of people) {
     const admitted = await request.post("/members", { headers: MASTER, data: { name, kind: "user" } });
     expect(admitted.status(), await admitted.text()).toBe(201);
@@ -95,7 +98,7 @@ test("People at 1280: a full name and @name show whole, with the e-mail under th
   }
   const cut = await page.evaluate(names => names.flatMap(handle => {
     const row = [...document.querySelectorAll("#peopleList .prow")].find(r => r.textContent.includes(`@${handle}`));
-    return [...row.querySelectorAll(".pnametext, .pnametext .fullname")]
+    return [...row.querySelectorAll(".pnametext, .pnametext .fullname, .pnametext .atname")]
       .filter(el => el.scrollWidth > el.clientWidth)
       .map(el => `${handle}: ${el.textContent.trim()} (${el.scrollWidth} > ${el.clientWidth})`);
   }), people.map(([handle]) => handle));

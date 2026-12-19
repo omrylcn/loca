@@ -119,6 +119,13 @@ test("mint and deny each show a visible success confirmation", async ({ page, re
   await expect(mint).toBeVisible();
   await mint.click();
   await expect(page.locator("#jrNotice")).toContainText("admission rights created");
+  // The count reads as a record, not a limit: Approve needs no admission right.
+  await expect(page.locator(".jrsection .jrstock")).toContainText("unused admission rights");
+  await expect(page.locator(".jrsection .jrstock")).toContainText("Approve needs none");
+  await expect(page.locator(".jrsection .jrstock")).not.toContainText("left");
+  // One is one right, not "1 unused admission rights".
+  expect(await page.evaluate(() => { state.admissionStock = { available: 1, total: 1 }; return joinRequestsHtml(); }))
+    .toContain("1 unused admission right ·");
 
   // Denying a request confirms the denial by name, then THAT row leaves the list.
   // Target the specific `denyme` row: a prior test can leave other requests

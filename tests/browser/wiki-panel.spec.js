@@ -349,3 +349,23 @@ test("sidebar room navigation refreshes an already open Wiki and clears old page
   await expect(page.locator("#wikiPages")).toContainText("B private knowledge");
   await expect(page.locator("#wikiStatus")).toContainText("Revision 9");
 });
+
+// Wiki settings: "Review after new messages" ran into its number field, on
+// the checkbox's line. Each choice has its own line, its words apart from its field.
+test("each review setting has its own line, its words apart from its field", async ({ page }) => {
+  await page.evaluate(() => { window.isLocaOperator = () => true; });
+  await page.route("**/rooms/wiki-a/wiki", route => route.fulfill({ json: { ...snapshot, enabled: false } }));
+  await page.evaluate(() => switchTab("wiki"));
+  await page.locator("#wikiSettingsToggle").click();
+  await expect(page.locator("#wikiInterval")).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const words = label => { const range = document.createRange(); range.selectNodeContents([...label.childNodes].find(n => n.nodeType === 3 && n.textContent.trim())); return range.getBoundingClientRect(); };
+    const check = document.getElementById("wikiAutoEnabled").closest("label").getBoundingClientRect();
+    const interval = document.getElementById("wikiInterval");
+    const text = words(interval.closest("label"));
+    const field = interval.getBoundingClientRect();
+    return { ownLine: interval.closest("label").getBoundingClientRect().top >= check.bottom - 0.5,
+      apart: field.left - text.right >= 6 && Math.abs((field.top + field.bottom) / 2 - (text.top + text.bottom) / 2) < 8 };
+  });
+  expect(layout).toEqual({ ownLine: true, apart: true });
+});

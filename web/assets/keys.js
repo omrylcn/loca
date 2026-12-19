@@ -638,7 +638,7 @@ window.addEventListener("resize", () => { if (rowMenuFor !== null) closeRowMenu(
 // ---- Add people ------------------------------------------------------------
 // Three things the Building does today: seat someone already in it in a loca,
 // approve the join requests of people and agents who asked at the door, and
-// mint the admission rights an approval spends.
+// mint admission rights ahead (Approve makes one when none is unused).
 state.addPeople = null;   // { room, query } while the dialog is open
 let addPeopleReturnFocus = null;
 
@@ -693,7 +693,7 @@ function renderAddPeople() {
       `<div class="apline"><span id="addPeopleWaiting"></span>` +
       `<button type="button" class="btn" data-addp-requests="1">Open join requests</button></div></section>` +
     `<section class="apsec"><h3>Admission rights</h3>` +
-      `<p>Each approved request spends one admission right.</p>` +
+      `<p>Approve needs no admission right: it uses an unused one if there is one, and makes one if not.</p>` +
       `<div class="apline"><span id="addPeopleStock"></span>` +
       `<button type="button" class="btn" data-addp-mint="5" title="add five admission rights">Mint 5</button></div></section>` +
     `<div class="apnote" id="addPeopleNote" role="status" aria-live="polite"></div>`;
@@ -734,7 +734,7 @@ function renderAddPeopleCounts() {
   const open = document.querySelector("#addPeopleBody [data-addp-requests]");
   if (open) open.classList.toggle("hidden", $("btabRequests").classList.contains("hidden"));
   const stock = state.admissionStock;
-  $("addPeopleStock").textContent = stock ? `${stock.available} of ${stock.total} left` : "Not known yet";
+  $("addPeopleStock").textContent = stock ? `${stock.available} unused` : "Not known yet";
 }
 
 async function addPeopleInvite(button) {
