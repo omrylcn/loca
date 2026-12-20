@@ -238,7 +238,7 @@ class GateRecordTests(unittest.TestCase):
                              cwd=clone, env=self.env, capture_output=True, text=True)
         self.assertIn("gated=true", run.stdout.splitlines(), run.stdout)
 
-    # --- verifier hardening (review of PR #421)
+    # --- verifier hardening (found in review)
     def test_four_gate_lines_are_refused(self):
         # S4: three green lines plus a red one is not a green gate.
         exits = GREEN + ["gate: browser exit=1"]
@@ -369,7 +369,7 @@ class GateRecordTests(unittest.TestCase):
                                      GATE_RECORD_BEFORE=trusting).get("gated"), "false")
 
     # --- sign-gate-record.sh
-    def sign_fixture(self, public_extra=None):
+    def sign_fixture(self, public_extra=None, release_checks="echo 'ok    the release checks'\n"):
         """A private repository, and a public sync commit that is its export."""
         private = self.root / "private"
         private.mkdir()
@@ -381,8 +381,13 @@ class GateRecordTests(unittest.TestCase):
                    root=private)
         # The export script as of the private commit is what the signer runs;
         # here it is kept private so the public side stays three files.
-        self.write("scripts/export-public-tree.py", (REPO / "scripts" / "export-public-tree.py").read_text(),
-                   root=private)
+        # check-sync-message.py is private: the public tree runs these tests without it.
+        for script in ("export-public-tree.py", "export_refusals.py", "maintainers/check-sync-message.py"):
+            if (REPO / "scripts" / script).is_file():
+                self.write(f"scripts/{script}", (REPO / "scripts" / script).read_text(), root=private)
+        # The maintainers' checks the signer runs from the private commit (a stand-in here).
+        if release_checks is not None:
+            self.write("scripts/maintainers/release-checks.sh", release_checks, root=private)
         self.write("packaging/private-source-paths.txt",
                    "internal.md\nscripts\npackaging/private-source-paths.txt\n", root=private)
         self.git("add", "-A", cwd=private)
@@ -407,12 +412,12 @@ class GateRecordTests(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/master", self.base)
         return private, priv_commit, pub_commit, green, logs
 
-    def sign(self, private, priv_commit, pub_commit, green, *extra):
+    def sign(self, private, priv_commit, pub_commit, green, *extra, branch="sync", env=None):
         return subprocess.run(
-            ["bash", str(SIGN), "--public-repo", str(self.repo), "--commit", pub_commit,
+            ["bash", str(SIGN), "--public-repo", str(self.repo), "--commit", pub_commit, "--branch", branch,
              "--private-repo", str(private), "--private-commit", priv_commit, "--green-dir", str(green),
              "--signing-key", str(self.keys / "release"), *extra],
-            env=self.env, capture_output=True, text=True)
+            env=dict(self.env, **(env or {})), capture_output=True, text=True)
 
     def test_sign_then_verify(self):
         private, priv_commit, pub_commit, green, logs = self.sign_fixture()
@@ -423,11 +428,94 @@ class GateRecordTests(unittest.TestCase):
         self.assertEqual(name, f"gated/1.0.0-{tree[:12]}")
         message = self.git("cat-file", "tag", name)
         self.assertIn(f"private-commit: {priv_commit}", message)
-        self.assertIn("gate-log: ship-1-20261209-120000-log", message)
+        self.assertIn("gate-log: 20261209-120000\n", message)
+        self.assertIn(f"green-record: {priv_commit} 2026-12-09 12:00:00\n", message)
+        # The public tag names no private pull request and no private tool.
+        self.assertNotIn("ship", message)
         self.assertGated(self.verify("--commit", pub_commit, "--signers-ref", "master"), True)
         # A second run keeps the record it finds.
         again = self.sign(private, priv_commit, pub_commit, green, "--version", "1.0.0")
         self.assertEqual((again.returncode, again.stdout.strip()), (0, name), again.stderr)
+
+    @unittest.skipUnless((REPO / "scripts" / "maintainers" / "check-sync-message.py").is_file(), "the message check is private")
+    def test_sign_refuses_a_sync_commit_whose_message_is_not_fit_to_be_public(self):
+        private, priv_commit, pub_commit, green, logs = self.sign_fixture()
+        self.git("commit", "-q", "--amend", "-m", "sync of the export\n\nClaude-" + "Session: https://claude" + ".ai/code/s")
+        amended = self.git("rev-parse", "HEAD")
+        run = self.sign(private, priv_commit, amended, green, "--version", "1.0.0")
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertIn("message is not fit for the public repository", run.stderr)
+        self.assertIn("line 3: an agent session link", run.stderr)
+        self.assertNotIn("claude" + ".ai/code/s", run.stderr)
+        self.assertEqual(self.git("tag", "-l", "gated/*"), "")
+
+    def test_sign_refuses_a_detached_head_or_another_branch(self):
+        private, priv_commit, pub_commit, green, _logs = self.sign_fixture()
+        other = self.sign(private, priv_commit, pub_commit, green, branch="sync-other")
+        self.assertNotEqual(other.returncode, 0)
+        self.assertIn("is not the checked-out branch", other.stderr)
+        self.git("checkout", "-q", "--detach", pub_commit)
+        detached = self.sign(private, priv_commit, pub_commit, green)
+        self.assertNotEqual(detached.returncode, 0)
+        self.assertIn("detached HEAD", detached.stderr)
+        self.assertEqual(self.git("tag", "-l", "gated/*"), "")
+
+    def test_a_public_identity_is_required_of_every_commit_and_is_the_tagger(self):
+        private, priv_commit, pub_commit, green, _logs = self.sign_fixture()
+        identity = {"LOCA_PUBLIC_IDENTITY": "Loca release <release@example.invalid>"}
+        refused = self.sign(private, priv_commit, pub_commit, green, env=identity)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("is not by the public identity", refused.stderr)
+        env = dict(self.env, GIT_AUTHOR_NAME="Loca release", GIT_AUTHOR_EMAIL="release@example.invalid",
+                   GIT_COMMITTER_NAME="Loca release", GIT_COMMITTER_EMAIL="release@example.invalid")
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-q", "--amend", "--no-edit", "--reset-author"],
+                       env=env, check=True, capture_output=True)
+        amended = self.git("rev-parse", "HEAD")
+        # Only the sync commit is new: the range the record vouches for is that one commit.
+        self.git("update-ref", "refs/remotes/origin/master", self.git("rev-parse", "HEAD^"))
+        signed = self.sign(private, priv_commit, amended, green, env=identity)
+        self.assertEqual(signed.returncode, 0, signed.stderr)
+        name = signed.stdout.strip()
+        self.assertEqual(self.git("for-each-ref", "--format=%(taggername) %(taggeremail)", f"refs/tags/{name}"),
+                         "Loca release <release@example.invalid>")
+        # The e-mail alone is not the identity: another name with it is refused.
+        renamed = self.sign(private, priv_commit, amended, green,
+                            env={"LOCA_PUBLIC_IDENTITY": "Other Name <release@example.invalid>"})
+        self.assertNotEqual(renamed.returncode, 0)
+        self.assertIn("name and e-mail", renamed.stderr)
+
+    def test_unset_identity_is_said_once(self):
+        private, priv_commit, pub_commit, green, _logs = self.sign_fixture()
+        run = self.sign(private, priv_commit, pub_commit, green)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("LOCA_PUBLIC_IDENTITY is not set", run.stderr)
+
+    def test_the_release_commits_own_checks_must_exist_and_pass(self):
+        private, priv_commit, pub_commit, green, _logs = self.sign_fixture(release_checks=None)
+        missing = self.sign(private, priv_commit, pub_commit, green)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("the release's own checks are missing", missing.stderr)
+        self.assertEqual(self.git("tag", "-l", "gated/*"), "")
+
+    def test_a_failing_check_of_the_release_commit_refuses_to_sign(self):
+        # As when a rule is weakened in the private commit and its test fails there.
+        failing = "echo 'FAIL  scripts/maintainers/test_export_refusals.py'\nexit 1\n"
+        private, priv_commit, pub_commit, green, _logs = self.sign_fixture(release_checks=failing)
+        run = self.sign(private, priv_commit, pub_commit, green)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("the maintainers' checks of", run.stderr)
+        self.assertIn("FAIL  scripts/maintainers/test_export_refusals.py", run.stderr)
+        self.assertEqual(self.git("tag", "-l", "gated/*"), "")
+
+    @unittest.skipUnless((REPO / "scripts" / "maintainers" / "check-sync-message.py").is_file(),
+                         "the message check is private")
+    def test_a_branch_name_that_is_not_fit_to_be_public_is_refused(self):
+        private, priv_commit, pub_commit, green, _logs = self.sign_fixture()
+        branch = "sync-W" + "-0811"  # built from parts: a card id written out would be one in this public file
+        self.git("checkout", "-q", "-b", branch)
+        run = self.sign(private, priv_commit, pub_commit, green, branch=branch)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("name is not fit for the public repository", run.stderr)
 
     def test_sign_refuses_without_a_green_record(self):
         private, priv_commit, pub_commit, green, _ = self.sign_fixture()

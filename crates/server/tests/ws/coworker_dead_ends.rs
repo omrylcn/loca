@@ -1,4 +1,4 @@
-//! The coworker rules' dead ends of the coverage analysis (card B-42) that
+//! The coworker rules' dead ends of the coverage analysis that
 //! 0.31.9-0.31.12 left: one test each, red before the fix. What the rules
 //! decide never takes an agent out of a place (a suspension, a resume, a
 //! new coworker, one who left the Building): it is held there and told,

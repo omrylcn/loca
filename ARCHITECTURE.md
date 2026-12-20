@@ -903,7 +903,7 @@ exist.**
   operations-document and tree-diff checks and a gitleaks scan before it
   reaches the public repository.
 - Why: the public repository's history cannot be taken back.
-- Where: `scripts/export-leak-check.py`, `scripts/credential_scan.py`,
+- Where: the release's leak check (private, under `scripts/maintainers/`), `scripts/credential_scan.py`,
   `.gitleaks.toml`.
 - Enforced by: the release procedure ([release protocol](docs/release-protocol.md));
   the public repository's "Security gates" workflow runs gitleaks again.
@@ -1873,8 +1873,7 @@ exist.**
   `make browser-check`). All three must pass on that SHA, and the result is
   posted on the pull request.
 - Why: what merges must be what was tested.
-- Where: [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-rules),
-  [release protocol](docs/release-protocol.md).
+- Where: [release protocol](docs/release-protocol.md#merge-gate).
 - Enforced by: not enforced: review only (the gate script is not in the
   repository).
 
@@ -1883,7 +1882,7 @@ exist.**
   commit, rebase or merge needs them carried to the new SHA. An integration
   branch merges exactly the approved SHAs.
 - Why: an unreviewed difference can hide in a rebase or a clean merge.
-- Where: [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-rules).
+- Where: [release protocol](docs/release-protocol.md#merge-gate).
 - Enforced by: not enforced: review only (merges use
   `--match-head-commit`).
 
@@ -1975,7 +1974,7 @@ candidate for a check.
 | SEC-4 (part) | No care from a direct message | a test like the group one for a direct message |
 | AUTH-28 (part) | No care relayed from a person's own loca | a hub test like the group one, with a wait set in the loca |
 | SEC-10 (part) | No e-mail in a log | a source scan of `tracing` fields in the e-mail and door modules |
-| SEC-9 | Leak checks before publication | the export and leak check in the gate |
+| SEC-9 | Leak checks before publication | the export's refusals in every `make quick`, the maintainers' leak check at the public sync and when the gate record is signed (not in the Docker gate) |
 | KIT-3 (part) | Never `Monitor`, never polling | a kit test over the instructions and scripts |
 | SRV-3 (part) | `.expect(` is not a fix | count `.expect(` too, with a budget at today's 66 |
 | SRV-5 (part) | The store sends no frame | a source scan of `store/` for `ServerFrame` and broadcast senders |

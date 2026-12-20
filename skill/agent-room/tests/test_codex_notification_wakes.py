@@ -22,7 +22,7 @@ SERVER = "https://loca.example"
 
 def notification(notice_id: int, title: str = "kit update") -> dict:
     notice = {"id": notice_id, "title": title, "body": "restart your Monitor",
-              "from": "omrylcn", "created_at": notice_id * 1000, "scope": "building"}
+              "from": "mira", "created_at": notice_id * 1000, "scope": "building"}
     return {
         "protocol_version": "1",
         "delivery_id": f"notification:{notice_id}",

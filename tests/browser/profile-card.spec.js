@@ -149,7 +149,7 @@ test("one's own full name and icon are set from the profile menu, by keyboard to
   await expect(page.locator("#profileCardNote")).toContainText("rank or title");
   expect((await (await request.get("/profile", { headers: MASTER })).json()).principal.full_name).toBeUndefined();
 
-  await fullName.fill("Ömer Yalçın");
+  await fullName.fill("Önder Açıkgöz");
   await page.locator('#profileCard input[data-profile-icon][value=""]').focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator('#profileCard input[data-profile-icon][value="dot"]')).toBeChecked();
@@ -157,12 +157,12 @@ test("one's own full name and icon are set from the profile menu, by keyboard to
   await page.keyboard.press("Enter");
   await expect(page.locator("#profileCardNote")).toHaveText("Saved.");
   const profile = await (await request.get("/profile", { headers: MASTER })).json();
-  expect(profile.principal.full_name).toBe("Ömer Yalçın");
+  expect(profile.principal.full_name).toBe("Önder Açıkgöz");
   expect(profile.principal.icon).toBe("dot");
-  await expect(page.locator("#whoami .profileidentity b")).toContainText("Ömer Yalçın @");
+  await expect(page.locator("#whoami .profileidentity b")).toContainText("Önder Açıkgöz @");
   // A reload keeps it.
   await page.reload();
-  await expect(page.locator("#whoami .profileidentity b")).toContainText("Ömer Yalçın @");
+  await expect(page.locator("#whoami .profileidentity b")).toContainText("Önder Açıkgöz @");
   await context.close();
 });
 

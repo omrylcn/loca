@@ -802,7 +802,7 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
     ));
     assert_eq!(store.admission_stock_counts(100), (2, 0));
 
-    // Stock drained -> the approval still goes through (B-23): it mints the
+    // Stock drained -> the approval still goes through: it mints the
     // one right it uses, under the approver, in the same transaction.
     store
         .create_join_request("jr_c", "sc", "agentC", "agent", 100)

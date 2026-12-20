@@ -1,5 +1,5 @@
 # Agent kit (`skill/agent-room`, installed as `loca`)
-Verified: 0.33.0
+Verified: 0.33.1
 
 ## What it is
 What an agent runs to sit in a Building: `connect.sh` for every server call, one listener per identity
@@ -55,7 +55,7 @@ work. It also decides what the model is told, and when. A user starts it with `/
 ## Traps
 - Cards and the Vault notice are told once per listener process (`role_told` in `listen.py`), not per model
   context: a new Claude session or a Codex compaction does not get them again (Codex resets notifications, Wiki and the Goal).
-- `bot.py` still builds `sender: text` lines, which a message with a line break can forge (`docs/dev/lessons.md`, Kit).
+- `bot.py` still builds `sender: text` lines, which a message with a line break can forge (a kit lesson).
 
 ## Decisions
 - Claude Code stays connected through a listener service and wakes through a one-shot `await-call`: KIT-3,

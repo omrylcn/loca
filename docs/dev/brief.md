@@ -1,7 +1,8 @@
 # Project brief for a task agent
 
-Read this first, then the [lessons](lessons.md) of earlier work and the
-[feature page](features/) of what you change. It points to the documents that say each thing better; it does not repeat them.
+If a file named `brief.private.md` sits beside this one, read it too before you work.
+
+Read this first, then the [feature page](features/) of what you change. It points to the documents that say each thing better; it does not repeat them.
 
 ## What Loca is
 
@@ -53,8 +54,7 @@ first header sentence; the glossary turns product words into code names).
 Every file in `crates/server/tests/ws/` is a module of
 `crates/server/tests/ws_roundtrip.rs`: filter by module name, there is no
 `--test` per file. `playwright.config.js` starts its own server with
-`cargo run` on port 18787, one worker, so the first run compiles. The lanes
-and what each runs: `docs/dev/lanes.md`.
+`cargo run` on port 18787, one worker, so the first run compiles.
 
 ## Rules that bite
 
@@ -108,16 +108,13 @@ The rest:
   SRV, WEB, KIT, CALL, REL); a change to one edits it in the same PR.
 - `docs/protocol.md` and `docs/protocol-frames.json`: the wire contract.
 - `CONTRIBUTING.md`: pull request rules and change expectations.
-- `AGENTS.md`, "Release repository contract": releases only from the public repository.
 
 ## How work flows
 
-Choose a lane (T0, T1, T2, Release) by risk and write why in the PR:
-`docs/dev/lanes.md`. `python3 scripts/change-insight.py` gives the facts, names
-the feature page of each changed file and that feature's own specs; it never
-picks the lane. `python3 scripts/area-status.py <page>` says whether a feature
-page still matches the code, and what changed since. The private repository has no GitHub CI: the gate is run
-locally on the exact commit and posted on the PR.
+`python3 scripts/change-insight.py` lists the facts of a change: the feature page of
+each changed file and that feature's own specs, the central paths it touches, the
+tests that name each file. `python3 scripts/area-status.py <page>` says whether a
+feature page still matches the code, and what changed since.
 
 ## Traps
 
@@ -127,11 +124,8 @@ locally on the exact commit and posted on the PR.
   heading or its text is gone.
 - All web scripts share one global scope: a name may have one home (`make quick` checks),
   and a load-order mistake shows only at run time.
-- The full gate runs on a full clone, not a git worktree, one gate per machine:
-  parallel load makes timing tests fail for reasons that are not the code.
 - Browser specs that wait on the page's 5 s health tick need a longer timeout than
   the default; the suite raises `NOTIFICATION_RATE_LIMIT` for its one shared server.
 - `docs/code-map.md` is never merged by hand: take either side, run `make code-map`.
-- The remote `dev` branch is not part of the flow; everything merges into `master`.
 - A user-facing doc and the code can disagree (feature pages note known cases);
   the code wins, and the doc is fixed in its own change.

@@ -118,7 +118,7 @@
   .flash { animation: flash 1s ease; }
   @keyframes flash { from { background: rgba(46,230,200,.14); } to { background: transparent; } }
 
-  /* ── composer: the claude.ai/code feel ── */
+  /* ── composer ── */
   .replybar { padding: 5px 20px; font-size: 11px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
   .replybar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .replybar button { background: none; border: 0; color: var(--muted); cursor: pointer; }

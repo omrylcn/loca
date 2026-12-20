@@ -605,7 +605,7 @@ fn decided_outcome(tx: &rusqlite::Transaction<'_>, request_id: &str) -> ApproveT
 
 /// Use one admission right for the admission of `name`: the oldest available,
 /// unexpired one; with none left, one minted now under `minted_by`, the
-/// approving rank (B-23). A rank may refill the stock at will, so the stock
+/// approving rank. A rank may refill the stock at will, so the stock
 /// is bookkeeping, never a gate in front of its Approve; the ledger still
 /// shows one right per admission. The `consumed_at IS NULL` guard keeps the
 /// write single-use.

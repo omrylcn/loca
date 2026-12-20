@@ -191,7 +191,7 @@ class CredentialSelectionTests(unittest.TestCase):
 
             # Before either has renewed, neither presents the file's session:
             # it names no loca, and a session opens only the loca it was taken
-            # for, so each loca's own invite opens the door (#448).
+            # for, so each loca's own invite opens the door.
             self.assertNotIn("loca.session.sess_from_file", listen.room_protocols("alpha"))
             self.assertNotIn("loca.session.sess_from_file", listen.room_protocols("beta"))
             with mock.patch.object(listen.urllib.request, "urlopen", side_effect=mint), \

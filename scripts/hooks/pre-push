@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Git pre-push hook: run `make quick` on the commit being pushed and refuse the push when it fails.
-# Installed by `make hooks` (docs/dev/lanes.md). `make quick` reads the working
+# Installed by `make hooks` (docs/dev/brief.md). `make quick` reads the working
 # tree, so the hook first makes sure the tree is the pushed commit: HEAD, with
 # no uncommitted change to a tracked file. To skip it deliberately for one
 # push: git push --no-verify.

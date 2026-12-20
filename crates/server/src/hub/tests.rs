@@ -548,7 +548,7 @@ fn smaster_and_master_browser_sessions_take_separate_seats() {
 
 #[test]
 fn display_names_are_labels_never_titles() {
-    for ok in ["omrylcn", "ayse.k", "dev_ops-2", "a"] {
+    for ok in ["mira", "ayse.k", "dev_ops-2", "a"] {
         assert_eq!(validate_display_name(&format!("  {ok} ")), Ok(ok));
     }
     for bad in [
@@ -788,10 +788,10 @@ fn a_rank_renames_its_own_profile_everywhere_it_is_worn() {
     // The Master renames itself too; an ordinary member cannot use this path.
     let master = hub.resolve_authority(Some("root"), None);
     assert_eq!(
-        hub.rename_profile(&master, "omrylcn").unwrap().role,
+        hub.rename_profile(&master, "mira").unwrap().role,
         BuildingRole::Master
     );
-    assert_eq!(hub.master_principal().unwrap().display_name, "omrylcn");
+    assert_eq!(hub.master_principal().unwrap().display_name, "mira");
     let worker = hub.resolve_authority(Some(&member_key), None);
     assert_eq!(
         hub.rename_profile(&worker, "boss"),
@@ -3965,7 +3965,7 @@ fn an_agents_all_target_narrows_to_its_mentions_but_a_human_and_at_all_stay() {
         Some("all")
     );
     assert_eq!(
-        post("omrylcn", SenderType::User, "@Nwakaeme look").as_deref(),
+        post("mira", SenderType::User, "@Nwakaeme look").as_deref(),
         Some("all"),
         "a person's chosen @all target is theirs to keep"
     );

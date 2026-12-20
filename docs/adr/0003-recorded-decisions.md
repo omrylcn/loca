@@ -157,8 +157,8 @@ places listed above ask both.
 client's `op_id` is unique. A retry with the same `(room, principal, op_id)`
 returns the first message instead of storing a second one. The column does
 not say who wrote the message. The writer is a separate column,
-`messages.sender_principal`, the verified principal id (PR #133:
-`crates/server/src/store.rs:1552-1586`, `crates/protocol/src/lib.rs:71`).
+`messages.sender_principal`, the verified principal id
+(`crates/server/src/store.rs:1552-1586`, `crates/protocol/src/lib.rs:71`).
 This entry describes `principal` only.
 
 **Where.**

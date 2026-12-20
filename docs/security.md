@@ -70,7 +70,7 @@ code. Rust dependencies are checked by RustSec on dependency changes, on
 every push to `master`, and on a weekly schedule. A release is tagged only
 after these passed on the first attempt. The private development repository
 runs no GitHub CI: its gate is the local Docker gate
-([CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-rules)), and every export
+([release protocol](release-protocol.md#merge-gate)), and every export
 to the public repository passes the leak checks and a secret scan first
 ([release protocol](release-protocol.md#public-source-export)).
 

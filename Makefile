@@ -40,7 +40,7 @@ SHELL_SCRIPTS := \
 
 help:
 	@printf '%s\n' \
-		'make quick           Seconds-long checks, no Docker/cargo/npm (the pre-push hook)' \
+		'make quick           Quick checks, no Docker/cargo/npm (the pre-push hook)' \
 		'make hooks           Install the pre-push hook that runs make quick' \
 		'make check           Run the same non-container gates as CI' \
 		'make arch-check      Code-health ratchet (last step of make check; exit 3: run --write)' \
@@ -84,8 +84,10 @@ arch-check:
 		echo "arch-check: no $(ARCH_AGAINST) in this checkout; the comparison with the target branch is skipped"; \
 	fi
 
-# The seconds-long checks that need no Docker, cargo or npm (docs/dev/lanes.md):
-# every lane runs them before a push, and the pre-push hook runs them. One line
+# The checks that need no Docker, cargo or npm, in well under a minute
+# (docs/dev/brief.md): every change runs them before a push, and the pre-push
+# hook runs them. The maintainers' tree adds its own checks through an
+# include this file reads when it exists (MAINTAINER_CHECKS). One line
 # per check; the output of a failing one follows it, and the target fails if any
 # check fails. cargo fmt and clippy are not here: they need the toolchain of the
 # CI image and run in `make check`. The export check reads HEAD, not the working
@@ -94,6 +96,8 @@ arch-check:
 # where it is not, the line says it was skipped. QUICK_TESTS are the unit tests
 # of the scripts these checks and the gate record use.
 QUICK_TESTS := test_arch_ratchet test_code_map test_export_public_tree test_skill_bundles test_change_insight test_feature_map test_area_status test_gate_record test_check_changelog
+# The maintainers' checks, where their tree has them; the public tree has none.
+-include $(wildcard scripts/*/maintainer-checks.mk)
 .PHONY: quick hooks
 quick:
 	@failed=0; \
@@ -105,9 +109,9 @@ quick:
 	run "arch ratchet (--check, --against $(ARCH_AGAINST))" $(MAKE) --no-print-directory arch-check; \
 	run "code map" $(MAKE) --no-print-directory code-map-check; \
 	run "skill bundle file list" $(PYTHON) scripts/skill_bundle_files.py . --check; \
-	if git cat-file -e HEAD:packaging/private-source-paths.txt 2>/dev/null; then \
-		run "export classification of HEAD (0 unclassified)" $(PYTHON) scripts/export-public-tree.py --check; \
-	else echo "skip  export classification (no private list at HEAD: the public tree)"; fi; \
+	run "what no published file may hold (export refusals on the tree)" $(PYTHON) scripts/export_refusals.py --check; \
+	if [ -n "$(MAINTAINER_CHECKS)" ]; then $(MAKE) --no-print-directory $(MAINTAINER_CHECKS) || failed=1; \
+	else echo "skip  maintainer checks (none in this tree)"; fi; \
 	run "no merge conflict markers" sh -c '! git grep -nE "^(<<<<<<<|>>>>>>>) "'; \
 	run "changelog keeps its releases (against $(ARCH_AGAINST))" $(PYTHON) scripts/check-changelog.py --against $(ARCH_AGAINST); \
 	run "documentation links" $(PYTHON) scripts/check-doc-links.py; \

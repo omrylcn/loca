@@ -1,0 +1,13 @@
+# The binary file types the export may publish, and the text files that may
+# not be UTF-8. scripts/export_refusals.py reads it at the exported commit;
+# every other file is text: UTF-8 with no NUL byte, read by every leak rule.
+#
+#   EXTENSION  MAGIC  REASON          a binary type: the file's first bytes must be MAGIC (hex)
+#   text-exception PATH REASON        a text fixture that is deliberately not UTF-8
+#
+# A binary file carrying text metadata (PNG tEXt, iTXt, zTXt or eXIf chunks)
+# is refused: strip it first. Adding a line here is a reviewed change; the
+# reason says who needs the type.
+.png   89504e470d0a1a0a  screenshots in docs/ and the desktop app's icons
+.ico   00000100          the desktop app's Windows icon
+.icns  69636e73          the desktop app's macOS icon

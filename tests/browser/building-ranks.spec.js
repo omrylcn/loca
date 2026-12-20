@@ -86,7 +86,7 @@ test("loca roster shows rank badges and offers no moderation the server would re
     state.adminSession = true;
     state.profile = { building_role: "smaster" };
     state.members = [
-      { name: "omrylcn", type: "user", role: "master" },
+      { name: "mira", type: "user", role: "master" },
       { name: "deputy", type: "user", role: "smaster" },
       { name: "selin", type: "user", role: "smaster" },
       { name: "worker", type: "agent" },
@@ -94,19 +94,19 @@ test("loca roster shows rank badges and offers no moderation the server would re
     renderMembers();
   });
   const row = name => page.locator("#onlineList .omem").filter({ hasText: name });
-  await expect(row("omrylcn").locator(".rankbadge")).toHaveText("Master");
+  await expect(row("mira").locator(".rankbadge")).toHaveText("Master");
   await expect(row("selin").locator(".rankbadge")).toHaveText("Smaster");
   await expect(row("worker").locator(".rankbadge")).toHaveCount(0);
   // A Smaster sees no release/mute on the Master or a peer Smaster, but does
   // on a member. (Kick and ban sit behind ⋯ under the same check:
   // table-roster-rows.spec.js.)
-  await expect(row("omrylcn").locator("[data-mod]")).toHaveCount(0);
+  await expect(row("mira").locator("[data-mod]")).toHaveCount(0);
   await expect(row("selin").locator("[data-mod]")).toHaveCount(0);
   await expect(row("worker").locator('[data-mod="mute"]')).toHaveCount(1);
   // The Master may moderate a Smaster.
-  await page.evaluate(() => { state.profile.building_role = "master"; state.name = "omrylcn"; renderMembers(); });
+  await page.evaluate(() => { state.profile.building_role = "master"; state.name = "mira"; renderMembers(); });
   await expect(row("selin").locator('[data-mod="mute"]')).toHaveCount(1);
-  await expect(row("omrylcn").locator("[data-mod]")).toHaveCount(0);
+  await expect(row("mira").locator("[data-mod]")).toHaveCount(0);
 });
 
 test("Building header counts what the directory shows, and a phone never scrolls sideways", async ({ page }) => {
@@ -118,7 +118,7 @@ test("Building header counts what the directory shows, and a phone never scrolls
   await page.evaluate(() => {
     state.adminSession = true;
     state.profile = { building_role: "master" };
-    state.ranks = [{ name: "omrylcn", role: "master", locas: ["fa-backend"] }, { name: "ayse", role: "smaster", locas: [] }];
+    state.ranks = [{ name: "mira", role: "master", locas: ["fa-backend"] }, { name: "ayse", role: "smaster", locas: [] }];
     state.people = [
       { name: "claude-api", kind: "agent", online: true, locas: ["fa-backend"], membership_id: "mbid_a", runtime: { ready: true } },
       { name: "a-very-long-agent-name-that-should-not-push-the-page", kind: "agent", online: false, locas: [], membership_id: "mbid_b" },
