@@ -43,7 +43,9 @@ mod mentat;
 pub(crate) mod moderation;
 mod notes;
 mod notifications;
+pub(crate) mod outbox;
 mod post;
+mod post_reject;
 pub(crate) mod profile_card;
 mod ranks;
 mod room;
@@ -80,6 +82,7 @@ pub use mentat::{FoundMentatError, MentatError, MENTAT_NO_EXTENSIONS};
 pub use notes::NoteError;
 pub use notifications::{NotificationAudience, NotificationError, NOTIFICATION_SEND_LIMIT};
 pub use post::PostRank;
+pub use post_reject::PostReject;
 pub use vault::VaultError;
 pub use work::{BoardOff, GoalError, OpenTasks, TaskError, Unfinished, WaitError};
 
@@ -297,6 +300,10 @@ pub type TestHook = Arc<dyn Fn() + Send + Sync>;
 ///
 /// 0. `master_agent_admitting` — only around a Master Agent's admission;
 ///    `name_claims` is taken under it.
+///
+/// 0b. `outbox::DECIDING` (a static, `hub/outbox.rs`) — only around one
+///    Outbox decision; `post_ranked`'s locks are taken under it.
+///
 /// 1. `name_claims` — only while a name comes into being or changes, and
 ///    taken first, with no other hub lock held (or under 0).
 /// 2. `member_lifecycle` — membership cutoffs; under `name_claims` only for
@@ -694,7 +701,7 @@ pub struct OperationScope {
     principal: Option<String>,
     /// The key the REST route stored this request's operations under before
     /// this version, when it differs from `key`. Read only.
-    legacy: Option<String>,
+    prior_rest_key: Option<String>,
 }
 
 /// Whose a record found under a legacy operation key is, as far as the
@@ -1082,50 +1089,6 @@ impl Hub {
     }
 }
 
-/// Why a chat post was rejected by the current mode.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PostReject {
-    /// Chat is paused; only the admin may speak.
-    Paused,
-    /// Restricted mode and the sender is not on the allowlist.
-    NotAllowed,
-    /// A mentat room, and it is not the sender's turn in the line.
-    MentatLine,
-    /// Round-robin and it is someone else's turn.
-    NotYourTurn { whose: Option<String> },
-    /// Sliding-window rate limit hit; retry after this many seconds.
-    RateLimited { retry_after_secs: u64 },
-    /// Frozen by the admin (muted).
-    Muted,
-    /// Banned from the room.
-    Banned,
-    /// The room is archived (closed) and read-only.
-    Archived,
-    /// A birebir the coworker rules make read-only for this agent.
-    CoworkerRules,
-    /// The room was sealed (deleted); it does not come back on a post.
-    Deleted,
-    /// The message could not be persisted — refused rather than broadcast a
-    /// line a restart would forget.
-    Storage,
-    /// More attachments than a single message may carry.
-    TooManyAttachments { max: usize },
-    /// A cited attachment id is not an available upload in this room (never
-    /// uploaded here, already swept, or belongs to another room).
-    UnknownAttachment,
-    /// The `op_id` matches a record an earlier version stored under a name
-    /// alone, with no writer: the server cannot tell a re-send from another
-    /// sender's operation under the same name. Nothing is posted and nobody
-    /// else's message is returned.
-    OperationUnclear,
-    /// A kind only the server writes (`call`, the line of an unanswered
-    /// audio call). Nobody may post the server's record as a message.
-    ServerKind,
-    /// `reply_to` names the server's line of an unanswered call, which
-    /// takes no replies.
-    ReplyToCallLine,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReactionReject {
     InvalidEmoji,
@@ -1144,69 +1107,6 @@ pub enum DeleteReject {
     /// Active rooms can't be deleted — close (archive) them first.
     NotArchived,
     Storage,
-}
-
-impl PostReject {
-    pub fn message(&self) -> String {
-        match self {
-            PostReject::Paused => "chat is paused by the admin".into(),
-            PostReject::NotAllowed => "restricted mode: you are not on the allowlist".into(),
-            PostReject::MentatLine => {
-                "this is a mentat room: you write here only while your request is inside. Ask \
-                 first (connect.sh mentat-ask SERVER ROOM NAME \"topic\", or Ask in the line \
-                 bar) and wait for the line that names you; if your kit has no mentat-ask, \
-                 update it"
-                    .into()
-            }
-            PostReject::NotYourTurn { whose } => match whose {
-                Some(w) => format!("round-robin: it is {w}'s turn"),
-                None => "round-robin: no turn available".into(),
-            },
-            PostReject::RateLimited { retry_after_secs } => {
-                format!("rate limit exceeded — slow down, retry in ~{retry_after_secs}s")
-            }
-            PostReject::Muted => "you are muted by the admin".into(),
-            PostReject::Banned => "you are banned from this room".into(),
-            PostReject::Archived => "this room is closed (archived) — read-only".into(),
-            PostReject::CoworkerRules => coworkers::rules::BIREBIR_HELD.into(),
-            PostReject::Deleted => "this loca no longer exists".into(),
-            PostReject::Storage => "could not save the message — try again".into(),
-            PostReject::OperationUnclear => {
-                "this operation id was used before the upgrade under your name, and the \
-                 server cannot tell whether by you; nothing was posted — send it again \
-                 as a new operation"
-                    .into()
-            }
-            PostReject::TooManyAttachments { max } => {
-                format!("too many attachments — at most {max} per message")
-            }
-            PostReject::UnknownAttachment => {
-                "an attachment id is not an available upload in this loca".into()
-            }
-            PostReject::ServerKind => {
-                "kind `call` is written by the server only; post `say` or `announce`".into()
-            }
-            PostReject::ReplyToCallLine => {
-                "a call line takes no replies; write a new message instead".into()
-            }
-        }
-    }
-
-    /// Whether this rejection is a rate-limit (maps to HTTP 429 vs 403).
-    pub fn is_rate_limit(&self) -> bool {
-        matches!(self, PostReject::RateLimited { .. })
-    }
-
-    /// A caller-input rejection (maps to HTTP 400, not the 403 mode gates use).
-    pub fn is_bad_request(&self) -> bool {
-        matches!(
-            self,
-            PostReject::TooManyAttachments { .. }
-                | PostReject::UnknownAttachment
-                | PostReject::ServerKind
-                | PostReject::ReplyToCallLine
-        )
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

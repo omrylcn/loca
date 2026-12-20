@@ -145,6 +145,10 @@ pub enum Answered {
     },
     /// No request waits under that id for this human.
     NotFound,
+    /// The agent's Outbox is on (a policy row, `store/outbox.rs`), the
+    /// accept would change who approves, and it is not the Master's own
+    /// decision: nothing is written.
+    OutboxOn { agent_principal: String },
 }
 
 /// A human's accept that waits for the Master (`coworker_change_approvals`),
@@ -591,6 +595,15 @@ impl Store {
         } else {
             None
         };
+        // While the agent's words are reviewed, only the Master's own
+        // decision (`actor` not the human) changes who reviews them: read
+        // in this transaction, so a policy set a moment ago counts.
+        let changes = previous.as_ref().is_none_or(|p| p.human_principal != human);
+        if accept && changes && actor == human && super::outbox::reviewed(&tx, &agent)? {
+            return Ok(Some(Answered::OutboxOn {
+                agent_principal: agent,
+            }));
+        }
         if accept {
             if let Some(old) = &previous {
                 tx.execute("DELETE FROM coworkers WHERE id = ?1", params![old.id])?;

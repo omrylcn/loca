@@ -50,6 +50,8 @@ fn message(id: u64, sender: &str, text: &str) -> protocol::Message {
         sender_principal: None,
         voice: false,
         more: false,
+        checked_by: None,
+        checked_edited: false,
     }
 }
 

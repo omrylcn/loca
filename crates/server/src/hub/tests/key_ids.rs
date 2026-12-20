@@ -127,9 +127,9 @@ fn seats_sessions_and_operations_name_a_membership_by_its_id() {
         assert_eq!(got.principal, None, "{how}");
     }
     // The REST route's earlier key for a session's membership, read only.
-    assert_eq!(scope(None, Some(&invite_idy)).legacy, None);
+    assert_eq!(scope(None, Some(&invite_idy)).prior_rest_key, None);
     assert_eq!(
-        scope(Some(&invite_key), None).legacy.as_deref(),
+        scope(Some(&invite_key), None).prior_rest_key.as_deref(),
         Some("agent:worker")
     );
 
@@ -183,7 +183,7 @@ fn an_invite_session_in_a_persistent_building_names_its_membership_by_id() {
     let principal = hub.member_principal(&member.id).expect("bound");
     let scope = hub.operation_scope("ops", None, None, Some(&idy), SenderType::User, "ada");
     assert_eq!(scope.key, format!("pr:{principal}"));
-    assert_eq!(scope.legacy, Some(format!("mb:{member_id}")));
+    assert_eq!(scope.prior_rest_key, Some(format!("mb:{member_id}")));
     assert!(revoke_invite(&hub, &invite_key));
     assert!(hub.session_identity(Some(&by_invite)).is_none());
 }

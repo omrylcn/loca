@@ -78,8 +78,12 @@ async function answerCoworkerRequest(button) {
     // 409: it no longer waits (answered, ended, or the switch went off and
     // the accept was recorded); the server says how, and the notice keeps it.
     if (response.status === 409 && notice) {
+      const text = await response.text();
+      // The agent's Outbox is on: the request still waits, and the server
+      // says what comes first; its buttons stay.
+      if (/Outbox is on/i.test(text)) { if (said) said.textContent = text; return; }
       notice.coworker_request.state = "closed";
-      notice.coworker_request.said = await response.text();
+      notice.coworker_request.said = text;
       renderNotifPanel();
       return;
     }

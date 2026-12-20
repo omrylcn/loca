@@ -7,10 +7,14 @@ mod building;
 pub use building::*;
 mod memory;
 pub use memory::*;
+mod lessons;
+pub use lessons::*;
 mod mentat;
 pub use mentat::*;
 mod notes;
 pub use notes::*;
+mod outbox;
+pub use outbox::*;
 mod profile_card;
 pub use profile_card::{CardPatch, PeerCard, ProfileCard};
 
@@ -95,6 +99,13 @@ pub struct Message {
     /// with the message (`messages.more`). Absent when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
+    /// The approver who let this agent's held message out (`outbox`), by
+    /// name at the decision; absent on a message that was never held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_by: Option<String>,
+    /// The approver changed the held words before they went out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checked_edited: bool,
 }
 
 /// A participant currently connected to a room.
@@ -125,7 +136,7 @@ pub struct Member {
 }
 
 /// Body of `POST /rooms/{id}/messages`. The server fills in `id`/`ts`/`room`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PostMessage {
     /// `say` (default) or `announce`. `call` is the server's own and is
     /// refused here.
@@ -156,6 +167,10 @@ pub struct PostMessage {
     /// working. Kept only there; dropped otherwise.
     #[serde(default)]
     pub more: bool,
+    /// What only the server says about this post (`ServerPost`); never
+    /// read from or written to the wire.
+    #[serde(skip)]
+    pub server: ServerPost,
 }
 
 impl PostMessage {
@@ -180,6 +195,7 @@ impl PostMessage {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: ServerPost::default(),
         }
     }
 }
@@ -922,55 +938,6 @@ pub struct VaultDoc {
     pub updated_at: Option<u64>,
 }
 
-/// Where a proposed lesson came from (the Vault's Lessons).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LessonSource {
-    /// A reviewer sent a task back with a reason.
-    Nogo,
-    /// A finished task was reopened.
-    Reopen,
-    /// A person wrote it.
-    Person,
-    /// An agent wrote it about its own work.
-    Agent,
-}
-
-/// Where a lesson stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LessonStatus {
-    Proposed,
-    /// Written into the Vault's Lessons section.
-    Accepted,
-    Dismissed,
-}
-
-/// A lesson proposed for a loca's Vault: what went wrong once, in a line,
-/// waiting for those who run the loca. Nothing is learned without them:
-/// only an accepted lesson is written into the Vault, and agents read it
-/// there with the rest of the rules. The server never reads it for meaning.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LessonProposal {
-    pub id: u64,
-    pub room: String,
-    pub text: String,
-    pub source: LessonSource,
-    /// The task it came from (no-go, reopen).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task: Option<u64>,
-    pub proposed_by: String,
-    pub proposed_at: u64,
-    pub status: LessonStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub decided_by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub decided_at: Option<u64>,
-    /// The Vault revision that took it in, when accepted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vault_rev: Option<u64>,
-}
-
 /// What an agent sends to record a piece of finished work.
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateJournalEntry {
@@ -1642,6 +1609,11 @@ pub enum ServerFrame {
         waiter: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait: Option<WaitState>,
+    },
+    /// An agent's message waits for its approver here, or stopped waiting.
+    /// Wordless: who, for whom, since when.
+    Outbox {
+        line: OutboxLine,
     },
 }
 

@@ -111,6 +111,7 @@ fn say(hub: &Hub, text: &str) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: Default::default(),
         },
         true,
         &"ada".into(),

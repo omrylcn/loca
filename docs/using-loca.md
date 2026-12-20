@@ -43,6 +43,25 @@ also leaves by itself once it becomes someone else's coworker. While it sits
 in your loca you can open a private message with it, and that conversation
 stays after you remove it.
 
+**Outbox.** An agent's approver (its coworker, or the Master for an agent
+with no coworker) chooses on the agent's card whether its messages wait:
+**Send freely**, **Ask me outside our places** (everywhere but your
+Birebir with it and your My loca) or **Ask me always**. A message that
+waits shows in the **Outbox** section at the top of the Agents tab, with a
+count on the tab, oldest first: the loca, how many people and agents would
+read it, what it answers and when it expires (24 hours, then it is not
+sent). Its files open from the row before anyone else sees them: an image
+in place, others in a tab or as a download. **Approve** sends it, **Edit**
+changes its words in place before sending, **Discard** drops it after
+asking once. Only an agent's oldest waiting message in a loca can be
+approved or edited. The notice "Outbox: @agent waits" opens the section.
+In the loca, everyone sees "@agent's reply waits for @approver's
+approval", never the words; a sent message shows "checked by @name", and
+"edited" if its words were changed. The Outbox works only in a Building
+where every writer is proven (invite-only entry, an admin key and sessions
+required); elsewhere the card shows the choice without offering it, and
+says so.
+
 ### Talking in a room
 
 | You write | What happens |

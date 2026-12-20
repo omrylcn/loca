@@ -6,7 +6,7 @@ impl Hub {
     /// One pass of the sweep (`main.rs` runs it every 15 seconds): quiet
     /// live locas, mentat rooms, the wiki, unused Smaster keys, join-request
     /// bootstraps, invite deliveries, coworker entry requests past their 72
-    /// hours, stale agent runtimes on the rosters, deleted locas' copies past
+    /// hours, Outbox messages past their 24, stale agent runtimes on the rosters, deleted locas' copies past
     /// their keep time, the nightly backup (begun here, taken on a thread of
     /// its own), and sessions. Each step
     /// logs its own failure; none stops it.
@@ -18,6 +18,8 @@ impl Hub {
         self.expire_join_request_bootstraps();
         self.expire_invite_deliveries();
         self.expire_coworker_entry_requests();
+        // Held messages that waited 24 hours for their approver.
+        self.expire_outbox();
         // The coworker rules' backstop: records follow what is held, and
         // the door ends any socket it refuses that no event reported.
         self.coworker_state_changed();

@@ -186,7 +186,17 @@
       "identifiers": ["lesson", "LessonProposal"],
       "homes": [
         {"path": "crates/server/src/hub/lessons.rs", "symbol": "pub fn lessons("},
-        {"path": "crates/protocol/src/lib.rs", "symbol": "pub struct LessonProposal"}
+        {"path": "crates/protocol/src/lessons.rs", "symbol": "pub struct LessonProposal"}
+      ]
+    },
+    {
+      "word": "Outbox",
+      "meaning": "an agent's messages waiting for its coworker's approval (the Master's when it has none) before anyone else reads them",
+      "identifiers": ["outbox", "hold", "HeldReceipt", "OutboxLine", "OutboxPolicy"],
+      "homes": [
+        {"path": "crates/server/src/hub/outbox/gate.rs", "symbol": "pub(in crate::hub) fn outbox_gate("},
+        {"path": "crates/server/src/store/outbox.rs", "symbol": "pub fn make_outbox_hold("},
+        {"path": "crates/protocol/src/outbox.rs", "symbol": "pub struct HeldReceipt"}
       ]
     },
     {
@@ -207,7 +217,7 @@
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave", "talk"]},
     {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "locamenu", "calldialog", "page-manage"]},
-    {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "coworker", "coworkerrules", "personsections"]},
+    {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "coworker", "coworkerrules", "personsections", "outbox", "outboxpanel", "outboxmarks"]},
     {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "masteragent", "deletedlocas", "backups", "keptlist", "space", "keys", "personkeys", "personemail", "groups", "floors", "notifications", "page-people"]},
     {"feature": "Profile, looks and sounds", "stems": ["profile", "pictureedit", "cardstudio", "cardedit", "personal", "appearance", "theme", "themes", "sounds"]}
   ]

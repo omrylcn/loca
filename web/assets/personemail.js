@@ -114,6 +114,7 @@ $("whoami").addEventListener("click", (event) => {
 // `action`). A coworker request's answers are coworker.js's.
 function notifActionHtml(notice) {
   if (notice.action === "coworker-request") return coworkerNoticeHtml(notice);
+  if (outbox.isNotice(notice)) return outboxNoticeHtml();
   return notice.action === "profile-email"
     ? `<button type="button" class="btn primary notifaction" data-notif-profile-email>Add your e-mail in Profile</button>`
     : "";

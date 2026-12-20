@@ -1,5 +1,5 @@
 # Notifications
-Verified: 0.32.9
+Verified: 0.33.0
 
 ## What it is
 A one-way, plain-text announcement to people and agents: sent by the Master, a Smaster or the caretaker, or written by

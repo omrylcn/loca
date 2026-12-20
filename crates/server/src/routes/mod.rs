@@ -34,6 +34,7 @@ mod mentat;
 mod my_loca_agents;
 mod notifications;
 mod operators;
+mod outbox;
 mod profile;
 mod profile_picture;
 mod rank_seats;
@@ -147,6 +148,10 @@ pub(crate) use notifications::{
 };
 pub(crate) use operators::{
     appoint_loca_operator_route, get_loca_operator, revoke_loca_operator_route,
+};
+pub(crate) use outbox::{
+    approve_outbox, discard_outbox, edit_outbox, get_outbox_policy, held_file, list_outbox,
+    outbox_refusal, put_outbox_policy, room_outbox,
 };
 pub(crate) use profile::{
     create_profile_credential_route, get_profile_card_of, get_profile_preferences,

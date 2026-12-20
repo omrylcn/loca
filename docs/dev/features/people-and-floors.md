@@ -1,5 +1,5 @@
 # People and floors
-Verified: 0.32.9
+Verified: 0.33.0
 
 ## What it is
 Who is in the Building and where: People (a rank's Building view), the floors, a loca's table with who is away, and the

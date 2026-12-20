@@ -3,7 +3,7 @@
 
 /// The schemas that are new tables only, run in this order after
 /// `CORE_SCHEMA` at every open: an older database simply gains them empty.
-pub(super) const NEW_TABLES: [&str; 18] = [
+pub(super) const NEW_TABLES: [&str; 19] = [
     // Groups (PRINCIPLES "Groups"): no loca belongs to a group, so every
     // loca stays default.
     super::groups::SCHEMA,
@@ -41,6 +41,8 @@ pub(super) const NEW_TABLES: [&str; 18] = [
     super::loca_removal::copies::SCHEMA,
     // The Building's backups, taken or tried.
     super::backups::SCHEMA,
+    // The Outbox: agents' review policies and their held messages.
+    super::outbox::SCHEMA,
 ];
 
 /// The core tables and indexes, created when the store opens

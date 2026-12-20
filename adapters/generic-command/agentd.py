@@ -48,6 +48,7 @@ from credentials import (  # noqa: E402
     token_for_room,
     validate_server_scope,
 )
+from outbox_send import send_reply  # noqa: E402
 
 
 def api(method, url, body=None, token=None):
@@ -191,7 +192,7 @@ def post_reply(server, room, name, reply, trigger, index):
     if isinstance(reply_to, int):
         env["LOCA_REPLY_TO"] = str(reply_to)
     target = str(reply.get("target") or trigger.get("sender") or "-")
-    subprocess.run(
+    send_reply(
         [
             os.path.join(_SKILL, "connect.sh"),
             "send",
@@ -202,7 +203,6 @@ def post_reply(server, room, name, reply, trigger, index):
             str(reply["text"]),
         ],
         env=env,
-        check=True,
         timeout=30,
     )
 

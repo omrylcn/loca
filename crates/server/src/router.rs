@@ -18,6 +18,10 @@ use crate::routes::{
     resume_mentat_line, revoke_master_agent_route, set_coworker_of, set_own_email,
     set_person_email, withdraw_door_claim, withdraw_mentat_request, PICTURE_BODY_LIMIT,
 };
+use crate::routes::{
+    approve_outbox, discard_outbox, edit_outbox, get_outbox_policy, held_file, list_outbox,
+    put_outbox_policy, room_outbox,
+};
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
     add_group_member_route, admit_member, append_long_memory, appoint_loca_operator_route,
@@ -156,6 +160,17 @@ pub(crate) fn router(hub: Hub) -> Router {
             "/people/{principal_id}/coworker",
             get(coworker_of).put(set_coworker_of),
         )
+        // The Outbox: an agent's held messages, decided by its approver alone.
+        .route("/outbox", get(list_outbox))
+        .route("/outbox/{id}/approve", post(approve_outbox))
+        .route("/outbox/{id}/edit", post(edit_outbox))
+        .route("/outbox/{id}/discard", post(discard_outbox))
+        .route("/outbox/{id}/attachments/{file}", get(held_file))
+        .route(
+            "/people/{principal_id}/outbox-policy",
+            get(get_outbox_policy).put(put_outbox_policy),
+        )
+        .route("/rooms/{id}/outbox", get(room_outbox))
         .route("/coworker-requests/{id}/accept", post(accept_coworker))
         .route("/coworker-requests/{id}/decline", post(decline_coworker))
         .route("/coworker/agents", get(coworker_agents))
@@ -417,8 +432,7 @@ pub(crate) fn router(hub: Hub) -> Router {
         .route("/building/birebirs/{room}/seal", post(dm_seal_route))
         // Innermost: the direct message fence and the membership gate answered before it.
         .route_layer(from_fn_with_state(hub.clone(), extension_fence))
-        // A person banned from a loca reaches none of its routes, management included;
-        // after the private-loca fences, so a hidden loca stays hidden from them.
+        // A loca's banned person reaches none of its routes; after the private fences, which hide it.
         .route_layer(from_fn_with_state(hub.clone(), ban_fence))
         .route_layer(from_fn_with_state(hub.clone(), dm_fence))
         // A group loca is invisible to everyone outside its group.

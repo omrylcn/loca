@@ -186,3 +186,16 @@
   .attachchip .aname { overflow-wrap: break-word; min-width: 0; }
   #feed.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
   #composer.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; }
+
+/* A loca's Outbox waiting lines (outboxmarks.js), above the typing line: wordless, quiet. */
+.outboxlines { padding: 2px 26px 0; }
+.outboxlines.hidden { display: none; }
+.outboxline { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
+.outboxline::before { content: "◷"; color: var(--warn); }
+:root:not([data-layout="classic"]) .outboxlines { padding: 4px 28px 0 76px; }
+:root:not([data-layout="classic"]) .outboxline { font-size: 13px; }
+@media (max-width: 720px) { :root:not([data-layout="classic"]) .outboxlines { padding-left: 20px; } }
+
+/* Beside a message's time: it was held in the Outbox and its approver sent it. */
+.outboxchecked { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line);
+  border-radius: 9px; font-size: 11px; line-height: 16px; color: var(--muted); white-space: nowrap; }

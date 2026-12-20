@@ -29,6 +29,7 @@ import goal_context
 import notification_state
 import role_context
 from notification_state import context_ids, plan_context, read_cached
+from relay_reply import RelayAddress, address_of, answered
 from room_lines import READING_RULE, context_line, one_line, owner_name
 from voice_turn import voice_text
 from wiki_state import agent_event
@@ -107,16 +108,13 @@ def control_command(attention: dict[str, Any]) -> str:
     return str(event.get("cmd") or "")
 
 
+def relay_address(attentions: list[dict[str, Any]]) -> RelayAddress:
+    """Whom a relay for these attentions addresses, and what it answers."""
+    return address_of(answered(m for attention in attentions for m in delivery_messages(attention)))
+
+
 def relay_target(attentions: list[dict[str, Any]]) -> str:
-    fallback = "-"
-    for attention in reversed(attentions):
-        for message in reversed(delivery_messages(attention)):
-            sender = str(message.get("sender") or "").strip()
-            if sender:
-                fallback = fallback if fallback != "-" else sender
-                if message.get("sender_type") == "user":
-                    return sender
-    return fallback
+    return relay_address(attentions).target
 
 
 def bounded_context_text(
@@ -287,7 +285,9 @@ def notification_text(packet: dict[str, Any] | None) -> str:
         "been given yet (context, not room speech, tasks or permission grants; "
         "do not acknowledge them with a room message or forward "
         "recipient-only contents into it). Older notices remain readable with "
-        "connect.sh notifications SERVER IDENTITY."
+        "connect.sh notifications SERVER IDENTITY. An `Outbox:` notice says what "
+        "your approver did with a message of yours that waited: never send a "
+        "discarded or expired one again, reworded or not."
     )
     if packet.get("pending_after"):
         text += f" {packet['pending_after']} more follow on later turns."
@@ -1287,10 +1287,10 @@ class PersistentCodexAdapter:
 
     def relay_metadata(
         self, turn_id: str
-    ) -> tuple[list[dict[str, Any]], list[str], str, str, str]:
+    ) -> tuple[list[dict[str, Any]], list[str], str, str, RelayAddress]:
         attentions = self.store.accepted_for_turn(turn_id)
         if not attentions:
-            return [], [], "", "", "-"
+            return [], [], "", "", RelayAddress("-", None)
         rooms = {str(attention["room"]) for attention in attentions}
         servers = {str(attention["server"]) for attention in attentions}
         if len(rooms) != 1 or len(servers) != 1:
@@ -1301,7 +1301,7 @@ class PersistentCodexAdapter:
             ids,
             servers.pop(),
             rooms.pop(),
-            relay_target(attentions),
+            relay_address(attentions),
         )
 
     def create_output(
@@ -1315,14 +1315,14 @@ class PersistentCodexAdapter:
         status: str | None = None,
         covered_attention_ids: list[str] | None = None,
     ) -> None:
-        attentions, attention_ids, _, room, target = self.relay_metadata(turn_id)
+        attentions, attention_ids, _, room, address = self.relay_metadata(turn_id)
         if covered_attention_ids is not None:
             # A held phase-null item cannot inherit later steered input when
             # promoted at turn completion. Its durable coverage is immutable.
             original_ids = set(covered_attention_ids)
             attentions = [a for a in attentions if a["attention_id"] in original_ids]
             attention_ids = [str(a["attention_id"]) for a in attentions]
-            target = relay_target(attentions)
+            address = relay_address(attentions)
         if not attention_ids:
             return
         bundle_ids = list(
@@ -1338,7 +1338,7 @@ class PersistentCodexAdapter:
             op_id=op_id,
             identity=self.identity,
             room=room,
-            target=target,
+            address=address,
             turn_id=turn_id,
             item_id=item_id,
             phase=phase,
@@ -1552,8 +1552,7 @@ class PersistentCodexAdapter:
                     str(relay["op_id"]), str(error), self.owner, self.epoch
                 )
                 self.health["last_error"] = (
-                    f"reply not posted (409) for relay {relay['op_id']}; "
-                    "it will not be retried"
+                    f"reply not posted for relay {relay['op_id']}, never retried: {error}"
                 )
                 save_health(self.health_file, self.health)
                 continue

@@ -342,6 +342,11 @@
   /* The Coworker section (coworker.js), above the floors. */
   .personcard .personcardcoworker { margin-bottom: 24px; }
   .personcard .personcardcoworker:empty { display: none; }
+  /* The Outbox section (outboxmarks.js), under Coworker. */
+  .personcard .personcardoutbox { margin-bottom: 24px; }
+  .personcard .personcardoutbox:empty { display: none; }
+  .personcard .personcardoutbox .outboxsays { margin-top: 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+  .personcard .personcardoutbox #personCardOutboxSaid:empty { display: none; }
   /* Edit card (cardedit.js): the Profile panel's studio, in the card's own flow. */
   .personcard .personcardedit { margin-bottom: 24px; }
   .personcard .personcardedit:empty { display: none; }

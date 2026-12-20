@@ -10,9 +10,11 @@ const LIST = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/protocol-frames.js
 
 test("every server frame is handled or deliberately ignored", async ({ page }) => {
   await page.goto("/");
-  const { table, source } = await page.evaluate(() => ({
+  const { table, source, owned } = await page.evaluate(() => ({
     table: WEB_FRAME_HANDLING,
     source: onFrame.toString(),
+    // Frames a module owns whole: onFrame hands them over through this table.
+    owned: Object.keys(OWNED_FRAMES),
   }));
   // Every frame the server sends; a frame the server does not send yet may be
   // listed only if docs/protocol-frames.json names it under not_sent_yet.
@@ -26,6 +28,8 @@ test("every server frame is handled or deliberately ignored", async ({ page }) =
     expect(decision, tag).toMatch(/^ignored: .{10,}/);
   }
   const dispatched = new Set([...source.matchAll(/\bf\.t === "([a-z_]+)"/g)].map((m) => m[1]));
+  expect(source).toContain("OWNED_FRAMES");
+  for (const tag of owned) dispatched.add(tag);
   const handled = Object.keys(table).filter((tag) => table[tag] === "handled");
   for (const tag of handled) expect(dispatched.has(tag), `onFrame never compares ${tag}`).toBe(true);
   for (const tag of dispatched) expect(tag in table, `onFrame dispatches on unlisted ${tag}`).toBe(true);

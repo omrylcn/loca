@@ -454,7 +454,7 @@ function addMsg(m, { live = false } = {}) {
       <div class="line">
         <span class="glyph ${m.sender_type}">${glyph}</span>
         <span class="senderidentity" ${personRefAttrs(m.sender_principal, m.sender)}><span class="sendercard" data-writer="${esc(m.sender_principal || "")}">${senderCardHtml(m.sender_principal)}</span><span class="sender ${m.sender_type}">${esc(m.sender)}</span></span><span class="roletags" data-sender="${esc(m.sender)}" data-writer="${esc(m.sender_principal || "")}">${roleTagsFor(m.sender, m.sender_principal)}</span>
-        <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>${m.voice ? SPOKEN_MARK : ""}
+        <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>${m.voice ? SPOKEN_MARK : ""}${outboxCheckedHtml(m)}
       </div>${quote}
       <div class="body markdown chatmarkdown">${txt}</div>
       ${typeof speechNoteHtml === "function" ? speechNoteHtml(m) : ""}
@@ -620,8 +620,8 @@ async function fetchAttachmentBlob(room, id, mime) {
 }
 // Save an attachment as a file: fetched with the session, handed over as an
 // object URL the page made, and that URL revoked once the save has had time.
-async function saveAttachment(room, a) {
-  const url = await fetchAttachmentBlob(room, a.id, a.mime);
+async function saveAttachment(room, a, fetchBlob = fetchAttachmentBlob) {
+  const url = await fetchBlob(room, a.id, a.mime);
   const link = document.createElement("a");
   link.href = url;
   link.download = (a.name || "attachment").split(/[\\/]/).pop() || "attachment";
@@ -641,7 +641,7 @@ function closeAttachmentPreview() {
   if (view.focus?.isConnected) view.focus.focus();
 }
 document.addEventListener("loca-locked", closeAttachmentPreview);
-async function previewAttachment(room, a, report) {
+async function previewAttachment(room, a, report, fetchBlob = fetchAttachmentBlob) {
   closeAttachmentPreview();
   const gen = state.buildingGen, dialog = document.createElement("dialog");
   dialog.className = "imagepreview";
@@ -659,7 +659,7 @@ async function previewAttachment(room, a, report) {
   document.body.appendChild(dialog);
   dialog.showModal();
   try {
-    const url = await fetchAttachmentBlob(room, a.id, a.mime);
+    const url = await fetchBlob(room, a.id, a.mime);
     if (attachmentPreview !== view || buildingStale(gen) || state.room !== room) {
       URL.revokeObjectURL(url);
       if (attachmentPreview === view) closeAttachmentPreview();
@@ -678,15 +678,15 @@ async function previewAttachment(room, a, report) {
   }
 }
 // Images open in this page; text opens a tab, other kinds download. The
-// desktop shell saves text too. `report` hears refusals; the promise says
-// whether the file was opened or saved.
-async function openAttachment(room, a, report = addSys) {
-  if (ATTACHMENT_IMAGE_TYPES.includes(attachmentBlobType(a.mime))) return previewAttachment(room, a, report);
+// desktop shell saves text too. `report` hears refusals; `fetchBlob` reads the
+// bytes (outbox.js: a held file); the promise says whether it was opened or saved.
+async function openAttachment(room, a, report = addSys, fetchBlob = fetchAttachmentBlob) {
+  if (ATTACHMENT_IMAGE_TYPES.includes(attachmentBlobType(a.mime))) return previewAttachment(room, a, report, fetchBlob);
   const gen = state.buildingGen;
   const name = a.name || "attachment";
   if (window.__LOCA_DESKTOP__ === true || !attachmentViewable(a.mime)) {
     try {
-      await saveAttachment(room, a);
+      await saveAttachment(room, a, fetchBlob);
       return true;
     } catch (_) {
       if (!buildingStale(gen)) report(`could not save ${name}`);
@@ -700,7 +700,7 @@ async function openAttachment(room, a, report = addSys) {
   }
   tab.opener = null;
   try {
-    const url = await fetchAttachmentBlob(room, a.id, a.mime);
+    const url = await fetchBlob(room, a.id, a.mime);
     if (buildingStale(gen)) { URL.revokeObjectURL(url); tab.close(); return false; }
     tab.location.replace(url);
     setTimeout(() => URL.revokeObjectURL(url), 60000);

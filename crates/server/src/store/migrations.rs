@@ -56,7 +56,11 @@ pub(super) fn add_loca_columns(conn: &Connection) -> rusqlite::Result<()> {
     // 1 on a message said by voice to an agent (`Message::voice`), or one
     // whose agent said another follows (`Message::more`); else NULL.
     add_column(conn, "messages", "voice INTEGER")?;
-    add_column(conn, "messages", "more INTEGER")
+    add_column(conn, "messages", "more INTEGER")?;
+    // Who let a held message out (`Message::checked_by`), and 1 when they
+    // changed its words first; NULL on a message that was never held.
+    add_column(conn, "messages", "checked_by TEXT")?;
+    add_column(conn, "messages", "checked_edited INTEGER")
 }
 
 pub(super) fn is_duplicate_column(error: &rusqlite::Error) -> bool {

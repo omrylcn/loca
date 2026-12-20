@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::super::Hub;
 use super::{notice, storage, Answerer, CoworkerError};
-use crate::store::{WaitingApproval, ENTRY_REQUEST_TTL_MS};
+use crate::store::{Answered, WaitingApproval, ENTRY_REQUEST_TTL_MS};
 
 /// How long a wait for the Master is kept once its request ended, so a late
 /// button on the Master's notice is told how it ended.
@@ -67,6 +67,10 @@ impl Hub {
             Answerer::Human,
             true,
         );
+        if let Err(CoworkerError::OutboxOn { agent, approver }) = &settled {
+            self.end_approval_outbox_on(approval, agent, approver);
+            return;
+        }
         if settled.is_err() {
             return;
         }
@@ -84,6 +88,38 @@ impl Hub {
                 }
             }
             Err(error) => tracing::warn!(%error, "a settled approval's human was not told"),
+        }
+    }
+
+    /// The switch went off while `approval` waited, but the agent's Outbox
+    /// is on: the accept is not recorded, it ends, and both sides are told.
+    fn end_approval_outbox_on(&self, approval: &WaitingApproval, agent: &str, approver: &str) {
+        let body = format!(
+            "@{agent}'s Outbox is on, so @{}'s accept was not recorded: @{approver} or the \
+             Master must set it to Send freely first. @{agent}'s coworker is unchanged.",
+            approval.human_name
+        );
+        let title = format!("The accept for @{agent} ended");
+        let human = approval.human.clone();
+        let ended = self.store.answer_coworker_request(
+            approval.request,
+            (&approval.human, "loca"),
+            false,
+            self.now(),
+            |agent_principal, _, _| {
+                vec![
+                    notice(agent_principal, title.clone(), body.clone()),
+                    notice(&human, title.clone(), body.clone()),
+                ]
+            },
+        );
+        match ended {
+            Ok(Some(Answered::Done { notices, .. })) => {
+                for (to, row) in &notices {
+                    self.announce_notification(std::slice::from_ref(to), row);
+                }
+            }
+            other => tracing::warn!(?other, "an accept refused by the Outbox did not end"),
         }
     }
 

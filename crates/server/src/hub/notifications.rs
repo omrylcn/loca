@@ -145,8 +145,9 @@ pub struct NotificationView {
     pub created_at: u64,
     pub read: bool,
     /// What the notice's button does in the page, for a notice an account
-    /// check sent (`profile-email`: open Profile at the e-mail) or a
-    /// coworker request (`coworker-request`: Accept and Decline).
+    /// check sent (`profile-email`: open Profile at the e-mail), a
+    /// coworker request (`coworker-request`: Accept and Decline), or an
+    /// agent's first message waiting for its approver (`outbox`: open the Outbox).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<&'static str>,
     /// The coworker request the notice asks about, as it stands now
@@ -652,7 +653,8 @@ impl Hub {
             .map(|row: NotificationRow| {
                 let coworker_request = self.coworker_notice(&row.audience);
                 let action = crate::store::account_check_action(&row.audience)
-                    .or(coworker_request.as_ref().map(|_| "coworker-request"));
+                    .or(coworker_request.as_ref().map(|_| "coworker-request"))
+                    .or(crate::store::outbox::outbox_action(&row.audience));
                 NotificationView {
                     coworker_request,
                     action,

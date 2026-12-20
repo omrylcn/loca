@@ -497,3 +497,63 @@ fn clearing_an_agent_that_has_the_master_already_writes_nothing() {
     );
     assert!(store.coworker_log(&agent).unwrap().is_empty());
 }
+
+/// While an agent's words are reviewed, its human's accept of a new
+/// coworker is not written: the policy is read in the accept's own
+/// transaction, so one set a moment before counts; one set after does not
+/// undo it; the Master's own decision is written.
+#[test]
+fn an_accept_is_not_written_while_the_agents_outbox_is_on() {
+    use super::super::Answered;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("coworker-outbox.db").to_str()).unwrap();
+    let (agent, wren, heron, _) = people(&store);
+    store
+        .ask_coworker(&agent, &wren, &ask_notice(&wren), 1, LIMIT)
+        .unwrap();
+    let id = store.coworker_record(&agent).unwrap().pending.unwrap().id;
+    store
+        .set_outbox_policy(&agent, Some("outside"), "pr_master", 2)
+        .unwrap();
+    assert_eq!(
+        store
+            .answer_coworker_request(id, (&wren, &wren), true, 3, |_, _, _| Vec::new())
+            .unwrap(),
+        Some(Answered::OutboxOn {
+            agent_principal: agent.clone()
+        })
+    );
+    assert_eq!(human_of(&store.coworker_record(&agent).unwrap()), None);
+    // The Master's own decision (the actor is not the human) is written.
+    assert!(matches!(
+        store
+            .answer_coworker_request(id, (&wren, "pr_master"), true, 4, |_, _, _| Vec::new())
+            .unwrap(),
+        Some(Answered::Done { .. })
+    ));
+    assert_eq!(
+        human_of(&store.coworker_record(&agent).unwrap()),
+        Some(wren.as_str())
+    );
+    // Free again, then the accept first and the policy after: written.
+    store
+        .set_outbox_policy(&agent, None, "pr_master", 5)
+        .unwrap();
+    store
+        .ask_coworker(&agent, &heron, &ask_notice(&heron), 6, LIMIT)
+        .unwrap();
+    let next = store.coworker_record(&agent).unwrap().pending.unwrap().id;
+    assert!(matches!(
+        store
+            .answer_coworker_request(next, (&heron, &heron), true, 7, |_, _, _| Vec::new())
+            .unwrap(),
+        Some(Answered::Done { .. })
+    ));
+    store
+        .set_outbox_policy(&agent, Some("always"), "pr_master", 8)
+        .unwrap();
+    assert_eq!(
+        human_of(&store.coworker_record(&agent).unwrap()),
+        Some(heron.as_str())
+    );
+}

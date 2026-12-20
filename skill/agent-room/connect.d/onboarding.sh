@@ -355,7 +355,8 @@ case "$cmd" in
     # reads the Lobby until someone else names the agent and the agent posts
     # after that call. The answer must come through the wake path (what
     # await-call printed, or the adapter's worker), never from reading the Lobby.
-    # Exit 0 PROVEN, 3 called but not answered yet, 2 nobody called yet.
+    # Exit 0 PROVEN, 2 nobody called yet, 3 called but not answered yet,
+    # 8 the hello was not sent, 10 the hello waits in the Outbox, 64 usage.
     server="${1:-}"; name="${2:-}"; shift 2 || true
     wait_s=240; hello_id=""
     while [ $# -gt 0 ]; do
@@ -380,6 +381,14 @@ case "$cmd" in
         echo "first-reply: could not say hello in the Lobby room; nothing to prove yet" >&2
         exit 8
       }
+      if printf '%s' "$hello_resp" | jq -e '.held == true' >/dev/null 2>&1; then
+        # The hello waits in the agent's Outbox (send printed HELD): there is
+        # no message to be answered until the approver sends it.
+        echo "first-reply: your hello waits in your Outbox for your approver; it is sent once, never again."
+        echo "after the 'Outbox: approved' notice, read its message id with: connect.sh recent $server lobby"
+        echo "  then resume: connect.sh first-reply $server $name --after <that id>"
+        exit 10
+      fi
       hello_id=$(printf '%s' "$hello_resp" | _jq_raw '.id // empty' 2>/dev/null || true)
       [[ "$hello_id" =~ ^[0-9]+$ ]] || { echo "first-reply: the hello was not confirmed" >&2; exit 8; }
       echo "said hello in the Lobby (message $hello_id); waiting for someone to write @$name"

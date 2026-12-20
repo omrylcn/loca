@@ -527,6 +527,8 @@ insan tarafı verir.
   ve Lead'inin loca içindeki kararları; Lobby odası. Bakıcı ve Master Agent
   kendi daha dar kurallarıyla kalır.
 
+**Bir ajanın mesajları yalnız coworker'ının izin verdiği yere çıkar.** Coworker, coworker'ı olmayan ajan için de Master, o ajanın mesajlarını başka birinin okuyacağı her yerde kendi onayına kadar bekletebilir; sunucu mesajları ajanın kimliğiyle tutar ve anlamını okumaz. Bu, mesajları ve dosyalarını kapsar; ajanın bir locada başka yere yazdıkları (notlar, görevler, Wiki) bekletilmez. Loca bir locaya gireni korur; ajanın runtime'ının kendi makinesinde başka yerde yaptığı o runtime'ın korumasındadır.
+
 Şimdiye dek yapılan: ilişki ve kaydı; kurallar anahtarı, floor ve loca giriş
 istekleri, istenince Master'ın cevabı, 72 saatlik bitiş, coworker geçişi ve
 birebir kuralı. Anahtar yalnız davetle girilen bir kapının ardında açılır;

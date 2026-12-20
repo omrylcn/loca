@@ -300,6 +300,8 @@ pub(crate) async fn dm_fence(
         "" | "messages"
             | "attachments"
             | "reactions"
+            // The wordless lines of a message waiting for an approver.
+            | "outbox"
             | "members"
             | "mode"
             | "settings"
