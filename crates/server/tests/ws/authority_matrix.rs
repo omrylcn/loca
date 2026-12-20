@@ -835,6 +835,34 @@ const ROWS: &[Row] = &[
         &[],
     )
     .merits(),
+    // PRINCIPLES "Coworker": an agent's messages leave only where its
+    // coworker lets them. The spare agent has no coworker, so the Master is
+    // its approver: its held message (with a file) is read and decided by
+    // the Master's own person session alone; for everyone else it does not
+    // exist (404), an agent or an invite is turned away (403), nobody 401.
+    // Each person reads their own Outbox, empty but for the Master's.
+    row(
+        "GET /outbox",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    ),
+    row("POST /outbox/:id/approve", Rule::MasterOnly, &[]).iso(PerCaller),
+    row("POST /outbox/:id/edit", Rule::MasterOnly, &[]).iso(PerCaller),
+    row("POST /outbox/:id/discard", Rule::MasterOnly, &[]).iso(PerCaller),
+    row("GET /outbox/:id/attachments/:file", Rule::MasterOnly, &[]),
+    // The spare agent's policy: read by itself, its approver (the Master)
+    // and the Master; set by its approver alone (here to free, which
+    // changes nothing other rows read).
+    row(
+        "GET /people/:principal_id/outbox-policy",
+        Rule::MasterOnly,
+        &[],
+    ),
+    row(
+        "PUT /people/:principal_id/outbox-policy",
+        Rule::MasterOnly,
+        &[],
+    ),
     // PRINCIPLES "Identity, login, and authority": "one principal may have
     // many credentials"; DESIGN "Profile": credential create/list/revoke.
     row("GET /profile/credentials", Rule::Profile, &[]),
@@ -1084,6 +1112,8 @@ const ROWS: &[Row] = &[
     row("GET /rooms/:id/attachments", Rule::Room, &[]),
     row("GET /rooms/:id/attachments/:att_id", Rule::Room, &[]),
     row("GET /rooms/:id/reactions", Rule::Room, &[]),
+    // The wordless lines of what waits there for an approver (`outbox`).
+    row("GET /rooms/:id/outbox", Rule::Room, &[]),
     // Reacting to one's own message is refused on its merits.
     row(
         "POST /rooms/:id/messages/:message_id/reactions",
@@ -1759,6 +1789,10 @@ struct World {
     quarry_invite_ref: String,
     group: String,
     spare_principal: String,
+    /// The spare agent's held message (the Master approves it) and the
+    /// file it cites.
+    outbox_hold: String,
+    outbox_file: String,
     /// The sha of the picture `portrait`'s card shows; no route here changes it.
     picture: String,
     /// A free key's request to be matched to `idler`'s account, by its
@@ -1850,6 +1884,8 @@ impl World {
             quarry_invite_ref: String::new(),
             group: String::new(),
             spare_principal: String::new(),
+            outbox_hold: String::new(),
+            outbox_file: String::new(),
             picture: String::new(),
             key_claim: String::new(),
             quarry_ref: String::new(),
@@ -2219,6 +2255,82 @@ impl World {
             "group loca",
         );
         w.locas.insert(Kind::Group, "squad-atelier".into());
+
+        // The Outbox: the Master has the spare agent's messages wait; it
+        // writes one in the group loca, citing a file, and it is held.
+        ok(
+            w.call(
+                Who::Master,
+                "PUT",
+                &format!("/people/{}/outbox-policy", w.spare_principal),
+                Body::Json(serde_json::json!({"policy": "always"})),
+            )
+            .await,
+            "reserve's Outbox",
+        );
+        let reserve_session = w
+            .client
+            .post(format!("{}/sessions", w.base))
+            .header("x-room-token", &reserve)
+            .json(&serde_json::json!({"name": "reserve", "kind": "agent"}))
+            .send()
+            .await
+            .unwrap();
+        let reserve_session = ok(
+            Resp {
+                status: reserve_session.status().as_u16(),
+                body: reserve_session.text().await.unwrap(),
+            },
+            "reserve's session",
+        )["session_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let uploaded = w
+            .client
+            .post(format!("{}/rooms/squad-atelier/attachments", w.base))
+            .header("x-session-token", &reserve_session)
+            .header("x-filename", "draft.txt")
+            .header("content-type", "text/plain")
+            .body("a held draft")
+            .send()
+            .await
+            .unwrap();
+        w.outbox_file = ok(
+            Resp {
+                status: uploaded.status().as_u16(),
+                body: uploaded.text().await.unwrap(),
+            },
+            "reserve's file",
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let held = w
+            .client
+            .post(format!("{}/rooms/squad-atelier/messages", w.base))
+            .header("x-session-token", &reserve_session)
+            .json(&serde_json::json!({
+                "sender": "reserve", "sender_type": "agent",
+                "text": "a held draft", "attachments": [w.outbox_file],
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(held.status().as_u16(), 202, "reserve's message is held");
+        w.outbox_hold = held.json::<Value>().await.unwrap()["hold_id"].to_string();
+        // Free again: the held message waits, and nothing else reserve does
+        // (its coworker request to idler) meets its Outbox.
+        ok(
+            w.call(
+                Who::Master,
+                "PUT",
+                &format!("/people/{}/outbox-policy", w.spare_principal),
+                Body::Json(serde_json::json!({"policy": "free"})),
+            )
+            .await,
+            "reserve's Outbox off",
+        );
 
         // The Master Agent: the Master turns the Building switch on with the
         // group's floor designated, appoints it, and it signs in with its key.
@@ -2834,6 +2946,8 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":id" if segs[1] == "coworker-requests" => w.coworker_request.clone(),
             ":id" if segs[1] == "coworker" => "1".into(),
             ":agent_id" => w.spare_principal.clone(),
+            ":id" if segs[1] == "outbox" => w.outbox_hold.clone(),
+            ":file" => w.outbox_file.clone(),
             ":principal_id" => w.spare_principal.clone(),
             ":credential_id" => w.credential_id.clone(),
             ":token" if segs[1] == "members" => w.quarry_ref.clone(),
@@ -2880,6 +2994,8 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
     match route {
         "POST /sessions" => j(serde_json::json!({"name": "probe", "kind": "agent"})),
         "POST /admission-stock" => j(serde_json::json!({"count": 1})),
+        "PUT /people/:principal_id/outbox-policy" => j(serde_json::json!({"policy": "free"})),
+        "POST /outbox/:id/edit" => j(serde_json::json!({"text": "edited by the Master"})),
         "POST /join-requests" => {
             j(serde_json::json!({"name": format!("aday-{t}"), "kind": "agent"}))
         }

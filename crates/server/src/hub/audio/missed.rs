@@ -132,6 +132,8 @@ impl Hub {
             sender_principal: Some(caller.principal_id.clone()),
             voice: false,
             more: false,
+            checked_by: None,
+            checked_edited: false,
         };
         // Durable before it is shown, as every message is.
         if let Err(error) = self.store.insert_server_record(&msg) {

@@ -263,27 +263,34 @@ pub(crate) async fn post_message(
         proven.as_deref(),
     ) {
         Ok(msg) => (StatusCode::CREATED, Json(msg)).into_response(),
-        Err(reject) => {
-            let code = if reject.is_rate_limit() {
-                StatusCode::TOO_MANY_REQUESTS
-            } else if matches!(reject, hub::PostReject::Storage) {
-                // Not the caller's fault — the write failed. 503 so a client
-                // may retry rather than treat it as a permanent rejection.
-                StatusCode::SERVICE_UNAVAILABLE
-            } else if matches!(reject, hub::PostReject::OperationUnclear) {
-                // Neither a replay the server can prove nor a new operation
-                // it may post: the client must choose a new `op_id`.
-                StatusCode::CONFLICT
-            } else if reject.is_bad_request() {
-                // Malformed caller input (bad/too-many attachment ids) — 400,
-                // distinct from the 403 the mode/permission gates return.
-                StatusCode::BAD_REQUEST
-            } else {
-                StatusCode::FORBIDDEN
-            };
-            (code, reject.message()).into_response()
-        }
+        Err(reject) => post_refused(reject),
     }
+}
+
+/// The answer to a refused post: the Outbox's own (`outbox_refusal`), else
+/// the status the refusal's kind takes and its sentence.
+fn post_refused(reject: hub::PostReject) -> axum::response::Response {
+    if let Some(answer) = crate::routes::outbox_refusal(&reject) {
+        return answer;
+    }
+    let code = if reject.is_rate_limit() {
+        StatusCode::TOO_MANY_REQUESTS
+    } else if matches!(reject, hub::PostReject::Storage) {
+        // Not the caller's fault — the write failed. 503 so a client
+        // may retry rather than treat it as a permanent rejection.
+        StatusCode::SERVICE_UNAVAILABLE
+    } else if matches!(reject, hub::PostReject::OperationUnclear) {
+        // Neither a replay the server can prove nor a new operation
+        // it may post: the client must choose a new `op_id`.
+        StatusCode::CONFLICT
+    } else if reject.is_bad_request() {
+        // Malformed caller input (bad/too-many attachment ids) — 400,
+        // distinct from the 403 the mode/permission gates return.
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    (code, reject.message()).into_response()
 }
 
 /// Does a credential on this request itself name `sender` (an invite for

@@ -214,6 +214,8 @@ impl Store {
                         sender_principal: None,
                         voice: false,
                         more: false,
+                        checked_by: None,
+                        checked_edited: false,
                         ts: r.get(6)?,
                         kind: parse_kind(&r.get::<_, String>(7)?),
                         attachments: attachments_from_json(r.get(8)?),

@@ -126,7 +126,7 @@ class AdapterProtocolTests(unittest.TestCase):
         ), mock.patch.object(
             BOT, "think", return_value="done"
         ), mock.patch.object(
-            BOT.subprocess, "run"
+            BOT.subprocess, "run", return_value=SimpleNamespace(returncode=0)
         ) as post:
             self.assertEqual(BOT.invoke(args), 0)
 

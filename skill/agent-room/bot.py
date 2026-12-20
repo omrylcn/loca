@@ -30,6 +30,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from outbox_send import send_reply  # noqa: E402
 from credentials import (  # noqa: E402
     CredentialError,
     load_local_env,
@@ -178,20 +179,10 @@ def invoke(args):
     )
     if isinstance(trigger.get("id"), int):
         env["LOCA_REPLY_TO"] = str(trigger["id"])
-    subprocess.run(
-        [
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "connect.sh"),
-            "send",
-            args.server.rstrip("/"),
-            room,
-            args.name,
-            str(trigger.get("sender") or "-"),
-            reply,
-        ],
-        env=env,
-        check=True,
-        timeout=30,
-    )
+    connect = os.path.join(os.path.dirname(os.path.abspath(__file__)), "connect.sh")
+    target = str(trigger.get("sender") or "-")
+    send_reply([connect, "send", args.server.rstrip("/"), room, args.name, target, reply],
+               env=env, timeout=30)
     return 0
 
 

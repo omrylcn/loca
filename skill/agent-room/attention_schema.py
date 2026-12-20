@@ -206,4 +206,15 @@ def initialize(self) -> None:
                 );
                 """ + HEALTH_INDEXES
         )
+    upgrade(self)
+
+
+def upgrade(self) -> None:
+    """The columns later kit versions added to tables a store already has,
+    then the store's file mode."""
+    with self.connect() as connection:
+        relay_columns = {row[1] for row in connection.execute("PRAGMA table_info(relay_items)")}
+        if "reply_to" not in relay_columns:
+            # The message a relay answers (LOCA_REPLY_TO), or NULL.
+            connection.execute("ALTER TABLE relay_items ADD COLUMN reply_to INTEGER")
     os.chmod(self.path, 0o600)

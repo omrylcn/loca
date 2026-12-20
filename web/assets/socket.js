@@ -448,6 +448,7 @@ const WEB_FRAME_HANDLING = {
   vault: "handled",
   lesson: "handled",
   mentat: "handled",
+  outbox: "handled",
   memoryversion: "ignored: a freshness checkpoint for runtimes that inject memory into a model",
   turn: "ignored: sent only on filter=mentions; the browser opens filter=all",
   caretaker: "ignored: never on the wire; the server delivers it as msg",
@@ -470,6 +471,11 @@ function liveExpiredText(cmd) {
   const span = n % 60 === 0 ? `${n / 60} minute${n === 60 ? "" : "s"}` : `${n} seconds`;
   return `Live ended: nobody but agents has written for ${span}.`;
 }
+// Frames a module owns whole: onFrame hands each to it as it comes.
+const OWNED_FRAMES = {
+  vault: f => onVaultFrame(f), lesson: f => onLessonFrame(f), mentat: f => onMentatFrame(f),
+  outbox: f => outbox.onFrame(f),
+};
 // One more unread message in `room`: the count, and whether it names you or
 // is a call you missed (the sidebar says those apart).
 function countUnread(room, message) {
@@ -613,9 +619,7 @@ function onFrame(f, from) {
     if (state.tab === "journal") renderJournal();
   if (state.tab === "people") fetchPeople(); else $("journalDot").classList.add("on");
   }
-  else if (f.t === "vault") { onVaultFrame(f); }
-  else if (f.t === "lesson") { onLessonFrame(f); }
-  else if (f.t === "mentat") { onMentatFrame(f); }
+  else if (Object.hasOwn(OWNED_FRAMES, f.t)) { OWNED_FRAMES[f.t](f); }
   else if (f.t === "mod") { state.mod = f.state; renderMembers(); }
   else if (f.t === "evicted") { onEvicted(f, from); }
   else if (f.t === "kicked") {

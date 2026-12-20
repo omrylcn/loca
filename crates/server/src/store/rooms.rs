@@ -70,6 +70,9 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     // What the door admits an agent to follows the loca's name.
     "coworker_grants",
     "coworker_prior_access",
+    // A held message waits in the loca under its new name, with its files.
+    "outbox_holds",
+    "outbox_pins",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id

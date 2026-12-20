@@ -141,6 +141,12 @@ pub(crate) async fn get_attachment(
     let Some(serve) = hub.read_room_attachment(&access.room, &att_id) else {
         return (StatusCode::NOT_FOUND, "no such attachment in this loca").into_response();
     };
+    served_blob(serve)
+}
+
+/// A stored blob as it is served: its sniffed type, `nosniff`, and always
+/// offered as a download. Every route that serves a blob answers with this.
+pub(crate) fn served_blob(serve: store::BlobServe) -> axum::response::Response {
     let mut out = HeaderMap::new();
     out.insert(
         CONTENT_TYPE,

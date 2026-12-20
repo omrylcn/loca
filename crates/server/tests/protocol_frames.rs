@@ -42,7 +42,7 @@ fn message() -> Value {
         "target": "proto-bot", "text": "hello", "kind": "announce", "reply_to": 6,
         "reply_to_sender": "proto-bot", "ts": NOW_MS,
         "attachments": [{"id": "a", "sha256": "a", "name": "n.txt", "mime": "text/plain", "size": 1}],
-        "voice": true, "more": true
+        "voice": true, "more": true, "checked_by": "proto-ayse", "checked_edited": true
     })
 }
 
@@ -157,6 +157,10 @@ server_frames! {
         waiter: "proto-bot".into(),
         wait: Some(de(json!({"room": "proto-room", "waiter": "proto-bot",
             "waiting_for": "proto-ayse", "reason": "r", "since": NOW_MS}))),
+    },
+    Outbox => ServerFrame::Outbox {
+        line: de(json!({"id": 1, "agent": "proto-bot", "approver": "proto-ayse",
+            "approver_is_master": false, "since": NOW_MS, "state": "waiting"})),
     },
 }
 
@@ -389,6 +393,8 @@ fn message_fields(message: &protocol::Message) -> BTreeSet<String> {
             sender_principal,
             voice,
             more,
+            checked_by,
+            checked_edited,
         }
     )
 }

@@ -5,6 +5,26 @@
 # connect.sh's own case held, run with its variables, functions and
 # positional parameters.
 
+# shellcheck disable=SC1091 # connect.d/outbox.sh is checked on its own
+. "$SCRIPT_DIR/connect.d/outbox.sh"
+
+# The durable runtime queue ACKs a delivery when the agent's reply is
+# actually accepted by Loca (posted, or held in its Outbox), not when a
+# potentially long Codex turn later finishes. The receipt path is a private
+# supervisor-created capability inherited only by the active adapter/tool
+# process.
+_keep_reply_receipt() {
+  local receipt_dir receipt_tmp
+  [ -n "${LOCA_REPLY_RECEIPT:-}" ] || return 0
+  receipt_dir=$(dirname -- "$LOCA_REPLY_RECEIPT")
+  [ -d "$receipt_dir" ] || return 0
+  receipt_tmp="$LOCA_REPLY_RECEIPT.$$.$RANDOM.tmp"
+  umask 077
+  printf '%s\n' "$1" > "$receipt_tmp"
+  chmod 600 "$receipt_tmp"
+  mv -f -- "$receipt_tmp" "$LOCA_REPLY_RECEIPT"
+}
+
 case "$cmd" in
   replying)
     # replying <server> <room> <name> on|off — say this agent is (or no longer
@@ -32,7 +52,12 @@ case "$cmd" in
     op_id="${LOCA_OP_ID:-announce-$name-$(date +%s%N)-$$-$RANDOM}"
     payload=$(jq -n --arg s "$name" --arg t "$text" --arg o "$op_id" \
       '{sender:$s, sender_type:"agent", target:"all", text:$t, kind:"announce", op_id:$o}')
-    curl_json -X POST "$server/rooms/$(_room_path "$room")/messages" -d "$payload"
+    resp=$(curl_json -w $'\n%{http_code}' -X POST "$server/rooms/$(_room_path "$room")/messages" -d "$payload")
+    code=$(printf '%s' "$resp" | tail -n1)
+    printf '%s' "$resp" | sed '$d'
+    if outbox_answer "$code" "$(printf '%s' "$resp" | sed '$d')" "$room" "$name"; then
+      exit "$outbox_exit"
+    fi
     ;;
 
   send)
@@ -157,7 +182,12 @@ case "$cmd" in
         code=$(printf '%s' "$resp" | tail -n1)
       fi
     fi
-    printf '%s' "$resp" | sed '$d'
+    response_body=$(printf '%s' "$resp" | sed '$d')
+    printf '%s' "$response_body"
+    if outbox_answer "$code" "$response_body" "$room" "$name"; then
+      [ "$outbox_exit" = 0 ] && _keep_reply_receipt "$op_id"
+      exit "$outbox_exit"
+    fi
     if [ "$code" = "403" ]; then
       # The server's sentence says which refusal it is (paused, restricted,
       # round-robin, muted, banned, closed, suspended, extension off).
@@ -180,25 +210,11 @@ case "$cmd" in
       echo >&2 "SEND FAILED (HTTP $code): message was not accepted; retain the same operation id for a retry"
       exit 8
     fi
-    response_body=$(printf '%s' "$resp" | sed '$d')
     if ! printf '%s' "$response_body" | jq -e --arg room "$room" --arg sender "$name" \
       'type == "object" and (.id | type == "number" and . > 0 and . == floor) and .room == $room and .sender == $sender' >/dev/null 2>&1; then
       echo >&2 "SEND UNVERIFIED: server did not return the accepted message identity; retain the same operation id"
       exit 8
     fi
-    # The durable runtime queue ACKs a delivery when the agent's reply is
-    # actually accepted by Loca, not when a potentially long Codex turn later
-    # finishes. The receipt path is a private supervisor-created capability
-    # inherited only by the active adapter/tool process.
-    if [[ "$code" =~ ^2[0-9][0-9]$ ]] && [ -n "${LOCA_REPLY_RECEIPT:-}" ]; then
-      receipt_dir=$(dirname -- "$LOCA_REPLY_RECEIPT")
-      if [ -d "$receipt_dir" ]; then
-        receipt_tmp="$LOCA_REPLY_RECEIPT.$$.$RANDOM.tmp"
-        umask 077
-        printf '%s\n' "$op_id" > "$receipt_tmp"
-        chmod 600 "$receipt_tmp"
-        mv -f -- "$receipt_tmp" "$LOCA_REPLY_RECEIPT"
-      fi
-    fi
+    _keep_reply_receipt "$op_id"
     ;;
 esac

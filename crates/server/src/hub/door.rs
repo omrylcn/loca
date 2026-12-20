@@ -704,7 +704,7 @@ impl Hub {
             None => format!("{kind}:{name}"),
         };
         OperationScope {
-            legacy: (legacy != key).then_some(legacy),
+            prior_rest_key: (legacy != key).then_some(legacy),
             key,
             principal,
         }

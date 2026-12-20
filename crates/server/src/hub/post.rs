@@ -105,8 +105,6 @@ impl Hub {
     ) -> Result<Message, PostReject> {
         // Past the mode gate and the rate limit.
         let is_admin = matches!(rank, PostRank::Smaster | PostRank::Master);
-        // Past a ban or mute.
-        let above_restrictions = matches!(rank, PostRank::Master | PostRank::MasterBySocket);
         // A sealed (deleted) loca does not come back on a post: `room_mut`
         // (get-or-create) would otherwise resurrect the tombstoned room for
         // anyone with a stale invite. A permanent seal cannot be cleared by
@@ -138,7 +136,7 @@ impl Hub {
             // is how an agent really calls everyone.
             body.target = None;
         }
-        let op_id = body.op_id.filter(|id| !id.is_empty());
+        let op_id = body.op_id.clone().filter(|id| !id.is_empty());
         if let Some(id) = op_id.as_deref() {
             match self.store.message_by_operation(room, &scope.key, id) {
                 Ok(Some(message)) => return Ok(message),
@@ -147,7 +145,7 @@ impl Hub {
             }
             // An operation the previous version stored under its REST key
             // answers the re-send only when it is provably this sender's.
-            if let Some(legacy) = scope.legacy.as_deref() {
+            if let Some(legacy) = scope.prior_rest_key.as_deref() {
                 match self.store.message_by_operation(room, legacy, id) {
                     Ok(Some(message)) => {
                         match Self::legacy_operation_owner(scope, legacy, &message) {
@@ -161,11 +159,9 @@ impl Hub {
                 }
             }
         }
-        // Resolve cited attachments BEFORE anything persists: each id must be an
-        // available upload in THIS room. Rejecting up front means a durable
-        // message can never cite a blob the server can't serve, and no
-        // cross-room hash guess resolves. The resolved refs ride on the message
-        // (durable JSON) and are flipped pending→referenced after the commit.
+        // Resolve cited attachments BEFORE anything persists (an available upload
+        // in THIS room, so no cross-room hash guess resolves); the refs ride on
+        // the message and are flipped pending→referenced in its commit.
         let attachments: Vec<protocol::Attachment> = if body.attachments.is_empty() {
             Vec::new()
         } else {
@@ -190,6 +186,14 @@ impl Hub {
             }
             resolved
         };
+        self.outbox_gate(
+            room,
+            &body,
+            (rank, proven),
+            sender_principal,
+            scope,
+            &attachments,
+        )?;
         let now = (self.now_ms)();
         let summons = self.loca_policy(room).caretaker_summons;
         let mut rooms = self.rooms.lock_or_recover();
@@ -208,51 +212,8 @@ impl Hub {
             }
         }
 
-        // Archived rooms are read-only for everyone, admin included: closing a
-        // room is a deliberate state, not a moderation nudge.
-        if r.settings.archived {
-            return Err(PostReject::Archived);
-        }
-
-        // ---- per-participant moderation (only the Master bypasses) ----
-        if !above_restrictions {
-            let names = || std::iter::once(body.sender.as_str()).chain(proven);
-            if names().any(|name| r.banned.contains(name)) {
-                return Err(PostReject::Banned);
-            }
-            if names().any(|name| r.muted.contains(name)) {
-                return Err(PostReject::Muted);
-            }
-        }
-
-        // ---- mode enforcement (admin bypasses, except in a mentat room:
-        // there the line decides who writes, and a rank who wants to ask
-        // opens a request like anyone else) ----
-        let mentat_room = r.mentat.is_some();
-        if !is_admin || mentat_room {
-            match &r.mode {
-                ChatMode::Free => {}
-                ChatMode::Paused if mentat_room => return Err(PostReject::MentatLine),
-                ChatMode::Paused => return Err(PostReject::Paused),
-                ChatMode::Restricted { allow } => {
-                    if !allow.contains(&body.sender) {
-                        return Err(if mentat_room {
-                            PostReject::MentatLine
-                        } else {
-                            PostReject::NotAllowed
-                        });
-                    }
-                }
-                ChatMode::RoundRobin { order, turn } => match order.get(*turn) {
-                    Some(cur) if cur == &body.sender => {}
-                    _ => {
-                        return Err(PostReject::NotYourTurn {
-                            whose: order.get(*turn).cloned(),
-                        })
-                    }
-                },
-            }
-        }
+        // The loca's own refusals: closed, a ban or mute, its mode.
+        Self::room_refusal(r, &body.sender, proven, rank)?;
 
         // ---- rate limit (sliding window; admin bypasses; 0 = disabled) ----
         let record_rate = !is_admin && r.settings.rate_limit > 0;
@@ -301,6 +262,8 @@ impl Hub {
             sender_principal: sender_principal.map(str::to_string),
             voice: body.voice && self.voice_honoured(room, sender_principal),
             more: body.more && self.more_honoured(room, sender_principal),
+            checked_edited: body.server.checked.as_ref().is_some_and(|c| c.edited),
+            checked_by: body.server.checked.map(|c| c.by),
         };
         // Nothing leaves a direct message (PRINCIPLES "Birebir"). A group loca calls its
         // caretaker like any loca: the envelope reaches the caretaker alone (ws.rs),
@@ -462,11 +425,8 @@ impl Hub {
             }
             return Err(PostReject::Storage);
         }
-        // The cited blobs' pending→referenced flip already committed INSIDE the
-        // message-insert transaction above (Store::write_attachment_refs), so
-        // the message and its references are durable together — nothing to do
-        // here. `attachments` was resolved up front purely to reject bad ids
-        // and to set msg.attachments before persistence.
+        // The cited blobs' pending→referenced flip committed INSIDE the insert
+        // above (Store::write_attachment_refs): message and refs are durable together.
         if record_rate {
             r.post_times
                 .entry(msg.sender.clone())
@@ -592,6 +552,66 @@ impl Hub {
             });
         }
         Ok(msg)
+    }
+
+    /// What a loca refuses of `sender` now: closed (for everyone), a ban or
+    /// mute (only the Master above them, `proven` read too), its mode (a
+    /// rank above it, except in a mentat room). One copy, asked by
+    /// `post_ranked` and by the Outbox gate before it holds anything.
+    pub(in crate::hub) fn room_refusal(
+        r: &super::Room,
+        sender: &str,
+        proven: Option<&str>,
+        rank: PostRank,
+    ) -> Result<(), PostReject> {
+        let is_admin = matches!(rank, PostRank::Smaster | PostRank::Master);
+        let above_restrictions = matches!(rank, PostRank::Master | PostRank::MasterBySocket);
+        // Archived rooms are read-only for everyone, admin included: closing a
+        // room is a deliberate state, not a moderation nudge.
+        if r.settings.archived {
+            return Err(PostReject::Archived);
+        }
+
+        // ---- per-participant moderation (only the Master bypasses) ----
+        if !above_restrictions {
+            let names = || std::iter::once(sender).chain(proven);
+            if names().any(|name| r.banned.contains(name)) {
+                return Err(PostReject::Banned);
+            }
+            if names().any(|name| r.muted.contains(name)) {
+                return Err(PostReject::Muted);
+            }
+        }
+
+        // ---- mode enforcement (admin bypasses, except in a mentat room:
+        // there the line decides who writes, and a rank who wants to ask
+        // opens a request like anyone else) ----
+        let mentat_room = r.mentat.is_some();
+        if !is_admin || mentat_room {
+            match &r.mode {
+                ChatMode::Free => {}
+                ChatMode::Paused if mentat_room => return Err(PostReject::MentatLine),
+                ChatMode::Paused => return Err(PostReject::Paused),
+                ChatMode::Restricted { allow } => {
+                    if !allow.iter().any(|name| name == sender) {
+                        return Err(if mentat_room {
+                            PostReject::MentatLine
+                        } else {
+                            PostReject::NotAllowed
+                        });
+                    }
+                }
+                ChatMode::RoundRobin { order, turn } => match order.get(*turn) {
+                    Some(cur) if cur.as_str() == sender => {}
+                    _ => {
+                        return Err(PostReject::NotYourTurn {
+                            whose: order.get(*turn).cloned(),
+                        })
+                    }
+                },
+            }
+        }
+        Ok(())
     }
 
     pub fn reactions(&self, room: &str) -> Vec<protocol::MessageReaction> {

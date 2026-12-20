@@ -23,6 +23,8 @@ impl Hub {
                 _ => {}
             }
         }
+        // What waits there for an approver ends with it, each told.
+        self.outbox_drop_room(room);
         self.store
             .seal_room(room, (self.now_ms)())
             .map_err(|_| DeleteReject::Storage)?;

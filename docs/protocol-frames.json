@@ -222,6 +222,13 @@
       "optional": ["wait"],
       "when": "A participant set (wait present) or cleared (wait absent) a dependency wait. filter=all only."
     },
+    "outbox": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::Outbox",
+      "fields": { "line": "OutboxLine" },
+      "when": "An agent's message waits for its approver in this loca (line.state waiting), was approved or edited and is sent now (sent, right before its msg), or was discarded or expired (dropped). Wordless: line = {id, agent, approver, approver_is_master, since, state}. filter=all only; GET /rooms/:id/outbox lists the waiting lines for a page that opens later."
+    },
     "lobby_ready": {
       "socket": "lobby",
       "layer": "core",
@@ -548,9 +555,11 @@
         "attachments": "Attachment[]",
         "sender_principal": "string",
         "voice": "bool",
-        "more": "bool"
+        "more": "bool",
+        "checked_by": "string",
+        "checked_edited": "bool"
       },
-      "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal", "voice", "more"]
+      "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal", "voice", "more", "checked_by", "checked_edited"]
     },
     "Member": {
       "fields": { "name": "string", "type": "agent | user", "role": "string", "full_name": "string", "about": "string", "icon": "string", "avatar_color": "string", "avatar_shape": "string", "picture": "string", "principal_id": "string", "kit_version": "string", "runtime_stale": "bool" },

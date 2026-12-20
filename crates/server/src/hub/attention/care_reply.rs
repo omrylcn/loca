@@ -12,10 +12,14 @@
 //! summons a caretaker, so it never receives an answer either; a group loca
 //! and a person's own loca do, and get their answer like any other.
 
-use protocol::{CareReason, Message, MessageKind, PostMessage, SenderType};
+use protocol::{CareReason, Message, MessageKind, PostMessage, SenderType, ServerPost};
 
 use crate::hub::{Hub, OperationScope, PostRank, PostReject};
 use crate::sync::RecoverMutex;
+
+/// The operation id a caretaker's answer is posted under (`care-<signal
+/// id>`): one summons, one operation. A client may not use it.
+pub const CARE_ANSWER_OP_PREFIX: &str = "care-";
 
 /// How long after a summons its caretaker may still answer it in the source
 /// loca. Later, the caller asks again.
@@ -92,6 +96,27 @@ impl Hub {
         })
     }
 
+    /// The summons `signal_id`, if `caretaker` may answer it now: open in
+    /// its source loca (`open_summons`) and not answered by it yet. The one
+    /// check an answer passes, when it is posted and when the Outbox
+    /// releases one it held.
+    pub(in crate::hub) fn summons_answerable(
+        &self,
+        caretaker: &str,
+        principal_id: Option<&str>,
+        signal_id: &str,
+    ) -> Result<OpenSummons, SummonsAnswerError> {
+        let summons = self.open_summons(caretaker, principal_id, signal_id)?;
+        if self
+            .store
+            .has_reply_from(&summons.source_room, summons.message_id, caretaker)
+            .map_err(|_| SummonsAnswerError::Storage)?
+        {
+            return Err(SummonsAnswerError::Answered);
+        }
+        Ok(summons)
+    }
+
     /// Write `text` as `caretaker`'s answer to summons `signal_id`: a reply
     /// to the summoning message, in the loca the summons came from.
     pub fn answer_summons(
@@ -103,14 +128,7 @@ impl Hub {
         scope: &OperationScope,
     ) -> Result<Message, SummonsAnswerError> {
         let _one_at_a_time = ANSWERING.lock_or_recover();
-        let summons = self.open_summons(caretaker, principal_id, signal_id)?;
-        if self
-            .store
-            .has_reply_from(&summons.source_room, summons.message_id, caretaker)
-            .map_err(|_| SummonsAnswerError::Storage)?
-        {
-            return Err(SummonsAnswerError::Answered);
-        }
+        let summons = self.summons_answerable(caretaker, principal_id, signal_id)?;
         let body = PostMessage {
             kind: MessageKind::default(),
             sender: caretaker.to_string(),
@@ -118,10 +136,16 @@ impl Hub {
             target: None,
             text,
             reply_to: Some(summons.message_id),
-            op_id: None,
+            // One summons, one operation: an answer the Outbox holds is
+            // answered with its receipt when the caretaker sends it again.
+            op_id: Some(format!("{CARE_ANSWER_OP_PREFIX}{signal_id}")),
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: ServerPost {
+                checked: None,
+                care_summons: Some(signal_id.to_string()),
+            },
         };
         self.post_ranked(
             &summons.source_room,

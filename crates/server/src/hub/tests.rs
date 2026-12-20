@@ -78,7 +78,7 @@ impl From<&str> for super::OperationScope {
         Self {
             key: key.into(),
             principal: None,
-            legacy: None,
+            prior_rest_key: None,
         }
     }
 }
@@ -115,8 +115,8 @@ mod session_lifetime;
 mod smaster_rank;
 mod task_assignment;
 
-static TEST_NOW: AtomicU64 = AtomicU64::new(0);
-static TEST_CLOCK_LOCK: Mutex<()> = Mutex::new(());
+pub(in crate::hub) static TEST_NOW: AtomicU64 = AtomicU64::new(0);
+pub(in crate::hub) static TEST_CLOCK_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
 fn disabled_focus_never_generates_automatic_goal_reminders() {
@@ -199,7 +199,7 @@ fn suspension_and_concurrent_invite_creation_cannot_leave_a_revivable_seat() {
     }
 }
 
-fn critical_restart_hub(store: Arc<Store>, root: &str) -> Hub {
+pub(in crate::hub) fn critical_restart_hub(store: Arc<Store>, root: &str) -> Hub {
     Hub::build(
         HubConfig {
             admin_token: root.into(),
@@ -824,6 +824,7 @@ fn a_rename_carries_the_rank_s_past_messages_but_not_a_member_s() {
                     attachments: Vec::new(),
                     voice: false,
                     more: false,
+                    server: Default::default(),
                 },
                 true,
                 &principal.into(),
@@ -1035,6 +1036,8 @@ fn critical_message_counter_includes_sealed_history() {
                 sender_principal: None,
                 voice: false,
                 more: false,
+                checked_by: None,
+                checked_edited: false,
                 ts: 1,
                 attachments: vec![],
             },
@@ -1049,7 +1052,7 @@ fn critical_message_counter_includes_sealed_history() {
     );
 }
 
-fn test_now_ms() -> u64 {
+pub(in crate::hub) fn test_now_ms() -> u64 {
     TEST_NOW.load(Ordering::Relaxed)
 }
 
@@ -1190,6 +1193,8 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         sender_principal: None,
         voice: false,
         more: false,
+        checked_by: None,
+        checked_edited: false,
         ts: 1,
         attachments: Vec::new(),
     };
@@ -1219,6 +1224,8 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         sender_principal: None,
         voice: false,
         more: false,
+        checked_by: None,
+        checked_edited: false,
         ..base.clone()
     };
     assert!(hub.addressed_caretakers(&non_caretaker).is_empty());
@@ -1581,6 +1588,7 @@ fn goal_care_ages_from_explicit_progress_not_unrelated_chat() {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: Default::default(),
         },
         true,
         &"operator".into(),
@@ -1967,6 +1975,7 @@ fn arm_silence(hub: &Hub, room: &str, sender: &str) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: Default::default(),
         },
         true,
         &sender.into(),
@@ -3008,6 +3017,7 @@ fn reminder_is_recorded_and_published_before_a_healthy_owner_exists() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                server: Default::default(),
             },
             true,
             &"operator".into(),
@@ -3125,6 +3135,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                server: Default::default(),
             },
             true,
             &"operator".into(),
@@ -3160,6 +3171,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                server: Default::default(),
             },
             true,
             &"operator".into(),
@@ -3927,6 +3939,7 @@ fn an_agents_all_target_narrows_to_its_mentions_but_a_human_and_at_all_stay() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                server: Default::default(),
             },
             true,
             &sender.into(),
@@ -4287,6 +4300,7 @@ fn say_in(hub: &Hub, room: &str, principal: &str, text: &str) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: Default::default(),
         },
         true,
         &principal.into(),
@@ -4551,6 +4565,7 @@ fn rename_case_say(
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: Default::default(),
         },
         true,
         &principal.into(),
@@ -5005,9 +5020,9 @@ fn an_operation_is_keyed_by_its_sender_whichever_credential_carried_it() {
         assert_eq!(got.principal.as_deref(), Some(ayse_principal.as_str()));
     }
     // What the REST route stored for the same request before this version.
-    let own_legacy = scope(None, None, Some(&own), "ayse").legacy;
+    let own_legacy = scope(None, None, Some(&own), "ayse").prior_rest_key;
     assert_eq!(own_legacy.as_deref(), Some("user:ayse"));
-    let invite_legacy = scope(None, None, Some(&by_invite), "ayse").legacy;
+    let invite_legacy = scope(None, None, Some(&by_invite), "ayse").prior_rest_key;
     assert_eq!(invite_legacy, Some(format!("mb:{}", ayse.id.clone())));
 
     let master_principal = hub.master_principal().expect("the Master").id;
@@ -5031,7 +5046,7 @@ fn an_operation_is_keyed_by_its_sender_whichever_credential_carried_it() {
     let unverified = scope(None, None, None, "ayse");
     assert_eq!(unverified.key, "label:user:ayse");
     assert_eq!(unverified.principal, None);
-    assert_eq!(unverified.legacy.as_deref(), Some("user:ayse"));
+    assert_eq!(unverified.prior_rest_key.as_deref(), Some("user:ayse"));
     let keys: HashSet<String> = [
         format!("pr:{ayse_principal}"),
         master_key,
@@ -5084,6 +5099,8 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                     sender_principal: writer.map(Into::into),
                     voice: false,
                     more: false,
+                    checked_by: None,
+                    checked_edited: false,
                     ts: 1_767_225_600_000 + id,
                     attachments: vec![],
                 },
@@ -5108,6 +5125,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                server: Default::default(),
             },
             false,
             scope,
@@ -5142,6 +5160,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: Default::default(),
         },
         false,
         &ayse_scope,
@@ -5213,6 +5232,8 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 sender_principal: None,
                 voice: false,
                 more: false,
+                checked_by: None,
+                checked_edited: false,
                 ts: 1_767_225_660_000,
                 attachments: vec![],
             },
@@ -5234,6 +5255,7 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                server: Default::default(),
             },
             false,
             scope,

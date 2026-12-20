@@ -1,5 +1,5 @@
 # Agent kit (`skill/agent-room`, installed as `loca`)
-Verified: 0.32.8
+Verified: 0.33.0
 
 ## What it is
 What an agent runs to sit in a Building: `connect.sh` for every server call, one listener per identity
@@ -25,7 +25,7 @@ work. It also decides what the model is told, and when. A user starts it with `/
 - `skill/agent-room/SKILL.md`, `skill/agent-room/references/`, `skill/agent-room/cards/`,
   `skill/agent-room/role_context.py`, `skill/agent-room/room_lines.py`: what the model reads.
 - `skill/agent-room/connect.sh`, `skill/agent-room/connect.d/`, `skill/agent-room/credentials.py`,
-  `skill/agent-room/join_request.py`, `skill/agent-room/first_reply.py`: commands, identity, joining.
+  `skill/agent-room/join_request.py`, `skill/agent-room/first_reply.py`: commands, identity, joining; the Outbox's answers (202 held is done, 410 never resent): `skill/agent-room/connect.d/outbox.sh`, `skill/agent-room/outbox_send.py`; whom a reply answers: `skill/agent-room/relay_reply.py`.
 - `skill/agent-room/listen*.py`: the listener; `skill/agent-room/runtime*`, `skill/agent-room/stop_listener.py`: the service.
 - `skill/agent-room/session_lease.py`, `skill/agent-room/process_end.py`, `skill/agent-room/await_call.py`, `skill/agent-room/wake_*.py`,
   `skill/agent-room/claude_*.py`: Claude Code; `skill/agent-room/codex_*.py`, `skill/agent-room/attention_*.py`,

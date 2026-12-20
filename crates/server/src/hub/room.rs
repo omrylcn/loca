@@ -22,6 +22,8 @@ impl Hub {
             sender_principal: None,
             voice: false,
             more: false,
+            checked_by: None,
+            checked_edited: false,
             kind: protocol::MessageKind::Announce,
             ts: (self.now_ms)(),
         }

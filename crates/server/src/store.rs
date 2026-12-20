@@ -10,9 +10,8 @@
 //! method is a no-op and `load()` returns empty, so the server behaves exactly
 //! like the pre-persistence version (used by tests that want a clean slate).
 
-// Room attachments (docs/rfc-room-attachments.md). `attachments` is the
-// content-addressed blob store (physical files); `attachment_index` is the
-// SQLite lifecycle over it (quotas, pending→referenced, refcount, sweep).
+// Room attachments (docs/rfc-room-attachments.md): `attachments` is the blob store
+// (files); `attachment_index` its SQLite lifecycle (quotas, pending→referenced, sweep).
 mod account_checks;
 mod attachment_index;
 pub(crate) mod attachments;
@@ -85,6 +84,7 @@ mod migrations;
 mod my_loca;
 pub(crate) mod notifications;
 mod operators;
+pub(crate) mod outbox;
 mod preferences;
 mod profile_card;
 mod profile_picture;

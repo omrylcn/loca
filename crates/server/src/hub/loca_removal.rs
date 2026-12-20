@@ -122,8 +122,10 @@ impl Hub {
             return Err(LocaRemovalError::AlreadyDeleted);
         }
         // The waiting entry requests end first, so the copy holds them
-        // ended and the transaction's second read hashes alike.
+        // ended and the transaction's second read hashes alike; so do the
+        // messages that wait there for an approver, each told as discarded.
         self.end_coworker_entries_for(room);
+        self.outbox_drop_room(room);
         let written = match keep_by {
             Some(by) => self.write_loca_copy(room, by)?,
             None => None,

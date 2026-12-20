@@ -37,6 +37,7 @@ skill/agent-room/connect.d/doctor.sh
 skill/agent-room/connect.d/members.sh
 skill/agent-room/connect.d/mentat.sh
 skill/agent-room/connect.d/onboarding.sh
+skill/agent-room/connect.d/outbox.sh
 skill/agent-room/connect.d/say.sh
 skill/agent-room/connect.d/self.sh
 skill/agent-room/connect.d/wiki.sh
@@ -57,6 +58,7 @@ skill/agent-room/monitor_listener.py
 skill/agent-room/move_server.py
 skill/agent-room/notification_state.py
 skill/agent-room/orchestrator_queue.py
+skill/agent-room/outbox_send.py
 skill/agent-room/portable_lock.py
 skill/agent-room/process_end.py
 skill/agent-room/references/adapter-protocol-v1.md
@@ -69,6 +71,7 @@ skill/agent-room/references/locas.md
 skill/agent-room/references/runtimes.md
 skill/agent-room/references/tasks.md
 skill/agent-room/references/vault.md
+skill/agent-room/relay_reply.py
 skill/agent-room/role_context.py
 skill/agent-room/room_lines.py
 skill/agent-room/runtime.sh

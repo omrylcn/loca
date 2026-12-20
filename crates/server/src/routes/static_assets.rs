@@ -52,6 +52,9 @@ pub(crate) const WEB_SPEECH_TEXT: &str = include_str!("../../../../web/assets/sp
 pub(crate) const WEB_SPEECH_STYLES: &str = include_str!("../../../../web/assets/speech.css");
 pub(crate) const WEB_PERSON_REF: &str = include_str!("../../../../web/assets/personref.js");
 pub(crate) const WEB_PERSON_REF_STYLES: &str = include_str!("../../../../web/assets/personref.css");
+pub(crate) const WEB_OUTBOX: &str = include_str!("../../../../web/assets/outbox.js");
+pub(crate) const WEB_OUTBOX_PANEL: &str = include_str!("../../../../web/assets/outboxpanel.js");
+pub(crate) const WEB_OUTBOX_MARKS: &str = include_str!("../../../../web/assets/outboxmarks.js");
 pub(crate) const WEB_FLOORS_STYLES: &str = include_str!("../../../../web/assets/floors.css");
 pub(crate) const WEB_BOARD_LIST_STYLES: &str = include_str!("../../../../web/assets/boardlist.css");
 pub(crate) const WEB_BOARD_MOVE_STYLES: &str = include_str!("../../../../web/assets/boardmove.css");
@@ -242,6 +245,9 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "speech.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH)),
         "speech-text.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH_TEXT)),
         "personref.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_REF)),
+        "outbox.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX)),
+        "outboxpanel.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_PANEL)),
+        "outboxmarks.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_MARKS)),
         "boardmove.js" => Some(("text/javascript; charset=utf-8", WEB_BOARD_MOVE)),
         "msgactions.js" => Some(("text/javascript; charset=utf-8", WEB_MSG_ACTIONS)),
         "avatar.js" => Some(("text/javascript; charset=utf-8", WEB_AVATAR)),

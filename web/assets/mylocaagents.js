@@ -36,6 +36,7 @@ const myLocaAgentsView = { gen: null, status: "idle", data: null, busy: false, n
 function myLocaAgentsShown() {
   if (!myLocaRoom()) return;
   loadMyLocaAgents();
+  outbox.load();
 }
 
 async function loadMyLocaAgents() {

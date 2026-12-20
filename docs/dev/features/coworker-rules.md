@@ -1,5 +1,5 @@
 # Coworker rules
-Verified: 0.32.8
+Verified: 0.33.0
 
 ## What it is
 The Master's Building switch (off by default) that makes an agent enter only where its coworker is.

@@ -10,6 +10,9 @@
 # reply to the summoning message. Once per summons, within a day; a reply to
 # the answer calls the caretaker again. It takes no seat and reads nothing.
 
+# shellcheck disable=SC1091 # connect.d/outbox.sh is checked on its own
+. "$SCRIPT_DIR/connect.d/outbox.sh"
+
 case "$cmd" in
   notify-agents)
     # notify-agents <server> <name> <title> <body> -> a Building notification
@@ -47,6 +50,12 @@ case "$cmd" in
       -w $'\n%{http_code}' -X POST "$server/care/summons/$path_id/reply" -d "$payload")
     code=$(printf '%s' "$resp" | tail -n1)
     said=$(printf '%s' "$resp" | sed '$d')
+    # The caretaker is an agent like any other: its answer may wait in its
+    # Outbox for its approver (202), or come back dropped (410).
+    if outbox_answer "$code" "$said" "" "$name"; then
+      [ "$outbox_exit" = 0 ] && printf '%s' "$said" | _jq_raw '"held in \(.room) as hold #\(.hold_id), waiting for @\(.approver // "your approver") to approve it; not answered yet"'
+      exit "$outbox_exit"
+    fi
     if [ "$code" != "201" ]; then
       echo >&2 "NOT SENT (HTTP $code): ${said:0:300}"
       case "$code" in 401) exit 7 ;; 403) exit 4 ;; 404|409|410) exit 6 ;; 429) exit 5 ;; *) exit 8 ;; esac

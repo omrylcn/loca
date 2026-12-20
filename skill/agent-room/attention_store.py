@@ -1478,7 +1478,7 @@ class AttentionStore:
         op_id: str,
         identity: str,
         room: str,
-        target: str,
+        address: tuple[str, int | None],
         turn_id: str,
         item_id: str,
         phase: str | None,
@@ -1498,16 +1498,16 @@ class AttentionStore:
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO relay_items (
-                    op_id, identity, room, target, turn_id, item_id, phase,
-                    text, covered_attention_ids_json, relay_kind,
+                    op_id, identity, room, target, reply_to, turn_id, item_id,
+                    phase, text, covered_attention_ids_json, relay_kind,
                     status, created_at_ms, lease_epoch
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     op_id,
                     identity,
                     room,
-                    target,
+                    *address,  # target, reply_to (relay_reply.RelayAddress)
                     turn_id,
                     item_id,
                     phase,

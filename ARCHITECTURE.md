@@ -478,7 +478,9 @@ anchor is its e-mail.**
 
 **DATA-10. Hub locks are taken in one order.**
 - Rule: the hub's mutexes that nest are taken outermost first:
-  `master_agent_admitting`, `name_claims`, `member_lifecycle`,
+  `master_agent_admitting`, then `outbox::DECIDING` (a static, only around
+  one Outbox decision; `post_ranked`'s locks are taken under it),
+  `name_claims`, `member_lifecycle`,
   `moderation_ranks`, `sessions` (then `invites`, `members`), `rooms` (then
   `groups`), and the store's connection last. A door decision takes `rooms`
   itself, so callers decide reachability before taking `rooms`. They are
@@ -1504,6 +1506,62 @@ exist.**
   an id that names nothing);
   the relay to Care rests on review (no route makes a reminder there today:
   its fence refuses waits and settings, and its timers are off).
+
+**AUTH-29. An agent's held message is released only by its approver's person session.**
+- Rule: the Outbox covers messages and their files; what an agent writes
+  elsewhere in a loca (notes, tasks, the Wiki) is not held. Every way an
+  agent's message is posted (REST post, WebSocket `send`, the caretaker's
+  answer) passes `Hub::outbox_gate`, one call in `post_ranked`. Who writes
+  is the proven writer's principal and kind, never the body's word; a body
+  that names a reviewed agent other than the proven writer is refused (401).
+  An agent whose coworker set `outside` or `always` (the Master sets it while
+  there is no coworker) has its message held where the policy says, after
+  the loca's own refusals (closed, ban, mute, mode: `Hub::room_refusal`, the
+  one copy `post_ranked` asks too), and every later one of it in the same
+  loca waits behind it; nothing the message says, answers or addresses is
+  read. A held message leaves only through `outbox_release`, by the approver
+  computed at that moment (the coworker, else the Master), proven by their
+  own person session: never an agent, an invite, or a rank's key alone;
+  only while the agent is active, not suspended and still let in by the door
+  of that loca; and it passes `post_ranked` again at member rank, so every
+  rule of its loca (mode and rate limit included) applies then.
+  A caretaker's answer is held with its summons (`outbox_holds.summons`)
+  and at release passes that path's own check (`summons_answerable`, the
+  one `answer_summons` asks), not a loca's door. `checked_by` and
+  `checked_edited` are set by the server alone. While the policy is not
+  free, a relation is never written by anyone but the Master's own
+  decision: the store's write of an accepted relation reads the policy in
+  its own transaction and refuses (`Answered::OutboxOn`). With the coworker
+  rules off, a person's accept answers 409; with them on it waits for the
+  Master, whose approval is the Master's own decision; the switch-off sweep
+  that would record a waiting accept is refused too, ends it and tells both
+  sides. An agent's own ask is refused before it (409). No policy can
+  be set where a writer's kind can still be chosen (`outbox_available`, the
+  coworker rules' door), though one can always be lowered to free; there,
+  once any policy exists, no unproven post (no writer, or one no longer
+  active) is taken (401). A session from an invite issued before
+  memberships has no principal: no policy can apply to it, and it cannot
+  use a reviewed agent's name. A decided,
+  expired or dropped hold keeps no words or files (cleared with secure
+  delete); a deleted loca (`delete_loca`, `delete_room`) drops its holds first, a gone or suspended agent's
+  are dropped by the sweep, and no archive or deleted-loca copy holds them.
+- Why: PRINCIPLES "Coworker": an agent's messages leave only where its
+  coworker lets them; a check anyone else could pass is no check.
+- Where: `crates/server/src/hub/outbox/` (`gate.rs`, `audience.rs`,
+  `decide.rs`, `expire.rs`), `crates/server/src/store/outbox.rs`,
+  `crates/server/src/routes/outbox.rs`.
+- Enforced by: `ws/outbox::outside_holds_an_agents_words_wherever_anyone_else_would_read_them`,
+  `ws/outbox::only_the_approver_lets_a_message_out_in_the_order_written`,
+  `ws/outbox::the_master_approves_for_an_agent_with_no_coworker`,
+  `ws/outbox::a_loca_that_refuses_it_now_keeps_it_waiting`,
+  `ws/outbox::a_socket_send_waits_like_a_post`,
+  `ws/outbox::a_caretakers_answer_waits_for_its_approver`,
+  `ws/outbox::where_a_writer_can_choose_who_it_is_no_policy_is_set_and_proof_decides`,
+  `ws/outbox::while_its_outbox_is_on_an_agent_cannot_change_who_approves`,
+  `ws/outbox::an_agent_that_may_no_longer_write_there_is_not_let_out`,
+  `ws/outbox::the_approver_alone_sees_a_held_file_while_it_waits`,
+  and the hub tests in `crates/server/src/hub/outbox/tests.rs` (the line,
+  the 50-message limit, expiry, held files, the notice's bounds).
 
 ## Server structure
 

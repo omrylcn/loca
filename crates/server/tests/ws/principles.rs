@@ -291,6 +291,9 @@ const WORK_RECORDS: &[&str] = &[
     // Where each rank sits (a table or the door): written only by the
     // rank's own PUT /profile/seats, never by speech.
     "principal_seats",
+    // An agent's review policy: written only by its approver's PUT
+    // /people/:id/outbox-policy, never by speech.
+    "outbox_policies",
     // The Building's own settings (its display name): written only by the
     // Master's PUT /building/settings, never by speech.
     "building_settings",
@@ -371,6 +374,10 @@ const NOT_WORK_RECORDS: &[&str] = &[
     // The message, its reactions and its attachments.
     "messages",
     "message_reactions",
+    // A reviewed agent's post is held, with its files pinned, instead of
+    // becoming a message: speech waiting, never a work record.
+    "outbox_holds",
+    "outbox_pins",
     "attachment_blobs",
     "attachment_pending",
     "attachment_refs",
@@ -1574,6 +1581,8 @@ const CORE_LOCA_SEGMENTS: &[&str] = &[
     "mode",
     "moderate",
     "operators",
+    // The wordless lines of what waits there for an approver: chat's own.
+    "outbox",
     "reactions",
     "records",
     "release",

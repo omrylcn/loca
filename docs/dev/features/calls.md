@@ -1,5 +1,5 @@
 # Audio calls (Birebir calls)
-Verified: 0.32.9
+Verified: 0.33.0
 
 ## What it is
 Two people of an open Birebir talk by voice, browser to browser over WebRTC. The server only

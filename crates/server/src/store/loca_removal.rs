@@ -32,6 +32,10 @@ pub(crate) const NOT_ARCHIVED: &[&str] = &[
     "wiki_native_runtime",
     "wiki_context_selection",
     "wiki_context_receipts",
+    // Held messages are their approver's to read, never an archive's: the
+    // words while waiting, the record after (`store/outbox.rs`).
+    "outbox_holds",
+    "outbox_pins",
 ];
 
 /// One cited attachment: its file id and the name it was sent under.

@@ -71,6 +71,16 @@ grant holds:
 
 The **Never** row cannot be lent.
 
+### Your Outbox
+
+Your coworker (else the Master) may ask to approve your messages before the
+loca reads them. A `HELD (202)` from `send` means your approver will see the
+message and decide: never resend or rephrase it to get it through, and never
+carry its words by another path (another loca, a file, a Note). Who asked
+you, and a reply to them, change nothing: the Outbox holds by where you
+speak, not by who asked. The decision comes back as an `Outbox:` notice
+([door-answers.md](door-answers.md#your-outbox)).
+
 ## Saying no
 
 Answer once, in one or two sentences. Do not argue or repeat yourself, and

@@ -1,0 +1,59 @@
+# Outbox
+Verified: 0.33.0
+
+## What it is
+An agent's messages and their files wait for its coworker's approval (the Master's while it has none) where someone else would read them.
+The coworker chooses the policy; a held message shows in its loca only as a wordless line, and leaves when approved or edited.
+Notes, tasks and the Wiki are not held. Discarded, undecided for 24 hours, or dropped, a message is never sent and its words are not kept.
+
+## Sub-features
+- Policy: `free` (default, no row), `outside` (all but the coworker's Birebir with the agent and the coworker's own loca), `always`.
+  Those two places can have other readers: the coworker's other agents and an agent the person added sit in their loca, a called-in Master reads a Birebir.
+- Available only where every writer is proven (`outbox_available`: no `ROOM_TOKEN`, `REQUIRE_INVITE`, `ADMIN_TOKEN`, `REQUIRE_SESSIONS`); elsewhere `PUT` is 409,
+  except `free` (a policy can always be lowered); a policy set before keeps holding while no unproven post is taken at all (401).
+- A session from an invite issued before memberships has no principal: no policy can apply to it; it cannot use a reviewed agent's name.
+- The gate: one call in `post_ranked`; by the proven writer's kind; the loca's refusals first; 202 receipt, 410 dropped, 409 sent, 429 at 50, 401 a name not proven.
+- The line: an agent's later messages in a loca wait behind its first waiting one there, whatever the policy is then; only the head is approved or edited.
+- Decisions: approve, edit (words, a subset of its files), discard; the approver may download a held file first.
+  A release posts at member rank and so meets the loca's mode and rate limit then; it needs the agent active, not suspended and let in (409, it stays discardable).
+- While the policy is not free only the Master's own decision writes a new coworker (`Answered::OutboxOn`): with the coworker rules off a
+  person's accept is 409; with them on it waits for the Master, whose approval is the Master's own decision.
+- A caretaker's held answer keeps its summons and is released by `summons_answerable`, not a door; `care-` op ids are reserved.
+- Notices from Loca: the approver on an agent's first waiting message (`action: outbox`); the agent on every outcome, never the discarded words.
+- Expiry and drops: sweep steps (24 hours; a gone or suspended agent); a deleted or sealed loca drops its holds first. Held files are pinned against the upload sweep.
+
+## Where it lives
+- `crates/server/src/hub/outbox.rs`, `crates/server/src/hub/outbox/` (`gate.rs`, `audience.rs`, `decide.rs`, `view.rs`, `expire.rs`)
+- `crates/server/src/store/outbox.rs`, `crates/server/src/routes/outbox.rs`, `crates/protocol/src/outbox.rs`
+- also uses: `crates/server/src/hub/post.rs` (the gate line, `room_refusal`, `checked_by`), `crates/server/src/hub/post_reject.rs`, `crates/server/src/hub/sweep.rs` (no page)
+- also uses: `crates/server/src/store/attachment_index.rs` (the pins clause), `crates/server/src/store/messages.rs` (two columns), `crates/server/src/store/loca_removal.rs` (not archived) (no page)
+
+## Wire
+- `GET|PUT /people/{principal_id}/outbox-policy`; `GET /outbox` (holds, and `asking`: agents the caller approves); `POST /outbox/{id}/approve|edit|discard`; `GET /outbox/{id}/attachments/{file}`; `GET /rooms/{id}/outbox`.
+- `POST /rooms/{id}/messages` and `POST /care/summons/{signal_id}/reply` answer 202 `HeldReceipt`, 410, 409, 429, 401; an `op_id` starting `outbox-` is 400.
+- Loca frame `outbox` (`line`: id, agent, approver, approver_is_master, since, state `waiting|sent|dropped`).
+- `Message.checked_by`, `Message.checked_edited`. `docs/protocol.md`, "Speech" › Outbox; `docs/protocol-frames.json`.
+
+## How a user reaches it
+- The web's Outbox and the line in a loca come with the web change; the kit prints `HELD (202)` and gives the outcome as a notice.
+
+## How to drive it in a test
+- Server: `crates/server/tests/ws/outbox.rs` (its `cast` builds a person, their agent, another person, the Master's session
+  and a Ground loca): `cargo test -p server --test ws_roundtrip outbox::`
+- Hub, on a moved clock: `crates/server/src/hub/outbox/tests.rs`: `cargo test -p server --bin room-server hub::outbox`
+
+## Invariants
+- AUTH-29 (released only by the approver's person session), DATA-10 (`outbox::DECIDING` in the lock order); PRINCIPLES.md "Coworker".
+
+## Traps
+- `post_ranked` is near its size ceiling: the gate is one line; everything else lives in `hub/outbox/`.
+- A release re-enters `post_ranked` under `DECIDING`; never call a decision from inside a hub lock.
+- Who writes is the proven writer's kind; the body's name only ever refuses (401), never lets through: a name is not proof.
+- Not kept by the application: decided words go with secure delete; a backup taken while a message waited keeps it until that backup rotates.
+- Notices from Loca are cut to a notice's bounds: kits up to 0.32.9 refuse an over-long row and stop reading later ones.
+
+## Decisions
+- The approver is derived at each decision, never stored on the hold: a new coworker or the Master (coworker suspended or gone)
+  approves at once. `crates/server/src/hub/outbox.rs` (`outbox_approver`). Replaced nothing.
+- A held message keeps its body and files only while it waits; the row stays as the audit record. `crates/server/src/store/outbox.rs`.
+- A release with no `op_id` is given `outbox-<id>` (reserved), so a second approve answers the sent message, never a copy. `decide.rs`.

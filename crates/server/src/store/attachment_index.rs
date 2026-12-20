@@ -276,8 +276,12 @@ impl Store {
             // A TTL past `i64::MAX` means "never expire", not a negative age.
             let ttl = i64::try_from(ttl_ms).unwrap_or(i64::MAX);
             let cutoff = i64::try_from(now).unwrap_or(i64::MAX).saturating_sub(ttl);
+            // A file a held message cites waits with it (`store/outbox.rs`).
             let _ = c.execute(
-                "DELETE FROM attachment_pending WHERE created_at < ?1",
+                "DELETE FROM attachment_pending WHERE created_at < ?1
+                   AND NOT EXISTS (SELECT 1 FROM outbox_pins p
+                                    WHERE p.room = attachment_pending.room
+                                      AND p.attachment = attachment_pending.sha)",
                 params![cutoff],
             );
         }
@@ -409,6 +413,8 @@ mod tests {
             sender_principal: None,
             voice: false,
             more: false,
+            checked_by: None,
+            checked_edited: false,
             ts: 1000,
             kind: MessageKind::Say,
             attachments: atts.to_vec(),

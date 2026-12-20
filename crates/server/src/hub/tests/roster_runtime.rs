@@ -222,6 +222,7 @@ fn a_stale_agent_keeps_its_seat_and_still_gets_its_mention() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                server: Default::default(),
             },
             false,
             &"host".into(),

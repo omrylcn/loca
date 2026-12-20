@@ -91,6 +91,13 @@ pub enum CoworkerError {
     },
     /// A memory-only server keeps no relation.
     Unavailable,
+    /// The agent's Outbox is on: only its approver lowers it, and only the
+    /// Master changes its coworker meanwhile (the store refuses the write,
+    /// `Answered::OutboxOn`; an agent's own ask is refused before it).
+    OutboxOn {
+        agent: String,
+        approver: String,
+    },
     Storage,
 }
 
@@ -106,6 +113,7 @@ impl CoworkerError {
             | Self::Already(_)
             | Self::Suspended(_)
             | Self::NotAnAgent
+            | Self::OutboxOn { .. }
             | Self::Settled(_) => 409,
             Self::RateLimited { .. } | Self::DeclinedRecently { .. } => 429,
             Self::Unavailable | Self::Storage => 503,
@@ -121,6 +129,9 @@ impl CoworkerError {
                                  the request in their notifications"
                 .into(),
             Self::MasterOnly => "only the Master sets an agent's coworker directly".into(),
+            Self::OutboxOn { agent, approver } => format!(
+                "@{agent}'s Outbox is on: @{approver} or the Master must set it to Send freely first"
+            ),
             Self::NoName => "say the human's @name: {\"name\": \"...\"}".into(),
             Self::NoSuchPerson(name) => format!("nobody in this Building is named @{name}"),
             Self::NotAHuman(name) => format!("@{name} is an agent; a coworker is a human"),
@@ -369,6 +380,7 @@ impl Hub {
         if human.role == BuildingRole::Master {
             return Err(CoworkerError::IsTheMaster);
         }
+        self.outbox_relation_guard(&me, &human.id)?;
         let agent = viewer.display_name.clone().unwrap_or_default();
         // The Master recorded this human already: accepting makes it theirs.
         let recorded = self
@@ -576,12 +588,15 @@ impl Hub {
             )
             .map_err(storage)?
             .ok_or(CoworkerError::Unavailable)?;
-        let Answered::Done {
-            agent_principal,
-            notices,
-        } = answered
-        else {
-            return Err(CoworkerError::NoSuchRequest);
+        let (agent_principal, notices) = match answered {
+            Answered::Done {
+                agent_principal,
+                notices,
+            } => (agent_principal, notices),
+            Answered::OutboxOn { agent_principal } => {
+                return Err(self.outbox_on(&agent_principal));
+            }
+            Answered::NotFound => return Err(CoworkerError::NoSuchRequest),
         };
         for (to, row) in &notices {
             self.announce_notification(std::slice::from_ref(to), row);

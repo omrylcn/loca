@@ -50,14 +50,28 @@ def fetch_page(server, membership, **query):
 
 
 def public_notice(row):
+    """The fields of one server notice the kit keeps, each within its bound.
+
+    A title or body over its bound is cut and marked, never refused: recovery
+    reads in id order, so one refused row would stop every later notice for
+    good (an Outbox notice quotes the words an approver sent, which may be
+    long). An over-long sender is corrupt: kept empty and marked.
+    """
     if not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] <= 0:
         raise ValueError("invalid notification id")
+    notice = {"id": row["id"]}
     for field, limit in (("title", 120), ("body", 2000), ("from", 256)):
-        if not isinstance(row.get(field), str) or len(row[field]) > limit:
+        if not isinstance(row.get(field), str):
             raise ValueError(f"invalid notification {field}")
+        notice[field] = row[field][:limit]
+        if len(row[field]) > limit:
+            notice[f"{field}_truncated"] = True
+            if field == "from":
+                # A sender is a name, never a prefix that could read as another.
+                notice[field] = ""
     if type(row.get("created_at")) is not int or row["created_at"] < 0:
         raise ValueError("invalid notification timestamp")
-    return {**{key: row[key] for key in ("id", "title", "body", "from", "created_at")},
+    return {**notice, "created_at": row["created_at"],
             "scope": "building" if (row.get("audience") or {}).get("all") else "group"}
 
 

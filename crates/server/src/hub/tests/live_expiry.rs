@@ -63,6 +63,7 @@ fn post(hub: &Hub, who: &str, sender_type: SenderType, kind: MessageKind) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            server: Default::default(),
         },
         false,
         &who.into(),

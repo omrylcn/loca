@@ -99,6 +99,9 @@ fn refusal(error: SummonsAnswerError) -> axum::response::Response {
         )
             .into_response(),
         SummonsAnswerError::Post(reject) => {
+            if let Some(answer) = crate::routes::outbox_refusal(&reject) {
+                return answer;
+            }
             let code = if reject.is_rate_limit() {
                 StatusCode::TOO_MANY_REQUESTS
             } else if matches!(reject, hub::PostReject::Storage) {
