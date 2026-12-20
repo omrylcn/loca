@@ -171,7 +171,7 @@ test("an evicted picture is fetched again when its avatar is drawn again, and a 
   for (const who of [ada, bo]) who.socket.close();
 });
 
-// W-032: a message showed its writer's picture twice, a large one on the
+// A message showed its writer's picture twice, a large one on the
 // face at the left and a small one beside the name. The design's row has the
 // face and then the name: the picture shows once, on the face.
 test("a message shows its writer's picture once, on the face at its left", async ({ browser, request }) => {

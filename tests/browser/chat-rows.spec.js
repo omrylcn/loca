@@ -117,7 +117,7 @@ test("each message has an edge in its writer's colour and a line between message
   await page.close();
 });
 
-// W-027: on a phone a file card broke its name letter by letter
+// On a phone a file card broke its name letter by letter
 // ("releas / e-checkli / st.md"). The name breaks between words, as the
 // desktop card shows it, and the card says the whole name to a reader.
 test("a file card on a phone breaks its name between words, never inside one", async ({ browser, request }) => {

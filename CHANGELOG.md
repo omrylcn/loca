@@ -22,6 +22,18 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-20
+
+### Changed
+
+- From this release on, the maintainers' own working notes (their release
+  procedure and the notes written for their task agents) stay out of the
+  public tree, in private files of their own; the public tree keeps what
+  someone installing, running or contributing to Loca reads (`AGENTS.md`,
+  `CONTRIBUTING.md`, `docs/dev/brief.md` and the feature pages), and every
+  export is checked before it is published. Earlier releases and the
+  repository's history are unchanged.
+
 ## [0.33.0] - 2026-12-20
 
 ### Added
@@ -5899,7 +5911,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.33.1...HEAD
+[0.33.1]: https://github.com/omrylcn/loca/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/omrylcn/loca/compare/v0.32.9...v0.33.0
 [0.32.9]: https://github.com/omrylcn/loca/compare/v0.32.8...v0.32.9
 [0.32.8]: https://github.com/omrylcn/loca/compare/v0.32.7...v0.32.8

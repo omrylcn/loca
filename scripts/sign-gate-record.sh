@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gate record signing: an SSH-signed gated/* tag on a public sync commit whose source tree passed the full private gate.
 #
-# usage: sign-gate-record.sh --public-repo DIR --commit REV
+# usage: sign-gate-record.sh --public-repo DIR --commit REV --branch NAME
 #          --private-repo DIR --private-commit SHA --green-dir DIR
 #          [--gate-logs DIR] [--version X.Y.Z]
 #          [--signing-key KEY] [--signers-ref REF]
@@ -29,11 +29,28 @@
 # must accept the tag against .github/release-signers at --signers-ref
 # (default origin/master) of the public repository, or the tag is deleted
 # again. The tag is not pushed. The tag name is the only line on stdout.
+#
+# --branch is the sync branch the release pushes: it must be checked out (a
+# detached HEAD is refused) and point at --commit, and its name is checked
+# with the sync messages, since GitHub's merge commit carries it.
+#
+# Before it signs, it runs the maintainers' checks of --private-commit in a
+# checkout of that commit: scripts/maintainers/release-checks.sh (every
+# release tooling test and the full leak check of the export made here). A
+# missing or failing script means nothing is signed: this is the one point
+# every release passes, whatever runbook or skill drives it.
+#
+# The public identity: when LOCA_PUBLIC_IDENTITY is set ("Name <e-mail>",
+# for example a GitHub noreply address), every commit this record vouches
+# for must have that e-mail as author and committer, and the tag is made
+# with it as tagger; otherwise nothing is signed. Unset, git's configured
+# identity is used, as before. The release runbook sets the same variable
+# for the sync commit and the v* tag.
 set -euo pipefail
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 pub="" commit="" priv="" priv_commit="" green_dir=""
-gate_logs="" version="" signing_key="" signers_ref=origin/master
+gate_logs="" version="" signing_key="" signers_ref=origin/master branch=""
 work=""
 
 die() { echo "sign-gate-record: $*" >&2; exit 1; }
@@ -52,11 +69,12 @@ while [ "$#" -gt 0 ]; do
     --version) version=$2 ;;
     --signing-key) signing_key=$2 ;;
     --signers-ref) signers_ref=$2 ;;
+    --branch) branch=$2 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift 2
 done
-for required in pub commit priv priv_commit green_dir; do
+for required in pub commit branch priv priv_commit green_dir; do
   [ -n "${!required}" ] || die "missing --${required//_/-} (see the usage at the top of this script)"
 done
 if [ -n "$version" ] && ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
@@ -82,6 +100,10 @@ public_commit=$(git -C "$pub" rev-parse --verify -q "$commit^{commit}") || die "
 public_tree=$(git -C "$pub" rev-parse "$public_commit^{tree}")
 git -C "$priv" show "$priv_commit:scripts/export-public-tree.py" >"$work/export-public-tree.py" \
   || die "no scripts/export-public-tree.py at $priv_commit"
+# The export refuses files with the module beside it (none before it existed).
+if git -C "$priv" cat-file -e "$priv_commit:scripts/export_refusals.py" 2>/dev/null; then
+  git -C "$priv" show "$priv_commit:scripts/export_refusals.py" >"$work/export_refusals.py"
+fi
 python3 -I "$work/export-public-tree.py" --repo "$priv" --commit "$priv_commit" --output "$work/export" >/dev/null \
   || die "the export of $priv_commit failed"
 pub_git=$(git -C "$pub" rev-parse --absolute-git-dir)
@@ -92,6 +114,53 @@ export_hash=$(cd "$work/export/tree" \
   || die "could not hash the export of $priv_commit"
 [ "$export_hash" = "$public_tree" ] \
   || die "public commit $public_commit (tree $public_tree) is not the export of $priv_commit (tree $export_hash)"
+
+# --- the maintainers' checks, from the private commit itself
+git -C "$priv" cat-file -e "$priv_commit:scripts/maintainers/release-checks.sh" 2>/dev/null \
+  || die "no scripts/maintainers/release-checks.sh at $priv_commit: the release's own checks are missing"
+if ! { git clone -q --shared --no-checkout "$priv" "$work/private-checkout" \
+  && git -C "$work/private-checkout" checkout -q --detach "$priv_commit"; }; then
+  die "could not check out $priv_commit for its checks"
+fi
+(cd "$work/private-checkout" && bash scripts/maintainers/release-checks.sh "$work/export/tree" "$priv_commit") \
+  >"$work/release-checks.log" 2>&1 \
+  || die "the maintainers' checks of $priv_commit failed; nothing signed: $(grep -E 'FAIL|BLOCKING|Error' "$work/release-checks.log" | head -n 5 | tr '\n' ' ')"
+
+# --- the branch that will be pushed is the one checked out, at this commit
+head_branch=$(git -C "$pub" symbolic-ref --short -q HEAD) || die "the public clone has a detached HEAD; check out --branch $branch"
+[ "$head_branch" = "$branch" ] || die "--branch $branch is not the checked-out branch ($head_branch)"
+[ "$(git -C "$pub" rev-parse "refs/heads/$branch^{commit}")" = "$public_commit" ] \
+  || die "branch $branch does not point at $public_commit"
+
+# --- the public identity, when one is configured
+identity_name="" identity_email=""
+if [ -n "${LOCA_PUBLIC_IDENTITY:-}" ]; then
+  [[ "$LOCA_PUBLIC_IDENTITY" =~ ^(.+)\ \<([^<>]+@[^<>]+)\>$ ]] \
+    || die "LOCA_PUBLIC_IDENTITY must read 'Name <e-mail>'"
+  identity_name=${BASH_REMATCH[1]} identity_email=${BASH_REMATCH[2]}
+  for c in $(git -C "$pub" rev-list "$signers_ref..$public_commit"); do
+    for who in "%an <%ae>" "%cn <%ce>"; do
+      [ "$(git -C "$pub" log -1 --format="$who" "$c")" = "$identity_name <$identity_email>" ] \
+        || die "commit $c is not by the public identity (LOCA_PUBLIC_IDENTITY), name and e-mail; its author or committer would be published"
+    done
+  done
+else
+  echo "sign-gate-record: LOCA_PUBLIC_IDENTITY is not set: the commits and the tag carry git's configured identity, by the owner's choice" >&2
+fi
+
+# --- every commit this record vouches for has a message fit to be public:
+# no session link, private pull request number, card id or private
+# repository name (the private commit's scripts/maintainers/check-sync-message.py).
+if git -C "$priv" cat-file -e "$priv_commit:scripts/maintainers/check-sync-message.py" 2>/dev/null; then
+  git -C "$priv" show "$priv_commit:scripts/maintainers/check-sync-message.py" >"$work/check-sync-message.py"
+  # Merges too: GitHub's merge commit carries the head branch's name.
+  for c in $(git -C "$pub" rev-list "$signers_ref..$public_commit"); do
+    python3 -I "$work/check-sync-message.py" --repo "$pub" --commit "$c" >"$work/message-check" \
+      || die "commit $c's message is not fit for the public repository: $(grep REFUSED "$work/message-check" | tr '\n' ' ')"
+  done
+  python3 -I "$work/check-sync-message.py" --branch "$branch" - </dev/null >"$work/message-check" \
+    || die "branch $branch's name is not fit for the public repository: $(grep REFUSED "$work/message-check" | tr '\n' ' ')"
+fi
 
 # --- the gate's own exit lines, when its log is still there
 gate_log="" exit_lines=""
@@ -111,11 +180,17 @@ if [ -n "$gate_logs" ]; then
 fi
 if [ -n "$gate_log" ]; then
   exit_lines=$(for stage in check container browser; do printf 'gate: %s\n' "$(cat "$gate_log/$stage.exit")"; done)
-  log_line="gate-log: $(basename "$gate_log")"
+  # The public tag names when the gate ran, not the private pull request or
+  # the tool that ran it: a log directory's name carries both.
+  stamp=$(basename "$gate_log" | grep -oE '[0-9]{8}-[0-9]{6}' | tail -n 1 || true)
+  log_line="gate-log: ${stamp:-found}"
 else
   exit_lines=$(printf 'gate: %s exit=0\n' check container browser)
   log_line="gate-log: not found; the green record is written only after these three exit lines"
 fi
+
+# Only the date and time of the green record; its other words name private tools.
+record_when=$(grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?' <<<"$record_rest" || true)
 
 short=${public_tree:0:12}
 name="gated/${version:+$version-}$short"
@@ -128,7 +203,7 @@ private-tree: $priv_tree
 gate-sha: $gate_sha
 $exit_lines
 $log_line
-green-record: $gate_sha $record_rest
+green-record: $gate_sha${record_when:+ $record_when}
 version: ${version:-none}
 date: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
@@ -151,7 +226,18 @@ fi
 
 sign_config=(-c gpg.format=ssh)
 if [ -n "$signing_key" ]; then sign_config+=(-c "user.signingkey=$signing_key"); fi
-git -C "$pub" "${sign_config[@]}" tag -s -F "$work/message" "$name" "$public_commit"
+if [ -n "$identity_email" ]; then
+  # The tagger is git's committer identity.
+  GIT_COMMITTER_NAME=$identity_name GIT_COMMITTER_EMAIL=$identity_email \
+    git -C "$pub" "${sign_config[@]}" tag -s -F "$work/message" "$name" "$public_commit"
+  tagger=$(git -C "$pub" for-each-ref --format='%(taggername) %(taggeremail)' "refs/tags/$name")
+  if [ "$tagger" != "$identity_name <$identity_email>" ]; then
+    git -C "$pub" tag -d "$name" >/dev/null
+    die "the tag's tagger is not the public identity, deleted it again"
+  fi
+else
+  git -C "$pub" "${sign_config[@]}" tag -s -F "$work/message" "$name" "$public_commit"
+fi
 
 result=$(verify)
 if ! grep -qx "record=$name" <<<"$result"; then

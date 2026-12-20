@@ -147,7 +147,7 @@ async fn admission_stock_names_the_rank_that_minted_it() {
     );
 }
 
-/// B-23: Approve does the approval. The stock is bookkeeping a rank can
+/// Approve does the approval. The stock is bookkeeping a rank can
 /// refill at will (`POST /admission-stock` is open to a Smaster), so an empty
 /// or expired stock never stands between a rank's Approve and the admission:
 /// the approval records the one right it needs, minted by the approver. And a

@@ -396,7 +396,7 @@ class HistoryEdgeTests(Fixture):
 
 
 class LocaKindPredicateTests(Fixture):
-    """The kind of a loca decided outside hub/loca_kind: PR #452 added
+    """The kind of a loca decided outside hub/loca_kind: one change added
     `is_my_loca(` in nine files and the ratchet said it held."""
 
     files = {

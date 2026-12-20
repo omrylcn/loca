@@ -53,10 +53,7 @@ docs/code-map.md
 docs/code-terms.json
 docs/concepts.md
 docs/concepts-at-a-glance.svg
-docs/dev/lanes.md
 docs/dev/brief.md
-docs/dev/lessons.md
-docs/dev/loop.md
 docs/dev/features
 docs/getting-started.md
 docs/giris.md
@@ -70,7 +67,6 @@ docs/multi-agent-connection.md
 docs/mention-cases.json
 docs/protocol-frames.json
 docs/protocol.md
-docs/public-contributions.md
 docs/release-protocol.md
 docs/screens
 docs/security.md

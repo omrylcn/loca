@@ -43,11 +43,11 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn("OWNER: not set", shown.stdout)
 
-        set_ = self.owner("bot", "@omrylcn")
+        set_ = self.owner("bot", "@mira")
         self.assertEqual(set_.returncode, 0, set_.stderr)
-        self.assertIn("OWNER: @omrylcn", set_.stdout)
-        self.assertEqual(self.stored(), ["LOCA_OWNER=omrylcn"])
-        self.assertIn("OWNER: @omrylcn", self.owner("bot").stdout)
+        self.assertIn("OWNER: @mira", set_.stdout)
+        self.assertEqual(self.stored(), ["LOCA_OWNER=mira"])
+        self.assertIn("OWNER: @mira", self.owner("bot").stdout)
         # The identity's credentials are untouched.
         self.assertIn("LOCA_MEMBERSHIP=mb_bot", self.env_file.read_text())
 
@@ -64,7 +64,7 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(self.stored(), [])
 
     def test_an_identity_with_no_file_has_no_user_to_set(self):
-        result = self.owner("someone-else", "omrylcn")
+        result = self.owner("someone-else", "mira")
         self.assertEqual(result.returncode, 3, result.stdout)
 
     def test_a_user_set_in_the_shell_is_not_this_identitys(self):

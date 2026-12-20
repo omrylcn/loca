@@ -509,7 +509,7 @@ mod tests {
         assert!(store.read_room_attachment("A", &b.id).is_some());
     }
 
-    /// B-30: deleting one loca touches only its own attachments. A pending
+    /// Deleting one loca touches only its own attachments. A pending
     /// upload in another loca, however fresh, is still there afterwards; the
     /// deleted loca's own pending upload and its now-uncited file go.
     #[test]

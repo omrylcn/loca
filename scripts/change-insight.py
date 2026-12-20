@@ -6,7 +6,7 @@
   scripts/change-insight.py --json                # the same facts as JSON
 
 It prints facts and never a lane or a recommendation: the agent chooses the
-lane and writes its reason (docs/dev/lanes.md). The diff is taken from the
+lane and writes its reason. The diff is taken from the
 merge base of --base and the head, so commits that landed on the base since
 the branch was cut are not counted. Without --head the head is the working
 tree: staged, unstaged and untracked (not ignored) files.
@@ -602,7 +602,7 @@ def render(report: dict) -> str:
     out += [f"  {p}" for p in report["unmapped"]] or ["  none"]
     out += ["", "New files and their export class (packaging/*-source-paths.txt):"]
     out += [f"  {c}: {p}" for p, c in report["new_files"].items()] or ["  none"]
-    out += ["", "Facts for choosing a lane (docs/dev/lanes.md; the agent chooses and writes why):"]
+    out += ["", "Facts for choosing a lane (the agent chooses and writes why):"]
     out += [f"  - {line}" for line in facts(report)]
     return "\n".join(out)
 

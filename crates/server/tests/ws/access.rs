@@ -1985,7 +1985,7 @@ async fn ranks_carry_their_own_names_and_appear_in_the_building() {
     let profile: Value = ok.json().await.unwrap();
     assert_eq!(profile["display_name"], "ayse");
     assert_eq!(profile["role"], "smaster");
-    assert_eq!(rename("MASTER".into(), "omrylcn").await.status(), 200);
+    assert_eq!(rename("MASTER".into(), "mira").await.status(), 200);
 
     let ranks = |key: String| {
         let client = client.clone();
@@ -2015,7 +2015,7 @@ async fn ranks_carry_their_own_names_and_appear_in_the_building() {
     assert_eq!(
         pairs,
         vec![
-            ("omrylcn".to_string(), "master".to_string()),
+            ("mira".to_string(), "master".to_string()),
             ("ayse".to_string(), "smaster".to_string()),
         ]
     );

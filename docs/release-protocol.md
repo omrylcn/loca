@@ -7,10 +7,9 @@ Passing source tests or checksums alone does not prove installed functionality.
 
 - Review the diff, compatibility, credential handling and regression tests.
 - Require a green gate on the current PR head. Missing, skipped or stale
-  required results are not passes. The one exception is a fast-lane T1
-  change in the private repository ([lanes](dev/lanes.md#the-fast-lane-t1)):
-  its own tests and `make quick` pass on the head, it merges, the full gate
-  starts on the merge commit at once (in the background, while it deploys),
+  required results are not passes. The one exception is a small change
+  inside one feature (the fast lane): its own tests and `make quick` pass on
+  the head, it merges, the full gate runs on the merge commit right after,
   and a red result there reverts it. GitHub CI runs only in the public
   repository (quality, container, browser and secret-scan jobs); on a tree
   with a valid signed gate record (stage 4 below) the quality job builds,
@@ -18,10 +17,11 @@ Passing source tests or checksums alone does not prove installed functionality.
   and each browser part passes without running any test. The private
   repository has no GitHub CI: its gate is the full local gate in Docker on
   the exact commit, in three parts (check, container, browser), posted on the
-  pull request with the tested SHA (see the pull request rules in
-  [CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-rules)). The secret scan
-  runs on the public export candidate before the gate (below), and again in
-  the public repository's CI.
+  pull request with the tested SHA. The secret scan runs on the public export
+  candidate before the gate (below), and again in the public repository's CI.
+- A reviewer's GO, like a gate result, is for one exact SHA: any new commit,
+  a rebase or a merge of the base needs it carried to the new SHA, and an
+  integration branch merges exactly the approved SHAs.
 - Run `make check`; it includes `make onboarding-check`. The onboarding gate
   builds the ZIP, installs it in empty Codex and Claude homes and uses a real,
   disposable loopback server to verify approval, idempotent onboarding, Lobby
@@ -171,11 +171,20 @@ mode), into `DIR/tree`, and writes `DIR/export-manifest.json` with each
 file's git blob id and SHA-256. Every tracked file must be in that list or in
 `packaging/private-source-paths.txt`; any other file stops the export and is
 named, so a new file is classified before it can be published or dropped. A
-file in both lists stays private. `--check` classifies without writing. The
+file in both lists stays private. A file is public or private as a whole:
+nothing inside a file is cut out, so text with no public reader goes into a
+private file of its own (`AGENTS.private.md` beside `AGENTS.md`, for
+example). The export also refuses, as the leak check blocks
+(`scripts/export_refusals.py`): a public file with the content of a private
+one; a text file that holds a NUL byte or is not UTF-8; a binary whose type
+is not listed in `packaging/export-file-types.txt` with its magic bytes, or
+an image that carries text metadata; a file named `X.private.EXT`; and a
+leftover private marker (a short HTML comment around the word private),
+which no mechanism honours any more. `--check` classifies and runs these
+refusals without writing. The
 script reads the local repository only: it does not fetch, push or change
 any repository. Copying `DIR/tree` into the public repository and the leak
-checks on it remain the separate steps the release contract in `AGENTS.md`
-names.
+checks on it are separate steps of the public sync (stage 4 above).
 
 ## Evidence and enforcement
 

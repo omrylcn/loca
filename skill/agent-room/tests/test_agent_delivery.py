@@ -526,10 +526,10 @@ class CalledIntoALocaTests(unittest.TestCase):
         # waiter's cut markers do (wake_output.identity_command).
         import wake_output
 
-        with mock.patch.dict(os.environ, {"LOCA_ENV": "/home/w/.loca/worker.env"}):
+        with mock.patch.dict(os.environ, {"LOCA_ENV": "/home/user/.loca/worker.env"}):
             note = self.record()["event"]["note"]
         self.assertIn(
-            f"LOCA_ENV=/home/w/.loca/worker.env {wake_output.connect_path()} "
+            f"LOCA_ENV=/home/user/.loca/worker.env {wake_output.connect_path()} "
             f"recent {SERVER} sb-dev",
             note,
         )

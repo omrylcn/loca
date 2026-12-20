@@ -732,6 +732,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `scripts/check-doc-links.py` — Fail when a local Markdown link points at a missing repository file. — under 100 lines
 - `scripts/check-feature-map.py` — Check the project brief and the feature pages: their sections, line limits and every repository path they name. — ~200 lines
 - `scripts/check-panic-surface.py` — Enforce Loca's production Rust panic-surface budget. — under 100 lines
+- `scripts/check-public-tree.py` — Run the public tree's own document checks on the export of HEAD, before a release can turn the public CI red. — under 100 lines
 - `scripts/check-release.sh` — Release consistency checks: one version across crates, kits, desktop and CHANGELOG, the release workflows, and a signed tag on master. — ~200 lines
 - `scripts/conformance-late-commentary.py` — Real Codex/WS/relay regression for a direct call steered after commentary. — ~200 lines
 - `scripts/conformance-runtime-v2.py` — Run a real-Codex, no-production-relay Adapter Protocol v2 conformance probe. — ~200 lines
@@ -739,7 +740,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `scripts/critical-integrity-e2e.py` — Restart and HTTP integrity gate: authority, root rotation, seals, tasks, ids and retries. — ~200 lines
 - `scripts/delivery-harness.py` — End-to-end reminder DELIVERY harness — real server, real agents, real listeners. — ~400 lines
 - `scripts/docs-to-page.py` — Turn one Markdown doc into a standalone, self-contained HTML page. — ~600 lines
-- `scripts/export-public-tree.py` [SEC-8] — Build the public source tree from one private commit, by allow-list. — ~200 lines
+- `scripts/export-public-tree.py` [SEC-8] — Build the public source tree from one private commit, by allow-list. — ~300 lines
+- `scripts/export_refusals.py` — What no exported file may hold: a NUL or invalid UTF-8 in a text file, a fake or annotated image, a leftover private marker. — ~300 lines
 - `scripts/gate-record-ci.sh` — Gate record step of CI and Release: picks the trusted base, takes the verifier from it and checks the checked-out tree's record. — under 100 lines
 - `scripts/gen-code-map.py` — Build docs/code-map.md from each source file's first header sentence, and refuse drift. — ~500 lines
 - `scripts/init-self-host.sh` — Write a production compose .env with a random master secret, mode 0600, never over an existing file. — under 100 lines

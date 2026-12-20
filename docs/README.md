@@ -28,16 +28,13 @@ than restate them.
      the way they are, and which server records are kept apart from the
      Journal.
 4. **Contributing and release**:
-   - [`AGENTS.md`](../AGENTS.md) — the entry point for coding agents, and the
-     release repository contract.
+   - [`AGENTS.md`](../AGENTS.md) — the entry point for coding agents.
    - [`CONTRIBUTING.md`](../CONTRIBUTING.md) — setup, the branch flow, the
      pull request rules and the local gate (check, container, browser).
    - [`code-map.md`](code-map.md) — generated: every source file and what it
      owns, with a glossary from product words to code names (`make code-map`).
    - [`release-protocol.md`](release-protocol.md) — the merge, deployment and
      release gates, in order.
-   - [Contributions to the public repository](public-contributions.md) — how
-     an outside pull request or issue is taken in.
 5. **Security and operations**:
    - [`SECURITY.md`](../SECURITY.md) — supported versions, private
      reporting, credential exposure.

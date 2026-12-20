@@ -23,7 +23,7 @@ fn refused(raw: &str) -> String {
 #[test]
 fn a_full_name_keeps_letters_of_every_script_and_the_punctuation_of_names() {
     for (raw, kept) in [
-        ("Ömer Yalçın", "Ömer Yalçın"),
+        ("Önder Açıkgöz", "Önder Açıkgöz"),
         ("José María O'Neill", "José María O'Neill"),
         ("Anne-Marie d\u{2019}Arc", "Anne-Marie d\u{2019}Arc"),
         ("J. R. R. Tolkien", "J. R. R. Tolkien"),

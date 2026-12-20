@@ -344,7 +344,7 @@ test("an unread count read before the close does not bring a closed conversation
   await sb.close();
 });
 
-// W-028: from a Birebir to People, the header kept the Birebir's name over
+// From a Birebir to People, the header kept the Birebir's name over
 // the People view. The header follows the view, also after the page
 // refreshes its locas and Birebirs behind it.
 test("People opened from a Birebir names the Building in the header, not the Birebir", async ({ browser, request }) => {
