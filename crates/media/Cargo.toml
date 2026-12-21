@@ -1,0 +1,27 @@
+[package]
+name = "loca-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loca's meeting media process: forwards each seat's audio to the others"
+
+[lib]
+name = "loca_media"
+path = "src/lib.rs"
+
+[[bin]]
+name = "loca-media"
+path = "src/main.rs"
+
+[features]
+# The str0m client that stands in for a browser (`test_support`), for room-server's end-to-end tests.
+test-support = []
+
+[dependencies]
+protocol = { path = "../protocol" }
+# Pinned exactly: str0m breaks its API in minor releases, and this is the version measured with 12 browsers.
+str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "sync", "io-util", "signal"] }
+serde.workspace = true
+serde_json.workspace = true
+fastrand = "2"

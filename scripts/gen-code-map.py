@@ -79,6 +79,7 @@ AREAS = (
     ("skill/agent-room/", "Agent kit (skill/agent-room, installed as `loca`)"),
     ("skill/loca-care/", "Caretaker kit (skill/loca-care)"),
     ("adapters/", "Runtime adapters (adapters)"),
+    ("crates/media/", "Meeting media process (crates/media)"),
     ("crates/admin/", "Terminal admin client (crates/admin)"),
     ("crates/skill-bundles/", "Embedded skill bundles (crates/skill-bundles)"),
     ("desktop/", "Desktop app (desktop)"),

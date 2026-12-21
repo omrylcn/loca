@@ -158,7 +158,7 @@ const locaTalk = (() => {
       mic: null, errors: [], quickEnds: 0, release: () => {}, timers: {},
     };
     talk = t;
-    if (window.locaAudioCall.busy()) { end(t, "End the audio call before talking to an agent."); return; }
+    if (window.locaAudioCall.busy() || locaMeeting.seated()) { end(t, locaMeeting.seated() ? "Leave the meeting before talking to an agent." : "End the audio call before talking to an agent."); return; }
     if (unavailable()) { end(t, unavailable()); return; }
     t.voiceless = voiceless();
     if (t.voiceless || !readOut) t.readOut = false;
@@ -722,7 +722,7 @@ const locaTalk = (() => {
   function phone(dm) {
     const on = !!talk && talk.room === dm.room && talk.state !== "ended";
     return {
-      shown: !!state.session, disabled: !on && (!!dm.read_only || window.locaAudioCall.busy()), on,
+      shown: !!state.session, disabled: !on && (!!dm.read_only || window.locaAudioCall.busy() || locaMeeting.seated()), on,
       name: on ? "Return to the talk" : `Talk to @${dm.peer}`,
       title: on ? "Return to the talk" : dm.read_only ? "This conversation is read-only."
         : unavailable() || (voiceless() ? `Talk to @${dm.peer}: what you say is sent as messages. ${voiceless()}`

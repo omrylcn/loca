@@ -4,7 +4,7 @@
 //! two particular personal sockets. The one trace a call leaves is the
 //! server's line in the Birebir (`missed`): that nobody answered, or how long
 //! the two talked.
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use protocol::audio::{
@@ -13,11 +13,18 @@ use protocol::audio::{
 };
 use tokio::sync::mpsc;
 
-use super::{Hub, PrincipalIdentity, RecoverMutex, SenderType, SessionIdentity};
+use super::Hub;
 
+pub(crate) mod lock;
+#[path = "meeting/mod.rs"]
+pub(crate) mod meeting;
 mod missed;
+mod people;
+mod read;
 mod resume;
+mod seen;
 use missed::{CallLine, Unanswered};
+pub(crate) use read::{yes, Read};
 
 const MAX_SOCKETS: usize = 512;
 const MAX_DEVICES: usize = 4;
@@ -78,8 +85,11 @@ impl AudioCall {
 
 #[derive(Default)]
 pub(crate) struct AudioBook {
-    sockets: HashMap<u64, AudioSocket>,
-    calls: HashMap<String, AudioCall>,
+    /// Sockets and calls in order (ids are counters and call ids): every
+    /// sweep visits them the same way each run, which the fault table
+    /// relies on to fail each store access once (`meeting/tests`).
+    sockets: BTreeMap<u64, AudioSocket>,
+    calls: BTreeMap<String, AudioCall>,
     busy: HashMap<String, String>,
     invites: HashMap<String, VecDeque<Instant>>,
     /// When each (caller, Birebir) last got a call line: a redial within a
@@ -87,7 +97,12 @@ pub(crate) struct AudioBook {
     call_lines: HashMap<(String, String), Instant>,
     last_sweep: Option<Instant>,
     last_socket_sweep: Option<Instant>,
+    /// When a hold of this lock over 250 ms was last logged (`lock.rs`).
+    slow_hold_told: Option<Instant>,
     relay: crate::relay::CallRelay,
+    /// The loca Meetings (`hub/meeting`), under this lock so a person's one
+    /// call is decided in one place.
+    meeting: meeting::Meetings,
 }
 
 impl AudioBook {
@@ -101,6 +116,23 @@ impl AudioBook {
     /// decline racing the ring timeout) finds nothing here.
     fn finish(&mut self, hub: &Hub, id: &str, reason: &'static str) {
         self.finish_as(hub, id, reason, Unanswered::from_reason(reason));
+    }
+    /// A ringing device answered: the call is its, every other device of the
+    /// person stops ringing, and both sides are told to negotiate.
+    fn accept(&mut self, hub: &Hub, id: &str, socket: u64) {
+        let Some(call) = self.calls.get_mut(id) else {
+            return;
+        };
+        call.callee_socket = Some(socket);
+        call.deadline = Some(Instant::now() + Duration::from_millis(NEGOTIATION_TIMEOUT_MS));
+        let others: Vec<_> = call.ringing.drain().filter(|o| *o != socket).collect();
+        for other in others {
+            let (call_id, reason) = (id.to_string(), "answered_elsewhere");
+            self.deliver(other, AudioServerFrame::Ended { call_id, reason });
+        }
+        if !self.send_accepted(id, None) {
+            self.finish(hub, id, "disconnected");
+        }
     }
     /// Pass a frame of the call to the other side's socket; a side that can
     /// no longer be reached ends the call.
@@ -156,7 +188,13 @@ impl AudioBook {
         }
     }
     fn disconnect(&mut self, hub: &Hub, socket: u64, reason: &'static str) {
-        let session = self.sockets.remove(&socket).map(|s| s.session);
+        // Let go already (the hub did, then the socket's task ended): its
+        // calls were seen to then; a held one stays held (review 5, nit 1).
+        let Some(session) = self.sockets.remove(&socket).map(|s| s.session) else {
+            hub.meeting_socket_gone(self, socket);
+            return;
+        };
+        let session = Some(session);
         let mut ended = Vec::new();
         let mut held = Vec::new();
         for (id, call) in &mut self.calls {
@@ -178,54 +216,68 @@ impl AudioBook {
         for id in ended {
             self.finish(hub, &id, reason);
         }
+        hub.meeting_socket_gone(self, socket);
+    }
+}
+
+/// A socket's leaving, run when its task ends however it ends.
+pub(crate) struct AudioSocketGuard {
+    hub: Hub,
+    socket: u64,
+    /// Cut for sending too much: not held, its call ends.
+    pub(crate) flooded: bool,
+}
+
+impl Drop for AudioSocketGuard {
+    fn drop(&mut self) {
+        if self.flooded {
+            self.hub.audio_flooded(self.socket);
+        } else {
+            self.hub.audio_disconnect(self.socket);
+        }
+    }
+}
+
+/// A judge that panicked leaves no sweep waiting for it for good: its
+/// `judging` mark is cleared as it unwinds (applying clears it otherwise).
+struct JudgeUnwind<'a>(&'a Hub);
+
+impl Drop for JudgeUnwind<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.audio_lock().meeting.judging = false;
+        }
+    }
+}
+
+/// What a caller is told when a read before ringing is not a yes: a no is
+/// `unavailable` (the call is not allowed), an unread `retry` (the store
+/// could not answer; the caller may call again).
+fn not_placed<T>(read: &Read<T>) -> &'static str {
+    if matches!(read, Read::No) {
+        "unavailable"
+    } else {
+        "retry"
     }
 }
 
 impl Hub {
-    /// The principal's stored kind is authoritative; even an admin session
-    /// or spoofed user query cannot turn an agent into a human.
-    pub(crate) fn audio_human(&self, token: &str) -> Option<(SessionIdentity, PrincipalIdentity)> {
-        let session = self.session_identity(Some(token))?;
-        let principal = self
-            .store
-            .active_principal(session.principal_id.as_deref()?)?;
-        (principal.kind == SenderType::User && session.kind == SenderType::User)
-            .then_some((session, principal))
-    }
-    fn audio_pair(&self, token: &str, room: &str) -> Option<(AudioPeer, AudioPeer)> {
-        let (session, actor) = self.audio_human(token)?;
-        if session.loca.as_deref().is_some_and(|only| only != room) || !self.is_writable(room) {
-            return None;
-        }
-        let dm = self.dm(room)?;
-        let peer = self.store.active_principal(dm.other(&actor.id)?)?;
-        if peer.kind != SenderType::User
-            || self.dm_read_only(&dm)
-            || !matches!(
-                self.enter_decision(room, None, None, Some(&session), Some(&actor.display_name)),
-                super::EnterDecision::Allowed
-            )
-        {
-            return None;
-        }
-        Some((
-            AudioPeer {
-                principal_id: actor.id,
-                name: actor.display_name,
-            },
-            AudioPeer {
-                principal_id: peer.id,
-                name: peer.display_name,
-            },
-        ))
-    }
     pub(crate) fn audio_register(
         &self,
         token: String,
         tx: mpsc::Sender<AudioServerFrame>,
     ) -> Result<(u64, String), &'static str> {
-        let (_, actor) = self.audio_human(&token).ok_or("unavailable")?;
-        let mut book = self.audio.lock_or_recover();
+        let actor = match self.audio_human(&token) {
+            Read::Yes((_, actor)) => actor,
+            Read::No => return Err("unavailable"),
+            // Not a refusal of the person: `retry`, which the page tells
+            // from a refusal and keeps trying (review 5, S2).
+            Read::Unread(why) => {
+                tracing::warn!(%why, "an audio socket was not opened: the store could not answer");
+                return Err("retry");
+            }
+        };
+        let mut book = self.audio_lock();
         if book.sockets.len() >= MAX_SOCKETS
             || book
                 .sockets
@@ -248,57 +300,80 @@ impl Hub {
         );
         Ok((id, actor.id))
     }
-    /// The Building's STUN/TURN services, read once at start-up.
-    pub(crate) fn audio_set_relay(&self, relay: crate::relay::CallRelay) {
-        self.audio.lock_or_recover().relay = relay;
+    /// The Building's STUN/TURN services, read once at start-up, and the
+    /// media link Meetings need (`hub/meeting/link.rs`).
+    pub(crate) fn audio_start(&self, relay: crate::relay::CallRelay) {
+        self.audio_lock().relay = relay;
+        self.meeting_start();
     }
     pub(crate) fn audio_connectivity(&self) -> &'static str {
-        self.audio.lock_or_recover().relay.connectivity()
+        self.audio_lock().relay.connectivity()
+    }
+    /// What keeps a socket's leaving to one place: dropped, it lets the
+    /// socket go (`audio_flooded` once marked, else `audio_disconnect`), also
+    /// when the socket's task unwinds from a panic (review 4, N9).
+    pub(crate) fn audio_socket_guard(&self, socket: u64) -> AudioSocketGuard {
+        AudioSocketGuard {
+            hub: self.clone(),
+            socket,
+            flooded: false,
+        }
     }
     pub(crate) fn audio_disconnect(&self, socket: u64) {
-        self.audio
-            .lock_or_recover()
-            .disconnect(self, socket, "disconnected");
+        self.audio_lock().disconnect(self, socket, "disconnected");
     }
     /// The socket was cut for sending too much: not held (resume.rs).
     pub(crate) fn audio_flooded(&self, socket: u64) {
-        self.audio
-            .lock_or_recover()
-            .disconnect(self, socket, "rate_limited");
+        self.audio_lock().disconnect(self, socket, "rate_limited");
     }
     pub(crate) fn audio_sweep(&self) {
-        let mut book = self.audio.lock_or_recover();
-        let now = Instant::now();
-        if book
-            .last_sweep
-            .is_some_and(|then| now.duration_since(then) < Duration::from_secs(1))
-        {
-            return;
-        }
-        book.last_sweep = Some(now);
-        self.audio_sweep_locked(&mut book);
-    }
-    /// The one place eligibility is re-read for everybody, and it reads the
-    /// store: each open call every pass, each idle socket every few seconds.
-    /// It runs from the sockets' one-second ticks behind `audio_sweep`'s
-    /// gate, never per frame: a frame re-checks only its own sender and call.
-    fn audio_sweep_locked(&self, book: &mut AudioBook) {
-        let now = Instant::now();
-        if book
-            .last_socket_sweep
-            .is_none_or(|then| now.duration_since(then) >= SOCKET_SWEEP)
-        {
-            book.last_socket_sweep = Some(now);
-            let dead: Vec<_> = book
-                .sockets
-                .iter()
-                .filter(|(_, s)| self.audio_human(&s.session).is_none())
-                .map(|(id, _)| *id)
-                .collect();
-            for id in dead {
-                book.disconnect(self, id, "eligibility_changed");
+        let (sweep, asks) = {
+            let mut book = self.audio_lock();
+            let now = Instant::now();
+            if book
+                .last_sweep
+                .is_some_and(|then| now.duration_since(then) < Duration::from_secs(1))
+            {
+                return;
             }
+            book.last_sweep = Some(now);
+            book.sweep_asks(now)
+        };
+        let seen = self.seen(asks);
+        let mut book = self.audio_lock();
+        self.audio_sweep_locked(&mut book, &sweep, seen.rechecked(self));
+        let work = self.meeting_sweep(&mut book);
+        #[cfg(test)]
+        let hook = book.meeting.judge_hook.clone();
+        drop(book);
+        let Some(work) = work else {
+            return;
+        };
+        let _unwinding = JudgeUnwind(self);
+        #[cfg(test)]
+        if let Some(hook) = hook {
+            hook();
         }
+        let judged = self.meeting_judge(work);
+        self.meeting_apply(&mut self.audio_lock(), judged);
+    }
+    /// The one place eligibility is re-read for everybody: each open call
+    /// every pass, each idle socket every few seconds, read before the lock
+    /// (`seen.rs`). It runs from the sockets' one-second ticks behind
+    /// `audio_sweep`'s gate, never per frame: a frame re-checks only its own
+    /// sender and call.
+    fn audio_sweep_locked(&self, book: &mut AudioBook, sweep: &seen::SweepAsk, seen: seen::Seen) {
+        let now = Instant::now();
+        // A socket whose person the store cannot read now is kept: the next
+        // pass asks again (review 3, S3).
+        let (dead, unread) = seen.dead_sockets(book, &sweep.sockets);
+        if let Some(why) = unread {
+            tracing::warn!(%why, "audio sockets kept: whether their person still may call is not known now");
+        }
+        for id in dead {
+            book.disconnect(self, id, "eligibility_changed");
+        }
+        let mut unread = None;
         let ended: Vec<_> = book
             .calls
             .iter()
@@ -310,29 +385,22 @@ impl Hub {
                 if call.hold_expired(now) {
                     return Some((id.clone(), "disconnected"));
                 }
-                // A side that is away is checked with its last session.
-                let caller_ok = book
-                    .side_session(call, true)
-                    .and_then(|session| self.audio_pair(session, &call.room))
-                    .is_some_and(|(a, b)| {
-                        a.principal_id == call.caller.principal_id
-                            && b.principal_id == call.callee.principal_id
-                    });
-                let peer_ok = match call.callee_socket {
-                    Some(_) => book
-                        .side_session(call, false)
-                        .and_then(|session| self.audio_pair(session, &call.room))
-                        .is_some(),
-                    None => call.ringing.iter().any(|id| {
-                        book.sockets
-                            .get(id)
-                            .and_then(|s| self.audio_pair(&s.session, &call.room))
-                            .is_some()
-                    }),
-                };
-                (!caller_ok || !peer_ok).then(|| (id.clone(), "eligibility_changed"))
+                if !sweep.calls.contains(id) {
+                    return None;
+                }
+                match seen.call_stands(book, call) {
+                    Read::Yes(()) => None,
+                    Read::No => Some((id.clone(), "eligibility_changed")),
+                    Read::Unread(why) => {
+                        unread = Some(why);
+                        None
+                    }
+                }
             })
             .collect();
+        if let Some(why) = unread {
+            tracing::warn!(%why, "audio calls kept: whether their people still may call is not known now");
+        }
         for (id, reason) in ended {
             book.finish(self, &id, reason);
         }
@@ -346,11 +414,28 @@ impl Hub {
     /// Re-check immediately before bytes leave a personal socket. Queued
     /// descriptions from a call that ended or lost eligibility are dropped.
     pub(crate) fn audio_delivery_allowed(&self, socket: u64, frame: &AudioServerFrame) -> bool {
-        let book = self.audio.lock_or_recover();
-        let Some(endpoint) = book.sockets.get(&socket) else {
-            return false;
+        let session = {
+            let book = self.audio_lock();
+            let Some(endpoint) = book.sockets.get(&socket) else {
+                return false;
+            };
+            if let Some(allowed) = meeting::meeting_delivery(&book, socket, frame) {
+                return allowed;
+            }
+            endpoint.session.clone()
         };
-        if self.audio_human(&endpoint.session).is_none() {
+        // The person is read without the lock (review 5, S3); unknown now,
+        // the frame of a socket the sweep keeps goes out.
+        match self.audio_human(&session) {
+            Read::Yes(_) | Read::Unread(_) => {}
+            Read::No => return false,
+        }
+        let book = self.audio_lock();
+        if book
+            .sockets
+            .get(&socket)
+            .is_none_or(|endpoint| endpoint.session != session)
+        {
             return false;
         }
         match frame {
@@ -370,11 +455,10 @@ impl Hub {
     /// Still registered. The sweep removes a socket whose session ended;
     /// this is asked per frame and reads no store.
     pub(crate) fn audio_connected(&self, socket: u64) -> bool {
-        self.audio.lock_or_recover().sockets.contains_key(&socket)
+        self.audio_lock().sockets.contains_key(&socket)
     }
     pub(crate) fn audio_invalid(&self, socket: u64) {
-        self.audio
-            .lock_or_recover()
+        self.audio_lock()
             .deliver(socket, AudioServerFrame::error("invalid_request", None));
     }
     /// An invite: ring every device of the person called, or say at once
@@ -386,14 +470,17 @@ impl Hub {
         token: &str,
         principal: String,
         room: String,
-        now: Instant,
+        seen: &seen::Seen,
     ) {
+        let now = Instant::now();
         if room.len() > 128 {
             book.deliver(socket, AudioServerFrame::error("unavailable", None));
             return;
         }
-        let Some((caller, callee)) = self.audio_pair(token, &room) else {
-            book.deliver(socket, AudioServerFrame::error("unavailable", None));
+        // No call is placed on a right the store cannot confirm.
+        let pair = seen.pair(token, &room);
+        let Read::Yes((caller, callee)) = pair else {
+            book.deliver(socket, AudioServerFrame::error(not_placed(&pair), None));
             return;
         };
         if book.calls.len() >= MAX_CALLS || book.invites.len() >= MAX_SOCKETS {
@@ -413,9 +500,10 @@ impl Hub {
             return;
         }
         times.push_back(now);
-        let caller_busy = book.busy.contains_key(&caller.principal_id);
-        if caller_busy || book.busy.contains_key(&callee.principal_id) {
-            book.deliver(socket, AudioServerFrame::error("busy", None));
+        let caller_busy = book.busy.contains_key(&caller.principal_id)
+            || book.meeting.holds(&caller.principal_id);
+        if let Some(code) = book.engaged(&caller.principal_id, &callee.principal_id) {
+            book.deliver(socket, AudioServerFrame::error(code, None));
             // Only the other person being in a call is a call they
             // missed; the caller's own call is not.
             if !caller_busy {
@@ -428,24 +516,20 @@ impl Hub {
             }
             return;
         }
-        let ringing: HashSet<_> = book
-            .sockets
-            .iter()
-            .filter(|(_, s)| {
-                s.principal == callee.principal_id && self.audio_pair(&s.session, &room).is_some()
-            })
-            .map(|(id, _)| *id)
-            .collect();
-        if ringing.is_empty() {
-            book.deliver(socket, AudioServerFrame::error("offline", None));
-            self.write_call_line(
-                book,
-                &room,
-                &caller,
-                CallLine::Unanswered(Unanswered::NotAnswered),
-            );
-            return;
-        }
+        // No device could be read: the person was never shown away, so no
+        // missed-call line; the caller is told to try again (review 4, N2).
+        let ringing = match seen.devices_to_ring(book, &callee.principal_id, &room) {
+            Read::Yes(ringing) => ringing,
+            Read::Unread(_) => {
+                book.deliver(socket, AudioServerFrame::error("retry", None));
+                return;
+            }
+            Read::No => {
+                book.deliver(socket, AudioServerFrame::error("offline", None));
+                let line = CallLine::Unanswered(Unanswered::NotAnswered);
+                return self.write_call_line(book, &room, &caller, line);
+            }
+        };
         // Non-secret opaque identifier. Possessing it grants no authority.
         let id = format!("ac_{:032x}", rand::random::<u128>());
         let ring_frame = |incoming| AudioServerFrame::Ringing {
@@ -495,45 +579,40 @@ impl Hub {
             },
         );
     }
+    /// One frame, already counted against its socket's limit (`audio_text`).
     pub(crate) fn audio_frame(&self, socket: u64, frame: AudioClientFrame) {
-        let mut book = self.audio.lock_or_recover();
-        let Some(endpoint) = book.sockets.get_mut(&socket) else {
+        if frame.meeting_room().is_some() {
+            return self.meeting_frame_read_first(socket, frame);
+        }
+        let Some((token, seen)) = self.birebir_seen(socket, &frame) else {
+            return;
+        };
+        let mut book = self.audio_lock();
+        let Some(endpoint) = book.sockets.get(&socket).filter(|e| e.session == token) else {
             return;
         };
         let now = Instant::now();
-        endpoint
-            .frames
-            .retain(|t| now.duration_since(*t) < Duration::from_secs(10));
-        if endpoint.frames.len() >= 160 {
-            book.disconnect(self, socket, "rate_limited");
-            return;
-        }
-        endpoint.frames.push_back(now);
-        let token = endpoint.session.clone();
         let principal = endpoint.principal.clone();
+        let seen = seen.rechecked(self);
         if let AudioClientFrame::Invite { room } = frame {
-            self.audio_invite(&mut book, socket, &token, principal, room, now);
+            self.audio_invite(&mut book, socket, &token, principal, room, &seen);
             return;
         }
-        let id = match &frame {
-            AudioClientFrame::Accept { call_id }
-            | AudioClientFrame::Decline { call_id }
-            | AudioClientFrame::End { call_id, .. }
-            | AudioClientFrame::Offer { call_id, .. }
-            | AudioClientFrame::Answer { call_id, .. }
-            | AudioClientFrame::Ice { call_id, .. }
-            | AudioClientFrame::Connected { call_id }
-            | AudioClientFrame::Mute { call_id, .. }
-            | AudioClientFrame::Rejoin { call_id, .. } => call_id,
-            AudioClientFrame::Invite { .. } => unreachable!(),
-        }
-        .clone();
+        let Some(id) = frame.call_id().map(str::to_string) else {
+            return;
+        };
         if id.len() > 80 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
             book.deliver(socket, AudioServerFrame::error("forbidden_call", None));
             return;
         }
         // A page taking back its side of a call, or leaving it (resume.rs).
-        if self.audio_by_key(&mut book, socket, (&token, &principal), &id, &frame) {
+        if self.audio_by_key(
+            &mut book,
+            socket,
+            (&token, &principal),
+            (&id, &frame),
+            &seen,
+        ) {
             return;
         }
         let Some(call) = book.calls.get_mut(&id) else {
@@ -547,32 +626,12 @@ impl Hub {
             book.deliver(socket, AudioServerFrame::error("forbidden_call", Some(id)));
             return;
         }
-        if self.audio_pair(&token, &call.room).is_none() {
+        if !seen.side_stands(&token, &call.room) {
             book.finish(self, &id, "eligibility_changed");
             return;
         }
         match frame {
-            AudioClientFrame::Accept { .. } if ringing => {
-                call.callee_socket = Some(socket);
-                call.deadline = Some(now + Duration::from_millis(NEGOTIATION_TIMEOUT_MS));
-                let others: Vec<_> = call
-                    .ringing
-                    .drain()
-                    .filter(|other| *other != socket)
-                    .collect();
-                for other in others {
-                    book.deliver(
-                        other,
-                        AudioServerFrame::Ended {
-                            call_id: id.clone(),
-                            reason: "answered_elsewhere",
-                        },
-                    );
-                }
-                if !book.send_accepted(&id, None) {
-                    book.finish(self, &id, "disconnected");
-                }
-            }
+            AudioClientFrame::Accept { .. } if ringing => book.accept(self, &id, socket),
             AudioClientFrame::Decline { .. } if ringing => book.finish(self, &id, "declined"),
             AudioClientFrame::End { .. } => {
                 if call.callee_socket.is_some() {
@@ -701,7 +760,7 @@ fn valid_ice(candidate: Option<&IceCandidate>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hub::HubConfig;
+    use crate::hub::{HubConfig, SenderType};
     use crate::store::Store;
     use std::sync::Arc;
 
@@ -770,7 +829,7 @@ mod tests {
             let _ = rx_b.try_recv().unwrap();
             if !accepted {
                 // A call rings for 45 seconds before it ends unanswered.
-                let left = hub.audio.lock_or_recover().calls[&id]
+                let left = hub.audio_lock().calls[&id]
                     .deadline
                     .unwrap()
                     .saturating_duration_since(Instant::now());
@@ -795,12 +854,8 @@ mod tests {
                     AudioServerFrame::Accepted { .. }
                 ));
             }
-            hub.audio
-                .lock_or_recover()
-                .calls
-                .get_mut(&id)
-                .unwrap()
-                .deadline = Some(Instant::now() - Duration::from_secs(1));
+            hub.audio_lock().calls.get_mut(&id).unwrap().deadline =
+                Some(Instant::now() - Duration::from_secs(1));
             hub.audio_sweep();
             assert!(matches!(
                 rx_a.try_recv().unwrap(),
@@ -816,7 +871,7 @@ mod tests {
                     ..
                 }
             ));
-            let book = hub.audio.lock_or_recover();
+            let book = hub.audio_lock();
             assert!(book.calls.is_empty() && book.busy.is_empty());
         }
     }

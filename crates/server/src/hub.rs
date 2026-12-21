@@ -298,8 +298,8 @@ pub type TestHook = Arc<dyn Fn() + Send + Sync>;
 /// already holds. The order, outermost first, as the code takes them (each
 /// line restates a comment kept beside the code that relies on it):
 ///
-/// 0. `master_agent_admitting` — only around a Master Agent's admission;
-///    `name_claims` is taken under it.
+/// 0. `audio` (calls, Meetings: `hub/audio.rs`; no store read under it, MEET-5) is outermost;
+///    then `master_agent_admitting`, only around a Master Agent's admission, with `name_claims` under it.
 ///
 /// 0b. `outbox::DECIDING` (a static, `hub/outbox.rs`) — only around one
 ///    Outbox decision; `post_ranked`'s locks are taken under it.

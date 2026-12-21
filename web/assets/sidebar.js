@@ -302,7 +302,7 @@ function operatorFacts() {
   const handOver = holder && seat.can_hand_over && !handoverOpenHere()
     ? `<button type="button" class="extlink" data-operator-handover>Hand over…</button>` : "";
   const openedRow = opened && opened.principal_id !== holder?.principal_id
-    ? `<div class="locaopened"><dt>Opened by</dt><dd>${personRefHtml(opened.principal_id, opened.display_name)}, ${esc(dayLabel(opened.at))}</dd></div>` : "";
+    ? `<div class="locaopened"><dt>Opened by</dt><dd><span>${personRefHtml(opened.principal_id, opened.display_name)}, ${esc(dayLabel(opened.at))}</span></dd></div>` : "";
   return `<div class="locaoperator"><dt>Operator</dt><dd><span>${holder?.display_name ? personRefHtml(holder.principal_id, holder.display_name) : "Not assigned"}` +
     `${source ? ` <small>· ${esc(source)}</small>` : ""}</span>${handOver}</dd></div>` + openedRow;
 }

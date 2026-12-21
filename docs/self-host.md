@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.33.1` release tag:
+Once published, clone the repository and pin the signed `v0.34.0` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.33.1
+git checkout v0.34.0
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -90,7 +90,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.33.1","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.34.0","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -129,7 +129,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.33.1
+LOCA_VERSION=0.34.0
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -220,6 +220,64 @@ it. Each relayed side of a call takes one or two of those ports, so forty
 ports carry ten to twenty relayed calls at once. Some company firewalls let
 nothing out but TLS on port 443: for those, also give coturn a certificate
 and name a `turns:<host>:443?transport=tcp` address.
+
+## Meetings (optional media process)
+
+A meeting is a call of up to twelve people in one loca. Its audio does not go
+from browser to browser: every browser sends its microphone to one process
+on your server, `loca-media`, which forwards each person's audio, as it is,
+to the others. It never decodes, mixes, records or transcribes it, keeps
+nothing on disk, and knows a call number and seat numbers only, never a loca
+or a person: room-server tells it whom to let in, over a socket the two
+containers share.
+
+`loca-media` ships in the same image as the server and is off until you turn
+it on. Put two lines in `.env`:
+
+```text
+COMPOSE_PROFILES=meeting
+LOCA_MEDIA_PUBLIC_IP=203.0.113.10
+```
+
+`LOCA_MEDIA_PUBLIC_IP` is the address browsers reach this host on: its
+public IPv4 address, not the container's. Meetings run over IPv4 only for
+now; `loca-media` refuses an IPv6 address, because an IPv6 path through
+Docker's default network is not proven. Then open port **7882**
+for both **UDP and TCP** in the host's firewall and any cloud firewall in
+front of it, and start again:
+
+```bash
+docker compose up -d
+docker compose ps        # media should become healthy
+docker compose exec media loca-media --status
+```
+
+`--status` prints counts only: calls, seats, connections and dropped
+packets, never a call number, an address or a name. Browsers use UDP 7882 and
+fall back to TCP 7882 on networks that block UDP. A network that lets only
+TLS on port 443 out cannot reach a meeting.
+
+Without the profile, or with port 7882 closed, everything else works as
+before, including two-person audio calls; a meeting cannot start. The media
+process holds its calls for five minutes if room-server is away (a restart,
+an upgrade) and then ends them, because without room-server it cannot apply
+a ban or the end of a session. Restarting `media` ends no meeting: every
+seat is admitted again and each page builds its connection anew, so people
+hear a short gap. Restarting `room-server` alone does not interrupt a
+meeting's audio.
+
+The media process forwards on one thread, so it uses one CPU core, and the
+compose file gives it one core and 256 MB. A meeting of twelve with everyone
+talking costs it about 4.5 % of that core and 4 MB of memory; one with one or
+two people talking at a time, about a third of that (measured on one core of
+an Intel Core i7-9700K at 3.6 GHz; a small cloud vCPU can be two or three
+times slower). It holds at most 16 meetings at once: media refuses a
+seventeenth and logs `open of call … refused: 16 calls are open`, and the
+meetings already running are not affected. A meeting nobody has joined for
+two minutes is closed by media and counted as `empty_calls_closed` in
+`--status`. `loop_lag_ms` in `--status` is how late, at worst over about the
+last minute, media got to its own timers: a few milliseconds is normal; tens
+that stay mean the core no longer keeps up, and every meeting on it suffers.
 
 ## 5. Backup, upgrade, rollback
 

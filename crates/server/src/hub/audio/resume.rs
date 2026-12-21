@@ -13,7 +13,7 @@ use protocol::audio::{
     AudioClientFrame, AudioServerFrame, Rejoined, NEGOTIATION_TIMEOUT_MS, REJOIN_MS,
 };
 
-use super::{AudioBook, AudioCall};
+use super::{seen::Seen, AudioBook, AudioCall};
 use crate::hub::Hub;
 
 /// The side of a held call whose page went away.
@@ -196,13 +196,13 @@ impl Hub {
         &self,
         book: &mut AudioBook,
         socket: u64,
-        (token, principal): (&str, &str),
-        id: &str,
-        frame: &AudioClientFrame,
+        who: (&str, &str),
+        (id, frame): (&str, &AudioClientFrame),
+        seen: &Seen,
     ) -> bool {
         match frame {
             AudioClientFrame::Rejoin { resume, .. } => {
-                self.audio_rejoin(book, socket, token, principal, id.into(), resume);
+                self.audio_rejoin(book, socket, who, (id.into(), resume), seen);
             }
             // From a page already back in the call (its `rejoin` crossed
             // this `end`), the ordinary End path ends it.
@@ -210,7 +210,7 @@ impl Hub {
                 resume: Some(resume),
                 ..
             } if !book.calls.get(id).is_some_and(|call| call.is_side(socket)) => {
-                self.audio_end_away(book, socket, token, principal, id.into(), resume)
+                self.audio_end_away(book, socket, who, (id.into(), resume), seen)
             }
             _ => return false,
         }
@@ -226,15 +226,14 @@ impl Hub {
         &self,
         book: &mut AudioBook,
         socket: u64,
-        token: &str,
-        principal: &str,
-        id: String,
-        resume: &str,
+        who: (&str, &str),
+        (id, resume): (String, &str),
+        seen: &Seen,
     ) {
         let Some(old) = book
             .calls
             .get(&id)
-            .and_then(|call| self.rejoin_side(call, socket, token, principal, resume))
+            .and_then(|call| rejoin_side(call, socket, who, resume, seen))
         else {
             book.deliver(socket, AudioServerFrame::error("forbidden_call", Some(id)));
             return;
@@ -267,15 +266,14 @@ impl Hub {
         &self,
         book: &mut AudioBook,
         socket: u64,
-        token: &str,
-        principal: &str,
-        id: String,
-        resume: &str,
+        who: (&str, &str),
+        (id, resume): (String, &str),
+        seen: &Seen,
     ) {
         let allowed = book
             .calls
             .get(&id)
-            .and_then(|call| self.rejoin_side(call, socket, token, principal, resume))
+            .and_then(|call| rejoin_side(call, socket, who, resume, seen))
             .is_some();
         if allowed {
             book.finish(self, &id, "ended");
@@ -283,39 +281,49 @@ impl Hub {
             book.deliver(socket, AudioServerFrame::error("forbidden_call", Some(id)));
         }
     }
-    /// The socket of the side `socket` may take back, if it may.
-    fn rejoin_side(
-        &self,
-        call: &AudioCall,
-        socket: u64,
-        token: &str,
-        principal: &str,
-        resume: &str,
-    ) -> Option<u64> {
-        let now = Instant::now();
-        let caller_side = [true, false].into_iter().find(|&caller_side| {
-            let side = usize::from(!caller_side);
-            let who = if caller_side {
-                &call.caller.principal_id
-            } else {
-                &call.callee.principal_id
-            };
-            let handed_over = call.handover[side]
-                .as_ref()
-                .is_some_and(|(key, until)| *until > now && same_key(key, resume));
-            who == principal && (same_key(&call.resume[side], resume) || handed_over)
-        })?;
-        // A wait that ran out is over, even before the sweep ends the call.
-        let open = call.connected_at.is_some()
-            && !call.hold_expired(now)
-            && call
-                .away
-                .as_ref()
-                .is_none_or(|away| away.caller_side == caller_side);
-        let old = call.side_socket(caller_side)?;
-        let (me, _) = self.audio_pair(token, &call.room)?;
-        (open && old != socket && me.principal_id == principal).then_some(old)
-    }
+}
+
+/// The socket of the side `socket` may take back, if it may: `who` is the
+/// sender's session and principal.
+fn rejoin_side(
+    call: &AudioCall,
+    socket: u64,
+    (token, principal): (&str, &str),
+    resume: &str,
+    seen: &Seen,
+) -> Option<u64> {
+    let now = Instant::now();
+    let caller_side = [true, false].into_iter().find(|&caller_side| {
+        let side = usize::from(!caller_side);
+        let who = if caller_side {
+            &call.caller.principal_id
+        } else {
+            &call.callee.principal_id
+        };
+        let handed_over = call.handover[side]
+            .as_ref()
+            .is_some_and(|(key, until)| *until > now && same_key(key, resume));
+        who == principal && (same_key(&call.resume[side], resume) || handed_over)
+    })?;
+    // A wait that ran out is over, even before the sweep ends the call.
+    let open = call.connected_at.is_some()
+        && !call.hold_expired(now)
+        && call
+            .away
+            .as_ref()
+            .is_none_or(|away| away.caller_side == caller_side);
+    let old = call.side_socket(caller_side)?;
+    // As `side_stands`: a definite no refuses; a person the store cannot
+    // read now keeps the call, as the sweep does (CALL-6), and the key
+    // already proved the same person and tab, so the side is taken back
+    // (review 5, M1: an unread answered `forbidden_call` and the page
+    // dropped a connected call).
+    let person = match seen.pair(token, &call.room) {
+        super::Read::Yes((me, _)) => me.principal_id == principal,
+        super::Read::Unread(_) => true,
+        super::Read::No => false,
+    };
+    (open && old != socket && person).then_some(old)
 }
 
 /// A key for `rejoin`: 128 random bits, a tab's to keep, never logged.
@@ -343,7 +351,7 @@ mod tests {
 
     use super::super::tests::two_people;
     use super::same_key;
-    use crate::hub::{Hub, RecoverMutex};
+    use crate::hub::Hub;
 
     const SDP: &str = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
 
@@ -388,12 +396,8 @@ mod tests {
         );
         if connect {
             hub.audio_frame(a, AudioClientFrame::Connected { call_id: call_id() });
-            hub.audio
-                .lock_or_recover()
-                .calls
-                .get_mut(&id)
-                .unwrap()
-                .connected_at = Some(Instant::now() - Duration::from_secs(10));
+            hub.audio_lock().calls.get_mut(&id).unwrap().connected_at =
+                Some(Instant::now() - Duration::from_secs(10));
         }
         while rx_b.try_recv().is_ok() {}
         Call {
@@ -414,7 +418,7 @@ mod tests {
         })
     }
     fn sweep(hub: &Hub) {
-        hub.audio.lock_or_recover().last_sweep = None;
+        hub.audio_lock().last_sweep = None;
         hub.audio_sweep();
     }
 
@@ -432,7 +436,7 @@ mod tests {
         sweep(&c.hub);
         assert!(c.rx_b.try_recv().is_err(), "held, not ended");
         {
-            let mut book = c.hub.audio.lock_or_recover();
+            let mut book = c.hub.audio_lock();
             let call = book.calls.get_mut(&c.id).unwrap();
             let since = call.away.as_ref().unwrap().since;
             // The line of a call nobody came back to ends where the side left.
@@ -441,7 +445,7 @@ mod tests {
         }
         sweep(&c.hub);
         assert_eq!(ended(&mut c.rx_b), Some("disconnected"));
-        let book = c.hub.audio.lock_or_recover();
+        let book = c.hub.audio_lock();
         assert!(book.calls.is_empty() && book.busy.is_empty());
     }
 
@@ -458,16 +462,15 @@ mod tests {
         assert_eq!(ended(&mut c.rx_b), Some("rate_limited"));
         let mut c = call(true);
         c.hub
-            .audio
-            .lock_or_recover()
+            .audio_lock()
             .disconnect(&c.hub, c.a, "eligibility_changed");
         assert_eq!(ended(&mut c.rx_b), Some("eligibility_changed"));
         // Both sides gone: nobody to wait for.
         let c = call(true);
         c.hub.audio_disconnect(c.b);
-        assert!(c.hub.audio.lock_or_recover().calls[&c.id].away.is_some());
+        assert!(c.hub.audio_lock().calls[&c.id].away.is_some());
         c.hub.audio_disconnect(c.a);
-        let book = c.hub.audio.lock_or_recover();
+        let book = c.hub.audio_lock();
         assert!(book.calls.is_empty() && book.busy.is_empty());
     }
 
@@ -477,8 +480,7 @@ mod tests {
         c.hub.audio_disconnect(c.a);
         let _ = c.rx_b.try_recv();
         c.hub
-            .audio
-            .lock_or_recover()
+            .audio_lock()
             .calls
             .get_mut(&c.id)
             .unwrap()
@@ -493,18 +495,11 @@ mod tests {
     #[test]
     fn a_hold_pauses_negotiation_a_rejoin_renews_its_own_key_only_and_a_late_one_is_refused() {
         let c = call(true);
-        let keys = |c: &Call| c.hub.audio.lock_or_recover().calls[&c.id].resume.clone();
-        c.hub
-            .audio
-            .lock_or_recover()
-            .calls
-            .get_mut(&c.id)
-            .unwrap()
-            .deadline = Some(Instant::now() + Duration::from_secs(1));
+        let keys = |c: &Call| c.hub.audio_lock().calls[&c.id].resume.clone();
+        c.hub.audio_lock().calls.get_mut(&c.id).unwrap().deadline =
+            Some(Instant::now() + Duration::from_secs(1));
         c.hub.audio_disconnect(c.a);
-        assert!(c.hub.audio.lock_or_recover().calls[&c.id]
-            .deadline
-            .is_none());
+        assert!(c.hub.audio_lock().calls[&c.id].deadline.is_none());
         let before = keys(&c);
         let page = |c: &Call| {
             let (tx, rx) = mpsc::channel(64);
@@ -527,8 +522,7 @@ mod tests {
         // Away again, and the wait ran out: refused before the sweep comes.
         c.hub.audio_disconnect(a2);
         c.hub
-            .audio
-            .lock_or_recover()
+            .audio_lock()
             .calls
             .get_mut(&c.id)
             .unwrap()
@@ -563,7 +557,7 @@ mod tests {
                 },
             )
         };
-        let kept = c.hub.audio.lock_or_recover().calls[&c.id].resume[0].clone();
+        let kept = c.hub.audio_lock().calls[&c.id].resume[0].clone();
         c.hub.audio_disconnect(c.a);
         let (a2, _rx2) = page(&c);
         rejoin(a2, kept.clone());
@@ -586,8 +580,7 @@ mod tests {
         c.hub.audio_disconnect(a3b);
         for until in c
             .hub
-            .audio
-            .lock_or_recover()
+            .audio_lock()
             .calls
             .get_mut(&c.id)
             .unwrap()
@@ -615,7 +608,7 @@ mod tests {
     fn an_end_with_the_key_that_crosses_its_rejoin_ends_the_call() {
         let mut c = call(true);
         c.hub.audio_disconnect(c.a);
-        let held = c.hub.audio.lock_or_recover().calls[&c.id].resume[0].clone();
+        let held = c.hub.audio_lock().calls[&c.id].resume[0].clone();
         let (tx, _rx) = mpsc::channel(64);
         let (back, _) = c.hub.audio_register(c.a_token.clone(), tx).unwrap();
         let rejoin = AudioClientFrame::Rejoin {

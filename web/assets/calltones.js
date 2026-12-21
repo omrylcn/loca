@@ -30,6 +30,9 @@ const callTones = (() => {
     // The caller, when the call could not ring at all (nobody there, or
     // they are in another call): three short beeps, so pressing Call is
     // never answered by silence.
+    // A meeting started in a loca of the person's: the connected pair, once,
+    // softer than a message sound. Nobody is rung (meeting.js decides when).
+    meeting: { volume: 0.6, fade: 0.02, notes: [[0, 660, 0.12, 0.5], [0.14, 880, 0.16, 0.5]] },
     unreachable: { volume: 1.5, fade: 0.02, notes: [0, 0.4, 0.8].flatMap(at => [[at, 480, 0.25, 0.5], [at, 960, 0.25, 0.2]]) },
   };
 

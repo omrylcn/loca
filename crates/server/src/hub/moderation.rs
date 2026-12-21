@@ -3,7 +3,7 @@
 use super::{
     invite_issuer_rank, map_loca_operator_error, BuildingRole, Hub, InviteRecord,
     LocaOperatorAssignment, ModerationError, ModerationRanks, OperatorAssignmentError,
-    RecoverMutex, RequestAuthority, ServerFrame,
+    RecoverMutex, RequestAuthority, ServerFrame, SessionIdentity,
 };
 
 impl Hub {
@@ -219,6 +219,23 @@ impl Hub {
         target: &str,
         ranks: &ModerationRanks,
     ) -> bool {
+        self.may_moderate_ranked(room, actor, action, target, ranks, || {
+            self.building_rank_of(room, target)
+        })
+    }
+
+    /// `may_moderate_with_ranks` with the target's Building rank given by
+    /// the caller (`rank_of`), so a caller that read it three-state does not
+    /// have it read again through a read that cannot fail loudly.
+    pub(in crate::hub) fn may_moderate_ranked(
+        &self,
+        room: &str,
+        actor: &RequestAuthority,
+        action: protocol::ModAction,
+        target: &str,
+        ranks: &ModerationRanks,
+        rank_of: impl FnOnce() -> Option<BuildingRole>,
+    ) -> bool {
         use protocol::ModAction::*;
         let kind = match action {
             Mute | Unmute => Some("mute"),
@@ -241,7 +258,7 @@ impl Hub {
         if matches!(action, Unmute | Unban) {
             return true;
         }
-        match self.building_rank_of(room, target) {
+        match rank_of() {
             Some(BuildingRole::Master) => false,
             Some(BuildingRole::Smaster) => actor.is_master(),
             _ => true,
@@ -450,6 +467,24 @@ impl Hub {
         name: &str,
     ) -> bool {
         let authority = self.resolve_authority(admin_token, session_token);
+        self.loca_operator_by(
+            room,
+            &authority,
+            || self.session_identity(session_token),
+            name,
+        )
+    }
+
+    /// `is_loca_operator` for an authority and session already read: no
+    /// store read of its own (the audio channel's Meeting asks it with the
+    /// person it read three-state, `hub/audio/read.rs`).
+    pub(in crate::hub) fn loca_operator_by(
+        &self,
+        room: &str,
+        authority: &RequestAuthority,
+        session: impl FnOnce() -> Option<SessionIdentity>,
+        name: &str,
+    ) -> bool {
         if authority.is_building_admin() {
             return true;
         }
@@ -462,9 +497,7 @@ impl Hub {
         if !self.loca_policy(room).appointed_operator {
             return false;
         }
-        let scoped = self
-            .session_identity(session_token)
-            .filter(|s| s.loca.as_deref() == Some(room));
+        let scoped = session().filter(|s| s.loca.as_deref() == Some(room));
         let principal = scoped
             .as_ref()
             .and_then(|s| s.principal_id.as_deref())

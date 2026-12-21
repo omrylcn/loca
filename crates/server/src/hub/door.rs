@@ -80,7 +80,9 @@ impl Hub {
     ) -> EnterDecision {
         use super::coworkers::door::{Access, CoworkerDoor};
         let decision =
-            self.ordinary_enter_decision(room, admin_tok, invite_tok, session, name_hint);
+            self.ordinary_enter_decision(room, admin_tok, invite_tok, session, name_hint, || {
+                self.own_loca_owner(room)
+            });
         if decision != EnterDecision::Allowed {
             return decision;
         }
@@ -98,6 +100,9 @@ impl Hub {
         }
     }
 
+    /// `own_loca` is the own-loca registry's answer for `room`, asked where
+    /// the private door has always asked it (every caller but the audio
+    /// channel's `human_door` passes the read itself).
     fn ordinary_enter_decision(
         &self,
         room: &str,
@@ -105,6 +110,7 @@ impl Hub {
         invite_tok: Option<&str>,
         session: Option<&SessionIdentity>,
         name_hint: Option<&str>,
+        own_loca: impl FnOnce() -> Option<String>,
     ) -> EnterDecision {
         // Rank first: the master is never banned from their own building, and
         // a smaster enters by rank once the ban is read. master + smaster,
@@ -144,6 +150,7 @@ impl Hub {
             invite_tok,
             session,
             name_hint,
+            own_loca,
         ) {
             PrivateDoor::Private(decision) => return decision,
             PrivateDoor::Reserved => return EnterDecision::Denied,
@@ -234,6 +241,41 @@ impl Hub {
         EnterDecision::Denied
     }
 
+    /// The door for a person the audio channel has already read as a human
+    /// (`person`, three-state): the ordinary door, and nothing it cannot
+    /// read taken for an answer (review 4, M2 and N9).
+    /// - The coworker rules bind only agents, so their step, which holds a
+    ///   person it cannot read as a ruled agent and refuses them, is not
+    ///   taken: for a person read as a human it answers Open anyway.
+    /// - The own-loca registry is read three-state, and only in the
+    ///   conversations' id space, the only place a person's loca can be.
+    ///
+    /// A Floor loca's door is the group door, which reads memory only; the
+    /// floor's coworker holds (`floor_hold`) are part of the coworker step.
+    pub(in crate::hub) fn human_door(
+        &self,
+        room: &str,
+        session: &SessionIdentity,
+        person: &crate::store::PrincipalIdentity,
+    ) -> crate::hub::audio::Read<EnterDecision> {
+        use crate::hub::audio::Read;
+        if person.kind != SenderType::User {
+            return Read::No;
+        }
+        let own = match self.own_loca_read(room) {
+            Ok(own) => own,
+            Err(error) => return Read::Unread(format!("the own-loca registry: {error}")),
+        };
+        Read::Yes(self.ordinary_enter_decision(
+            room,
+            None,
+            None,
+            Some(session),
+            Some(&session.name),
+            || own,
+        ))
+    }
+
     /// The door's answer for the person `principal`, signed in as
     /// themselves: what `enter_decision` says to a session taken with their
     /// own key. Whoever needs to know where someone may go without their
@@ -241,7 +283,11 @@ impl Hub {
     /// it out again. Takes the door's locks (DATA-10).
     pub(in crate::hub) fn person_door(&self, room: &str, principal: &str) -> EnterDecision {
         match self.as_signed_in(principal) {
-            Some(person) => self.ordinary_enter_decision(room, None, None, Some(&person), None),
+            Some(person) => {
+                self.ordinary_enter_decision(room, None, None, Some(&person), None, || {
+                    self.own_loca_owner(room)
+                })
+            }
             None => EnterDecision::Denied,
         }
     }
@@ -399,6 +445,7 @@ impl Hub {
     /// lookups) is read before the answer depends on what the id names, so
     /// an id that names nothing costs this door what a hidden loca costs and
     /// timing does not tell them apart (PRINCIPLES "Birebir", "Groups").
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::hub) fn private_door(
         &self,
         room: &str,
@@ -407,10 +454,11 @@ impl Hub {
         invite_tok: Option<&str>,
         session: Option<&SessionIdentity>,
         name_hint: Option<&str>,
+        own_loca: impl FnOnce() -> Option<String>,
     ) -> PrivateDoor {
         let pair = self.dm(room);
         // Asked of every id before the answer depends on what it names.
-        let my_loca = self.own_loca_owner(room);
+        let my_loca = own_loca();
         // An agent at the door may hold an invite for this very loca: the invite
         // the opener's call minted for a direct message, or one for a group loca.
         let invited = self.principal_id_for_invite(room, invite_tok);
@@ -521,6 +569,7 @@ impl Hub {
             invite_tok,
             session,
             None,
+            || self.own_loca_owner(room),
         ) {
             PrivateDoor::Private(_) if scoped_elsewhere => Some(EnterDecision::Denied),
             PrivateDoor::Private(decision) => Some(decision),

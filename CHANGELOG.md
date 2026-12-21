@@ -22,6 +22,58 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-21
+
+### Added
+
+- Let the people of a loca talk together by voice: a Meeting of up to
+  twelve. Until now the only voice call was between the two people of a
+  Birebir, so a team that wanted to talk left Loca for another tool. In a
+  loca with the Meeting extension, anyone seated who may write there presses
+  Start meeting; nobody is rung, everyone with the loca open sees a Join
+  strip under its tabs and a mark in the sidebar, and the panel shows who
+  speaks, who is muted and whose hand is up, with Mute, Raise hand, Their
+  sound and Leave. The loca's Operator, the Master and Smasters can mute a
+  person or everyone, lower a hand, remove someone until the meeting ends
+  and end it for everyone, each only within the ranks; a ban, kick or mute
+  in the loca takes the person out within about two seconds. A dropped
+  connection, a reload, a media restart or a server update does not end a
+  meeting: each page takes its own seat back. The operator turns it on by
+  running the new `loca-media` process beside the server (compose profile
+  `meeting`, the host's public IPv4 address, port 7882 UDP and TCP; one CPU
+  core, at most 16 meetings): `docs/self-host.md` "Meetings". The extension
+  is off in every loca until its Operator, the Master or a Smaster turns it
+  on. The media process forwards each voice as it is and never decodes,
+  records or transcribes; when the last person leaves, the loca gets one
+  line, `Meeting · 4 people · 12 min`, that wakes nobody, and nothing else is
+  kept but, while a meeting runs, who was removed from it.
+
+### Fixed
+
+- Keep a signed-in session when the server cannot read its store for a
+  moment. `/whoami` answered 401 on a storage error, so the page took a
+  passing fault for a session that had ended and dropped it; a stored Master
+  session could be lost this way. It now answers 503, the session stays, and
+  only a session that has really ended gets 401.
+- Say "The call could not be placed just now. Try again shortly." with Call
+  again when the server cannot read what a Birebir call needs, instead of
+  "This conversation does not allow an audio call.", which read as a
+  permanent refusal for a passing fault. A store fault during a call no
+  longer ends the call or its connection; the server answers later.
+- Ring a person whose profile could not be read at sign-in. The call channel
+  waits for the page to know who it belongs to; a failed `/profile` read
+  stayed failed until the person switched loca, and until then nobody could
+  ring them. The page now reads it again on its own.
+- Stop a page that the server will never accept on the call channel from
+  retrying it: a page signed in with the Building's shared key, or one the
+  server answers for another person, kept reconnecting without end.
+- Bring the call channel back by itself about a second after a session
+  renewal, instead of waiting for a click, and send at most one session
+  renewal per attempt while the network is down (two were sent a second
+  apart).
+- Show "Opened by Master, Today" with its spacing; the name and the day were
+  set apart by a stray space before the comma.
+
 ## [0.33.1] - 2026-12-20
 
 ### Changed
@@ -5911,7 +5963,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.33.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/omrylcn/loca/compare/v0.33.1...v0.34.0
 [0.33.1]: https://github.com/omrylcn/loca/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/omrylcn/loca/compare/v0.32.9...v0.33.0
 [0.32.9]: https://github.com/omrylcn/loca/compare/v0.32.8...v0.32.9

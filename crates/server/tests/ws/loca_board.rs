@@ -231,7 +231,7 @@ async fn the_catalog_gives_the_board_a_tab_after_focus() {
         .collect();
     assert_eq!(
         ids,
-        ["notes", "focus", "board", "journal", "wiki", "live", "vault"]
+        ["notes", "focus", "board", "journal", "wiki", "live", "vault", "meeting"]
     );
     let board = &list[2];
     assert_eq!(board["name"], "Loca Board");

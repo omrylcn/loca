@@ -288,6 +288,9 @@ async fn backfill(
 /// explicit state", "Loca extensions"). Speech must neither create nor change
 /// a row in any of these.
 const WORK_RECORDS: &[&str] = &[
+    // Who was removed from a running Meeting: written only by an eviction
+    // on the audio channel (`hub/meeting`), never by speech.
+    "meeting_evictions",
     // Where each rank sits (a table or the door): written only by the
     // rank's own PUT /profile/seats, never by speech.
     "principal_seats",
@@ -1712,8 +1715,14 @@ async fn set_extensions(base: &str, room: &str, enabled: &[&str]) {
     assert_eq!(status, 200, "set {room} extensions: {v}");
 }
 
+/// Extensions whose one door is not an HTTP route: Meeting's is `meeting_join`
+/// on `/audio/ws`, answered `off` while it is off
+/// (`ws/meeting::meetings_never_run_in_the_lobby_a_birebir_a_mentat_room_or_a_persons_own_loca`).
+const DOOR_OFF_HTTP: [&str; 1] = ["meeting"];
+
 /// The catalog as the server serves it. A new extension without routes in
-/// `route_matrix` fails here, so it cannot slip past these tests.
+/// `route_matrix` (or a door named in `DOOR_OFF_HTTP`) fails here, so it
+/// cannot slip past these tests.
 async fn catalog(base: &str) -> Vec<String> {
     let (status, v) = call(
         reqwest::Method::GET,
@@ -1732,7 +1741,7 @@ async fn catalog(base: &str) -> Vec<String> {
     let probed: BTreeSet<&str> = routes_of("x").iter().map(|(ext, ..)| *ext).collect();
     for id in &ids {
         assert!(
-            probed.contains(id.as_str()),
+            probed.contains(id.as_str()) || DOOR_OFF_HTTP.contains(&id.as_str()),
             "extension {id} is in the catalog but has no routes in route_matrix"
         );
     }

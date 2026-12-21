@@ -195,7 +195,7 @@ fn apply(
     {
         return (
             StatusCode::CONFLICT,
-            "a mentat room takes no Loca Board, Focus or Live: it is a place to consult",
+            "a mentat room takes no Loca Board, Focus, Live or Meeting: it is a place to consult",
         )
             .into_response();
     }
@@ -223,7 +223,7 @@ fn apply(
         Err(error) => {
             let status = match error {
                 hub::ExtensionError::Unknown(_) => StatusCode::BAD_REQUEST,
-                hub::ExtensionError::Dm => StatusCode::FORBIDDEN,
+                hub::ExtensionError::Dm | hub::ExtensionError::NotHere(_) => StatusCode::FORBIDDEN,
                 hub::ExtensionError::NotWritable | hub::ExtensionError::BoardNeedsLead => {
                     StatusCode::CONFLICT
                 }

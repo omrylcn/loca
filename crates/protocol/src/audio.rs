@@ -1,9 +1,14 @@
-//! The audio call frames of `/audio/ws` and the call's timeouts: personal,
-//! ephemeral signalling. These frames never enter the loca or agent message
-//! stream, and contain no authentication credentials. The one trace a call can
-//! leave is the server's line in its Birebir: who called, and either that
-//! nobody answered or how long the two talked.
+//! The frames of `/audio/ws` and the call's timeouts: personal, ephemeral signalling for Birebir calls and Meetings.
+//!
+//! These frames never enter the loca or agent message stream, and contain no
+//! authentication credentials. The one trace a Birebir call can leave is the
+//! server's line in its Birebir: who called, and either that nobody answered
+//! or how long the two talked; a Meeting's is its line in the loca
+//! ([`meeting`]).
 use serde::{Deserialize, Serialize};
+
+pub mod meeting;
+pub use meeting::{MeetingPerson, MeetingSeatState, MeetingSummary};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
 /// How long a call rings before it ends unanswered: long enough to reach a
@@ -134,6 +139,137 @@ pub enum AudioClientFrame {
         call_id: String,
         resume: String,
     },
+    /// Join the loca's meeting, or start one when none runs. `conn` is made
+    /// once per page load; `replace` takes the seat over from this person's
+    /// other device or tab.
+    MeetingJoin {
+        room: String,
+        conn: String,
+        #[serde(default)]
+        replace: bool,
+        /// A returning page's seat and the `key` its `meeting_joined` gave:
+        /// with media still holding that seat connected, the same seat comes
+        /// back with no new connection.
+        #[serde(default)]
+        seat: Option<u8>,
+        #[serde(default)]
+        key: Option<String>,
+        /// The returning page's own microphone and hand.
+        #[serde(default)]
+        muted: bool,
+        #[serde(default)]
+        hand: bool,
+        /// Sent by the page on its own (a reload, a dropped channel, a
+        /// restart), not pressed: it never starts a meeting (contract
+        /// item 18).
+        #[serde(default)]
+        rejoin: bool,
+    },
+    /// The answer to `meeting_offer` number `n`.
+    MeetingAnswer {
+        room: String,
+        n: u32,
+        sdp: String,
+    },
+    /// The person's own microphone.
+    MeetingMute {
+        room: String,
+        muted: bool,
+    },
+    /// Leave; `unload` when the page is closing.
+    MeetingLeave {
+        room: String,
+        #[serde(default)]
+        unload: bool,
+    },
+    /// End the meeting for everyone.
+    MeetingEnd {
+        room: String,
+    },
+    /// Ask for a fresh offer for this socket's seat.
+    MeetingResync {
+        room: String,
+    },
+    /// Raise or lower one's own hand.
+    MeetingHand {
+        room: String,
+        raised: bool,
+    },
+    /// Lower someone's hand (give them the word).
+    MeetingHandLower {
+        room: String,
+        principal: String,
+    },
+    /// Mute someone; they may unmute themselves.
+    MeetingMutePerson {
+        room: String,
+        principal: String,
+    },
+    /// Mute everyone the sender may mute.
+    MeetingMuteAll {
+        room: String,
+    },
+    /// Remove someone until this meeting ends.
+    MeetingEvict {
+        room: String,
+        principal: String,
+    },
+}
+
+impl AudioClientFrame {
+    /// The Birebir call a frame is about; `None` for an invite and for every
+    /// Meeting frame.
+    pub fn call_id(&self) -> Option<&str> {
+        match self {
+            Self::Accept { call_id }
+            | Self::Decline { call_id }
+            | Self::End { call_id, .. }
+            | Self::Offer { call_id, .. }
+            | Self::Answer { call_id, .. }
+            | Self::Ice { call_id, .. }
+            | Self::Connected { call_id }
+            | Self::Mute { call_id, .. }
+            | Self::Rejoin { call_id, .. } => Some(call_id),
+            _ => None,
+        }
+    }
+
+    /// A Meeting frame's own `t`, as `meeting_error.for` names it; `None`
+    /// for every Birebir frame.
+    pub fn meeting_t(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::MeetingJoin { .. } => "meeting_join",
+            Self::MeetingAnswer { .. } => "meeting_answer",
+            Self::MeetingMute { .. } => "meeting_mute",
+            Self::MeetingLeave { .. } => "meeting_leave",
+            Self::MeetingEnd { .. } => "meeting_end",
+            Self::MeetingResync { .. } => "meeting_resync",
+            Self::MeetingHand { .. } => "meeting_hand",
+            Self::MeetingHandLower { .. } => "meeting_hand_lower",
+            Self::MeetingMutePerson { .. } => "meeting_mute_person",
+            Self::MeetingMuteAll { .. } => "meeting_mute_all",
+            Self::MeetingEvict { .. } => "meeting_evict",
+            _ => return None,
+        })
+    }
+
+    /// The loca a Meeting frame is about; `None` for every Birebir frame.
+    pub fn meeting_room(&self) -> Option<&str> {
+        match self {
+            Self::MeetingJoin { room, .. }
+            | Self::MeetingAnswer { room, .. }
+            | Self::MeetingMute { room, .. }
+            | Self::MeetingLeave { room, .. }
+            | Self::MeetingEnd { room }
+            | Self::MeetingResync { room }
+            | Self::MeetingHand { room, .. }
+            | Self::MeetingHandLower { room, .. }
+            | Self::MeetingMutePerson { room, .. }
+            | Self::MeetingMuteAll { room }
+            | Self::MeetingEvict { room, .. } => Some(room),
+            _ => None,
+        }
+    }
 }
 
 /// A connected call that a side rejoined, as each side is told in `accepted`.
@@ -157,6 +293,8 @@ pub enum AudioServerFrame {
         ring_timeout_ms: u64,
         negotiation_timeout_ms: u64,
         rejoin_ms: u64,
+        /// `"meeting"` while a media process is connected to the server.
+        features: Vec<&'static str>,
     },
     Ringing {
         call_id: String,
@@ -215,7 +353,81 @@ pub enum AudioServerFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         call_id: Option<String>,
     },
+    /// The locas this person may see that have a meeting.
+    Meetings {
+        rooms: Vec<MeetingSummary>,
+    },
+    /// The meeting's whole list, on every change, `rev` rising.
+    MeetingRoster {
+        room: String,
+        rev: u64,
+        /// When the meeting started, Unix time in milliseconds.
+        started_at: u64,
+        started_by_rank: u8,
+        people: Vec<MeetingPerson>,
+    },
+    /// To the joiner: the seat is held.
+    MeetingJoined {
+        room: String,
+        conn: String,
+        seat: u8,
+        /// The page's proof of this seat, to take it back on return.
+        key: String,
+    },
+    /// The media process's offer for this socket's seat.
+    MeetingOffer {
+        room: String,
+        n: u32,
+        sdp: String,
+    },
+    /// The media process restarted: a new offer follows.
+    MeetingReset {
+        room: String,
+    },
+    /// Someone muted this person.
+    MeetingMutedBy {
+        room: String,
+        by: String,
+    },
+    /// This person is out of the meeting, and why.
+    MeetingLeft {
+        room: String,
+        reason: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// The media process connected (`true`) or went (`false`): Meeting is
+    /// offered or not from now on.
+    MeetingAvailable {
+        available: bool,
+    },
+    /// A Meeting frame was refused.
+    MeetingError {
+        room: String,
+        code: &'static str,
+        /// The `t` of the client frame it answers.
+        #[serde(rename = "for")]
+        answers: &'static str,
+        /// The offer number, when it answers a `meeting_answer`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        n: Option<u32>,
+    },
 }
+
+/// Every code a Birebir `error` frame carries (listed with the frame in
+/// `docs/protocol-frames.json`).
+pub const AUDIO_ERROR_CODES: &[&str] = &[
+    "unavailable",
+    "offline",
+    "busy",
+    "in_meeting",
+    "rate_limited",
+    "invalid_state",
+    "invalid_signal",
+    "forbidden_call",
+    "capacity",
+    "retry",
+];
 
 impl AudioServerFrame {
     pub fn error(code: &'static str, call_id: Option<String>) -> Self {
@@ -223,11 +435,13 @@ impl AudioServerFrame {
             "unavailable" => "An open conversation between two people is required.",
             "offline" => "Not reachable right now. They will see that you called.",
             "busy" => "One of you already has an audio call.",
+            "in_meeting" => "One of you is in a meeting.",
             "rate_limited" => "Too many audio requests. Try again later.",
             "invalid_state" => "This audio action is not valid now.",
             "invalid_signal" => "The audio signal is invalid or too large.",
             "forbidden_call" => "This call is unavailable to this connection.",
             "capacity" => "Audio connections are at capacity. Try again later.",
+            "retry" => "The server could not check this now. Try again shortly.",
             _ => "Invalid audio request.",
         };
         Self::Error {
@@ -246,7 +460,7 @@ impl AudioServerFrame {
             | Self::PeerMuted { call_id, .. }
             | Self::Away { call_id, .. }
             | Self::Ended { call_id, .. } => Some(call_id),
-            Self::Ready { .. } | Self::Error { .. } => None,
+            _ => None,
         }
     }
 }
@@ -282,5 +496,19 @@ mod tests {
         ] {
             assert!(!is_talked_call_text(text), "{text}");
         }
+    }
+
+    /// `retry` answers both a channel the page opens again by itself and an
+    /// invite nobody retries: its sentence promises neither, it asks for a
+    /// later try (an old page shows it as the reason, review-web 4, nit 3).
+    #[test]
+    fn the_retry_sentence_fits_a_channel_and_an_invite() {
+        let AudioServerFrame::Error { message, .. } = AudioServerFrame::error("retry", None) else {
+            panic!("an error frame");
+        };
+        assert_eq!(
+            message,
+            "The server could not check this now. Try again shortly."
+        );
     }
 }

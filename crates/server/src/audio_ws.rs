@@ -1,7 +1,8 @@
 //! The `/audio/ws` socket: a person's session-authenticated channel for
-//! Birebir calls, carrying call frames to and from the Hub.
-//! Signaling is transient. Media travels between browsers, not this server.
-use std::collections::{HashMap, VecDeque};
+//! Birebir calls and Meetings, carrying their frames to and from the Hub.
+//! Signaling is transient. Birebir audio travels between browsers and a
+//! Meeting's through the media process, never through this server.
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use axum::extract::{
@@ -12,8 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use futures_util::{SinkExt, StreamExt};
 use protocol::audio::{
-    AudioClientFrame, AudioServerFrame, MAX_FRAME_BYTES, NEGOTIATION_TIMEOUT_MS, REJOIN_MS,
-    RING_TIMEOUT_MS,
+    AudioServerFrame, MAX_FRAME_BYTES, NEGOTIATION_TIMEOUT_MS, REJOIN_MS, RING_TIMEOUT_MS,
 };
 use tokio::sync::mpsc;
 
@@ -41,12 +41,24 @@ pub(crate) async fn handler(
         )
             .into_response();
     };
-    if hub.audio_human(&session).is_none() {
-        return (
-            StatusCode::UNAUTHORIZED,
-            "A verified human session is required.",
-        )
-            .into_response();
+    match hub.audio_human(&session) {
+        crate::hub::audio::Read::Yes(_) => {}
+        crate::hub::audio::Read::No => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                "A verified human session is required.",
+            )
+                .into_response();
+        }
+        // Not a refusal: the store could not answer; the page tries again.
+        crate::hub::audio::Read::Unread(why) => {
+            tracing::warn!(%why, "an audio channel was not opened: the store could not answer");
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The server could not check the session now; try again.",
+            )
+                .into_response();
+        }
     }
     ws.protocols(["loca.v1"])
         .max_message_size(MAX_FRAME_BYTES)
@@ -77,6 +89,7 @@ async fn run(socket: WebSocket, hub: Hub, session: String) {
         ring_timeout_ms: RING_TIMEOUT_MS,
         negotiation_timeout_ms: NEGOTIATION_TIMEOUT_MS,
         rejoin_ms: REJOIN_MS,
+        features: hub.audio_features(),
     };
     if sink
         .send(Message::Text(
@@ -88,27 +101,23 @@ async fn run(socket: WebSocket, hub: Hub, session: String) {
         hub.audio_disconnect(id);
         return;
     }
+    // From here the socket leaves through the guard, even if this task
+    // panics (review 4, N9).
+    let mut leaving = hub.audio_socket_guard(id);
+    // The meetings this person may see, queued after `ready`.
+    hub.audio_meetings_hello(id);
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut ping_ticks = 0;
-    let mut recent = VecDeque::new();
     let mut last_seen = Instant::now();
-    // A socket cut for flooding is not a page going away: its call ends.
-    let mut flooded = false;
     loop {
         tokio::select! {
             incoming = stream.next() => match incoming {
                 Some(Ok(Message::Text(text))) => {
-                    let now = Instant::now();
-                    last_seen = now;
-                    recent.retain(|t| now.duration_since(*t) < Duration::from_secs(10));
-                    if recent.len() >= 160 { flooded = true; break; }
+                    last_seen = Instant::now();
                     if !hub.audio_connected(id) { break; }
-                    recent.push_back(now);
-                    match serde_json::from_str::<AudioClientFrame>(&text) {
-                        Ok(frame) => hub.audio_frame(id, frame),
-                        Err(_) => hub.audio_invalid(id),
-                    }
+                    // Past its frame limit (one decision, `Hub::audio_text`) the socket is let go.
+                    if !hub.audio_text(id, &text) { leaving.flooded = true; break; }
                 }
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 Some(Ok(Message::Binary(_))) => break,
@@ -132,11 +141,8 @@ async fn run(socket: WebSocket, hub: Hub, session: String) {
         }
     }
     // A connected call waits for this tab to come back (hub/audio/resume.rs);
-    // no other device or tab can take it over.
-    if flooded {
-        hub.audio_flooded(id);
-    } else {
-        hub.audio_disconnect(id);
-    }
+    // no other device or tab can take it over. A socket cut for flooding is
+    // not a page going away: its call ends.
+    drop(leaving);
     let _ = sink.send(Message::Close(None)).await;
 }

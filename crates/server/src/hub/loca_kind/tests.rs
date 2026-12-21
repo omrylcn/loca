@@ -148,6 +148,9 @@ impl Old {
             coworker_rules: !(dm || lobby || reserved),
             // history.rs `special`, invites.rs `reserved_room`.
             reserved,
+            // New with Meeting (frames-0.34): ordinary, Floor and Care locas;
+            // never the Lobby, a pair or its id space.
+            meeting: !(lobby || pair),
         }
     }
 }

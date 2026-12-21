@@ -40,6 +40,11 @@ impl<T: ?Sized> RecoverMutex<T> for Mutex<T> {
     }
 }
 
+/// Test-only store faults (`fault.rs`), asked by `Store::conn`.
+#[cfg(test)]
+#[path = "fault.rs"]
+pub(crate) mod fault;
+
 /// Test-only tally of the work a request does on this thread: every state
 /// mutex taken (`lock_or_recover`) and every SQLite connection taken
 /// (`Store::conn`). Two requests that must be indistinguishable by timing
@@ -65,6 +70,39 @@ pub(crate) mod work {
 mod tests {
     use super::RecoverMutex;
     use std::sync::{Arc, Mutex};
+
+    /// The injector fails exactly the k-th store access, then none; a seed
+    /// fails the same accesses every run.
+    #[test]
+    fn a_store_fault_fails_exactly_the_access_it_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(dir.path().join("f.db").to_str()).unwrap();
+        let read = || store.meeting_evictions("m1-x").is_ok();
+        super::fault::fail_at(2);
+        assert_eq!([read(), read(), read()], [true, false, true]);
+        let run = |seed| {
+            super::fault::fail_randomly(seed, 50);
+            let seen: Vec<bool> = (0..32).map(|_| read()).collect();
+            super::fault::heal();
+            seen
+        };
+        assert_eq!(run(7), run(7));
+        assert!(run(7).contains(&false) && run(7).contains(&true));
+        assert!(read());
+        // A commit that fails leaves nothing; a write that lands but is
+        // reported failed leaves its row.
+        use super::fault::{fault_at, Kind};
+        store.add_meeting_eviction("m1-x", "pr_a").unwrap();
+        fault_at(1, Kind::CommitFails);
+        assert!(store.keep_meeting_evictions_of(&[]).is_err());
+        assert_eq!(
+            store.meeting_evictions("m1-x").unwrap(),
+            vec!["pr_a".to_string()]
+        );
+        fault_at(1, Kind::Applied);
+        assert!(store.add_meeting_eviction("m1-x", "pr_b").is_err());
+        assert_eq!(store.meeting_evictions("m1-x").unwrap().len(), 2);
+    }
 
     #[test]
     fn poisoned_mutex_is_recovered_and_cleared() {

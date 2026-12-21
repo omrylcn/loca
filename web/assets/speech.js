@@ -155,7 +155,7 @@
   function available() {
     return !!state.room && state.tab === "chat"
       && !document.body.classList.contains("locked") && !$("voiceBtn")?.classList.contains("listening")
-      && !window.locaAudioCall?.busy();
+      && !window.locaAudioCall?.busy() && !locaMeeting.seated();
   }
   function agents() {
     return Array.from(new Map((state.members || [])
@@ -510,11 +510,10 @@
     syncScope();
     const id = Number(button.dataset.speechId);
     if (!supported) { note(id, UNSUPPORTED); return; }
-    if (window.locaAudioCall?.busy()) {
-      note(id, "End the audio call before reading aloud.");
-      status("End the audio call before reading aloud.");
-      return;
-    }
+    // A call or a meeting holds the microphone: speech from the speakers would reach the others.
+    const holder = window.locaAudioCall?.busy() ? "End the audio call before reading aloud."
+      : locaMeeting.seated() ? "Leave the meeting before reading aloud." : "";
+    if (holder) { note(id, holder); status(holder); return; }
     if (active?.id === id) { cancel("Reading stopped."); return; }
     const message = msgById.get(id);
     if (!message) return;

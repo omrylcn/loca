@@ -1,0 +1,155 @@
+//! The extension catalog: every capability a loca switches on or off, in tab order, and the lookups over it.
+use serde::Serialize;
+
+/// One entry in the extension catalog: a capability written and tested
+/// inside the server that a loca switches on or off. No code is loaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ExtensionSpec {
+    /// Stable id stored in `RoomSettings::extensions` and used in the API.
+    pub id: &'static str,
+    /// What people see.
+    pub name: &'static str,
+    /// The loca tab it adds, if any (`live` is a toggle, not a tab).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab: Option<&'static str>,
+    /// One line for the create and manage screens.
+    pub summary: &'static str,
+    /// Ticked by default on the create screen of a new loca.
+    pub default_on_new: bool,
+    /// The key of its tab in the web page (`data-tab` of the tab button), so
+    /// the browser shows and hides that tab from this catalog. Absent when it
+    /// adds no tab.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_key: Option<&'static str>,
+    /// The `/rooms/:id/<segment>` routes it owns, by first segment. The
+    /// extension fence refuses all of them, reads and writes alike, while the
+    /// extension is off; a test holds every `/rooms/:id/...` route of the
+    /// router to being owned here or being core. Not sent.
+    #[serde(skip)]
+    pub routes: &'static [&'static str],
+    /// The loca-socket frames (`t`) only it sends. They come from its own
+    /// routes, so none is sent while it is off; tests read this list. Not
+    /// sent.
+    #[serde(skip)]
+    pub frames: &'static [&'static str],
+}
+
+/// The extension catalog, in tab order: the one registry of extensions. The
+/// catalog answer (`GET /extensions`), the extension fence, the web's tabs and
+/// the tests that enumerate extensions all read it. Future extensions
+/// (AGENT.md, skills, hooks) are new entries here; nothing else in the list
+/// changes.
+pub const EXTENSIONS: &[ExtensionSpec] = &[
+    ExtensionSpec {
+        id: "notes",
+        name: "Notes",
+        tab: Some("Notes"),
+        summary: "Keyed notes: the current state of the work.",
+        default_on_new: true,
+        tab_key: Some("notes"),
+        routes: &["notes"],
+        frames: &["note", "notewarn"],
+    },
+    ExtensionSpec {
+        id: "focus",
+        name: "Focus",
+        tab: Some("Focus"),
+        summary: "The loca's goal: the one outcome it works toward.",
+        default_on_new: false,
+        // The tab kept its key from when it also held the tasks.
+        tab_key: Some("tasks"),
+        routes: &["goals"],
+        frames: &["goal"],
+    },
+    ExtensionSpec {
+        id: "board",
+        name: "Loca Board",
+        tab: Some("Loca Board"),
+        summary: "The loca's declared tasks on four columns; finished work waits for the Lead's or the Operator's go. Needs a Lead.",
+        default_on_new: false,
+        tab_key: Some("board"),
+        // It owns the loca's tasks and needs a Lead (the reviewer), not
+        // Focus. Turning it off keeps every task for when it comes back.
+        routes: &["tasks"],
+        frames: &["task"],
+    },
+    ExtensionSpec {
+        id: "journal",
+        name: "Journal",
+        tab: Some("Journal"),
+        summary: "What was done here, in the doers' own words.",
+        default_on_new: true,
+        tab_key: Some("journal"),
+        routes: &["journal"],
+        frames: &["journal"],
+    },
+    ExtensionSpec {
+        id: "wiki",
+        name: "Loca Wiki",
+        tab: Some("Loca Wiki"),
+        summary: "The loca's shared knowledge, kept by an editor agent.",
+        default_on_new: true,
+        tab_key: Some("wiki"),
+        routes: &["wiki"],
+        frames: &[],
+    },
+    ExtensionSpec {
+        id: "live",
+        name: "Live",
+        tab: None,
+        summary: "A live-mode toggle: every message reaches everyone.",
+        default_on_new: false,
+        tab_key: None,
+        // No route of its own: its one door is `PUT /rooms/:id/settings
+        // {"live": true}`, which the settings route refuses while it is off.
+        routes: &[],
+        frames: &[],
+    },
+    ExtensionSpec {
+        id: "vault",
+        name: "Vault",
+        tab: Some("Vault"),
+        summary: "The loca's working rules and accepted lessons, written by those who run it.",
+        default_on_new: false,
+        tab_key: Some("vault"),
+        routes: &["vault"],
+        frames: &["vault", "lesson"],
+    },
+    ExtensionSpec {
+        id: "meeting",
+        name: "Meeting",
+        tab: None,
+        summary: "A voice meeting at the loca's table, up to twelve people; nothing is recorded.",
+        default_on_new: false,
+        tab_key: None,
+        // Its frames travel on the personal audio channel (`/audio/ws`),
+        // never on the loca's socket, and it owns no route.
+        routes: &[],
+        frames: &[],
+    },
+];
+
+/// What a loca without an `extensions` field has: every extension that
+/// existed before extensions could be chosen. Frozen — never grows.
+pub const LEGACY_EXTENSIONS: &[&str] = &["notes", "focus", "journal", "wiki", "live"];
+
+/// The catalog entry for `id`, if there is one.
+pub fn extension_spec(id: &str) -> Option<&'static ExtensionSpec> {
+    EXTENSIONS.iter().find(|spec| spec.id == id)
+}
+
+/// The extension that owns `/rooms/:id/<segment>`, if one does.
+pub fn extension_of_segment(segment: &str) -> Option<&'static ExtensionSpec> {
+    EXTENSIONS
+        .iter()
+        .find(|spec| spec.routes.contains(&segment))
+}
+
+/// The ticked set on a new loca's create screen.
+pub fn default_new_extensions() -> Vec<String> {
+    EXTENSIONS
+        .iter()
+        .filter(|spec| spec.default_on_new)
+        .map(|spec| spec.id.to_string())
+        .collect()
+}

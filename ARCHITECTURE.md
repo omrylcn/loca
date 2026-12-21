@@ -478,6 +478,11 @@ anchor is its e-mail.**
 
 **DATA-10. Hub locks are taken in one order.**
 - Rule: the hub's mutexes that nest are taken outermost first:
+  `audio` (the personal audio channel, its Birebir calls and Meetings:
+  under it the channel asks memory only, sessions, rooms and the moderation
+  ranks, and takes the store's connection only to write a call or meeting
+  line or a Meeting eviction's row; it reads no store under it, MEET-5;
+  nothing that holds another hub lock takes it), then
   `master_agent_admitting`, then `outbox::DECIDING` (a static, only around
   one Outbox decision; `post_ranked`'s locks are taken under it),
   `name_claims`, `member_lifecycle`,
@@ -1700,10 +1705,19 @@ exist.**
   panel: `talk.js` says what it shows (`locaTalk.over`, which
   `audiocall.js` applies to its model), `audiocall.js` routes the panel's
   keys to it while a talk holds the panel (`locaTalk.press`), and
-  `callpanel.js` paints that too, with the words the model gives it.
+  `callpanel.js` paints that too, with the words the model gives it. The
+  Meeting keeps the same split: `meetingPanel.paint()`
+  (`web/assets/meetingpanel.js`) is the only code that writes the strip, the
+  meeting panel or its pill, the header's Start and the sidebar's mark;
+  `meeting.js` describes (`describe()`) and receives presses by name. A
+  painter creates and owns its host elements: `callpanel.js` makes the call
+  panel's markup, its pill row and its sound element, `meetingpanel.js` the
+  strip, the panel, the pill row, the header's Start and the live region;
+  `web/index.html` holds no markup of either.
 - Why: a restyle changes `callpanel.js`, the markup and `audiocall.css`,
   never the call logic.
-- Where: `web/assets/callpanel.js`, `web/assets/audiocall.js`.
+- Where: `web/assets/callpanel.js`, `web/assets/audiocall.js`,
+  `web/assets/meetingpanel.js`, `web/assets/meeting.js`.
 - Enforced by: not enforced: review only.
 
 **WEB-5. Dictation and read-aloud never send.**
@@ -1804,14 +1818,16 @@ exist.**
   lines, not the absence of storage).
 
 **CALL-3. Only the server writes a `call` line.**
-- Rule: a message of kind `call` is written by the server, under the
-  caller, in the direct message; a client post carrying it is refused
-  (400). A call line addresses nobody, wakes no agent, is left out of
-  search, and takes no reaction and no reply.
+- Rule: a message of kind `call` is written by the server: a Birebir
+  call's line under the caller, in the direct message, and a Meeting's end
+  line under `loca`, with no sender principal, in its loca. A client post
+  carrying it is refused (400). A call line addresses nobody, wakes no
+  agent, is left out of search, and takes no reaction and no reply.
 - Why: a client that could write one could forge a call record.
 - Where: `hub/post.rs` (`PostReject::ServerKind`),
-  `hub/audio/missed.rs`.
+  `hub/audio/missed.rs`, `hub/meeting/line.rs`.
 - Enforced by: `ws/audio::audio_unanswered_call_leaves_one_line_and_clients_cannot_write_one`,
+  `crates/server/src/hub/meeting/tests/hub.rs::the_end_line_is_a_call_line_of_the_server_that_addresses_nobody`,
   `crates/server/src/hub/audio/missed/tests.rs::the_line_is_a_record_not_speech`,
   `…::a_call_line_takes_no_reaction_and_no_reply`,
   `…::search_leaves_call_lines_out`.
@@ -1840,10 +1856,19 @@ exist.**
 - Rule: each frame re-checks its sender and call; every second
   `audio_sweep_locked`, the one place that re-reads eligibility for
   everybody, ends a call with `eligibility_changed` when either side may no
-  longer be in that direct message.
+  longer be in that direct message. Every read is three-state
+  (`hub/audio/read.rs`): a side the store cannot read now keeps the call
+  and is asked again at the next pass, and only a definite no (from either
+  side, whatever the other) ends it. The people are read without the
+  `audio` lock (`hub/audio/seen.rs`): a frame, an invite or a sweep pass
+  copies under it which sessions to ask about, reads them without it, and
+  decides under it again; a session no longer in memory by then is a no,
+  and one the copy did not see (a device that came meanwhile, a side taken
+  back) is not known: it is not rung, and a call is kept and asked again.
 - Why: a revoked session or a closed conversation must end the audio too.
-- Where: `hub/audio.rs` (`audio_sweep`, `audio_sweep_locked`).
-- Enforced by: `ws/audio::audio_revoked_session_or_closed_dm_ends_both_sides_without_reconnection`.
+- Where: `hub/audio.rs` (`audio_sweep`, `audio_sweep_locked`, `audio_frame`), `hub/audio/seen.rs`.
+- Enforced by: `ws/audio::audio_revoked_session_or_closed_dm_ends_both_sides_without_reconnection`,
+  `crates/server/src/hub/audio/seen.rs::a_session_ended_after_the_read_is_a_no_when_the_step_decides`.
 
 **CALL-7. Talking to an agent is messages, not a call.**
 - Rule: the phone of a Birebir with an agent starts `talk.js`, never
@@ -1862,6 +1887,176 @@ exist.**
 - Enforced by: `tests/browser/agent-talk.spec.js` (the closed microphone
   while reading, the hidden tab, the second tab, automatic read-aloud left
   out); that no sound reaches the server rests on review.
+
+**MEET-1. A Meeting holds people seated in a loca that may hold one.**
+- Rule: a Meeting runs in a loca whose kind allows one
+  (`KindPolicy::meeting`: ordinary, Floor and Care locas; never the Lobby,
+  a Birebir, a person's own loca), that is no mentat room, is open, and has
+  the `meeting` extension on; the extension is off in every loca and
+  refused where the kind holds no meeting. A join or start takes a human
+  session (CALL-1: agents never open `/audio/ws`) not bound to another
+  loca, the loca's door, a verified seat in the loca, and no mute or ban
+  there; every refusal for a loca the person may not use is one code,
+  `forbidden`.
+- Why: a meeting is the table's own conversation; a door that differs from
+  the loca's would let someone speak where they may not write.
+- Where: `hub/meeting/eligibility.rs`, `hub/loca_kind/policy.rs`,
+  `hub/extensions.rs`.
+- Enforced by: `ws/meeting::meetings_never_run_in_the_lobby_a_birebir_a_mentat_room_or_a_persons_own_loca`,
+  `crates/server/src/hub/meeting/tests/hub.rs::a_meeting_runs_only_where_its_kind_allows_one_and_its_extension_is_on`,
+  `…::the_extension_is_off_in_a_new_loca_and_in_one_from_before_it`.
+
+**MEET-2. A meeting stores its evictions while it runs and its line after; nothing else.**
+- Rule: the meeting book lives in memory under the `audio` lock (no `Hub`
+  field of its own); room-server relays one offer and its answer per seat,
+  checks the answer (16 KB, audio sections only, as many as the offer, for
+  the outstanding `n`) and keeps none of it. Audio goes through the media
+  process, which forwards what it receives and keeps nothing. The one row
+  kept while a meeting runs is an eviction (`meeting_evictions`: call id,
+  principal), so a restart keeps the evicted out (written before the
+  eviction is made; one whose row cannot be written is not made, and
+  answers `unavailable`); the rows of a call go
+  when its meeting ends, and at the first media `hello` after a start
+  (empty or not) for every call not taken back. If the rows of a call
+  taken back cannot be read, nobody not seated comes in (`unavailable`)
+  until the per-second sweep has read them. What else a restart needs is in the
+  call id room-server seals (loca, start, starter's rank), in what media
+  holds, and in the seat key each page keeps (`meeting_joined.key`).
+- Why: Loca promises a meeting is not recorded, transcribed or listed.
+- Where: `hub/meeting/`, `hub/meeting/callid.rs`, `store/meeting.rs`.
+- Enforced by: `crates/server/src/hub/meeting/tests/hub.rs::a_meeting_stores_its_evictions_while_it_runs_and_its_line_after`
+  (every table's rows counted), `…::an_eviction_survives_a_restart`,
+  `…::the_first_hello_keeps_only_the_evictions_of_the_calls_taken_back`,
+  `ws/meeting::answers_resyncs_and_joins_are_bounded`.
+
+**MEET-3. A meeting ends in one place, once.**
+- Rule: a meeting ends only in `Book::close` (its last seat or ghost goes)
+  or `Book::end`, which take it out of the book under the lock, so a second
+  end finds nothing and a meeting leaves at most one line: `Meeting · N
+  people · M min`, none under 30 s or below two people. A meeting media
+  still holds after a room-server restart whose line is already written is
+  closed, not taken back.
+- Why: two people ending it at once must not write two lines.
+- Where: `hub/meeting/book.rs`, `hub/meeting/line.rs`, `hub/meeting/link.rs`.
+- Enforced by: `ws/meeting_rights::two_ends_at_once_end_it_once`,
+  `crates/server/src/hub/meeting/tests/hub.rs::twelve_people_take_their_own_seats_back_after_a_restart_and_one_line_ends_it`,
+  `crates/server/src/hub/meeting/tests/book.rs::ending_tells_everyone_who_ended_it_and_a_second_end_finds_nothing`,
+  `crates/server/src/hub/meeting/tests/hub.rs::a_restart_takes_back_a_call_this_building_sealed_and_closes_any_other`.
+
+**MEET-4. A meeting follows the loca's hierarchy.**
+- Rule: ending it takes the loca's Operator, a Smaster or the Master at or
+  above the rank recorded at its start; muting or evicting someone takes
+  the Operator or a rank and `may_moderate(Mute)` of the target (nobody
+  the Master, only the Master a Smaster); mute all skips whom the actor may
+  not mute; a hand is lowered by its owner or the Operator and ranks; an
+  eviction lasts until the meeting ends (a restart included) and nothing
+  re-admits. Switching the extension off refuses new joins and ends no
+  running meeting. Someone without the right to end learns nothing of
+  whether a meeting runs. A meeting mute is not a restriction: its target
+  may unmute. The roster shows each person's rank in the loca (3 Master,
+  2 Smaster, 1 Operator, 0 anyone else; the same numbers as the starter's
+  rank, which the call id seals) and follows a change within the second;
+  the page only hides what the server would refuse.
+- Why: PRINCIPLES, a lower layer cannot override a higher one.
+- Where: `hub/meeting/channel.rs`.
+- Enforced by: `ws/meeting_rights::the_master_starts_and_leaves_the_others_moderate_but_cannot_end_it`,
+  `…::nobody_mutes_the_master_and_only_the_master_mutes_or_removes_a_smaster`,
+  `…::mute_all_by_an_operator_leaves_the_master_and_smasters_as_they_are`,
+  `…::hands_are_lowered_by_their_owner_or_by_the_operator_and_ranks`,
+  `…::ending_needs_the_rank_the_meeting_started_with_whatever_the_starter_is_now`,
+  `…::turning_the_extension_off_refuses_new_joins_and_does_not_end_the_masters_meeting`,
+  `…::ending_tells_someone_without_the_right_nothing_about_a_meeting`.
+
+**MEET-5. Rights are re-read every second.**
+- Rule: once a second every seat is judged in full: the person still
+  active and neither banned nor muted in the loca (whatever the state of
+  their session), then their session and the loca's door; a ban, kick,
+  moderation mute or ended right takes the seat within about two seconds,
+  and a loca that can no longer hold a meeting (archived, gone) ends it. A
+  store read that fails is never a lost right: the seat waits for the next
+  second (reported once per meeting every 10 s), and every read of a
+  person or right on the audio channel is three-state
+  (`hub/audio/read.rs`: a join or act answers `unavailable` and releases
+  nothing; the socket sweep keeps the socket and its call). No Meeting
+  path reads the store under the `audio` lock: the sweep's judging is
+  copied under it, read without it and applied under it again (one judge
+  at a time), and a join, take-back or act reads people and rights first
+  (`hub/meeting/ask.rs`), then locks, asks again what needs no store
+  (the session still in memory, the actor still Operator or rank, no ban
+  or mute since, a target's rank not risen in memory, the same meeting)
+  and applies; an act whose re-check of a right fails is `forbidden`, one
+  whose meeting is gone meanwhile `not_seated`. A rank changed
+  only in the store is seen at the next frame. Under the lock a Meeting
+  path runs only DATA-10's writes (an eviction's row, the end line, an
+  ended meeting's evictions deleted). Birebir does the same (CALL-6,
+  `hub/audio/seen.rs`): its sweeps, call frames and invites read people
+  before the lock, an outgoing frame reads its person between two holds,
+  and under the lock a call writes only its line. So no frame on the
+  channel waits on another's read; a hold of the lock over 250 ms is
+  logged, at most once a minute (`hub/audio/lock.rs`).
+- Why: a revoked right must end the voice too, and a slow store must not
+  stall calls.
+- Where: `hub/meeting/sweep.rs`, `hub/meeting/eligibility.rs`, `hub/meeting/ask.rs`,
+  `hub/audio/read.rs`, `hub/audio.rs` (`audio_sweep`, `audio_frame`).
+- Enforced by: `ws/meeting_rights::a_ban_a_kick_or_a_moderation_mute_takes_the_seat`,
+  `crates/server/src/hub/meeting/tests/hub.rs::a_ban_or_mute_takes_the_seat_at_the_next_sweep`,
+  `crates/server/src/hub/meeting/tests/hub.rs::a_ban_or_mute_takes_a_seat_whose_session_ran_out`,
+  `…::a_failing_store_read_takes_nobody_out`,
+  `…::the_sweep_reads_no_store_while_it_holds_the_audio_lock`,
+  `…::one_sweep_judges_at_a_time`,
+  `…::a_store_outage_is_logged_once_per_meeting_every_ten_seconds`,
+  `…::no_frame_reads_the_store_under_the_audio_lock`,
+  `crates/server/src/hub/meeting/tests/fault_table.rs::no_audio_path_reads_the_store_under_the_audio_lock`,
+  `…::a_join_or_an_act_the_store_cannot_read_is_unavailable_and_puts_nobody_out`.
+
+**MEET-6. One person, one call, one endpoint.**
+- Rule: a person holds at most one seat in one meeting; a second page is
+  `elsewhere` unless it takes the seat over (`replace`); a person in an
+  answered Birebir call is `busy` for a meeting, and a person seated in a
+  meeting is `busy` for a Birebir call (both books are under one lock);
+  taking a seat ends the person's ringing calls. A seat is held while its
+  socket or its media connection is up (at most five minutes on media
+  alone; 20 s once both are gone; 5 s after `unload`; 45 s for a seat found
+  after a restart), and a page that proves its seat with its key takes it
+  back as a return (no loca seat asked, the extension off passed, not
+  counted in the join rate, every right asked): with no new connection
+  while media holds it connected, else admitted again under its own
+  number (a seat held away elsewhere goes then, as for a fresh join); the same page from another socket takes the seat and
+  the first hears `replaced`. Another page or a connection made anew
+  counts in the four-joins-a-minute limit.
+- Why: a voice is in one place at a time.
+- Where: `hub/meeting/book.rs`, `hub/meeting/channel.rs`, `hub/audio.rs`.
+- Enforced by: `crates/server/src/hub/meeting/tests/random.rs::the_book_follows_the_model_under_random_sequences`,
+  `crates/server/src/hub/meeting/tests/hub.rs::a_person_in_a_meeting_is_busy_for_a_birebir_call_and_a_ringing_call_yields`,
+  `…::a_person_in_an_answered_birebir_call_is_busy_for_a_meeting`,
+  `ws/meeting::twelve_seats_then_the_thirteenth_is_full_and_one_person_has_one_endpoint`,
+  `ws/meeting_restart::a_closed_socket_holds_the_seat_while_media_lives_and_twenty_seconds_once_it_does_not`,
+  `ws/meeting_restart::a_server_restart_keeps_every_seat_talking_and_leaves_one_line_at_its_end`,
+  `ws/meeting_restart::after_a_restart_a_key_replayed_by_another_person_or_page_takes_no_seat`.
+
+**MEET-7. Media admits nothing on its own and learns no loca or person.**
+- Rule: a seat exists in media only after room-server's `admit`; a call id
+  names no loca and a seat is a number (media does learn each call's start
+  time: it is in the call id, in plain text). Every media `hello` is reconciled:
+  a seat or call room-server does not hold is dropped or closed, a seat it
+  holds that media lost is admitted again with `meeting_reset` to its page,
+  and media gone 30 s ends every meeting. A seat media loses while its page
+  is here is admitted again at most every 3 s and three times, each time
+  with its call opened first (media closes a call with no seat for 120 s
+  and answers an admit into a call it does not hold `lost`); one media
+  does not offer for in 5 s goes as `lost` (a seat stuck after its offer
+  rests on media's own 30 s give-up, which reports it `lost`). No more meetings than media
+  holds (`MAX_CALLS`) are started. Without a root key Meeting is unavailable
+  (the keys would be public).
+- Why: the media process is a forwarder; the rules live in one place.
+- Where: `hub/meeting/link.rs`, `hub/meeting/book/media.rs`,
+  `crates/protocol/src/media.rs`.
+- Enforced by: `crates/server/src/hub/meeting/tests/media.rs::the_same_media_coming_back_keeps_connected_seats_and_rebuilds_the_rest`,
+  `…::a_restarted_media_gets_every_meeting_opened_and_every_seat_here_admitted_with_a_reset`,
+  `crates/server/src/hub/meeting/callid.rs::a_sealed_id_names_its_loca_start_and_rank_and_nothing_else_reads_it`,
+  `ws/meeting_restart::a_media_restart_resets_every_seat_and_admits_it_again_without_ending_the_meeting`,
+  `ws/meeting_restart::media_gone_for_good_makes_joins_unavailable_then_ends_the_meeting_once`,
+  `ws/meeting_restart::a_seat_admitted_again_after_media_closed_its_call_as_empty_opens_it_first`.
 
 ## Testing and release
 

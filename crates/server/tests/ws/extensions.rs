@@ -209,9 +209,9 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
     let admin = ("x-admin-token", MASTER);
     use reqwest::Method;
 
-    // The catalog: five of today's modules, the Vault and the Loca Board;
-    // notes, journal and wiki are ticked for a new loca; chat is not an
-    // extension.
+    // The catalog: five of today's modules, the Vault, the Loca Board and
+    // Meeting; notes, journal and wiki are ticked for a new loca; chat is not
+    // an extension.
     let (status, catalog) = call(Method::GET, format!("{base}/extensions"), admin, None).await;
     assert_eq!(status, 200);
     let ids: Vec<&str> = catalog["catalog"]
@@ -222,7 +222,7 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
         .collect();
     assert_eq!(
         ids,
-        ["notes", "focus", "board", "journal", "wiki", "live", "vault"]
+        ["notes", "focus", "board", "journal", "wiki", "live", "vault", "meeting"]
     );
     assert_eq!(
         catalog["defaults"],

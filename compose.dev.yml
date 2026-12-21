@@ -5,6 +5,9 @@ name: loca-local
 services:
   room-server:
     build: .
+    # Named here, so the media service finds the same image under any
+    # project name (-p, COMPOSE_PROJECT_NAME).
+    image: loca-local-room-server
     init: true
     ports:
       - "127.0.0.1:8787:8787"
@@ -19,6 +22,25 @@ services:
       RATE_LIMIT: "0"
     volumes:
       - agent-room-dev-data:/data
+      - media-dev-control:/run/loca-media
+
+  # Meetings on this machine only: --profile meeting. Browsers on this host
+  # reach the media port on loopback.
+  media:
+    image: loca-local-room-server
+    pull_policy: never
+    profiles: ["meeting"]
+    command: ["loca-media"]
+    init: true
+    ports:
+      - "127.0.0.1:7882:7882/udp"
+      - "127.0.0.1:7882:7882/tcp"
+    environment:
+      LOCA_MEDIA_PUBLIC_IP: "127.0.0.1"
+      LOCA_MEDIA_SOCKET_DIR: /run/loca-media
+    volumes:
+      - media-dev-control:/run/loca-media
 
 volumes:
   agent-room-dev-data:
+  media-dev-control:

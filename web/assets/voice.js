@@ -234,7 +234,7 @@ const voiceInDraft = (() => {
   function begin({ hold = false } = {}) {
     if (active) { finish(); return; }
     if (unavailable) { draw(unavailable, "error"); return; }
-    if (window.locaAudioCall?.microphone()) { draw("Mute your microphone in the call to use voice typing.", "error"); return; }
+    if (window.locaAudioCall?.microphone() || locaMeeting.microphone()) { draw(`Mute your microphone in the ${locaMeeting.microphone() ? "meeting" : "call"} to use voice typing.`, "error"); return; }
     if (locaTalk.listening()) { draw("Press Mute in the call to use voice typing.", "error"); return; }
     if (!editable()) { draw("Open a loca's chat before starting voice typing.", "error"); return; }
     window.cancelSpeechOutput?.();

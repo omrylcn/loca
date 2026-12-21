@@ -47,10 +47,12 @@ test("the browser sends only listed client frames", () => {
 });
 
 // The call channel has its own lists: its frames never travel on a loca's
-// socket, and audiocall.js is the only code that reads or sends them.
+// socket, and audiocall.js is the only code that reads or sends them, but
+// for a Meeting's (every tag starting with "meeting"), which are meeting.js's.
+const isMeeting = (tag) => tag.startsWith("meeting");
 test("the call panel handles every frame of the call channel and sends only its listed frames", () => {
   const source = fs.readFileSync(path.join(ROOT, "web/assets/audiocall.js"), "utf8");
-  const listed = (section) => Object.keys(LIST[section]).filter((tag) => !tag.startsWith("$")).sort();
+  const listed = (section) => Object.keys(LIST[section]).filter((tag) => !tag.startsWith("$") && !isMeeting(tag)).sort();
   const compared = new Set([...source.matchAll(/\bframe\.t === "([a-z_]+)"/g)].map((m) => m[1]));
   for (const group of source.matchAll(/\[([^\]]+)\]\.includes\(frame\.t\)/g)) {
     for (const m of group[1].matchAll(/"([a-z_]+)"/g)) compared.add(m[1]);
@@ -63,6 +65,59 @@ test("the call panel handles every frame of the call channel and sends only its 
   expect([...sent].sort()).toEqual(listed("audio_client_frames"));
   // No tag of the channel is one a loca's socket dispatches on.
   for (const tag of listed("audio_server_frames")) expect(tag in LIST.server_frames, tag).toBe(false);
+});
+
+// The Meeting's frames (the contract of docs/protocol.md "Meeting"): meeting.js
+// compares every frame the server sends it and sends only the browser's.
+const MEETING_SERVER = ["meetings", "meeting_roster", "meeting_joined", "meeting_offer", "meeting_reset", "meeting_muted_by", "meeting_left", "meeting_error",
+  "meeting_available"];
+const MEETING_CLIENT = ["meeting_join", "meeting_answer", "meeting_mute", "meeting_leave", "meeting_end", "meeting_resync", "meeting_hand",
+  "meeting_hand_lower", "meeting_mute_person", "meeting_mute_all", "meeting_evict"];
+function meetingSource() {
+  const source = fs.readFileSync(path.join(ROOT, "web/assets/meeting.js"), "utf8");
+  return {
+    compared: [...new Set([...source.matchAll(/\bframe\.t === "(meeting[a-z_]*)"/g)].map((m) => m[1]))].sort(),
+    sent: [...new Set([...source.matchAll(/\{ t: "(meeting[a-z_]*)"/g)].map((m) => m[1]))].sort(),
+  };
+}
+test("the meeting reads every Meeting frame of the contract and sends only the browser's", () => {
+  const { compared, sent } = meetingSource();
+  expect(compared).toEqual([...MEETING_SERVER].sort());
+  expect(sent).toEqual([...MEETING_CLIENT].sort());
+  // No other script speaks a Meeting's frames.
+  for (const file of fs.readdirSync(path.join(ROOT, "web/assets"))) {
+    if (!file.endsWith(".js") || file === "meeting.js") continue;
+    const other = fs.readFileSync(path.join(ROOT, "web/assets", file), "utf8");
+    expect(other.match(/["']meeting_[a-z_]+["']|t === "meetings"/g), file).toBeNull();
+  }
+});
+test("the Meeting frames the server lists are the ones the meeting reads and sends", () => {
+  const listed = (kind) => Object.entries(LIST).filter(([section]) => section.endsWith(`${kind}_frames`) && /^(audio|meeting)_/.test(section))
+    .flatMap(([, frames]) => Object.keys(frames)).filter(isMeeting).sort();
+  const server = listed("server"), client = listed("client");
+  test.skip(!server.length && !client.length,
+    "docs/protocol-frames.json lists no Meeting frame yet: the server's half (feat/meeting-server) adds them; this runs on the joined branch");
+  const { compared, sent } = meetingSource();
+  expect(compared).toEqual(server);
+  expect(sent).toEqual(client);
+  for (const tag of server) expect(tag in LIST.server_frames, tag).toBe(false);
+});
+
+// The line a Meeting leaves is told apart by its text and by having no person behind it (no Call back on it).
+test("the web client reads a Meeting's end line as the server writes it", async ({ page }) => {
+  const texts = LIST.meeting_line_texts;
+  test.skip(!texts, "docs/protocol-frames.json lists no meeting_line_texts yet: the server's half adds them; this runs on the joined branch");
+  await page.goto("/");
+  const out = await page.evaluate(({ line, not_line: notLine }) => ({
+    line: Object.values(line).map(text => callSignals.meetingLine({ kind: "call", sender: "loca", text })),
+    notLine: notLine.map(text => callSignals.meetingLine({ kind: "call", sender: "loca", text })),
+    said: Object.values(line).map(text => callSignals.meetingLine({ kind: "say", text })),
+    byPerson: Object.values(line).map(text => callSignals.meetingLine({ kind: "call", sender_principal: "pr_x", text })),
+  }), texts);
+  expect(out.line.every(Boolean)).toBe(true);
+  expect(out.notLine.some(Boolean)).toBe(false);
+  expect(out.said.some(Boolean)).toBe(false);
+  expect(out.byPerson.some(Boolean)).toBe(false);
 });
 
 // The line of a call that connected is told apart by its text; the list of

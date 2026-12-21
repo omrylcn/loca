@@ -26,7 +26,7 @@ TERMS = (
     "Building", "Master", "Smaster", "Lobby", "Ground floor", "Floor", "loca",
     "loca-care", "caretaker", "Messages", "invite", "call", "release",
     "Operator", "Lead", "participant", "Chat", "Notes", "Focus", "Journal",
-    "Loca Wiki", "Live", "Vault", "Loca Board", "extension", "member", "agent", "people", "rank",
+    "Loca Wiki", "Live", "Vault", "Meeting", "Loca Board", "extension", "member", "agent", "people", "rank",
     "key", "notification", "seat",
 )
 # Plain English the map uses around those terms. A word that is in neither
@@ -133,7 +133,7 @@ class ConceptsFigureTests(unittest.TestCase):
         lines = shown_lines(figure_svg_source())
         start = next(i for i, line in enumerate(lines) if line.endswith("Extensions:"))
         shown = [name.strip() for line in lines[start + 1:] for name in line.split("·")]
-        protocol = (ROOT / "crates/protocol/src/lib.rs").read_text(encoding="utf-8")
+        protocol = (ROOT / "crates/protocol/src/extensions.rs").read_text(encoding="utf-8")
         catalog = protocol.split("pub const EXTENSIONS", 1)[1].split("];", 1)[0]
         self.assertEqual(shown, re.findall(r'\bname: "([^"]+)"', catalog))
 

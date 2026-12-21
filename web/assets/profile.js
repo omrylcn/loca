@@ -959,14 +959,14 @@ async function fetchProfile(now = false) {
       fetch(`${serverBase()}/profile${suffix}`, { headers: adminHeaders({}) }),
       fetch(`${serverBase()}/profile/credentials`, { headers: adminHeaders({}) }),
     ]);
-    if (!profileResponse.ok) throw new Error("profile unavailable");
+    if (!profileResponse.ok) throw new Error(profileResponse.status < 500 ? "no profile" : "profile unavailable");
     const profile = await profileResponse.json();
     const credentials = credentialResponse.ok ? await credentialResponse.json() : [];
     // Room switches issue overlapping reads. A slow A response must never
     // repaint B's "This Loca" authority after the user has already moved,
     // nor a signed-out person's profile and rank come back after sign-out.
     if (sequence !== profileFetchSequence || room !== state.room || buildingStale(gen)) return;
-    state.profile = profile;
+    state.profile = profile; state.profileOwed = false;
     state.credentials = credentials;
     const priorPrincipal = state.principalId;
     state.principalId = profile.principal?.id || null;
@@ -995,7 +995,7 @@ async function fetchProfile(now = false) {
     if (state.room) renderMembers();
   } catch (error) {
     if (sequence !== profileFetchSequence || room !== state.room || buildingStale(gen)) return;
-    state.profile = null;
+    state.profile = null; state.profileOwed = error?.message !== "no profile"; // network or 5xx: the health poll reads it again
     state.credentials = [];
     if (profileRedrawMustWait(box, now)) {
       markLocaContextReady("profile", room);

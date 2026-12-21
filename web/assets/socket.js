@@ -287,12 +287,14 @@ function adoptOwnName(name) {
 async function confirmSession() {
   const session = state.session;
   const gen = state.buildingGen;
-  if (!session || !state.roomToken || (sessionRenewal && sessionRenewal.key === renewalKey())) return;
+  // A renewal already on its way is the answer: the caller waits for it, not for nothing.
+  if (sessionRenewal && sessionRenewal.key === renewalKey()) return sessionRenewal.promise;
+  if (!session || !state.roomToken) return;
   let r;
   try {
     r = await fetch(serverBase() + "/whoami", { headers: { "x-session-token": session } });
   } catch (e) { return; }
-  if (r.status === 401 && !buildingStale(gen) && state.session === session) renewRefusedSession(session);
+  if (r.status === 401 && !buildingStale(gen) && state.session === session) return renewRefusedSession(session);
 }
 
 // The one reconnect a lost connection has pending, if any. It belongs to the
@@ -324,6 +326,8 @@ function openWs() {
   const ws = new WebSocket(url, protocols);
   state.ws = ws;
   setStatus("connecting…", false);
+  // A handshake never answered (the server stalled) is given up after 15 s: its close reconnects, as any loss does.
+  setTimeout(() => { if (state.ws === ws && ws.readyState === WebSocket.CONNECTING) ws.close(); }, 15000);
   // On (re)connect the server resends full history; clear the feed and the
   // dedup set so we rebuild cleanly instead of stacking duplicates. (B1)
   ws.onopen = () => {

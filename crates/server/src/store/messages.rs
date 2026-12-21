@@ -1,6 +1,11 @@
 //! Messages on disk: saving a message (and the wait it wakes), reactions,
 //! and finding one by its operation id.
 
+// A Meeting's evictions on disk; declared here because `store.rs` is at
+// its size ceiling.
+#[path = "meeting.rs"]
+pub(super) mod meeting;
+
 use super::{
     attachments_from_json, attachments_to_json, kind_str, params, parse_kind, parse_sender_type,
     sender_type_str, ChatMode, Connection, Message, MessageReaction, OptionalExtension,
@@ -53,6 +58,21 @@ impl Store {
             |row| Ok((row.get(0)?, parse_kind(&row.get::<_, String>(1)?))),
         )
         .optional()
+    }
+
+    /// The texts of the `call` lines in `room` written at or after `since`
+    /// (at most 64, newest first): a Meeting's end line among them tells a
+    /// restart that the meeting it finds has ended.
+    pub fn call_lines_since(&self, room: &str, since: u64) -> rusqlite::Result<Vec<String>> {
+        let Some(c) = self.conn() else {
+            return Ok(Vec::new());
+        };
+        let mut statement = c.prepare_cached(
+            "SELECT text FROM messages WHERE room = ?1 AND kind = 'call' AND ts >= ?2
+              ORDER BY ts DESC LIMIT 64",
+        )?;
+        let texts = statement.query_map(params![room, since], |row| row.get(0))?;
+        texts.collect()
     }
 
     /// The verified principal that wrote `message_id` in `room`: `Ok(None)`
@@ -186,13 +206,36 @@ impl Store {
     /// (a call nobody answered). Unlike `insert_message` it is no progress
     /// for room-silence care, and it carries no operation or attachment.
     pub fn insert_server_record(&self, m: &Message) -> rusqlite::Result<()> {
+        self.insert_server_record_among(m, &[]).map(|_| ())
+    }
+
+    /// `insert_server_record`, only while each of `people` is an active
+    /// principal, asked inside the write's own transaction: one store access
+    /// (the call line runs under the `audio` lock, DATA-10). `Ok(false)`: one
+    /// of them is gone, and nothing was written.
+    pub fn insert_server_record_among(
+        &self,
+        m: &Message,
+        people: &[&str],
+    ) -> rusqlite::Result<bool> {
         let Some(mut c) = self.conn() else {
-            return Ok(());
+            return Ok(true);
         };
         let tx = c.transaction()?;
         Self::require_unsealed_room(&tx, &m.room)?;
+        for person in people {
+            let active = tx
+                .prepare_cached("SELECT 1 FROM principals WHERE id = ?1 AND disabled_at IS NULL")?
+                .exists(params![person])?;
+            if !active {
+                return Ok(false);
+            }
+        }
         Self::write_message_row(&tx, m, None)?;
-        tx.commit()
+        let written = tx.commit().map(|()| true);
+        #[cfg(test)]
+        let written = crate::sync::fault::reported(written);
+        written
     }
     /// The one INSERT of a message row, with the operation that posted it
     /// (its principal and op id), inside the caller's transaction.

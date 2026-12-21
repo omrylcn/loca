@@ -640,8 +640,8 @@ impl Store {
 
     fn conn(&self) -> Option<std::sync::MutexGuard<'_, Connection>> {
         #[cfg(test)]
-        if self.conn.is_some() {
-            crate::sync::work::SQLITE.with(|taken| taken.set(taken.get() + 1));
+        if let Some(prepared) = crate::sync::fault::access(self.conn.as_ref()) {
+            return Some(prepared);
         }
         self.conn.as_ref().map(|m| m.lock_or_recover())
     }

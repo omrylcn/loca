@@ -81,7 +81,9 @@ fn building() -> Building {
         1,
     );
     let person = |token: String| {
-        let (_, principal) = hub.audio_human(&token).unwrap();
+        let crate::hub::audio::Read::Yes((_, principal)) = hub.audio_human(&token) else {
+            panic!("a human session");
+        };
         Person {
             token,
             id: principal.id,

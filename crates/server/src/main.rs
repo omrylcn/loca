@@ -282,7 +282,7 @@ async fn main() {
     );
     // LOCA_TURN_URLS / LOCA_TURN_SECRET: the STUN and TURN services calls use
     // (relay.rs). Without them a call connects only where a direct path exists.
-    hub.audio_set_relay(relay::CallRelay::from_env());
+    hub.audio_start(relay::CallRelay::from_env());
     // LOCA_CAPACITY: seats of a loca without a number of its own, humans and
     // agents alike (default 7, clamped 2..=32). Watchers never take a seat.
     let capacity = hub

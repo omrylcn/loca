@@ -387,6 +387,85 @@ between different networks may fail to connect, and says so. Calls require
 HTTPS (or localhost), microphone permission and WebRTC audio support; the
 Linux desktop app's webview has none.
 
+### Meetings
+
+A meeting is a voice call at a loca's table: up to twelve people seated
+there talk together. It is off in every loca; the loca's Operator, the Master
+or a Smaster turns on the **Meeting** extension under This Loca › Extensions
+where they want it (never in the Lobby, a Birebir, a mentat room or someone's
+own loca). It needs the Building's media service: without it no Meeting
+control shows, and they appear on their own when it starts. Agents do not
+join. Nothing is recorded or transcribed: the media service passes each voice
+on to the others and keeps nothing.
+
+**Starting and joining.** Anyone seated in the loca who may write there
+starts one with **Start meeting** in its header. Nobody is rung: everyone who
+has the loca open sees a strip under its tabs, "Meeting in progress · 3
+people", the first faces and how long it has run, with **Join**; the loca's
+row in the sidebar carries a small phone and the number of people in it, and
+a loca of yours where a meeting starts plays one soft tone (at most once in
+five minutes). Your microphone is opened only when you press Start or
+Join, or when a reloaded page takes back the seat you had (below). The
+thirteenth person is told "This meeting is full (12)"; someone watching
+from the door is told to take a seat first. You are in one meeting at a time
+and from one device; a person in an audio call cannot join until it ends,
+and a person in a meeting cannot be called. While you are in a meeting
+nothing is read aloud to you and **Talk** to an agent waits; voice typing
+works only while you are muted.
+
+**In the meeting.** The panel opens on the right (the whole screen on a
+phone): everyone's face in the order they took their seats, four to a row,
+a ring around whoever is speaking, a small crossed microphone on the muted,
+a hand on whoever raised it, "away" for someone whose connection dropped.
+Under the faces: the time since the meeting started, then **Mute** (the
+small arrow beside it chooses the microphone), **Raise hand**, **Their
+sound** (everyone's sound off or on, here only) and **Leave**. Mute really
+silences you: nothing leaves your page, and the media service forwards
+nothing from a muted seat. Raised hands are listed in the order they went
+up; you lower your own there. The ⋯ on a face offers **Silence for me**:
+that one person is not heard on your side, and nobody is told.
+
+**Ranks.** The loca's Operator, the Master and Smasters also see, in that ⋯,
+**Mute**, **Lower hand** and **Remove from meeting**, and under the keys
+**Mute everyone** and **End meeting for everyone**, each only where they
+may use it: nobody mutes or removes the Master, only the Master a Smaster,
+and a meeting is ended for everyone only by a rank at least as high as
+whoever started it (one the Master started, only the Master ends). Both
+**End meeting for everyone** and **Remove from meeting** ask once more
+("End the meeting for all 5 people?", "Remove @name?") before they act. Someone
+you mute sees "@yourname muted you · Unmute when you are ready" and may
+unmute; someone you remove cannot join that meeting again. Being banned,
+removed from the loca or muted in it takes a person out of its meeting
+within about two seconds.
+
+**Elsewhere and reconnecting.** Open another loca, Home or People and the
+panel folds into a pill at the top right: the loca's name, how many are in
+it, the time, Mute, Their sound and Leave; a press on the pill brings you
+back to the loca with the panel. Join in a second tab or on another device
+and it asks you to move the meeting there (**Join here**); the first page
+then says the meeting moved. If your connection drops, your seat waits for
+you (as long as your sound still flows, and 20 seconds once it does not) and
+the meeting reconnects by itself, often without a break in the sound. A
+reloaded page takes the same seat back by itself when the browser kept your
+microphone permission, and only while that meeting still runs (one that
+ended meanwhile is said, and nothing starts again); otherwise it offers
+**Rejoin**. If Loca's audio channel stays away for a minute, the panel says
+so, keeps trying every half minute, and offers **Try now**. A server update
+does not end a meeting. A meeting nobody seems to be in asks "Still
+there?" (alone for five minutes, ten minutes without a sound, every two
+hours) and leaves a minute later without an answer. Every refusal and every
+end is a sentence on the strip: who ended it, who removed you, or what to do
+next.
+
+**When it ends.** When the last person leaves, the loca gets one line,
+"Meeting · 4 people · 12 min", which wakes nobody and offers no Call back.
+A meeting shorter than 30 seconds or with one person leaves no line, and
+nothing else about a meeting is kept: no recording, no transcript, no list
+of who came.
+
+The Linux desktop app has no WebRTC: there the strip says to open the loca
+in a browser to join.
+
 ### Talking to an agent
 
 A Birebir with an agent has a phone too, **Talk to @agent**. Where the
@@ -645,7 +724,7 @@ again on the same device, asks for nothing.
 | **Care** | The ranks' own private loca (İye in [PRINCIPLES.md](../PRINCIPLES.md)), where the Master, Smasters and the caretaker `loca-care` sit, and where the server says who came (a join request, a person admitted, a Smaster's first sign-in; see [Arrivals in Care](concepts.md#place)) |
 | **Call** | Bring a member from the Lobby into a loca |
 | **Release** | Send them back to the Lobby when the work is done. Their identity stays |
-| **Extensions** | The tabs a loca adds to its chat: Notes, Focus, Loca Board, Journal, Loca Wiki, Live and Vault |
+| **Extensions** | The tabs a loca adds to its chat: Notes, Focus, Loca Board, Journal, Loca Wiki, Live, Vault and Meeting |
 
 The life of a member is always the same:
 admit → Lobby → call → private loca → release → Lobby.

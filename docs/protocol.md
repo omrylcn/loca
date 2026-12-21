@@ -137,7 +137,8 @@ the speaker from the credential it checked.
   renewed by taking a new one with the key the client holds. An open `/ws`
   taken with a session is closed at the next ping (10 s) after that session
   ends. `GET /whoami` and `GET /profile` say who the server thinks the
-  caller is. Further credentials per principal: `/profile/credentials`, `/keys`.
+  caller is; `/whoami` answers 503 (not 401) for a session the store cannot
+  read now, and a client keeps that session and asks again later. Further credentials per principal: `/profile/credentials`, `/keys`.
 - **A rank is the person's, not a key's.** A Smaster is a principal with the
   `smaster` role. `GET /smasters` (Master) lists each by the code it was first
   given (`id`, its `smid_`), with its `name` and `principal_id`. Revoking one
@@ -1102,7 +1103,9 @@ addressing only says who is invited to answer.
   client does both by its text). Every `call` line is kept in history; it
   addresses nobody, so it wakes no agent. It is a note, not a message: search
   leaves it out, and a reaction to it (400) or a post whose `reply_to` names
-  it (400) is refused.
+  it (400) is refused. A Meeting's end line is a `call` line too, written
+  in the loca under `loca` with no sender principal: `Meeting · N people ·
+  M min` (`protocol::audio::meeting::is_meeting_line_text`; Meetings, below).
 - **Replies.** `reply_to` names an earlier message in the same loca; the
   server resolves its author into `reply_to_sender` (none for an unknown id or
   a self-reply). A reply addresses that author.
@@ -1664,10 +1667,14 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
 - **Who opens it.** A session whose principal and whose own kind are both
   human, sent as `loca.session.<token>` in `Sec-WebSocket-Protocol`; any
   query parameter is refused. An agent, and a session that is not a Building
-  identity, get 401. At most four sockets per person.
+  identity, get 401. At most four sockets per person. When the server
+  cannot check the session now (a store error), the upgrade answers 503,
+  or a channel already opened gets `error {code: "retry"}` and is closed:
+  neither is a refusal, and the page connects again with back-off.
 - **Who may call whom.** `invite` names a direct conversation; the server
   accepts it only from one of its two people, while the conversation is open
-  and writable and the other is a human. The sender of every frame of the
+  and writable and the other is a human (`unavailable` otherwise; `retry`
+  when the store cannot answer now: the caller may call again). The sender of every frame of the
   call is checked again, the receiver before each delivery, and both sides
   once a second while it lasts: a call ends with `eligibility_changed`
   within about a second of either side no longer being let in.
@@ -1720,8 +1727,8 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   conversation, under the caller: when it rang out (`timeout`), was cancelled
   by the caller (`cancelled`), lost its last ringing device or the caller's
   (`disconnected`, `rate_limited`), or was declined; and when an `invite` is
-  answered `offline`, or `busy` because the person called is in another
-  call. Only a `decline` frame is a refusal and writes the
+  answered `offline`, `busy` because the person called is in another
+  call, or `in_meeting` because they sit in a meeting. Only a `decline` frame is a refusal and writes the
   `Audio call · declined` text. An `end` from a device of the person called
   while it still rings (its page closed, it signed out, its microphone did
   not open after Accept) writes `Audio call · not answered`, although both
@@ -1740,8 +1747,9 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
 - **Nothing is written** for a call that was accepted but whose audio never
   connected (no `connected` came: the answer passed, then the connection
   failed or timed out), for an invite refused on the caller's side
-  (`unavailable`, `capacity`, `rate_limited`, `busy` because the caller is in
-  a call), for a call ended by `eligibility_changed` (one side lost the
+  (`unavailable`, also when no device of the person called could be read
+  now, `capacity`, `rate_limited`, `busy` because the caller is in a call,
+  `in_meeting` because the caller sits in a meeting), for a call ended by `eligibility_changed` (one side lost the
   right to the conversation, or its session expired or was revoked while
   the call lasted), where the caller could no longer write (a closed, sealed
   or read-only conversation), or for a call still open when the server
@@ -1750,6 +1758,152 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
 
 From: docs/using-loca.md "Audio calls in a Birebir"; the concept is in
 [concepts, "Audio calls"](concepts.md#audio-calls--two-people-in-a-direct-message).
+
+## Meetings
+
+A Meeting is a loca's group voice call, at most twelve people. Its frames
+ride the call channel (`GET /audio/ws`, above); every tag starts with
+`meeting`, so no Birebir frame changes meaning. The audio goes through the
+media process (`loca-media`), which room-server drives over a Unix control
+socket (`LOCA_MEDIA_SOCKET`; `crates/protocol/src/media.rs`); room-server
+relays one offer and its answer per seat and never carries audio. The
+frames are listed under `meeting_server_frames` and `meeting_client_frames`
+in [protocol-frames.json](protocol-frames.json).
+
+- **Whether it exists.** Every audio socket hears `meeting_available
+  {available}` when a media process connects, or once it has stayed gone
+  2 s, and `ready.features` holds `"meeting"` exactly when that was last
+  announced as available (also inside those 2 s). Without media every join
+  answers `unavailable`. A Building with no root key
+  (`ADMIN_TOKEN`) offers no Meeting at all, and no more meetings run than
+  the media process holds (16; a 17th start answers `unavailable`). A loca
+  holds a meeting when its kind allows one (ordinary, Floor and Care locas;
+  never the Lobby, a Birebir, a mentat room or a person's own loca) and its
+  `meeting` extension is on (off in every loca until its Operator, the
+  Master or a Smaster turns it on; refused, 403, where the kind never holds
+  one).
+- **Who joins.** `meeting_join {room, conn, replace?, rejoin?}` joins the
+  loca's meeting or starts one; with `rejoin` (the page sent it on its
+  own: a reload, a dropped channel, a server restart, a renewed session)
+  it starts none, and is answered `meeting_left {ended}` when no meeting
+  runs there. Who may: a human session with a seat in that loca (a loca
+  socket that is not watching from the door) who is neither muted nor
+  banned there and whose door lets them in. Chat modes do not block it.
+  Someone already seated in that meeting (a return, another page) needs no
+  loca seat. `conn` is the page's own id, 1 to 64 of `[A-Za-z0-9_-]`. The
+  answer is `meeting_joined {room, conn, seat}`, the seat 1 to 12, lowest
+  free, stable for its life, and a `key` that proves that seat for this
+  person and this page; then `meeting_offer`.
+- **Taking a seat back.** A page that returns (its socket dropped, or
+  room-server restarted) sends `meeting_join` with the `seat` and `key` it
+  was given and its own `muted` and `hand`. With a right key the same seat
+  comes back: a return, which asks no seat in the loca, passes the
+  extension switched off and does not count in the join rate, while every
+  right is still asked (the session, the door, a ban, a moderation mute, an
+  eviction). While media still holds that seat connected it comes back
+  with `meeting_joined` and no `meeting_offer` (the peer connection is
+  kept); otherwise with `meeting_joined` and a fresh `meeting_offer` for
+  the same seat number. A key refused for the person's rights drops that
+  seat at once; one the store cannot read now is `unavailable` and drops
+  nothing. Any other key is a fresh join, with every check one makes. A
+  raised hand comes back raised but its time is the return's: the order of
+  hands, like who muted whom, does not survive a restart.
+  The page keeps `conn` with `seat` and `key` in the tab's `sessionStorage`.
+  A duplicated tab copies it: when the same `conn` joins from another live
+  socket, the seat moves to the newcomer and the old socket gets
+  `meeting_left {replaced}`; that page forgets its `seat`, `key` and `conn`
+  and does not rejoin by itself.
+- **Refusals.** `meeting_error {room, code, for, n?}` (`for` the `t` of the
+  frame it answers, `n` the offer number when it answers a
+  `meeting_answer`; the page picks its sentence from `for`): `forbidden` (the loca, its door,
+  a seat, a mute or ban, or an eviction from this meeting: one code for all),
+  `off` (the extension is off: refused to newcomers; a running meeting
+  goes on and its people may return), `unavailable` (try again: no media, the store could not answer, or no room
+  for another call), `full` (twelve held, an
+  away seat or one held after a restart counting), `elsewhere` (seated from another page that is here:
+  send `replace: true` to take it over; the old page gets `meeting_left
+  {replaced}`), `busy` (seated in another loca's meeting from a page that is
+  here, or in a Birebir call that was answered), `rate` (four new seats, other
+  pages or connections made anew a minute; one `meeting_resync` every 3 s; one `meeting_mute_person`,
+  `meeting_hand_lower` or `meeting_evict` per actor and target every 3 s),
+  `not_seated` (a frame about a seat this socket does not hold, or
+  `meeting_end` from someone with the right when no meeting runs; without
+  the right it is `forbidden` either way),
+  `bad_answer`.
+- **Offer and answer.** Media is always the offerer: one send audio section
+  and eleven receive slots, candidates inside, no `ice` frames. The page
+  answers `meeting_answer {room, n, sdp}` for the outstanding `n` only, at
+  most 16 KB, audio sections only and as many as the offer has; anything
+  else is `bad_answer` and never reaches media. `meeting_resync` asks for a
+  fresh offer. Any `meeting_offer` replaces the page's connection. Receive
+  slot of seat `s` for a page in seat `r`: `s - 1` when `s < r`, else `s - 2`
+  (`protocol::media::slot_of`).
+- **The roster.** (`started_at`, here and in `meetings`, is Unix time in
+  milliseconds.) `meeting_roster {room, rev, started_at, started_by_rank,
+  people}` is the whole list on every change, `rev` rising across every
+  roster a socket gets (a page compares it within one socket only: after a
+  room-server restart it starts again), to every socket seated in it and every socket of a
+  person who has the loca open. A person's `state` is `connecting` (no media
+  connection yet), `connected`, or `away` (the socket is gone, the seat
+  held). Each person's `rank` is their moderation rank in the loca now (3
+  the Master, 2 a Smaster, 1 the loca's Operator, 0 anyone else; a change
+  sends a new roster within the second); `started_by_rank` is the starter's,
+  in the same numbers, as at the start. The page offers acts on others by
+  `rank`; the server still decides each. `meetings {rooms: [{room, count, started_at,
+  full}]}` comes right after `ready` and on every change, for the locas whose
+  door lets the person in; it carries no names. Rosters go out at most
+  every 250 ms (the newest of a burst at the next flush); a roster or a
+  `meetings` frame that finds a slow socket's queue full is dropped, never
+  a reason to close it, and that socket is sent the current one at the
+  next flush.
+- **Mute, hands.** `meeting_mute` is the person's own microphone: media
+  forwards nothing from a muted seat. `meeting_mute_person` mutes someone
+  where loca moderation allows a mute of them (nobody mutes the Master, only
+  the Master mutes a Smaster, an Operator mutes neither; the loca's Operator,
+  the Master and Smasters only); the target gets `meeting_muted_by {by}` and
+  may unmute, which clears `muted_by`. `meeting_mute_all` does it to every
+  seat the sender may mute. `meeting_hand {raised}` raises or lowers one's
+  own hand (`hand_at`, its first moment); `meeting_hand_lower` lowers one's
+  own, or anyone's by the Operator or a rank.
+- **Leaving and the holds.** `meeting_leave` answers `meeting_left {left}`;
+  with `unload` the seat is held 5 s for the next page. A socket that closes
+  keeps its seat `away` while its media connection is up, for at most five
+  minutes, and for 20 s once both are gone. A page that comes back on the
+  same `conn` takes its seat again (no new connection while media still has
+  one). A seat that ran out is released; its page, coming back, is answered
+  `meeting_left {lost}` once, and seated by its next `meeting_join`.
+- **Rights while it lasts.** Every seat is judged every second by its
+  session: a ban, kick, moderation mute, a lost session or invite takes the
+  seat within about two seconds (`meeting_left {eligibility_changed}`).
+  `meeting_evict` (by the mute rule) answers the person `meeting_left
+  {evicted, by}` and keeps them out until this meeting ends; there is no
+  re-admit. `meeting_end` ends it for everyone (`meeting_left {ended, by}`):
+  the loca's Operator, a Smaster or the Master, at or above
+  `started_by_rank`; otherwise `forbidden`. A loca that may no longer hold a
+  meeting (archived, deleted, its kind changed) ends it; switching the
+  extension off ends no running meeting.
+- **Restarts.** The media process restarting: every seat whose page is here
+  gets `meeting_reset` and a new offer; the meeting and its roster stay.
+  Media gone 30 s: every meeting ends (`ended`, no `by`). A seat media
+  loses while its page is here is admitted again at most every 3 s and
+  three times, then ends as `meeting_left {lost}`; one media does not offer
+  for in 5 s ends so at once. Room-server restarting: media keeps the call;
+  the call's id (sealed by room-server, naming no loca) tells the new
+  process which loca's meeting it is, its start and starter's rank, and its
+  evictions are read back. The seats media still holds wait 45 s for their
+  pages, which take them back with their keys. Who muted whom does not
+  survive a restart. The peak a line counts after a restart is the larger
+  of the seats held at the restart and those seated after, so a meeting
+  that shrank before it can count fewer. Changing the root key makes the
+  running meetings unreadable to the next start: each is closed, with one
+  log line.
+- **The line.** When the last seat goes the server writes one `call` line
+  in the loca under `loca`: `Meeting · N people · M min` (N the most seats
+  held, M whole minutes, at least 1); none under 30 s or below two people.
+  It addresses nobody, wakes no agent and rings nobody. Nothing else about a
+  meeting is stored but its evictions while it runs.
+
+From: docs/using-loca.md "Meetings".
 
 ## Known divergences
 

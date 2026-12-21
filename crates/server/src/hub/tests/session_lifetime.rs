@@ -500,6 +500,56 @@ fn a_failed_liveness_read_refuses_that_request_and_keeps_the_session() {
     );
 }
 
+/// `/whoami` for that session: 503 while storage cannot answer (a page that
+/// read 401 there would end and renew a session that stands), 200 again
+/// once it can, and 401 only for a session that has ended.
+#[test]
+fn whoami_answers_503_while_storage_cannot_read_the_session_and_never_401() {
+    use axum::{extract::State, http::HeaderMap, http::StatusCode, response::IntoResponse};
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("whoami-error.db");
+    let (hub, _store) = persistent(&path, "");
+    at(T0);
+    let master = take(&hub, None, Some(hub.master_pairing_grant(TTL))).session_token;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let whoami = |token: &str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(crate::SESSION_HEADER, token.parse().unwrap());
+        runtime
+            .block_on(crate::routes::whoami(State(hub.clone()), headers))
+            .into_response()
+            .status()
+    };
+    assert_eq!(whoami(&master), StatusCode::OK);
+    let guard = rusqlite::Connection::open(&path).unwrap();
+    guard
+        .execute_batch("ALTER TABLE principal_sessions RENAME TO principal_sessions_away;")
+        .unwrap();
+    assert_eq!(
+        whoami(&master),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "storage cannot answer: try again, not \"gone\""
+    );
+    assert!(in_memory(&hub, &master), "and the session is kept");
+    guard
+        .execute_batch("ALTER TABLE principal_sessions_away RENAME TO principal_sessions;")
+        .unwrap();
+    assert_eq!(
+        whoami(&master),
+        StatusCode::OK,
+        "storage back: the same session"
+    );
+    assert!(hub.revoke_session(&master).unwrap());
+    assert_eq!(
+        whoami(&master),
+        StatusCode::UNAUTHORIZED,
+        "an ended session is gone"
+    );
+}
+
 /// The same for an invite session: a read of the member's person that fails
 /// refuses that one request and keeps the session; a session storage says
 /// has ended (its person disabled) is still refused and forgotten at once.
