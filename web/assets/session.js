@@ -451,6 +451,7 @@ const HOST_SIGN_IN = "close and reopen Loca Host to sign in again as Master, or 
 function renewalKey() { return JSON.stringify([state.buildingGen, serverBase(), state.roomToken]); }
 let sessionRenewal = null;   // { key, promise } while a renewal is out
 let owedRenewal = "";        // the key of a renewal the network left unanswered
+let renewalStartedAt = 0;    // when the last renewal went out: the poll's retry keeps one poll's distance from it
 function renewRefusedSession(refused) {
   const key = renewalKey();
   if (sessionRenewal && sessionRenewal.key === key) return sessionRenewal.promise;
@@ -459,6 +460,7 @@ function renewRefusedSession(refused) {
   if (!refused && owedRenewal !== key) return Promise.resolve("");
   const gen = state.buildingGen;
   const renewal = { key, promise: null };
+  renewalStartedAt = Date.now();
   renewal.promise = (async () => {
     // The refused session is being replaced: end it (the server has said it
     // is gone; this only makes sure).
@@ -486,10 +488,12 @@ function renewRefusedSession(refused) {
 }
 // A renewal the network left without a verdict is tried again by the health
 // poll on its own: once per tick at most, never two at once, and only for the
-// same person and key. (The poll's /rooms read may well succeed with the raw
-// key meanwhile, so a 401 cannot be waited for.)
+// same person and key, and never within a poll of the last attempt (another
+// trigger, a socket closed by the server, may have just made one). (The
+// poll's /rooms read may well succeed with the raw key meanwhile, so a 401
+// cannot be waited for.)
 function retryOwedRenewal() {
-  if (owedRenewal && owedRenewal === renewalKey() && !state.session && !sessionTaking) {
+  if (owedRenewal && owedRenewal === renewalKey() && !state.session && !sessionTaking && Date.now() - renewalStartedAt >= 4000) {
     renewRefusedSession(null);
   }
 }

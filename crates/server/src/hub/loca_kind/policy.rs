@@ -151,6 +151,9 @@ pub struct KindPolicy {
     /// `RESERVED_LOCA` names it: only the caretaker is invited (AUTH-12,
     /// `invites.rs`) and the loca list marks it apart (`history.rs`).
     pub reserved: bool,
+    /// A Meeting may run here (`meeting/eligibility.rs`) and its extension
+    /// may be turned on (`extensions.rs`).
+    pub meeting: bool,
 }
 
 impl LocaKind {
@@ -203,6 +206,7 @@ const LOBBY: KindPolicy = KindPolicy {
     all_call_by_rank: true, session_to_post: true,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: false, reserved: false,
+    meeting: false,
 };
 
 #[rustfmt::skip]
@@ -215,6 +219,7 @@ const CARE: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: true, server_lines_wake: false, caretaker_summons: false,
     caretaker_relay: false, coworker_rules: true, reserved: false,
+    meeting: true,
 };
 
 #[rustfmt::skip]
@@ -227,6 +232,7 @@ const ORDINARY: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
+    meeting: true,
 };
 
 #[rustfmt::skip]
@@ -239,6 +245,7 @@ const GROUP: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: true, reserved: false,
+    meeting: true,
 };
 
 #[rustfmt::skip]
@@ -251,6 +258,7 @@ const BIREBIR: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: false,
     caretaker_relay: true, coworker_rules: false, reserved: false,
+    meeting: false,
 };
 
 #[rustfmt::skip]
@@ -263,6 +271,7 @@ const RESERVED: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
+    meeting: false,
 };
 
 #[rustfmt::skip]
@@ -275,7 +284,16 @@ const OWN: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: false, reserved: false,
+    meeting: false,
 };
+
+impl KindPolicy {
+    /// Whether a loca of this kind may carry extension `id`: Meeting only
+    /// where a meeting may run (`extensions.rs`).
+    pub fn takes_extension(&self, id: &str) -> bool {
+        id != "meeting" || self.meeting
+    }
+}
 
 impl SeatSource {
     /// Invitations for a private party are issued only by that party's seat rule.

@@ -215,6 +215,7 @@
     {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "feed", "composer", "addressing", "threads", "caretaker"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave", "talk"]},
+    {"feature": "Meeting (a loca's group voice call)", "stems": ["meeting", "meetingcore", "meetingpanel"]},
     {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "locamenu", "calldialog", "page-manage"]},
     {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "coworker", "coworkerrules", "personsections", "outbox", "outboxpanel", "outboxmarks"]},

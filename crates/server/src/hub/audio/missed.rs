@@ -97,20 +97,18 @@ impl Hub {
         let Some(dm) = self.dm(room) else {
             return;
         };
-        if dm.other(&caller.principal_id).is_none()
-            || self.dm_read_only(&dm)
-            || self.is_deleted(room)
-        {
-            return;
-        }
-        // The caller's name now, as their other lines are labelled.
-        let Some(sender) = self
-            .store
-            .active_principal(&caller.principal_id)
-            .map(|p| p.display_name)
-        else {
+        let Some(other) = dm.other(&caller.principal_id) else {
             return;
         };
+        if self.is_deleted(room) {
+            return;
+        }
+        // Under the caller's name as the call carried it (read three-state
+        // when it rang). A conversation one of whose people is gone is
+        // read-only: the write itself asks, in its own transaction, so the
+        // audio lock waits on no read before it (review 5, S3).
+        let sender = caller.name.clone();
+        let people = [caller.principal_id.as_str(), other];
         let now = (self.now_ms)();
         let mut rooms = self.rooms.lock_or_recover();
         let r = Self::room_mut(&mut rooms, room, &self.default_settings);
@@ -136,9 +134,13 @@ impl Hub {
             checked_edited: false,
         };
         // Durable before it is shown, as every message is.
-        if let Err(error) = self.store.insert_server_record(&msg) {
-            tracing::error!(%error, %room, "could not record a call line");
-            return;
+        match self.store.insert_server_record_among(&msg, &people) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                tracing::error!(%error, %room, "could not record a call line");
+                return;
+            }
         }
         if unanswered {
             book.call_lines.insert(key, at);

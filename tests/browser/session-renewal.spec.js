@@ -419,3 +419,57 @@ test("while the network stays down, the renewal is tried at most once per poll a
   expect(errors).toEqual([]);
   await context.close();
 });
+
+test("a renewal another trigger just made is not made again by the next poll", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const room = "renewe-room";
+  await provisionRooms(request, [room]);
+  const name = "renewe-person";
+  const key = await KEYS.invite(request, name, room);
+  const { context, page, dialogs, errors } = await door(browser);
+  await signInHuman(page, name, key, room);
+  const s1 = await page.evaluate(() => state.session);
+  const attempts = [], ticks = [];
+  page.on("request", r => { if (r.url().endsWith("/health")) ticks.push(Date.now()); });
+  await page.route("**/sessions", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    attempts.push(Date.now());
+    return route.abort("connectionreset");
+  });
+  // Just after a poll, the session ends and another trigger (as a socket the server closed does) renews it
+  // two and a half seconds before the next poll: that poll leaves the owed renewal to the one after.
+  const seen = ticks.length;
+  await expect.poll(() => ticks.length, { timeout: 10_000 }).toBeGreaterThan(seen);
+  expect((await request.delete("/sessions", { headers: { "x-session-token": s1 } })).status()).toBe(204);
+  await page.evaluate(() => new Promise(r => setTimeout(r, 2500)));
+  await page.evaluate(() => confirmSession());
+  await expect.poll(() => attempts.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await settle(page, 12_000);
+  expect(attempts.length).toBeGreaterThanOrEqual(2);
+  for (let i = 1; i < attempts.length; i++) expect(attempts[i] - attempts[i - 1]).toBeGreaterThan(3500);
+  expect(dialogs).toEqual([]);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("a /whoami the server cannot answer (503) is \"try later\": the session is neither ended nor renewed", async ({ browser, request }) => {
+  const room = "renewf-room";
+  await provisionRooms(request, [room]);
+  const name = "renewf-person";
+  const key = await KEYS.invite(request, name, room);
+  const { context, page, errors, exchanges } = await door(browser);
+  await signInHuman(page, name, key, room);
+  const s1 = await page.evaluate(() => state.session);
+  const ended = [];
+  page.on("request", sent => { if (sent.method() === "DELETE" && new URL(sent.url()).pathname === "/sessions") ended.push(sent.url()); });
+  const before = exchanges.length;
+  await page.route("**/whoami", route => route.fulfill({ status: 503, body: "The server could not check the session now; try again." }));
+  await page.evaluate(() => confirmSession());
+  await page.evaluate(() => new Promise(r => setTimeout(r, 1500)));
+  expect(ended).toEqual([]);
+  expect(exchanges.length).toBe(before);
+  expect(await page.evaluate(() => state.session)).toBe(s1);
+  expect(await whoami(request, s1)).toBe(200);
+  expect(errors).toEqual([]);
+  await context.close();
+});

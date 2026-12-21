@@ -43,6 +43,9 @@ async function pollHealth() {
       }
     }
     retryOwedRenewal();
+    // A /profile the network or the server failed is read again here: the
+    // person's principal (and with it the call channel) must not stay unknown.
+    if (state.profileOwed && state.session && !state.principalId) fetchProfile();
     if (!document.body.classList.contains("locked")) refreshRooms();
     // Notifications ride the same tick (notifications.js, loaded later).
     if (typeof pollNotifications === "function") pollNotifications();

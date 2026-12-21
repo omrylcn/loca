@@ -19,10 +19,11 @@ function personActions({ name, id = null, kind = "", role = "" } = {}) {
   const phone = !self && human && id && window.locaAudioCall ? window.locaAudioCall.phone(id, "user") : null;
   // An agent is talked to, not called: its Birebir's Talk, where the person
   // speaks and the answers are read (talk.js). Never the Master's own agent.
-  const busy = !!window.locaAudioCall?.busy?.();
+  const busy = !!window.locaAudioCall?.busy?.(), inMeeting = locaMeeting.seated();
   const talk = !self && kind === "agent" && role !== "master_agent" && !!id && !!state.session
-    ? { talk: true, disabled: busy,
-      title: busy ? "End the audio call before talking to an agent." : `Talk to @${name}: what you say is sent as messages, the answers are read aloud` }
+    ? { talk: true, disabled: busy || inMeeting,
+      title: busy ? "End the audio call before talking to an agent." : inMeeting ? "Leave the meeting before talking to an agent."
+        : `Talk to @${name}: what you say is sent as messages, the answers are read aloud` }
     : null;
   return {
     // Agents too; never the Master's own agent, which takes no Birebir.

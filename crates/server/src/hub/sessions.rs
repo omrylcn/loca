@@ -228,7 +228,30 @@ impl Hub {
     /// must not sign anyone out for good.
     pub fn session_identity(&self, token: Option<&str>) -> Option<SessionIdentity> {
         let session_hash = secret_hash(token?);
-        let idy = self.sessions.lock_or_recover().get(&session_hash)?.clone();
+        match self.session_read_hash(&session_hash) {
+            Ok(session) => session,
+            Err(error) => {
+                tracing::error!(
+                    session = session_ref(&session_hash),
+                    %error,
+                    "could not read whether a session stands; this request is refused, the session is kept"
+                );
+                None
+            }
+        }
+    }
+
+    /// `session_identity`, with a storage error told apart from a session
+    /// that is gone (`Ok(None)`): the audio channel must not read one as the
+    /// other (`hub/audio/read.rs`).
+    pub(crate) fn session_read(&self, token: &str) -> rusqlite::Result<Option<SessionIdentity>> {
+        self.session_read_hash(&secret_hash(token))
+    }
+
+    fn session_read_hash(&self, session_hash: &str) -> rusqlite::Result<Option<SessionIdentity>> {
+        let Some(idy) = self.sessions.lock_or_recover().get(session_hash).cloned() else {
+            return Ok(None);
+        };
         // `Ok(None)`: it stands; `Ok(Some(why))`: it has ended.
         let now = (self.now_ms)();
         let ended = match idy.invite.as_deref() {
@@ -238,38 +261,27 @@ impl Hub {
             None if idy.principal_id.is_none() || !self.store.is_persistent() => Ok(None),
             None => self
                 .store
-                .principal_session_active_by_hash(&session_hash, now)
-                .map(|live| (!live).then(|| self.store.why_session_ended(&session_hash, now))),
+                .principal_session_active_by_hash(session_hash, now)
+                .map(|live| (!live).then(|| self.store.why_session_ended(session_hash, now))),
         };
         let mut sessions = self.sessions.lock_or_recover();
-        match ended {
-            Ok(None) => {}
-            Ok(Some(why)) => {
-                // Logged only if this request is the one that forgot it.
-                if sessions.remove(&session_hash).is_some() {
-                    session_ended(&session_hash, &why);
-                }
-                return None;
+        if let Some(why) = ended? {
+            // Logged only if this request is the one that forgot it.
+            if sessions.remove(session_hash).is_some() {
+                session_ended(session_hash, &why);
             }
-            Err(error) => {
-                tracing::error!(
-                    session = session_ref(&session_hash),
-                    %error,
-                    "could not read whether a session stands; this request is refused, the session is kept"
-                );
-                return None;
-            }
+            return Ok(None);
         }
         if idy.expires_at <= (self.now_ms)() {
-            if sessions.remove(&session_hash).is_some() {
-                session_ended(&session_hash, "it expired");
+            if sessions.remove(session_hash).is_some() {
+                session_ended(session_hash, "it expired");
             }
             if idy.admin {
-                let _ = self.store.delete_admin_session_by_hash(&session_hash);
+                let _ = self.store.delete_admin_session_by_hash(session_hash);
             }
-            return None;
+            return Ok(None);
         }
-        Some(idy)
+        Ok(Some(idy))
     }
 
     /// An invite session is live while the invite it was taken with is live and

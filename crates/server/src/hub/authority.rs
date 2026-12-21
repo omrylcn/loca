@@ -2,8 +2,8 @@
 //! each person's preferences.
 
 use super::{
-    authority_from_principal, AdminSessionGrant, BuildingRole, Hub, LobbyEvent, RecoverMutex,
-    RequestAuthority, SenderType,
+    authority_from_principal, AdminSessionGrant, BuildingRole, Hub, LobbyEvent, PrincipalIdentity,
+    RecoverMutex, RequestAuthority, SenderType, SessionIdentity,
 };
 
 impl Hub {
@@ -27,6 +27,29 @@ impl Hub {
     /// own decisions, and minting or revoking smasters.
     pub fn is_master(&self, token: Option<&str>) -> bool {
         self.admin_token.is_empty() || token == Some(self.admin_token.as_str())
+    }
+
+    /// The authority `resolve_authority` gives a session whose person was
+    /// already read (`hub/audio/read.rs`): the same answer, no read.
+    pub(crate) fn authority_of(
+        session: &SessionIdentity,
+        person: &PrincipalIdentity,
+    ) -> RequestAuthority {
+        // An invite proves identity only inside one room (as below).
+        if session.loca.is_some() {
+            return RequestAuthority {
+                principal_id: None,
+                display_name: Some(session.name.clone()),
+                kind: Some(session.kind),
+                building_role: Some(BuildingRole::Member),
+            };
+        }
+        RequestAuthority {
+            principal_id: Some(person.id.clone()),
+            display_name: Some(person.display_name.clone()),
+            kind: Some(person.kind),
+            building_role: Some(person.role),
+        }
     }
 
     /// Resolve authority from server-held credentials/session state. Client

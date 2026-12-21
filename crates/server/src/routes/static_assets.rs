@@ -37,6 +37,9 @@ pub(crate) const WEB_VOICE_METER: &str = include_str!("../../../../web/assets/vo
 pub(crate) const WEB_PERSON_ACTIONS: &str = include_str!("../../../../web/assets/personactions.js");
 pub(crate) const WEB_CALL_PANEL: &str = include_str!("../../../../web/assets/callpanel.js");
 pub(crate) const WEB_CALL_TONES: &str = include_str!("../../../../web/assets/calltones.js");
+pub(crate) const WEB_MEETING_CORE: &str = include_str!("../../../../web/assets/meetingcore.js");
+pub(crate) const WEB_MEETING: &str = include_str!("../../../../web/assets/meeting.js");
+pub(crate) const WEB_MEETING_PANEL: &str = include_str!("../../../../web/assets/meetingpanel.js");
 pub(crate) const WEB_PERSON_KEYS: &str = include_str!("../../../../web/assets/personkeys.js");
 pub(crate) const WEB_PERSON_EMAIL: &str = include_str!("../../../../web/assets/personemail.js");
 pub(crate) const WEB_COWORKER: &str = include_str!("../../../../web/assets/coworker.js");
@@ -235,6 +238,9 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "personactions.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_ACTIONS)),
         "callpanel.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_PANEL)),
         "calltones.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_TONES)),
+        "meetingcore.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_CORE)),
+        "meeting.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING)),
+        "meetingpanel.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_PANEL)),
         "personkeys.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_KEYS)),
         "personemail.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_EMAIL)),
         "coworker.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER)),

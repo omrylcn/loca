@@ -8,6 +8,72 @@
 // the markup and audiocall.css. The traces under the faces are drawn every
 // frame (trace(), callwave.js draws); everything else when the model changes.
 const callPanel = (() => {
+  // The panel's markup is its own (WEB-4: a painter makes its host elements): every id the call
+  // and the specs reach stays as it was in index.html; it stands where it stood, before the thread.
+  $("threadBackdrop").insertAdjacentHTML("beforebegin", `<aside class="hidden" id="audioCallPanel" aria-labelledby="audioCallTitle" data-stage="idle">
+  <!-- callpanel.js paint() is the only code that changes this markup. The
+       same elements are the full panel and, minimized, the pill at the top
+       right of every screen (audiocall.css). -->
+  <div class="audio-call-head"><h2 id="audioCallTitle">Audio call</h2>
+    <button type="button" class="audio-call-key" id="audioCallMinimize" aria-label="Minimize call panel" title="Minimize call panel"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg></span></button></div>
+  <!-- You and the other person: a face whose ring follows the voice, and
+       under it the live trace of that side's sound, or with reduced motion
+       five bars, the last five readings of its level. -->
+  <div class="audio-call-stage">
+    <div class="audio-call-tile" id="audioCallMine">
+      <span class="audio-call-face"></span>
+      <span class="audio-call-names"><span class="audio-call-name">You</span></span>
+      <canvas class="call-wave" id="audioCallMineWave" role="meter" aria-label="Your microphone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"></canvas>
+      <span class="call-bars" id="audioCallMineBars" role="meter" aria-label="Your microphone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="audio-call-muted" id="audioCallMuted"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>muted</span>
+    </div>
+    <!-- Between the faces: dots from the caller toward the person called, one line once connected. -->
+    <span class="audio-call-link" id="audioCallLink" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div class="audio-call-tile" id="audioCallTheirs">
+      <span class="audio-call-face"></span>
+      <span class="audio-call-names"><bdi class="audio-call-name" id="audioCallFullName"></bdi><bdi class="audio-call-handle" id="audioCallPeer"></bdi></span>
+      <canvas class="call-wave" id="audioCallTheirsWave" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"></canvas>
+      <span class="call-bars" id="audioCallTheirsBars" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="audio-call-muted" id="audioCallTheirsMuted"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>muted</span>
+    </div>
+  </div>
+  <p class="audio-call-line" id="audioCallLine"><span class="audio-call-dot" id="audioCallDot" aria-hidden="true"></span><bdi class="audio-call-strip-peer" id="audioCallStripPeer"></bdi><span class="audio-call-status" id="audioCallStatus" role="status" aria-live="polite"></span><span class="audio-call-elapsed" id="audioCallElapsed"></span><canvas class="call-wave small" id="audioCallStripWave" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"></canvas><span class="call-bars small" id="audioCallStripBars" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span></p>
+  <p class="audio-call-warning" id="audioCallWarning" role="status"></p>
+  <!-- An answer or a rare remedy is spelled out; the call's own controls are round. -->
+  <div class="audio-call-asks" id="audioCallAsks">
+    <button type="button" class="btn primary hidden" id="audioCallStill">I'm still here</button>
+    <button type="button" class="btn hidden" id="audioCallPlay">Play call audio</button>
+  </div>
+  <div class="audio-call-keys">
+    <button type="button" class="audio-call-key go hidden" id="audioCallAccept" aria-label="Accept audio call" title="Accept audio call"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" aria-hidden="true">Accept</span></button>
+    <button type="button" class="audio-call-key stop hidden" id="audioCallReject" aria-label="Decline" title="Decline"><span class="audio-call-disc"><svg class="hangup" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" aria-hidden="true">Decline</span></button>
+    <button type="button" class="audio-call-key hidden" id="audioCallMute" aria-pressed="false" aria-label="Mute microphone" title="Mute microphone"><span class="audio-call-disc"><svg class="mic-live" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg><svg class="mic-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg></span><span class="audio-call-caption" id="audioCallMuteCaption" aria-hidden="true">Mute</span></button>
+    <button type="button" class="audio-call-key hidden" id="audioCallHear" aria-pressed="false" aria-label="Turn their sound off" title="Turn their sound off"><span class="audio-call-disc"><svg class="sound-on" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><svg class="sound-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></span><span class="audio-call-caption" id="audioCallHearCaption" aria-hidden="true">Their sound</span></button>
+    <button type="button" class="audio-call-key stop hidden" id="audioCallEnd" aria-label="End call" title="End call"><span class="audio-call-disc"><svg class="hangup" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" id="audioCallEndCaption" aria-hidden="true">End</span></button>
+    <button type="button" class="audio-call-key" id="audioCallRestore" aria-label="Show call panel" title="Show call panel"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></button>
+    <button type="button" class="audio-call-key go hidden" id="audioCallAgain" aria-label="Call again" title="Call again"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" id="audioCallAgainCaption" aria-hidden="true">Call again</span></button>
+    <button type="button" class="audio-call-key hidden" id="audioCallDismiss" aria-label="Dismiss" title="Dismiss"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></span></button>
+  </div>
+  <!-- What is wrong stays in view; the explanation is one click away. -->
+  <div class="audio-call-foot">
+    <p id="audioCallSupport" class="audio-call-support"></p>
+    <p id="audioCallDirect" class="audio-call-direct"></p>
+    <details class="audio-call-details" id="audioCallAbout">
+      <summary>Call information</summary>
+      <p>Only the two people in this Birebir join the audio. A Master invited to read the text does not join the call.</p>
+      <p>Microphone access starts only after Start or Accept. Loca creates no recording or transcription of a call. A call that is not answered leaves one line in this Birebir saying who called and when; a call whose audio connected leaves one line with how long it lasted, and one that never connected leaves none. The two browsers connect to each other: as in any direct call, each side learns the other's network address once the call is accepted.</p>
+      <p id="audioCallConnectivity"></p>
+      <p>With browser notifications allowed, an incoming call is announced even while Loca is in the background.</p>
+      <p>The call stays visible while you browse. End it to release the microphone; signing out or leaving the page also ends it. A call nobody is on ends by itself: after ten minutes without a sound from either side, and every two hours, it asks "Still there?" and ends a minute later if nobody answers.</p>
+    </details>
+  </div>
+</aside>`);
+  // Its two places are its own: the row at the top of the main column that
+  // holds the pill, and the call's sound, which plays from the panel.
+  $("audioCallPanel").insertAdjacentHTML("beforeend", `<audio class="hidden" id="audioCallRemote" autoplay playsinline></audio>`);
+  // The row goes first in the main column, after a Meeting's pill row (meetingpanel.js loads earlier) as it always did.
+  const barHost = Object.assign(document.createElement("div"), { id: "audioCallBarHost", className: "hidden" });
+  if ($("meetingBarHost")) $("meetingBarHost").after(barHost); else document.querySelector(".main").prepend(barHost);
   // Talking to an agent (talk.js) uses the same panel: its words box, the note
   // under your face and the dots on the agent's are built once, here, and
   // shown only while the model carries `talk`.
@@ -146,7 +212,7 @@ const callPanel = (() => {
     // Accept and Decline, or for a page that reloaded mid-call Rejoin and Leave.
     const { accept = "Accept", acceptName = "Accept audio call", reject = "Decline" } = model.words;
     attr($("audioCallAccept"), "aria-label", acceptName);
-    attr($("audioCallAccept"), "title", acceptName);
+    attr($("audioCallAccept"), "title", model.words.acceptTitle || acceptName);
     put($("audioCallAccept").querySelector(".audio-call-caption"), accept);
     attr($("audioCallReject"), "aria-label", reject);
     attr($("audioCallReject"), "title", reject);

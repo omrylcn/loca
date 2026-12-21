@@ -36,8 +36,8 @@ interface calls a group a Floor and the default group the Ground floor.
   turns and moderation); the **Lead** advises and may declare and assign
   tasks, within the Operator's bounds; its
   participants are the people and agents in its seats. **Chat** is always on;
-  the extensions are Notes, Focus, Loca Board, Journal, Loca Wiki, Live and
-  Vault.
+  the extensions are Notes, Focus, Loca Board, Journal, Loca Wiki, Live,
+  Vault and Meeting.
 
 Some things have two names. **Care** (the interface) is **İye** in
 PRINCIPLES, and its id is `LOCA_AGENT_ROOM` (default `iye`). A **direct
@@ -785,7 +785,7 @@ is not one either: it is a view over Chat's own messages, the list of what
 they carry (`GET /rooms/:id/attachments`, behind the history's door), and is
 there wherever Chat's attachments are. Five
 are the modules every loca already had (Notes, Focus, Journal, Loca Wiki,
-Live); the Vault and the Loca Board came later:
+Live); the Vault, the Loca Board and Meeting came later:
 
 | Id | Name | Adds | Routes it owns |
 |---|---|---|---|
@@ -796,6 +796,7 @@ Live); the Vault and the Loca Board came later:
 | `wiki` | Loca Wiki | the Loca Wiki tab | `/rooms/:id/wiki…` |
 | `live` | Live | the live-mode toggle | `PUT /rooms/:id/settings {"live": true}` |
 | `vault` | Vault | the Vault tab (the loca's rules) | `/rooms/:id/vault…` |
+| `meeting` | Meeting | a group voice call at the loca's table, up to twelve people; never in the Lobby, a Birebir, a mentat room or a person's own loca | none (its frames ride `/audio/ws`) |
 
 Attentions, waits, reminders and memory are not extensions; they stay on.
 A loca follows up on a declared wait (after two minutes by default), a

@@ -257,10 +257,12 @@ class FeaturePages(unittest.TestCase):
         texts = {str(p.relative_to(REPO)): p.read_text(encoding="utf-8")
                  for p in (REPO / "docs/dev/features").glob("*.md") if p.name != "README.md"}
         pages = insight.feature_pages(texts, {p.name for p in REPO.iterdir()})
-        for path in ("web/assets/audiocall.js", "web/assets/callpanel.js"):
+        both = [("docs/dev/features/calls.md", False), ("docs/dev/features/talk.md", True)]
+        # The Meeting rides the call's channel: its page names audiocall.js as one it uses.
+        for path, expected in (("web/assets/audiocall.js", both[:1] + [("docs/dev/features/meeting.md", True)] + both[1:]),
+                               ("web/assets/callpanel.js", both)):
             hits = insight.features_of([path], pages)[path]
-            self.assertEqual([(h["page"], h["also"]) for h in hits],
-                             [("docs/dev/features/calls.md", False), ("docs/dev/features/talk.md", True)])
+            self.assertEqual([(h["page"], h["also"]) for h in hits], expected)
 
     def test_the_repository_pages_list_real_files(self):
         texts = {str(p.relative_to(REPO)): p.read_text(encoding="utf-8")

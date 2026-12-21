@@ -10,10 +10,9 @@
   let socket = null, socketScope = "", blockedScope = "", owner = null, ready = false;
   let retry = null, current = null, view = null, minimized = false, config = { iceServers: [] };
   let connectivity = "direct-only", negotiationTimeout = 45000;
-  // retryDelay: the signalling socket is retried ever more slowly, and not
-  // at all once the server has said this session may not have one.
+  // retryDelay: the signalling socket is retried ever more slowly; refusal: what its server named in refusing it (then it stops).
   // waitingRing: a call that arrived while this tab was starting its own.
-  let retryDelay = 3000, refused = "", waitingRing = null;
+  let retryDelay = 3000, refused = "", refusal = "", waitingRing = null;
   // How long the server holds a connected call for a page that went away (ready); dismissed: a dropped call put down meanwhile.
   let rejoinMs = 0, dismissed = null;
 
@@ -53,12 +52,8 @@
     call.localIce = []; call.remoteIce = []; call.localSent = false;
     stopStream(remote.srcObject); remote.srcObject = null;
   }
-  const terminal = {
-    declined: "The other person declined the call.", cancelled: "The call was cancelled.", ended: "Call ended.",
-    disconnected: "The call connection was lost. Start a new call when ready.", timeout: "The call timed out.",
-    eligibility_changed: "This conversation or membership no longer allows the call.",
-    answered_elsewhere: "This call was answered on another device.",
-  };
+  // What ends or refuses a call, in a sentence: callSignals (endedText, refusedText, NOT_AGAIN).
+  const terminal = { disconnected: callSignals.endedText("disconnected") }, NOT_AGAIN = callSignals.NOT_AGAIN;
   // `brief`: an attempt that ended without connecting (not reachable, busy,
   // not answered, declined): its panel closes by itself after a few seconds
   // (callSignals.linger). Anything else that ends a call stays until
@@ -68,7 +63,6 @@
   // Not where the call could not be (the conversation no longer allows it,
   // this browser may not call) or was taken on another device: the error
   // codes and end reasons in NOT_AGAIN.
-  const NOT_AGAIN = new Set(["forbidden_call", "unavailable", "eligibility_changed", "answered_elsewhere"]);
   function finish(message = "Call ended.", { notify = true, brief = false, again = true } = {}) {
     const previous = current;
     current = null; // late microphone/SDP promises cannot revive an ended call
@@ -102,7 +96,7 @@
     if (left <= 0) { view = null; render(); return; }
     if (!held) lingerTimer = setTimeout(lingerTick, left);
   }
-  function teardown() {
+  function teardown(ending = false) {
     clearTimeout(retry); retry = null;
     const old = socket;
     // Leaving the page, signing out or a new identity is not a refusal.
@@ -110,10 +104,14 @@
     const previous = current; current = null; release(previous);
     socket = null; ready = false; owner = null; view = null; waitingRing = null;
     retryDelay = 3000; refused = "";
+    // The meeting ends its seat with this channel: its Leave goes out on it, before it closes.
+    const leaving = locaMeeting.teardown(ending);
+    if (leaving && old?.readyState === WebSocket.OPEN) old.send(JSON.stringify(leaving));
     if (old) { old.onclose = null; old.onmessage = null; try { old.close(); } catch {} }
+    if (state.authStatus === "unknown") reconnectLater(context(), 1000); // a renewal out: back with its new session
     render();
   }
-  function reset() { blockedScope = context(); dismissed = null; teardown(); }
+  function reset() { blockedScope = context(); dismissed = null; teardown(true); }
   // A connected call outlives a reload of its tab (hub/audio/resume.rs): it is kept in this tab's sessionStorage
   // only, with this side's key, and the next page takes it back once, in time. Where storage is off or full,
   // keepCall is false and the call ends as before.
@@ -189,7 +187,9 @@
   // phone for a person (personactions.js), which opens their Birebir and
   // starts the call through startCall, as the header's phone does.
   window.locaAudioCall = {
-    busy: () => !!current && current.phase !== "incoming", reset,
+    busy: () => !!current && current.phase !== "incoming", reset, retryNow: () => tryAgain(),
+    // A call ringing here, not yet answered (a meeting is not joined over it: meeting.js).
+    ringing: () => current?.phase === "incoming",
     engaged: () => !!current || !!view, // a call, or an ended one, holds the panel (talk.js gives way)
     // Whether the call is using the microphone now: muted, it is not, and voice typing may take it (voice.js).
     microphone: () => !!current && !["incoming", "rejoin"].includes(current.phase) && !current.muted,
@@ -341,9 +341,8 @@
     return document.documentElement.dataset.motion === "reduced" || !!motionQuery?.matches;
   }
   let askingTitle = false;
-  function peerOf(frame) { return frame.incoming ? frame.caller : frame.callee; }
   function createCall(frame, phase) {
-    return { id: frame.call_id || null, room: frame.room, peer: peerOf(frame), incoming: !!frame.incoming,
+    return { id: frame.call_id || null, room: frame.room, peer: frame.incoming ? frame.caller : frame.callee, incoming: !!frame.incoming,
       phase, socket, stream: null, pc: null, muted: false, theirsOff: false, theirsMuted: false, timer: null, disconnectTimer: null,
       localIce: [], remoteIce: [], localSent: false, signals: Promise.resolve(), epoch: 0, resume: "", cancelled: false, acceptSent: false,
       watched: false, lastSound: 0, lastCheck: 0, asking: null,
@@ -370,11 +369,11 @@
     const returning = !!current && (room ? current.room === room : !!peer && current.peer?.principal_id === peer);
     return {
       shown: kind === "user" && !!peer && peer !== owner && signedIn(),
-      disabled: !returning && (!ready || !!current || readOnly),
+      disabled: !returning && (!ready || !!current || readOnly || locaMeeting.seated()),
       on: returning,
       name: returning ? "Return to call" : current ? "On another call" : "Audio call",
       title: returning ? "Return to this call" : readOnly ? "This conversation is read-only."
-        : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : "Start an audio call",
+        : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : locaMeeting.seated() ? "Leave the meeting to start an audio call." : "Start an audio call",
     };
   }
   function againFor(ended) {
@@ -400,12 +399,7 @@
     const connected = phase === "connected";
     // Pressing Call is answered at once: "Calling…", the other face pulsing,
     // before the microphone or the server has said anything.
-    const phases = { incoming: "Incoming audio call",
-      microphone: call?.incoming ? "Waiting for microphone permission…" : "Calling…",
-      requesting: "Calling…", ringing: "Ringing…", connecting: "Connecting audio…",
-      connected: ["Connected", call?.muted && "your microphone is muted", call?.theirsOff && "their sound is off"].filter(Boolean).join(" · "),
-      cancelling: "Cancelling…", away: `@${peer?.name || "They"} is reconnecting…`,
-      rejoin: "This page was reloaded during the call.", rejoining: "Rejoining the call…" };
+    const phases = callSignals.phaseTexts(call, peer);
     const back = phase === "rejoin";
     const asking = !!call?.asking;
     const levels = connected && call.levels && (call.levels.mine !== null || call.levels.theirs !== null) ? call.levels : null;
@@ -443,7 +437,8 @@
       levels: levels && { mine: call.muted ? "muted" : side("mine"), theirs: call.theirsMuted ? "muted" : side("theirs") },
       warnings,
       asking,
-      accept: phase === "incoming" || back, acceptable: supported, reject: phase === "incoming" || back,
+      // In a meeting the microphone is the meeting's: a ring can be declined, not accepted.
+      accept: phase === "incoming" || back, acceptable: supported && !locaMeeting.seated(), reject: phase === "incoming" || back,
       end: !!call && phase !== "incoming" && !back, endable: phase !== "cancelling",
       mute: !!call?.stream && phase !== "incoming", muted: !!call?.muted,
       // Their microphone, as they said over the call channel.
@@ -454,7 +449,8 @@
       play: !!call && (call.playRefused || call.blocked),
       dismiss: !call,
       words: { title: "Audio call", end: "End call", muted: "muted", hear: call?.theirsOff ? "Turn their sound on" : "Turn their sound off",
-        accept: back ? "Rejoin" : "Accept", acceptName: back ? "Rejoin the call" : "Accept audio call", reject: back ? "Leave" : "Decline" },
+        accept: back ? "Rejoin" : "Accept", acceptName: back ? "Rejoin the call" : "Accept audio call", reject: back ? "Leave" : "Decline",
+        acceptTitle: locaMeeting.seated() ? "Leave the meeting to answer" : "" },
       shown: !!call || !!view,
       minimized,
       // An attempt that will close by itself (the panel's hover and focus hold it).
@@ -472,7 +468,7 @@
   // other change of the page.
   let offered = "";
   function tellOffer() {
-    const now = JSON.stringify([ready, owner, signedIn(), current?.peer?.principal_id || null, !!current]);
+    const now = JSON.stringify([ready, owner, signedIn(), current?.peer?.principal_id || null, !!current, locaMeeting.seated()]);
     if (now === offered) return;
     offered = now;
     document.dispatchEvent(new CustomEvent("loca-call-offer"));
@@ -546,7 +542,7 @@
   // (or another one still on screen) never rings someone else.
   async function startCall(peer) {
     const dm = isDm(state.room) ? dmOf(state.room) : null;
-    if (!peer || dm?.peer_principal !== peer) return;
+    if (!peer || dm?.peer_principal !== peer || locaMeeting.seated()) return;
     if (current?.room === state.room) { showPanel(); return; }
     if (current || !ready) return;
     clearTimeout(lingerTimer); lingerTimer = null;
@@ -569,7 +565,7 @@
   async function acceptCall() {
     const call = current;
     if (call?.phase === "rejoin") { rejoin(call); return; }
-    if (!call || call.phase !== "incoming" || !supported) return;
+    if (!call || call.phase !== "incoming" || !supported || locaMeeting.seated()) return;
     call.phase = "microphone"; render(); callPanel.focus("accepted");
     const microphone = acquire(call); // asks for the microphone at once
     callTones.ask();
@@ -664,8 +660,8 @@
   function frameReceived(frame) {
     if (frame.t === "ready") {
       try { config = callSignals.iceConfig(frame.ice_servers); } catch { ready = false; return; }
+      if (!frame.principal_id || state.principalId !== frame.principal_id) { refusal = "not_you"; socket?.close(); return; } // another's: stops, never owner
       owner = frame.principal_id;
-      if (!owner || (state.principalId && state.principalId !== owner)) { socket?.close(); return; }
       connectivity = frame.connectivity || "direct-only";
       negotiationTimeout = Math.max(5000, Math.min(Number(frame.negotiation_timeout_ms) || 45000, 120000));
       rejoinMs = Math.max(0, Math.min(Number(frame.rejoin_ms) || 0, 60000));
@@ -703,15 +699,10 @@
       const answersInvite = current && !current.id && !frame.call_id;
       const endsCall = current?.id && frame.call_id === current.id && frame.code === "forbidden_call";
       if (answersInvite || endsCall) {
-        // The server left a line in the Birebir for these two (missed.rs),
-        // so the sentence can promise it; the tone is the caller's answer.
-        const away = "Not reachable right now. They will see that you called.";
-        const codes = { busy: "The other person is already on a call.", peer_offline: away,
-          offline: away, forbidden_call: "This call is not available to this browser.",
-          unavailable: "This conversation does not allow an audio call." };
-        const unreachable = answersInvite && ["busy", "offline", "peer_offline"].includes(frame.code);
+        // The tone is the caller's answer to a call that could not ring.
+        const unreachable = answersInvite && callSignals.UNREACHABLE.has(frame.code);
         if (unreachable) callTones.play("unreachable");
-        finish(codes[frame.code] || (typeof frame.message === "string" ? frame.message.slice(0, 240) : "Could not start the call. Try again."),
+        finish(callSignals.refusedText(frame.code, frame.message, { inMeeting: locaMeeting.seated() }),
           { notify: false, brief: unreachable, again: !NOT_AGAIN.has(frame.code) });
       }
       return;
@@ -723,7 +714,7 @@
     // Declined, rang out, cancelled, answered elsewhere: an attempt, brief.
     // A connection lost, or a right to the conversation, stays to be read.
     if (frame.t === "ended") {
-      finish(terminal[frame.reason] || "Call ended.", { notify: false,
+      finish(callSignals.endedText(frame.reason), { notify: false,
         brief: !call.connectedAt && !["disconnected", "eligibility_changed"].includes(frame.reason), again: !NOT_AGAIN.has(frame.reason) });
       return;
     }
@@ -765,14 +756,17 @@
   }
   function connect() {
     const scope = context();
-    if (!signedIn() || scope === blockedScope || scope === refused || socket) return;
-    socketScope = scope; ready = false;
+    if (!signedIn() || !state.principalId || scope === blockedScope || scope === refused || socket) return; // a person's session only
+    socketScope = scope; ready = false; refusal = "";
     const ws = new WebSocket(`${wsBase()}/audio/ws`, ["loca.v1", `loca.session.${state.session}`]);
     socket = ws;
+    setTimeout(() => { if (socket === ws && ws.readyState === WebSocket.CONNECTING) ws.close(); }, 15000); // a handshake never answered
     ws.onmessage = event => {
       if (socket !== ws || socketScope !== context()) return;
       let frame; try { frame = JSON.parse(event.data); } catch { ws.close(); return; }
-      frameReceived(frame);
+      if (refusal || (!ready && frame.t === "error")) { refusal ||= String(frame.code || "refused"); return; } // refused: nothing more counts
+      if (frame.t === "ready") { frameReceived(frame); if (ready) locaMeeting.heard(frame, send); } // judged here; the meeting follows
+      else if (!locaMeeting.heard(frame, send)) frameReceived(frame); // a Meeting's frames are meeting.js's
     };
     ws.onclose = () => {
       if (socket !== ws) return;
@@ -788,13 +782,15 @@
         const dropped = view; setTimeout(() => { if (view === dropped) { view = { ...view, text: terminal.disconnected, rejoining: false, again: true }; render(); } }, rejoinMs);
       } else if (call) finish("The call service disconnected. Start a new call when it reconnects.", { notify: false });
       socket = null; ready = false; render();
-      // A socket that never became ready was refused: this session has no
-      // call channel (it is not a person's own Building identity, or too
-      // many tabs are open). Try a few more times, ever more slowly, then
-      // leave it until the page's identity changes.
-      retryDelay = opened ? 3000 : Math.min(retryDelay * 2, 120000);
-      if (!opened && retryDelay >= 120000) { refused = scope; return; }
-      retry = setTimeout(() => { retry = null; if (context() === scope && signedIn()) connect(); }, retryDelay);
+      locaMeeting.heard({ t: "closed", opened });
+      // Closed before ready: a refusal the server named (an `error` first) backs off to two minutes and stops; anything
+      // else (a failed handshake, a 503, `retry`) is tried again at most every 30 s, for good. A session gone with a
+      // restart is renewed by the page's one path (confirmSession), and the channel then opens with the new one at once.
+      if (!opened) confirmSession().then(() => { if (context() !== scope && signedIn()) tryAgain(); });
+      const definite = !opened && !!refusal && refusal !== "retry";
+      retryDelay = opened ? 3000 : Math.min(retryDelay * 2, definite ? 120000 : 30000);
+      if (definite && retryDelay >= 120000) { refused = scope; locaMeeting.heard({ t: "refused", code: refusal }); return; }
+      reconnectLater(scope, retryDelay);
     };
     ws.onerror = () => {}; // onclose owns the user-visible state; no session/SDP logging
     render();
@@ -871,6 +867,10 @@
   // A channel that could not open may have met a network that was down, not
   // a refusal: coming back online, to this tab, or to this page tries again
   // from the start.
+  // The one pending reconnect: for its session, or the renewed one; while a renewal is out it waits for it.
+  function reconnectLater(scope, delay) {
+    retry = setTimeout(() => { retry = null; if (signedIn()) { if (context() === scope) connect(); else tryAgain(); } else if (state.authStatus === "unknown") reconnectLater(scope, 1000); }, delay);
+  }
   function tryAgain() {
     if (socket) return;
     refused = ""; retryDelay = 3000;
@@ -885,7 +885,7 @@
   window.addEventListener("focus", seenOrLeft);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tryAgain(); else render(); });
   motionQuery?.addEventListener?.("change", render);
-  document.addEventListener("loca-talk", render);
+  for (const kind of ["loca-talk", "loca-meeting"]) document.addEventListener(kind, render);
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
   window.addEventListener("pagehide", leave);
   window.addEventListener("pageshow", () => { blockedScope = ""; tryAgain(); });

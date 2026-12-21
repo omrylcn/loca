@@ -406,7 +406,7 @@ function addMsg(m, { live = false } = {}) {
   // "Nothing said yet" is over once something is (socket.js onHistory).
   $("feed").querySelector(".feedempty")?.remove();
   // The server's line for a call is not something said.
-  if (m.kind === "call") { $("feed").appendChild(callLineEl(m)); return; }
+  if (m.kind === "call") { $("feed").appendChild(callSignals.meetingLine(m) ? meetingPanel.lineEl(m) : callLineEl(m)); return; }
   const mine = m.sender === state.name;
   const called = mentionedNames(m.text);
   const mentionsMe = called.includes(String(state.name || "").toLowerCase()) || called.includes("all")

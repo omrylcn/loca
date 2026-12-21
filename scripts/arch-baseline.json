@@ -66,7 +66,7 @@
   },
   "files_over_900_lines": {
     "crates/admin/src/main.rs": 1023,
-    "crates/protocol/src/lib.rs": 1651,
+    "crates/protocol/src/lib.rs": 1513,
     "crates/server/src/hub.rs": 1242,
     "crates/server/src/hub/groups.rs": 1345,
     "crates/server/src/hub/mentat.rs": 1295,
@@ -76,7 +76,7 @@
     "skill/agent-room/connect.sh": 1006,
     "skill/agent-room/listen.py": 1977,
     "web/assets/profile.js": 1165,
-    "web/index.html": 1295
+    "web/index.html": 1236
   },
   "functions_8plus_params": {
     "crates/server/src/hub/room.rs::set_settings": 19,
@@ -91,7 +91,7 @@
   },
   "functions_over_120_lines": {
     "crates/server/src/hub/attention/scheduler.rs::tick_care": 464,
-    "crates/server/src/hub/audio.rs::audio_frame": 181,
+    "crates/server/src/hub/audio.rs::audio_frame": 155,
     "crates/server/src/hub/build.rs::build": 449,
     "crates/server/src/hub/groups.rs::loca_group_move_preview": 122,
     "crates/server/src/hub/groups.rs::set_loca_group": 162,
@@ -204,7 +204,8 @@
     "store": 1
   },
   "legacy_compat_markers": {
-    "crates/protocol/src/lib.rs": 6,
+    "crates/protocol/src/extensions.rs": 1,
+    "crates/protocol/src/lib.rs": 5,
     "crates/server/src/hub.rs": 8,
     "crates/server/src/hub/attention/lifecycle.rs": 2,
     "crates/server/src/hub/build.rs": 15,

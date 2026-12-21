@@ -84,6 +84,14 @@ test("a Smaster who opened a loca hands its Operator seat to a person at the tab
   await expect(operatorRow).toContainText(person.name);
   await expect(operatorRow).toContainText(`appointed by ${deputy}`);
   await expect(page.locator("#locaSummary .locaopened")).toContainText(`${deputy}, Today`);
+  // One run of text, as it reads: the name and its day are not laid apart ("Master , Today").
+  expect(await page.locator("#locaSummary .locaopened dd").evaluate(dd => {
+    const ref = dd.querySelector(".personref");
+    const text = [dd, ...dd.querySelectorAll("*")].flatMap(el => [...el.childNodes]).find(n => n.nodeType === 3 && n.textContent.includes("Today"));
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return Math.round(range.getBoundingClientRect().left - ref.getBoundingClientRect().right);
+  })).toBeLessThan(6);
   // The Smaster appointed it, so it is still theirs to hand over.
   await expect(operatorRow.getByRole("button", { name: "Hand over…" })).toBeVisible();
 

@@ -627,6 +627,7 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
                 ring_timeout_ms: 45_000,
                 negotiation_timeout_ms: 30_000,
                 rejoin_ms: 20_000,
+                features: vec!["meeting"],
             },
         ),
         (
@@ -703,6 +704,34 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
         ),
         ("Error", F::error("busy", Some(id()))),
     ]
+}
+
+/// Every code the Birebir `error` frame can carry is listed with it, each
+/// with its own sentence (contract item 17 added `in_meeting`).
+#[test]
+fn every_birebir_error_code_is_listed() {
+    let list = frame_list();
+    let listed: BTreeSet<String> = list["audio_server_frames"]["error"]["codes"]
+        .as_array()
+        .expect("error lists its codes")
+        .iter()
+        .map(|code| code.as_str().unwrap().to_string())
+        .collect();
+    let known: BTreeSet<String> = protocol::audio::AUDIO_ERROR_CODES
+        .iter()
+        .map(|code| code.to_string())
+        .collect();
+    assert_eq!(listed, known);
+    assert!(known.contains("in_meeting"));
+    let fallback = protocol::audio::AudioServerFrame::error("no such code", None);
+    for code in protocol::audio::AUDIO_ERROR_CODES {
+        let frame = protocol::audio::AudioServerFrame::error(code, None);
+        assert_ne!(
+            serde_json::to_value(&frame).unwrap()["message"],
+            serde_json::to_value(&fallback).unwrap()["message"],
+            "{code} has its own sentence"
+        );
+    }
 }
 
 #[test]
@@ -805,6 +834,17 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
                             && c.username_fragment.is_some()
                     }),
             ),
+            F::MeetingJoin { .. }
+            | F::MeetingAnswer { .. }
+            | F::MeetingMute { .. }
+            | F::MeetingLeave { .. }
+            | F::MeetingEnd { .. }
+            | F::MeetingResync { .. }
+            | F::MeetingHand { .. }
+            | F::MeetingHandLower { .. }
+            | F::MeetingMutePerson { .. }
+            | F::MeetingMuteAll { .. }
+            | F::MeetingEvict { .. } => unreachable!("a Meeting frame among the Birebir samples"),
         };
         assert!(
             populated,
@@ -857,4 +897,316 @@ fn call_line_texts_match_the_list() {
     }
     assert!(not_talked.contains(&UNANSWERED_CALL_TEXT) && not_talked.contains(&DECLINED_CALL_TEXT));
     assert_eq!(texts["missed"], UNANSWERED_CALL_TEXT);
+}
+
+// ---- Meetings on the call channel -----------------------------------------
+// Listed apart (meeting_server_frames, meeting_client_frames): web/assets/
+// meeting.js handles them, audiocall.js the Birebir frames.
+
+/// Which list a server frame of the audio channel belongs to. Exhaustive: a
+/// new variant does not compile here until it is placed.
+fn audio_server_section(frame: &protocol::audio::AudioServerFrame) -> &'static str {
+    use protocol::audio::AudioServerFrame as F;
+    match frame {
+        F::Ready { .. }
+        | F::Ringing { .. }
+        | F::Accepted { .. }
+        | F::Away { .. }
+        | F::Offer { .. }
+        | F::Answer { .. }
+        | F::Ice { .. }
+        | F::PeerMuted { .. }
+        | F::Ended { .. }
+        | F::Error { .. } => "audio_server_frames",
+        F::Meetings { .. }
+        | F::MeetingRoster { .. }
+        | F::MeetingJoined { .. }
+        | F::MeetingOffer { .. }
+        | F::MeetingReset { .. }
+        | F::MeetingMutedBy { .. }
+        | F::MeetingLeft { .. }
+        | F::MeetingAvailable { .. }
+        | F::MeetingError { .. } => "meeting_server_frames",
+    }
+}
+
+fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFrame)> {
+    use protocol::audio::{AudioServerFrame as F, MeetingPerson, MeetingSeatState, MeetingSummary};
+    let room = || "proto-room".to_string();
+    vec![
+        (
+            "Meetings",
+            F::Meetings {
+                rooms: vec![MeetingSummary {
+                    room: room(),
+                    count: 3,
+                    started_at: NOW_MS,
+                    full: false,
+                }],
+            },
+        ),
+        (
+            "MeetingRoster",
+            F::MeetingRoster {
+                room: room(),
+                rev: 4,
+                started_at: NOW_MS,
+                started_by_rank: 2,
+                people: vec![MeetingPerson {
+                    rank: 2,
+                    principal_id: "pr_ayse".into(),
+                    name: "ayse".into(),
+                    seat: 1,
+                    state: MeetingSeatState::Connected,
+                    muted: true,
+                    muted_by: Some("can".into()),
+                    hand_at: Some(NOW_MS),
+                }],
+            },
+        ),
+        (
+            "MeetingJoined",
+            F::MeetingJoined {
+                room: room(),
+                conn: "c-1".into(),
+                seat: 1,
+                key: "0123abcd".into(),
+            },
+        ),
+        (
+            "MeetingOffer",
+            F::MeetingOffer {
+                room: room(),
+                n: 1,
+                sdp: "v=0".into(),
+            },
+        ),
+        ("MeetingReset", F::MeetingReset { room: room() }),
+        (
+            "MeetingMutedBy",
+            F::MeetingMutedBy {
+                room: room(),
+                by: "can".into(),
+            },
+        ),
+        (
+            "MeetingLeft",
+            F::MeetingLeft {
+                room: room(),
+                reason: "evicted",
+                by: Some("can".into()),
+            },
+        ),
+        ("MeetingAvailable", F::MeetingAvailable { available: true }),
+        (
+            "MeetingError",
+            F::MeetingError {
+                room: room(),
+                code: "bad_answer",
+                answers: "meeting_answer",
+                n: Some(2),
+            },
+        ),
+    ]
+}
+
+#[test]
+fn every_meeting_server_frame_is_listed_with_its_fields() {
+    let list = frame_list();
+    let frames = &list["meeting_server_frames"];
+    let types = &list["types"];
+    let mut sampled = BTreeSet::new();
+    for (declared, frame) in meeting_server_samples() {
+        assert_eq!(
+            audio_server_section(&frame),
+            "meeting_server_frames",
+            "{declared}"
+        );
+        let wire = serde_json::to_value(&frame).unwrap();
+        let tag = wire["t"].as_str().expect("tagged by t").to_string();
+        assert!(
+            tag.starts_with("meeting"),
+            "t={tag}: a Meeting tag starts with meeting"
+        );
+        let entry = &frames[&tag];
+        assert!(
+            entry.is_object(),
+            "AudioServerFrame::{declared} (t={tag}) is not listed"
+        );
+        assert_eq!(entry["socket"], "audio", "t={tag}");
+        assert_eq!(
+            entry["source"],
+            format!("AudioServerFrame::{declared}"),
+            "t={tag}"
+        );
+        let mut keys = names(&wire);
+        keys.remove("t");
+        assert_eq!(keys, listed_fields(entry), "fields of t={tag}");
+        match tag.as_str() {
+            "meetings" => assert_eq!(
+                names(&wire["rooms"][0]),
+                listed_fields(&types["MeetingSummary"]),
+                "fields of MeetingSummary"
+            ),
+            "meeting_roster" => assert_eq!(
+                names(&wire["people"][0]),
+                listed_fields(&types["MeetingPerson"]),
+                "fields of MeetingPerson"
+            ),
+            _ => {}
+        }
+        sampled.insert(tag);
+    }
+    let mut listed = names(frames);
+    listed.remove("$comment");
+    assert_eq!(
+        listed, sampled,
+        "listed meeting server frames vs the samples"
+    );
+    // Every Birebir sample is in the other list: the two lists split the enum.
+    for (declared, frame) in audio_server_samples() {
+        assert_eq!(
+            audio_server_section(&frame),
+            "audio_server_frames",
+            "{declared}"
+        );
+    }
+    for tag in &listed {
+        assert!(
+            !list["audio_server_frames"][tag].is_object(),
+            "t={tag} is listed twice"
+        );
+        assert!(
+            !list["server_frames"][tag].is_object(),
+            "t={tag} is a loca frame too"
+        );
+    }
+}
+
+#[test]
+fn every_meeting_client_frame_is_listed_with_its_fields() {
+    use protocol::audio::AudioClientFrame as F;
+    let list = frame_list();
+    let frames = &list["meeting_client_frames"];
+    let samples = [
+        json!({"t": "meeting_join", "room": "r", "conn": "c-1", "replace": true, "seat": 3, "key": "k", "muted": true, "hand": true, "rejoin": true}),
+        json!({"t": "meeting_answer", "room": "r", "n": 2, "sdp": "v=0"}),
+        json!({"t": "meeting_mute", "room": "r", "muted": true}),
+        json!({"t": "meeting_leave", "room": "r", "unload": true}),
+        json!({"t": "meeting_end", "room": "r"}),
+        json!({"t": "meeting_resync", "room": "r"}),
+        json!({"t": "meeting_hand", "room": "r", "raised": true}),
+        json!({"t": "meeting_hand_lower", "room": "r", "principal": "pr_a"}),
+        json!({"t": "meeting_mute_person", "room": "r", "principal": "pr_a"}),
+        json!({"t": "meeting_mute_all", "room": "r"}),
+        json!({"t": "meeting_evict", "room": "r", "principal": "pr_a"}),
+    ];
+    let mut sampled = BTreeSet::new();
+    for sample in samples {
+        let tag = sample["t"].as_str().unwrap().to_string();
+        // What `meeting_error.for` names it by is its own `t`.
+        assert_eq!(de::<F>(sample.clone()).meeting_t(), Some(tag.as_str()));
+        // No `..` on a Meeting frame: a new field must be added here and to the list.
+        let (declared, populated) = match de::<F>(sample.clone()) {
+            F::MeetingJoin {
+                room,
+                conn,
+                replace,
+                seat,
+                key,
+                muted,
+                hand,
+                rejoin,
+            } => (
+                "MeetingJoin",
+                !room.is_empty()
+                    && !conn.is_empty()
+                    && replace
+                    && seat == Some(3)
+                    && key.is_some()
+                    && muted
+                    && hand
+                    && rejoin,
+            ),
+            F::MeetingAnswer { room, n, sdp } => (
+                "MeetingAnswer",
+                !room.is_empty() && n == 2 && !sdp.is_empty(),
+            ),
+            F::MeetingMute { room, muted } => ("MeetingMute", !room.is_empty() && muted),
+            F::MeetingLeave { room, unload } => ("MeetingLeave", !room.is_empty() && unload),
+            F::MeetingEnd { room } => ("MeetingEnd", !room.is_empty()),
+            F::MeetingResync { room } => ("MeetingResync", !room.is_empty()),
+            F::MeetingHand { room, raised } => ("MeetingHand", !room.is_empty() && raised),
+            F::MeetingHandLower { room, principal } => (
+                "MeetingHandLower",
+                !room.is_empty() && !principal.is_empty(),
+            ),
+            F::MeetingMutePerson { room, principal } => (
+                "MeetingMutePerson",
+                !room.is_empty() && !principal.is_empty(),
+            ),
+            F::MeetingMuteAll { room } => ("MeetingMuteAll", !room.is_empty()),
+            F::MeetingEvict { room, principal } => {
+                ("MeetingEvict", !room.is_empty() && !principal.is_empty())
+            }
+            F::Invite { .. }
+            | F::Accept { .. }
+            | F::Decline { .. }
+            | F::End { .. }
+            | F::Offer { .. }
+            | F::Answer { .. }
+            | F::Ice { .. }
+            | F::Connected { .. }
+            | F::Mute { .. }
+            | F::Rejoin { .. } => unreachable!("a Birebir frame among the Meeting samples"),
+        };
+        assert!(
+            populated,
+            "every sampled field of {declared} must reach the struct"
+        );
+        let entry = &frames[&tag];
+        assert_eq!(entry["socket"], "audio", "t={tag}");
+        assert_eq!(
+            entry["source"],
+            format!("AudioClientFrame::{declared}"),
+            "t={tag}"
+        );
+        let mut keys = names(&sample);
+        keys.remove("t");
+        assert_eq!(keys, listed_fields(entry), "fields of t={tag}");
+        sampled.insert(tag);
+    }
+    let mut listed = names(frames);
+    listed.remove("$comment");
+    assert_eq!(listed, sampled, "listed meeting client frames vs the enum");
+    // Optional fields default; unknown fields are refused.
+    assert!(matches!(
+        de::<F>(json!({"t": "meeting_join", "room": "r", "conn": "c"})),
+        F::MeetingJoin { replace: false, .. }
+    ));
+    assert!(
+        serde_json::from_value::<F>(json!({"t": "meeting_end", "room": "r", "extra": 1})).is_err()
+    );
+}
+
+/// The end line's text, listed once for the server and the web client.
+#[test]
+fn meeting_line_texts_match_the_list() {
+    use protocol::audio::meeting::{is_meeting_line_text, meeting_line_text};
+    let list = frame_list();
+    let texts = &list["meeting_line_texts"];
+    let lines = texts["line"].as_object().expect("line");
+    assert!(!lines.is_empty());
+    for (key, text) in lines {
+        let (people, minutes) = key.split_once(',').unwrap();
+        let text = text.as_str().unwrap();
+        assert_eq!(
+            meeting_line_text(people.parse().unwrap(), minutes.parse().unwrap()),
+            text
+        );
+        assert!(is_meeting_line_text(text), "{text}");
+    }
+    for text in texts["not_line"].as_array().expect("not_line") {
+        assert!(!is_meeting_line_text(text.as_str().unwrap()), "{text}");
+    }
 }

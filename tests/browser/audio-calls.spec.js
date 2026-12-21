@@ -121,15 +121,17 @@ async function mockMedia(page, { unsupported = false, voice = false } = {}) {
 }
 // `holdReady`: the channel opens but says ready only when the test calls
 // ready(), as a slow server would.
+// `control.retries`: that many next channels answer `error {retry}` (the server could not read its store) and close.
 async function mockSignaling(page, who, connectivity = "direct-only", { holdReady = false } = {}) {
-  const connections = [], frames = [];
+  const connections = [], frames = [], control = { retries: 0, retried: 0 };
   const readyFrame = () => JSON.stringify({ t: "ready", principal_id: who.id, ice_servers: [], connectivity, negotiation_timeout_ms: 45000, rejoin_ms: 20000 });
   await page.routeWebSocket("**/audio/ws", ws => {
+    if (control.retries > 0) { control.retries--; control.retried++; ws.send(JSON.stringify({ t: "error", code: "retry" })); ws.close(); return; }
     connections.push(ws);
     ws.onMessage(message => frames.push(JSON.parse(message)));
     if (!holdReady) ws.send(readyFrame());
   });
-  return { frames, connections, send: frame => connections.at(-1).send(JSON.stringify(frame)), ready: () => connections.at(-1).send(readyFrame()) };
+  return Object.assign(control, { frames, connections, send: frame => connections.at(-1).send(JSON.stringify(frame)), ready: () => connections.at(-1).send(readyFrame()) });
 }
 // A person card that can be opened: the page knows who they are (the list
 // it resolves them from has loaded), and the card shows them.
@@ -401,22 +403,29 @@ test("permission failure and busy/error states are readable, and generation/sign
   expect((await stateOfMedia(page)).live).toBe(0);
   // A call that could not ring is answered by a tone, never by silence.
   expect(await tones(page, "unreachable")).toBe(1);
+  // The person called sits in a meeting: said as such, not as a call.
   await page.locator("#audioCallBtn").click();
   await expect.poll(() => signal.frames.filter(f => f.t === "invite").length).toBe(2);
+  signal.send({ t: "error", code: "in_meeting" });
+  await expect(page.locator("#audioCallStatus")).toHaveText("They are in a meeting right now. Try again when it ends.");
+  expect(await tones(page, "unreachable")).toBe(2);
+  expect((await stateOfMedia(page)).live).toBe(0);
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.filter(f => f.t === "invite").length).toBe(3);
   signal.send({ t: "error", code: "offline" });
   await expect(page.locator("#audioCallStatus")).toContainText("Not reachable right now. They will see that you called.");
-  expect(await tones(page, "unreachable")).toBe(2);
+  expect(await tones(page, "unreachable")).toBe(3);
   expect(await tones(page, "ringback")).toBe(0);
   expect((await stateOfMedia(page)).live).toBe(0);
   await page.locator("#audioCallBtn").click();
-  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 4, live: 1, pcs: 0 });
+  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 5, live: 1, pcs: 0 });
   signal.send(ringing(p));
   await page.evaluate(() => moveBuildingOn());
   expect((await stateOfMedia(page)).live).toBe(0);
   await expect(page.locator("#audioCallPanel")).toBeHidden();
   await expect(page.locator("#audioCallBtn")).toBeEnabled();
   await page.locator("#audioCallBtn").click();
-  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 5, live: 1, pcs: 0 });
+  await expect.poll(() => stateOfMedia(page)).toEqual({ requests: 6, live: 1, pcs: 0 });
   await page.evaluate(() => signOutHere());
   expect((await stateOfMedia(page)).live).toBe(0);
   await expect(page.locator("#audioCallPanel")).toBeHidden();
@@ -1787,4 +1796,115 @@ test("when the other side's page goes away the call waits: reconnecting, no End,
   signal.send({ t: "away", call_id: "call-test", rejoin_ms: 20000 });
   signal.send({ t: "ended", call_id: "call-test", reason: "disconnected" });
   await expect(page.locator("#audioCallStatus")).toHaveText("The call connection was lost. Start a new call when ready.");
+});
+
+test("a reloaded page whose channel is first answered `retry` tries again and takes its call back, not ending it", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  await micPermission(page, "granted");
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await keyedCall(page, signal, p);
+  const before = signal.frames.length;
+  // The restarted server cannot read its store for the first two tries.
+  signal.retries = 2;
+  await page.reload();
+  await expect.poll(() => signal.retried, { timeout: 20_000 }).toBe(2);
+  await expect.poll(() => signal.frames.slice(before).find(f => f.t === "rejoin"), { timeout: 30_000 }).toEqual({ t: "rejoin", call_id: "call-test", resume: "key-one" });
+  expect(signal.frames.slice(before).some(f => f.t === "end")).toBe(false);
+  await expect(page.locator("#audioCallStatus")).toHaveText("Rejoining the call…");
+});
+
+test("`retry` never counts as a refusal: after eight of them, backing off to thirty seconds, the channel still opens", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  signal.retries = 8;
+  await page.clock.install();
+  await openAs(page, p.caller, p.room);
+  // Eight `retry` answers, backing off to thirty seconds, then the channel opens.
+  for (let i = 0; i < 12 && signal.connections.length === 0; i++) await page.clock.runFor(30_000);
+  await expect.poll(() => signal.connections.length).toBe(1);
+  expect(signal.retried).toBe(8);
+});
+
+test("a page signed in with the Building's shared key (no person behind it) never opens the call channel", async ({ page, request }) => {
+  const name = `audio-key-${Date.now().toString(36)}`;
+  const response = await request.post("/sessions", { headers: { "x-room-token": "building" }, data: { name, kind: "user" } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const session = await response.json();
+  const opened = [];
+  page.on("websocket", ws => { if (ws.url().includes("/audio/ws")) opened.push(ws.url()); });
+  await page.addInitScript(({ session, name }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token: session.session_token, expiresAt: session.expires_at, name }));
+  }, { session, name });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(() => joinRoom("lobby"));
+  await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+  await expect.poll(() => page.evaluate(() => isLocaContextReady("profile"))).toBe(true);
+  expect(await page.evaluate(() => state.principalId)).toBeNull();
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 8000)));
+  expect(opened).toEqual([]);
+});
+
+test("a channel whose ready names another person is closed and given up, not tried every half minute", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.callee);
+  await page.clock.install();
+  await openAs(page, p.caller, p.room);
+  const tick = async ms => { for (let t = 0; t < ms; t += 1000) await page.clock.runFor(1000); };
+  // Backing off 6 … 96 s, then the page stops.
+  await tick(6 * 60_000);
+  const tries = signal.connections.length;
+  expect(tries).toBeGreaterThan(1);
+  expect(tries).toBeLessThanOrEqual(7);
+  await tick(10 * 60_000);
+  expect(signal.connections.length).toBe(tries);
+});
+
+test("an invite the server could not place now (`retry`) says try again and offers Call again", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => invites(signal).length).toBe(1);
+  signal.send({ t: "error", code: "retry" });
+  await expect(page.locator("#audioCallStatus")).toHaveText("The call could not be placed just now. Try again.");
+  const again = page.getByRole("button", { name: "Call again" });
+  await expect(again).toBeVisible();
+  await again.click();
+  await expect.poll(() => invites(signal).length).toBe(2);
+});
+
+test("a /profile that fails at sign-in is read again by itself: without a loca switch the page gets its call channel and is rung", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.callee);
+  let failing = true, failed = 0;
+  await page.route(/\/profile(\?|$)/, route => {
+    if (!failing) return route.fallback();
+    failed++;
+    return route.fulfill({ status: 503, body: "The server could not read the profile now." });
+  });
+  await page.addInitScript(({ session, name }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token: session.session_token, expiresAt: session.expires_at, name }));
+  }, p.callee);
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(() => joinRoom("lobby"));
+  await expect.poll(() => page.evaluate(() => isLocaContextReady("profile"))).toBe(true);
+  expect(failed).toBeGreaterThan(0);
+  expect(await page.evaluate(() => state.principalId)).toBeNull();
+  expect(signal.connections).toHaveLength(0);
+  // The store answers again; the person stays where they are.
+  failing = false;
+  await expect.poll(() => page.evaluate(() => state.principalId), { timeout: 15_000 }).toBe(p.callee.id);
+  await expect.poll(() => signal.connections.length).toBe(1);
+  signal.send(ringing(p, true));
+  await expect(page.locator("#audioCallAccept")).toBeVisible();
 });

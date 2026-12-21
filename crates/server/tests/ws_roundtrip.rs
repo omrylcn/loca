@@ -336,28 +336,48 @@ async fn spawn_server_env(admin_token: &str, env: &[(&str, String)]) -> (u16, Se
             cmd.env(k, v);
         }
     }
-    let (stdout, stderr) = match env.iter().find(|(k, _)| *k == SERVER_LOG_FILE) {
-        Some((_, file)) => {
-            let file = std::fs::File::create(file).unwrap();
-            (file.try_clone().unwrap().into(), file.into())
-        }
-        None => (std::process::Stdio::null(), std::process::Stdio::null()),
+    // The server's stderr is kept (in the test's log file, or a scratch
+    // file) so a server that does not come up says why.
+    let scratch_log = tempfile::NamedTempFile::new().unwrap();
+    let log_path = match env.iter().find(|(k, _)| *k == SERVER_LOG_FILE) {
+        Some((_, file)) => std::path::PathBuf::from(file),
+        None => scratch_log.path().to_path_buf(),
     };
+    let (stdout, stderr): (std::process::Stdio, std::process::Stdio) =
+        match env.iter().find(|(k, _)| *k == SERVER_LOG_FILE) {
+            Some((_, file)) => {
+                let file = std::fs::File::create(file).unwrap();
+                (file.try_clone().unwrap().into(), file.into())
+            }
+            None => (
+                std::process::Stdio::null(),
+                scratch_log.reopen().unwrap().into(),
+            ),
+        };
     let child = cmd
         .stdout(stdout)
         .stderr(stderr)
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let guard = ServerGuard { _child: child };
+    let mut guard = ServerGuard { _child: child };
 
     // Wait for /health.
     let client = reqwest::Client::new();
     let mut port = forced_port;
     let mut last_err = String::new();
-    // 100×100ms = 10s: under a full parallel test run many servers boot at
-    // once and a 5s window was occasionally too tight (flaky "did not come up").
-    for _ in 0..100 {
+    // Up to 60 s: a bound for a stuck start, not a budget (it returns as
+    // soon as the server answers). Under a full parallel run on a loaded
+    // host 10 s was too tight and failed a gate.
+    let started = std::time::Instant::now();
+    let mut exited = None;
+    while started.elapsed() < Duration::from_secs(60) {
+        // A server that exited will not come up: say so now, not in 60 s,
+        // and let the next spawn have the lock (review 4, N5).
+        if let Some(status) = guard._child.try_wait().expect("the server's status") {
+            exited = Some(status);
+            break;
+        }
         if port.is_none() {
             port = port_file
                 .as_ref()
@@ -377,7 +397,46 @@ async fn spawn_server_env(admin_token: &str, env: &[(&str, String)]) -> (u16, Se
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("server did not come up on port {port:?}: {last_err}");
+    let log = std::fs::read_to_string(&log_path)
+        .unwrap_or_else(|error| format!("(its log could not be read: {error})"));
+    let tail: Vec<&str> = log.lines().rev().take(30).collect();
+    let tail: Vec<&str> = tail.into_iter().rev().collect();
+    let why = exited.map_or(format!("within {:?}", started.elapsed()), |status| {
+        format!("it exited ({status}) after {:?}", started.elapsed())
+    });
+    panic!(
+        "server did not come up on port {port:?}: {why}: {last_err}\nits stderr, last lines:\n{}",
+        tail.join("\n")
+    );
+}
+
+/// A server that exits at boot is reported at once, with its exit and the
+/// tail of its stderr, and the next spawn is not held up (review 4, N5).
+#[tokio::test]
+async fn a_server_that_exits_at_boot_is_reported_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    // A database path under a file cannot be opened: the server exits.
+    let blocker = dir.path().join("not-a-directory");
+    std::fs::write(&blocker, "").unwrap();
+    let db = blocker.join("room.db").to_string_lossy().into_owned();
+    let started = std::time::Instant::now();
+    let Err(failed) =
+        tokio::spawn(async move { spawn_server_env("exit-root", &[("DB_PATH", db)]).await }).await
+    else {
+        panic!("a server that cannot open its database came up");
+    };
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+    let message = failed
+        .into_panic()
+        .downcast::<String>()
+        .map(|text| *text)
+        .unwrap_or_default();
+    assert!(message.contains("exited"), "{message}");
+    let (_, _guard) = spawn_server().await;
 }
 
 /// Explicit test setup, using the same creation boundary as the application.
@@ -1940,6 +1999,14 @@ mod master_agent_admissions;
 mod master_agent_locas;
 #[path = "ws/master_agent_promotion.rs"]
 mod master_agent_promotion;
+#[path = "ws/meeting.rs"]
+mod meeting;
+#[path = "ws/meeting_kit.rs"]
+mod meeting_kit;
+#[path = "ws/meeting_restart.rs"]
+mod meeting_restart;
+#[path = "ws/meeting_rights.rs"]
+mod meeting_rights;
 #[path = "ws/member_keys.rs"]
 mod member_keys;
 #[path = "ws/membership.rs"]

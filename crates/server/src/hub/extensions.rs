@@ -26,6 +26,8 @@ pub enum ExtensionError {
     NotWritable,
     /// The Loca Board turned on in a loca with no Lead.
     BoardNeedsLead,
+    /// An extension this kind of loca never carries (Meeting in the Lobby).
+    NotHere(String),
     Storage,
 }
 
@@ -36,6 +38,7 @@ impl ExtensionError {
             Self::Dm => DM_FIXED.into(),
             Self::NotWritable => "this loca is closed — read-only".into(),
             Self::BoardNeedsLead => "the Loca Board needs a Lead: select a Lead first".into(),
+            Self::NotHere(name) => format!("{name} is not available in this loca"),
             Self::Storage => "could not save extensions — try again".into(),
         }
     }
@@ -184,13 +187,18 @@ impl Hub {
             return Err(ExtensionError::Dm);
         }
         // Refuse an unknown id before anything else, whatever the loca's state.
-        match edit {
-            ExtensionEdit::Replace(wanted) => {
-                normalize_extensions(wanted)?;
-            }
-            ExtensionEdit::Add(id) | ExtensionEdit::Remove(id) => {
+        let asked = match edit {
+            ExtensionEdit::Replace(wanted) => normalize_extensions(wanted)?,
+            ExtensionEdit::Add(id) => normalize_extensions(&[id.to_string()])?,
+            ExtensionEdit::Remove(id) => {
                 normalize_extensions(&[id.to_string()])?;
+                Vec::new()
             }
+        };
+        let policy = self.loca_policy(room);
+        if let Some(id) = asked.iter().find(|id| !policy.takes_extension(id)) {
+            let name = extension_spec(id).map_or(id.as_str(), |spec| spec.name);
+            return Err(ExtensionError::NotHere(name.to_string()));
         }
         if !self.is_writable(room) {
             return Err(ExtensionError::NotWritable);

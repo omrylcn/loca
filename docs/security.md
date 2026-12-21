@@ -46,7 +46,10 @@ deployment, and remove it after upgrading every installed agent runtime.
 For a shared server:
 
 1. use `REQUIRE_INVITE=1`, `REQUIRE_SESSIONS=1`, and a persistent `DB_PATH`;
-2. publish only port `8787` through an HTTPS/WSS reverse proxy;
+2. publish only port `8787` through an HTTPS/WSS reverse proxy, and, with
+   meetings turned on, the media port `7882` (UDP and TCP) directly
+   ([Meetings](self-host.md#meetings-optional-media-process)); the media
+   control socket stays on a volume shared by the two containers;
 3. keep the master desk on `127.0.0.1:3004` and reach it through SSH
    forwarding;
 4. never expose `compose.dev.yml` beyond loopback;

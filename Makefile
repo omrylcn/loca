@@ -143,6 +143,7 @@ hooks:
 rust-check:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets -- -D warnings
+	cargo build -p loca-media
 	cargo test --workspace
 	$(PYTHON) scripts/check-panic-surface.py
 	./scripts/check-release.sh

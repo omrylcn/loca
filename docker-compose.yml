@@ -3,6 +3,9 @@ name: loca
 services:
   room-server:
     build: .
+    # Named here, so the media service finds the same image under any
+    # project name (-p, COMPOSE_PROJECT_NAME).
+    image: loca-room-server
     init: true
     read_only: true
     security_opt:
@@ -38,6 +41,9 @@ services:
       LOCA_TURN_SECRET: "${LOCA_TURN_SECRET:-}"
     volumes:
       - agent-room-data:/data
+      # The media process's control socket (service media below). Present
+      # whether or not media runs; room-server reaches media only through it.
+      - media-control:/run/loca-media
     tmpfs:
       - /tmp:size=16m,mode=1777
     restart: unless-stopped
@@ -48,5 +54,49 @@ services:
       retries: 3
       start_period: 10s
 
+  # Meetings: the process that carries a meeting's audio between browsers
+  # (docs/self-host.md "Meetings"). Off unless the operator turns it on with
+  # the profile: COMPOSE_PROFILES=meeting in .env, or --profile meeting.
+  media:
+    # The image room-server's build makes: one image, two commands.
+    image: loca-room-server
+    pull_policy: never
+    profiles: ["meeting"]
+    command: ["loca-media"]
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The one media port, on every address: browsers reach it directly.
+    ports:
+      - "7882:7882/udp"
+      - "7882:7882/tcp"
+    environment:
+      # The address browsers reach this host on. loca-media refuses to start
+      # without it.
+      LOCA_MEDIA_PUBLIC_IP: "${LOCA_MEDIA_PUBLIC_IP:-}"
+      LOCA_MEDIA_PORT: "7882"
+      LOCA_MEDIA_SOCKET_DIR: /run/loca-media
+    volumes:
+      - media-control:/run/loca-media
+    deploy:
+      resources:
+        limits:
+          # One forwarding thread: one core is all it can use.
+          cpus: "1"
+          memory: 256M
+          pids: 64
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "loca-media", "--health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
 volumes:
   agent-room-data:
+  media-control:

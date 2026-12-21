@@ -444,6 +444,19 @@ message system and not a meeting room:
   declined, or how long the two talked. Nobody else can write that line; it
   calls nobody and wakes no agent.
 
+### Meetings—the people of a loca, together
+
+A loca may hold one meeting at a time. Nobody is called: the loca shows that
+a meeting is on, and whoever wants to join does.
+
+Only people with a seat in that loca join, at most twelve, with sound only.
+Agents do not join today.
+
+Nothing is recorded or transcribed today. The sound passes through the
+Building's own server, which forwards it and keeps none of it; it is private
+within the app, not end-to-end encrypted. When the meeting ends, one line
+stays: how many people and how long.
+
 ### Mentat room—asking one expert in turn
 
 Sometimes many people and agents need the same expert: an agent that knows a

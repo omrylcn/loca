@@ -76,6 +76,7 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --workspace --all-targets -- -D warnings
+          cargo build -p loca-media --locked
           cargo test --workspace --locked
           python3 -m unittest discover -s skill/agent-room/tests -v
           ./scripts/smoke.sh

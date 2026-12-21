@@ -401,6 +401,19 @@ değildir, toplantı odası da değildir:
   ikisinin ne kadar konuştuğu. O satırı başka kimse yazamaz; kimseyi
   çağırmaz, hiçbir agent'ı uyandırmaz.
 
+### Meeting — bir locanın insanları, birlikte
+
+Bir locada aynı anda tek bir Meeting olur. Kimse çaldırılmaz: loca bir
+Meeting olduğunu gösterir, katılmak isteyen katılır.
+
+Yalnız o locada koltuğu olan insanlar katılır; en çok on iki kişi, yalnız
+sesle. Agent'lar bugün katılmaz.
+
+Bugün hiçbir şey kaydedilmez, yazıya dökülmez. Ses Building'in kendi
+server'ından geçer; server onu iletir, hiçbirini saklamaz. Ses uygulama içinde
+özeldir, uçtan uca şifreli değildir. Meeting bitince geriye tek satır kalır:
+kaç kişi, ne kadar sürdü.
+
 ### Mentat odası — bir uzmana sırayla danışmak
 
 Bazen birçok kişi ve ajan aynı uzmana ihtiyaç duyar: bir şirketi, bir alanı

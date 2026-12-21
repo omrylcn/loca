@@ -1,6 +1,7 @@
 //! Membership over HTTP: `whoami`, claiming a membership key with an invite,
 //! acknowledging the claim, and leaving the Building.
 
+use crate::hub::audio::Read;
 use crate::store::CardJson;
 use crate::{
     hub, member_token_of, session_of, HeaderMap, Hub, IntoResponse, Json, State, StatusCode,
@@ -10,12 +11,24 @@ use crate::{
 /// What does the invite I am holding open? Lets a client file its invite under
 /// the right loca instead of guessing — and tells a holder plainly when it has
 /// been revoked.
+///
+/// A session is read three-state (`hub/audio/read.rs`): a store that cannot
+/// answer is 503, never the 401 of a session that is gone, which a page
+/// answers by ending and renewing a session that still stands.
 pub(crate) async fn whoami(State(hub): State<Hub>, headers: HeaderMap) -> impl IntoResponse {
-    if let Some(identity) = headers
+    let session = headers
         .get(SESSION_HEADER)
         .and_then(|value| value.to_str().ok())
-        .and_then(|token| hub.session_identity(Some(token)))
-    {
+        .map(|token| Read::of("a session", hub.session_read(token)));
+    if let Some(Read::Unread(why)) = &session {
+        tracing::warn!(%why, "whoami could not read a session; it is kept");
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The server could not check the session now; try again.",
+        )
+            .into_response();
+    }
+    if let Some(Read::Yes(identity)) = session {
         let mut answer = serde_json::json!({
             "kind": "session",
             "name": identity.name,

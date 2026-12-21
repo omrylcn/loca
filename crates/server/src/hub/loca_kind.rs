@@ -68,7 +68,10 @@ impl Hub {
         self.loca_kind_from(
             room,
             || self.dms.lock_or_recover().contains_key(room),
-            || self.own_loca_owner(room).is_some(),
+            // A person's loca is only ever in the conversations' id space;
+            // an ordinary loca's kind (a Meeting's, every second) asks no
+            // store and cannot fail on the registry (review 4, N9).
+            || room.starts_with(Self::DM_PREFIX) && self.own_loca_owner(room).is_some(),
             || self.groups.lock_or_recover().rooms.contains_key(room),
         )
     }
@@ -133,6 +136,24 @@ impl Hub {
             .my_loca_record(room)
             .expect("own-loca registry unreadable; refusing kind decision")
             .map(|record| record.owner)
+    }
+
+    /// Whether `room` is in the conversations' id space, where every
+    /// Birebir and every person's own loca is (and no meeting runs): asks
+    /// nothing, so a caller can refuse such an id before any registry read.
+    pub(in crate::hub) fn in_conversation_space(room: &str) -> bool {
+        room.starts_with(Self::DM_PREFIX)
+    }
+
+    /// `own_loca_owner` with a store error told apart, for a caller that
+    /// must not take it for an answer (the audio channel's `human_door`).
+    /// A person's loca is always in the conversations' id space
+    /// (`my_loca_room_id`): any other id has none, and asks no store.
+    pub(in crate::hub) fn own_loca_read(&self, room: &str) -> rusqlite::Result<Option<String>> {
+        if !room.starts_with(Self::DM_PREFIX) {
+            return Ok(None);
+        }
+        Ok(self.store.my_loca_record(room)?.map(|record| record.owner))
     }
 
     /// A person's id in the reserved conversation namespace, independent of names.

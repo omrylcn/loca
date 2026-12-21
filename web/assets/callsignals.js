@@ -12,6 +12,8 @@
 //   ring     a level as the width of the speaking ring around a face
 //   linger   how long an attempt that ended without connecting stays in view
 //   talkedLine whether a message is a connected call's line (no unread, no chime)
+//   meetingLine whether a message is the line a Meeting leaves (no Call back)
+//   endedText, refusedText why a call ended or was refused, in a sentence; phaseTexts what each phase says
 //   mediaFailure what to tell a person whose microphone would not open
 //   iceConfig  the connection services a server sent, checked, for RTCPeerConnection
 const callSignals = (() => {
@@ -134,6 +136,49 @@ const callSignals = (() => {
     return message?.kind === "call" && message.text === "Audio call · not answered";
   }
 
+  /// Whether a message is the one line a Meeting leaves in its loca (protocol's meeting_line_text, listed as
+  /// meeting_line_texts): written by the server as `loca`, with no person behind it, so nobody is called back.
+  function meetingLine(message) {
+    return message?.kind === "call" && !message.sender_principal && /^Meeting · [1-9]\d* people · [1-9]\d* min$/.test(message.text || "");
+  }
+
+  // Why a call ended (the `ended` frame's reason), and why one was refused
+  // (the `error` frame's code), in a sentence. The server left a line in
+  // the Birebir for an unanswered call (missed.rs), so that sentence can
+  // promise it. NOT_AGAIN: the codes and reasons after which the ended panel
+  // offers no Call again (the conversation no longer allows it, this browser
+  // may not call, it was taken on another device). UNREACHABLE: the
+  // refusals of a call that could not ring (a short panel and a tone).
+  const ENDED = {
+    declined: "The other person declined the call.", cancelled: "The call was cancelled.", ended: "Call ended.",
+    disconnected: "The call connection was lost. Start a new call when ready.", timeout: "The call timed out.",
+    eligibility_changed: "This conversation or membership no longer allows the call.",
+    answered_elsewhere: "This call was answered on another device.",
+  };
+  const AWAY = "Not reachable right now. They will see that you called.";
+  const REFUSED = {
+    busy: "The other person is already on a call.", peer_offline: AWAY, offline: AWAY,
+    forbidden_call: "This call is not available to this browser.", unavailable: "This conversation does not allow an audio call.",
+    retry: "The call could not be placed just now. Try again.", // the server could not read what it needed: not a refusal
+  };
+  const NOT_AGAIN = new Set(["forbidden_call", "unavailable", "eligibility_changed", "answered_elsewhere"]);
+  const UNREACHABLE = new Set(["busy", "offline", "peer_offline", "in_meeting"]);
+  function endedText(reason) { return ENDED[reason] || "Call ended."; }
+  // What the panel says in each phase of a call (`call` the current one, `peer` the other side).
+  function phaseTexts(call, peer) {
+    return { incoming: "Incoming audio call",
+      microphone: call?.incoming ? "Waiting for microphone permission…" : "Calling…",
+      requesting: "Calling…", ringing: "Ringing…", connecting: "Connecting audio…",
+      connected: ["Connected", call?.muted && "your microphone is muted", call?.theirsOff && "their sound is off"].filter(Boolean).join(" · "),
+      cancelling: "Cancelling…", away: `@${peer?.name || "They"} is reconnecting…`,
+      rejoin: "This page was reloaded during the call.", rejoining: "Rejoining the call…" };
+  }
+  // `in_meeting`: one side sits in a Meeting; which one this page knows.
+  function refusedText(code, message, { inMeeting = false } = {}) {
+    if (code === "in_meeting") return inMeeting ? "You are in a meeting. Leave it to call." : "They are in a meeting right now. Try again when it ends.";
+    return REFUSED[code] || (typeof message === "string" ? message.slice(0, 240) : "Could not start the call. Try again.");
+  }
+
   function mediaFailure(error) {
     const messages = {
       NotAllowedError: "Microphone permission was denied. Allow access in browser settings to try again.",
@@ -156,5 +201,6 @@ const callSignals = (() => {
     }) };
   }
 
-  return { read, judge, elapsed, meter, remember, bars, ring, linger, LINGER, talkedLine, missedLine, mediaFailure, iceConfig };
+  return { read, judge, elapsed, meter, remember, bars, ring, linger, LINGER, talkedLine, missedLine, meetingLine, mediaFailure, iceConfig,
+    endedText, refusedText, phaseTexts, NOT_AGAIN, UNREACHABLE };
 })();

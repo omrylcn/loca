@@ -5,7 +5,7 @@
   "sockets": {
     "loca": "GET /ws?room=<loca> - one loca's stream and presence",
     "lobby": "GET /lobby/ws - Building presence and private calls; opened with a membership credential only",
-    "audio": "GET /audio/ws - one person's audio-call channel; opened with that person's own session, never by an agent"
+    "audio": "GET /audio/ws - one person's channel for audio calls and Meetings; opened with that person's own session, never by an agent"
   },
   "server_frames": {
     "history": {
@@ -332,9 +332,10 @@
         "connectivity": "string",
         "ring_timeout_ms": "u64",
         "negotiation_timeout_ms": "u64",
-        "rejoin_ms": "u64"
+        "rejoin_ms": "u64",
+        "features": "string[]"
       },
-      "when": "First frame after the socket opens. rejoin_ms: how long a connected call waits for a side whose page went away. ice_servers is empty here; connectivity is \"relay\" when the Building names a TURN relay, else \"direct-only\"."
+      "when": "First frame after the socket opens. rejoin_ms: how long a connected call waits for a side whose page went away. ice_servers is empty here; connectivity is \"relay\" when the Building names a TURN relay, else \"direct-only\". features holds \"meeting\" while a media process is connected to the server; a client that does not see it shows no Meeting control."
     },
     "ringing": {
       "socket": "audio",
@@ -424,7 +425,8 @@
         "message": "string",
         "call_id": "string"
       },
-      "when": "A frame sent on this socket was refused. Without call_id it answers an invite."
+      "codes": ["unavailable", "offline", "busy", "in_meeting", "rate_limited", "invalid_state", "invalid_signal", "forbidden_call", "capacity", "retry"],
+      "when": "A frame sent on this socket was refused. Without call_id it answers an invite. retry: the server could not read what it needed (a store error): not a refusal. Before ready, the channel opened while it could not check the session, and the page connects again with back-off; for an invite, the call could not be placed now, and the caller may call again. in_meeting: the caller or the person called sits in a meeting (a meeting_join from someone in a Birebir call is meeting_error busy)."
     }
   },
   "audio_client_frames": {
@@ -539,6 +541,215 @@
       "audio call · 3:12"
     ]
   },
+  "meeting_server_frames": {
+    "$comment": "A loca's Meeting on the audio channel (crates/protocol/src/audio.rs, audio/meeting.rs): every tag starts with meeting, so no Birebir frame changes meaning. Listed apart from audio_server_frames because web/assets/meeting.js, not audiocall.js, handles them. Held by crates/server/tests/protocol_frames.rs.",
+    "meetings": {
+      "socket": "audio",
+      "source": "AudioServerFrame::Meetings",
+      "fields": {
+        "rooms": "MeetingSummary[]"
+      },
+      "when": "Right after ready, and whenever it changes: the locas this person may enter that have a meeting. No names."
+    },
+    "meeting_roster": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingRoster",
+      "fields": {
+        "room": "string",
+        "rev": "u64",
+        "started_at": "u64",
+        "started_by_rank": "u8",
+        "people": "MeetingPerson[]"
+      },
+      "when": "started_at: Unix time in milliseconds, here and in meetings. The whole list on every change, rev rising across every roster a socket gets: to every socket seated in the meeting and to every socket of a person who has the loca open. started_by_rank (at the start) and each person's rank (now, a change sends a new roster): 3 Master, 2 Smaster, 1 the loca's Operator, 0 anyone else."
+    },
+    "meeting_joined": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingJoined",
+      "fields": {
+        "room": "string",
+        "conn": "string",
+        "seat": "u8",
+        "key": "string"
+      },
+      "when": "To the joining socket: the seat (1 to 12) is held. Also on a return and on replace. key proves this seat for this person and this page (conn): the page keeps it in memory and in its tab's sessionStorage only, and sends it back with seat on a return. A return that takes its seat back gets no meeting_offer: its peer connection is kept."
+    },
+    "meeting_offer": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingOffer",
+      "fields": {
+        "room": "string",
+        "n": "u32",
+        "sdp": "string"
+      },
+      "when": "The media process's offer for this socket's seat: one send audio line and eleven receive slots, candidates inside. Build a new peer connection from it (closing any other) and answer n."
+    },
+    "meeting_reset": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingReset",
+      "fields": {
+        "room": "string"
+      },
+      "when": "Media lost this seat's connection (it restarted, or its control channel came back without the seat): drop the peer connection; a new meeting_offer follows."
+    },
+    "meeting_muted_by": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingMutedBy",
+      "fields": {
+        "room": "string",
+        "by": "string"
+      },
+      "when": "To the person someone muted: by is that person's name. They may unmute."
+    },
+    "meeting_left": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingLeft",
+      "fields": {
+        "room": "string",
+        "reason": "string",
+        "by": "string"
+      },
+      "optional": ["by"],
+      "when": "To the person who is out. reason: left | replaced | eligibility_changed | ended | lost | evicted; by (a name) for ended and evicted by a person. lost answers a meeting_join from a page whose seat was released while it was away; its next meeting_join seats it."
+    },
+    "meeting_available": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingAvailable",
+      "fields": {
+        "available": "bool"
+      },
+      "when": "To every audio socket when the media process connects (true) or goes (false): an open page shows or hides Meeting without a reload. ready.features still says it at open."
+    },
+    "meeting_error": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingError",
+      "fields": {
+        "room": "string",
+        "code": "string",
+        "for": "string",
+        "n": "u32"
+      },
+      "optional": ["n"],
+      "when": "A Meeting frame was refused: full | not_seated | forbidden | off | unavailable | elsewhere | busy | rate | bad_answer. for is the t of the client frame it answers; n the offer number when it answers a meeting_answer."
+    }
+  },
+  "meeting_client_frames": {
+    "$comment": "What a page sends about a Meeting on the audio channel; room names the loca.",
+    "meeting_join": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingJoin",
+      "fields": {
+        "room": "string",
+        "conn": "string",
+        "replace": "bool",
+        "seat": "u8",
+        "key": "string",
+        "muted": "bool",
+        "hand": "bool",
+        "rejoin": "bool"
+      },
+      "optional": ["replace", "seat", "key", "muted", "hand", "rejoin"],
+      "when": "Join the loca's meeting, or start one. conn: 1 to 64 of [A-Za-z0-9_-], made once per tab and kept in that tab's sessionStorage with the seat and key (a reload keeps it; a duplicated tab shares it, and the older socket hears meeting_left replaced). replace takes the seat from this person's other page. A returning page sends the seat and key of its meeting_joined and its own muted and hand: with a right key the same seat comes back (no new connection while media still holds it connected, else a fresh offer for it); any other key is a fresh join. rejoin: the page sent it on its own (a reload, a dropped channel, a server restart, a renewed session), not pressed: when no meeting runs in that loca it is answered meeting_left ended and starts nothing; only a pressed join (no rejoin) may start a meeting."
+    },
+    "meeting_answer": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingAnswer",
+      "fields": {
+        "room": "string",
+        "n": "u32",
+        "sdp": "string"
+      },
+      "when": "The answer to meeting_offer n: at most 16 KB, audio sections only, as many as the offer has."
+    },
+    "meeting_mute": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingMute",
+      "fields": {
+        "room": "string",
+        "muted": "bool"
+      },
+      "when": "The person's own microphone; media forwards nothing from a muted seat."
+    },
+    "meeting_leave": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingLeave",
+      "fields": {
+        "room": "string",
+        "unload": "bool"
+      },
+      "optional": ["unload"],
+      "when": "Leave; unload when the page is closing (the seat is held 5 s)."
+    },
+    "meeting_end": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingEnd",
+      "fields": {
+        "room": "string"
+      },
+      "when": "End for everyone: the loca's Operator, a Smaster or the Master, at or above the meeting's started_by_rank."
+    },
+    "meeting_resync": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingResync",
+      "fields": {
+        "room": "string"
+      },
+      "when": "A fresh offer for this socket's seat; at most once every 3 s."
+    },
+    "meeting_hand": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingHand",
+      "fields": {
+        "room": "string",
+        "raised": "bool"
+      },
+      "when": "Raise or lower one's own hand."
+    },
+    "meeting_hand_lower": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingHandLower",
+      "fields": {
+        "room": "string",
+        "principal": "string"
+      },
+      "when": "Lower someone's hand: one's own, or anyone's by the Operator or a rank."
+    },
+    "meeting_mute_person": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingMutePerson",
+      "fields": {
+        "room": "string",
+        "principal": "string"
+      },
+      "when": "Mute someone, where loca moderation allows a mute of them."
+    },
+    "meeting_mute_all": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingMuteAll",
+      "fields": {
+        "room": "string"
+      },
+      "when": "Mute everyone the sender may mute."
+    },
+    "meeting_evict": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingEvict",
+      "fields": {
+        "room": "string",
+        "principal": "string"
+      },
+      "when": "Remove someone until this meeting ends."
+    }
+  },
+  "meeting_line_texts": {
+    "$comment": "The end line a Meeting leaves in its loca, a call message the server writes (protocol::audio::meeting::meeting_line_text): people (the most seats held), then whole minutes, at least one. line: \"people,minutes\" -> text; not_line: texts that are not one.",
+    "line": {
+      "4,12": "Meeting · 4 people · 12 min",
+      "2,0": "Meeting · 2 people · 1 min",
+      "12,75": "Meeting · 12 people · 75 min"
+    },
+    "not_line": ["Meeting · 4 people · 12", "Meeting · 04 people · 12 min", "meeting · 4 people · 12 min", "Meeting · 4 people · 12 min extra", "Audio call · 3:12"]
+  },
   "types": {
     "Message": {
       "fields": {
@@ -633,6 +844,27 @@
         "usernameFragment": "string"
       },
       "optional": ["sdpMid", "sdpMLineIndex", "usernameFragment"]
+    },
+    "MeetingSummary": {
+      "fields": {
+        "room": "string",
+        "count": "u32",
+        "started_at": "u64",
+        "full": "bool"
+      }
+    },
+    "MeetingPerson": {
+      "fields": {
+        "principal_id": "string",
+        "name": "string",
+        "seat": "u8",
+        "rank": "u8",
+        "state": "connecting | connected | away",
+        "muted": "bool",
+        "muted_by": "string",
+        "hand_at": "u64"
+      },
+      "optional": ["muted_by", "hand_at"]
     }
   }
 }

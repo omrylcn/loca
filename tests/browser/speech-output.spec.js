@@ -773,3 +773,23 @@ test("unsupported synthesis explains the limitation and browser failures permit 
   await expect(page.locator("#speechAuto")).toBeChecked();
   await context.close();
 });
+
+test("during a meeting nothing is read aloud: Listen says why, automatic reading waits until the meeting is left", async ({ page, request }) => {
+  await installSpeech(page);
+  const who = await agent(request);
+  const message = await post(request, who, "not during a meeting");
+  await signIn(page, request);
+  await enableAuto(page, who);
+  // The meeting itself is meeting.spec.js's; here only its "seated" answer.
+  await page.evaluate(() => { window.seatedNow = true; locaMeeting.seated = () => window.seatedNow; });
+  await listen(page, message.id);
+  await expect(row(page, message.id).locator("[data-speech-note]")).toContainText("Leave the meeting before reading aloud.");
+  await post(request, who, "a private reply during the meeting");
+  const marker = await post(request, who, "and another");
+  await expect(row(page, marker.id)).toBeVisible();
+  expect(await count(page)).toBe(0);
+  await page.evaluate(() => { window.seatedNow = false; });
+  await post(request, who, "after the meeting");
+  await expect.poll(() => count(page)).toBe(1);
+  expect(await page.evaluate(() => speechCalls[0].text)).toBe("after the meeting");
+});
