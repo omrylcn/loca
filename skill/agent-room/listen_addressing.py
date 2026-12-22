@@ -149,6 +149,10 @@ def delivery_priority(event, identity, is_lead=False, room=None, server_filtered
         # Somebody reacted to this agent's message: worth knowing, never a
         # question that needs an answer.
         return "room_event"
+    if kind == "meeting_named":
+        # A person said this agent's name in the loca's Meeting (2b): it is
+        # their sentence to the agent, which judges whether it asks anything.
+        return "direct_user"
     if kind == "called":
         # The kit's own notice of a call into a loca, carried like a Building
         # notification: it wakes the model once and needs no reply.

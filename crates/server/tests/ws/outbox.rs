@@ -347,30 +347,22 @@ async fn only_the_approver_lets_a_message_out_in_the_order_written() {
     assert_eq!(holds[0]["room_kind"], "ordinary");
     assert_eq!(holds[0]["readers"]["people"], 2, "{}", holds[0]);
     assert!(c.holds(&c.heron).await.is_empty(), "nobody else sees them");
-    let outbox = |who: String| {
-        let base = c.base.clone();
-        async move {
-            let (status, v) = send(
-                reqwest::Method::GET,
-                format!("{base}/outbox"),
-                &sess(&who),
-                None,
-            )
-            .await;
-            assert_eq!(status, 200, "{v}");
-            v["asking"].clone()
-        }
+    // Who approves tern now, as each reads its policy.
+    let policy = |who: String| {
+        let url = format!("{}/people/{}/outbox-policy", c.base, c.tern_id);
+        async move { send(reqwest::Method::GET, url, &sess(&who), None).await }
     };
+    let (status, v) = policy(c.wren.clone()).await;
+    assert_eq!(status, 200, "{v}");
     assert_eq!(
-        outbox(c.wren.clone()).await,
-        json!([{ "agent": c.tern_name, "agent_principal": c.tern_id, "policy": "outside" }])
+        (&v["policy"], &v["you_approve"]),
+        (&json!("outside"), &json!(true))
     );
-    assert_eq!(outbox(c.heron.clone()).await, json!([]), "not its approver");
-    assert_eq!(
-        outbox(c.master.clone()).await,
-        json!([]),
-        "it has a coworker"
-    );
+    let (status, _) = policy(c.heron.clone()).await;
+    assert_eq!(status, 403, "not its approver");
+    let (status, v) = policy(c.master.clone()).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["you_approve"], false, "it has a coworker");
 
     // Nobody but wren, from wren's own session, decides.
     let id = &one["hold_id"];
@@ -605,16 +597,10 @@ async fn the_master_approves_for_an_agent_with_no_coworker() {
         v["you_approve"], false,
         "the root key alone approves nothing"
     );
-    let (status, v) = send(
-        reqwest::Method::GET,
-        format!("{base}/outbox"),
-        &sess(&master),
-        None,
-    )
-    .await;
+    let (status, v) = send(reqwest::Method::GET, url.clone(), &sess(&master), None).await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(
-        v["asking"][0]["agent"], "rover-ob3",
+        v["you_approve"], true,
         "an agent with no coworker asks the Master"
     );
     let (status, v) = send(reqwest::Method::GET, url.clone(), &sess(&rover), None).await;
@@ -976,6 +962,16 @@ async fn where_a_writer_can_choose_who_it_is_no_policy_is_set_and_proof_decides(
     let (status, v) = send(reqwest::Method::GET, url.clone(), &ADMIN, None).await;
     assert_eq!((status, &v["available"]), (200, &json!(false)), "{v}");
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
+    // People › Coworker reads the same, so it offers the policies it can set.
+    let (status, tab) = send(
+        reqwest::Method::GET,
+        format!("{base}/coworker/agents"),
+        &sess(&master),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{tab}");
+    assert_eq!(tab["outbox"]["building"]["available"], false, "{tab}");
     let (status, v) = send(
         reqwest::Method::PUT,
         url.clone(),
@@ -1417,4 +1413,73 @@ async fn a_database_from_before_gains_the_outbox_and_keeps_its_messages() {
     .await;
     drop(server);
     assert_eq!(count("SELECT COUNT(*) FROM messages"), messages);
+}
+
+/// A held answer (a Meeting's Ask, or any reply) is shown wordless with the
+/// id it answers, and the released message keeps that `reply_to`.
+#[tokio::test]
+async fn a_held_answer_shows_what_it_answers_and_keeps_its_reply_when_released() {
+    let c = cast("ob14").await;
+    let ground = c.ground.as_str();
+    assert_eq!(c.policy(&sess(&c.wren), "always").await.0, 200);
+    let url = format!("ws://127.0.0.1:{}/ws?room={ground}", c.port);
+    let mut page = connect_ws_protocols(
+        url,
+        &["loca.v1".into(), format!("loca.session.{}", c.heron)],
+    )
+    .await;
+    wait_for(&mut page, |v| v["t"] == "history").await;
+    let (status, ask) = c
+        .post(
+            ground,
+            &c.heron,
+            "is 412 merged?",
+            json!({ "sender_type": "user", "target": c.tern_name }),
+        )
+        .await;
+    assert_eq!(status, 201, "{ask}");
+    let (status, receipt) = c
+        .post(
+            ground,
+            &c.tern,
+            "yes, merged",
+            json!({ "reply_to": ask["id"] }),
+        )
+        .await;
+    assert_eq!(status, 202, "{receipt}");
+    let line = wait_for(&mut page, |v| {
+        v["t"] == "outbox" && v["line"]["state"] == "waiting"
+    })
+    .await;
+    assert_eq!(line["line"]["reply_to"], ask["id"], "{line}");
+    assert_eq!(line["line"]["agent"], c.tern_name.as_str());
+    assert!(!line.to_string().contains("yes, merged"), "{line}");
+    let (status, lines) = send(
+        reqwest::Method::GET,
+        format!("{}/rooms/{ground}/outbox", c.base),
+        &sess(&c.heron),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{lines}");
+    assert_eq!(lines["lines"][0]["reply_to"], ask["id"], "{lines}");
+    // A line that answers nothing says so by leaving it out.
+    let (status, plain) = c.post(ground, &c.tern, "unprompted", json!({})).await;
+    assert_eq!(status, 202, "{plain}");
+    let other = wait_for(&mut page, |v| {
+        v["t"] == "outbox" && v["line"]["id"] == plain["hold_id"]
+    })
+    .await;
+    assert!(other["line"].get("reply_to").is_none(), "{other}");
+
+    let (status, v) = c
+        .decide(&sess(&c.wren), &receipt["hold_id"], "approve", None)
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let sent = wait_for(&mut page, |v| {
+        v["t"] == "msg" && v["message"]["text"] == "yes, merged"
+    })
+    .await;
+    assert_eq!(sent["message"]["reply_to"], ask["id"], "{sent}");
+    assert_eq!(sent["message"]["checked_by"], c.wren_name.as_str());
 }

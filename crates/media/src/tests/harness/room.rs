@@ -1,4 +1,5 @@
 //! One call on one media process with a peer for each admitted seat, driven at the pace of real audio.
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use protocol::media::{CallId, FromMedia, ToMedia};
@@ -17,6 +18,18 @@ pub(crate) struct Room {
     // Dropped last: the peers and the control connection go before media stops.
     pub media: Media,
     next_speak: Instant,
+    // Dropped after media: the next room starts only once this one is gone.
+    _turn: MutexGuard<'static, ()>,
+}
+
+/// One room at a time: rooms are paced like real audio, and rooms run side by side by the test
+/// runner's threads starve each other's peers of CPU, which looks like packet loss and loop lag.
+static ONE_ROOM_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn take_turn() -> MutexGuard<'static, ()> {
+    ONE_ROOM_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl Room {
@@ -32,11 +45,21 @@ impl Room {
     /// Media with one call of `cap` seats and one peer per entry of `peers`, on seats 1, 2, ..., all
     /// connected.
     pub(crate) fn open_with(cap: u8, orphan_after: Duration, peers: Vec<PeerOpts>) -> Room {
-        Room::open_on(Media::start(orphan_after), cap, peers)
+        let turn = take_turn();
+        Room::open_in_turn(Media::start(orphan_after), cap, peers, turn)
     }
 
     /// [`Room::open_with`] on a media process already started.
     pub(crate) fn open_on(media: Media, cap: u8, peers: Vec<PeerOpts>) -> Room {
+        Room::open_in_turn(media, cap, peers, take_turn())
+    }
+
+    fn open_in_turn(
+        media: Media,
+        cap: u8,
+        peers: Vec<PeerOpts>,
+        turn: MutexGuard<'static, ()>,
+    ) -> Room {
         let (control, _) = media.control();
         let mut room = Room {
             peers: Vec::new(),
@@ -46,6 +69,7 @@ impl Room {
             silent: Vec::new(),
             media,
             next_speak: Instant::now(),
+            _turn: turn,
         };
         room.control.send(&ToMedia::Open {
             call: room.call.clone(),

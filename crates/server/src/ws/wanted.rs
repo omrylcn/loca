@@ -30,6 +30,11 @@ pub(super) struct Wants<'a> {
 impl Wants<'_> {
     /// Does this socket skip `frame`?
     pub(super) fn skips(&self, frame: &ServerFrame) -> bool {
+        // A Meeting's named wake (2b) reaches only the sockets of the agent
+        // it names, by principal, whatever their filter.
+        if let ServerFrame::MeetingNamed { agent, .. } = frame {
+            return self.session_principal_id != Some(agent.as_str());
+        }
         // Typing never reaches a runtime; it tells the turn detector who is
         // still writing.
         if self.batching && matches!(frame, ServerFrame::Typing { .. }) {

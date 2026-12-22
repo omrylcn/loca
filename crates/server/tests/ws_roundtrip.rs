@@ -1935,6 +1935,8 @@ mod coworker_dead_ends;
 mod coworker_door;
 #[path = "ws/coworker_listing.rs"]
 mod coworker_listing;
+#[path = "ws/coworker_manage.rs"]
+mod coworker_manage;
 #[path = "ws/coworker_pause.rs"]
 mod coworker_pause;
 #[path = "ws/coworker_rules.rs"]
@@ -2001,12 +2003,18 @@ mod master_agent_locas;
 mod master_agent_promotion;
 #[path = "ws/meeting.rs"]
 mod meeting;
+#[path = "ws/meeting_agents.rs"]
+mod meeting_agents;
 #[path = "ws/meeting_kit.rs"]
 mod meeting_kit;
+#[path = "ws/meeting_mark.rs"]
+mod meeting_mark;
 #[path = "ws/meeting_restart.rs"]
 mod meeting_restart;
 #[path = "ws/meeting_rights.rs"]
 mod meeting_rights;
+#[path = "ws/meeting_transcript.rs"]
+mod meeting_transcript;
 #[path = "ws/member_keys.rs"]
 mod member_keys;
 #[path = "ws/membership.rs"]
@@ -2027,6 +2035,8 @@ mod operator_handover;
 mod other_loca_session;
 #[path = "ws/outbox.rs"]
 mod outbox;
+#[path = "ws/outbox_model.rs"]
+mod outbox_model;
 #[path = "ws/person_keys.rs"]
 mod person_keys;
 #[path = "ws/picture_bytes.rs"]
@@ -2057,6 +2067,8 @@ mod review_regressions;
 mod rooms;
 #[path = "ws/roster_runtime.rs"]
 mod roster_runtime;
+#[path = "ws/scribe_kit.rs"]
+mod scribe_kit;
 #[path = "ws/server.rs"]
 mod server;
 #[path = "ws/sessions.rs"]

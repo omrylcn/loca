@@ -337,10 +337,25 @@ impl Hub {
         humans
     }
 
+    /// Every live floor with its members, read once: a list asks it of
+    /// many agents and people without reading the floors again.
+    pub(in crate::hub) fn floor_snapshot(&self) -> FloorSnapshot {
+        let book = self.groups.lock_or_recover();
+        let floors = book
+            .members
+            .iter()
+            .filter_map(|(id, members)| {
+                let floor = book.live(id)?;
+                Some((floor.name.clone(), floor.owner.clone(), members.clone()))
+            })
+            .collect();
+        FloorSnapshot { floors }
+    }
+
     /// The floors of `agent` that `human` is not on: where it is paused,
     /// while the rules are on, once `human` is its coworker (it stays a
     /// member of each).
-    fn floors_paused_for(&self, agent: &str, human: &str) -> Vec<Value> {
+    pub(in crate::hub) fn floors_paused_for(&self, agent: &str, human: &str) -> Vec<Value> {
         self.groups_of_principal(agent)
             .into_iter()
             .filter(|g| !self.on_floor(&g.id, human))
@@ -479,5 +494,29 @@ impl Hub {
         if self.coworker_rules_on() {
             self.tell_coworker_holds();
         }
+    }
+}
+
+/// The live floors as one read saw them: name, founder, members.
+pub(in crate::hub) struct FloorSnapshot {
+    floors: Vec<(String, Option<String>, std::collections::HashSet<String>)>,
+}
+
+impl FloorSnapshot {
+    /// The floors `agent` is on (a member, or its founder) that `human` is
+    /// not a member of, by name: where it is paused with `human` as its
+    /// coworker while the rules are on (`floors_paused_for`, from this read).
+    pub(in crate::hub) fn paused_for(&self, agent: &str, human: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .floors
+            .iter()
+            .filter(|(_, owner, members)| {
+                (members.contains(agent) || owner.as_deref() == Some(agent))
+                    && !members.contains(human)
+            })
+            .map(|(name, _, _)| name.clone())
+            .collect();
+        names.sort();
+        names
     }
 }

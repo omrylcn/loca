@@ -392,7 +392,7 @@ function setBuildingTab(tab) {
   if (tab === "people" || tab === "requests") renderPeople();
   if (tab === "private") fetchDmOverview();
   if (tab === "settings") fetchBuildingSettings();
-  if (tab === "coworker") { renderCoworkerDesk(); fetchCoworkerDesk(); }
+  if (tab === "coworker") { renderCoworkerDesk(); fetchCoworkerDesk(); outbox.load(); }
 }
 
 document.querySelector(".buildingtabs").addEventListener("click", (event) => {

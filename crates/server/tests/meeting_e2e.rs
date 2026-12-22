@@ -25,3 +25,5 @@ mod restarts;
 mod sound;
 #[path = "meeting_e2e/together.rs"]
 mod together;
+#[path = "meeting_e2e/transcript.rs"]
+mod transcript;

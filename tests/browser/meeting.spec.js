@@ -43,6 +43,40 @@ async function removePerson(page, name) {
 const panel = page => page.locator("#meetingPanel");
 const tile = (page, id) => page.locator(`#meetingPanel [data-person="${id}"]`);
 
+// The page's first sign-in runs while its later scripts still load: the
+// door that locks clears the meeting's parts before meeting.js is there.
+// Held back two seconds here, as a slow network or a busy machine does.
+test("a sign-in that runs before meeting.js has loaded raises no error, and the meeting still paints", async ({ page, request }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  await page.route("**/assets/meeting.js", async route => {
+    const response = await route.fetch();
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    await route.fulfill({ response });
+  });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
+  await expect(page.locator("body")).toHaveClass(/locked/);
+  await expect.poll(() => page.evaluate(() => typeof locaMeeting.describe)).toBe("function");
+  expect(errors).toEqual([]);
+  await page.unroute("**/assets/meeting.js");
+  const s = await inLoca(page, request);
+  s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
+  await expect(strip(page)).toBeVisible();
+  // The transcript's and the agents' parts paint through meeting.js once it is there.
+  const painted = await page.evaluate(() => {
+    let paints = 0;
+    const paint = meetingPanel.paint;
+    meetingPanel.paint = model => { paints++; paint(model); };
+    locaMeetingText.press("textTab", "people");
+    document.dispatchEvent(new CustomEvent("loca-typers", { detail: [] }));
+    meetingPanel.paint = paint;
+    return paints;
+  });
+  expect(painted).toBe(2);
+  expect(errors).toEqual([]);
+});
+
 test("with no media service the page shows no Meeting anywhere, whatever frames arrive", async ({ page, request }) => {
   const s = await inLoca(page, request, { features: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 3, started_at: Date.now(), full: false }] });

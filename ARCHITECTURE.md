@@ -448,11 +448,13 @@ anchor is its e-mail.**
 
 **DATA-7. A loca's archive leaves out the tables listed as secret.**
 - Rule: the zip the Master may take before deleting a loca leaves out every
-  table in `NOT_ARCHIVED`: invites, the Vault and proposed lessons, and
-  runtime bookkeeping. One table that can hold a clear-text key,
+  table in `NOT_ARCHIVED`: invites, the Vault and proposed lessons, runtime
+  bookkeeping, and what is kept only for a retention period (a Meeting's
+  transcript, `meeting_lines`, 30 days). One table that can hold a clear-text key,
   `master_agent_admissions`, is not in that list today
   ([V-4](#known-violations)).
-- Why: an archive is handed out; credentials must not travel with it.
+- Why: an archive is handed out; credentials must not travel with it, and
+  text kept for thirty days must not outlive them in a zip.
 - Where: `store/loca_removal.rs` (`NOT_ARCHIVED`), `hub/loca_removal.rs`.
 - Enforced by: `ws/loca_delete::a_closed_loca_is_deleted_with_its_records_after_its_zip`
   (checks invites and the Vault; the other entries rest on review).
@@ -481,7 +483,8 @@ anchor is its e-mail.**
   `audio` (the personal audio channel, its Birebir calls and Meetings:
   under it the channel asks memory only, sessions, rooms and the moderation
   ranks, and takes the store's connection only to write a call or meeting
-  line or a Meeting eviction's row; it reads no store under it, MEET-5;
+  line, a Meeting eviction's row or a transcript event line (MEET-9); it
+  reads no store under it, MEET-5;
   nothing that holds another hub lock takes it), then
   `master_agent_admitting`, then `outbox::DECIDING` (a static, only around
   one Outbox decision; `post_ranked`'s locks are taken under it),
@@ -497,7 +500,10 @@ anchor is its e-mail.**
   runs with `dms` held, decides Care from the id alone (`named_kind`).
   `runtime_health` is a leaf: read under `rooms` for a roster
   (`hub/roster.rs`) and under `member_lifecycle` when a membership ends;
-  nothing is taken while it is held.
+  nothing is taken while it is held. A person's post marked as said in a
+  meeting takes `audio` before `rooms` (`Hub::post_marks`, PROTO-12): the
+  writer's kind is read first, so a post under `outbox::DECIDING` (always
+  an agent's) never takes `audio`.
 - Why: two paths taking two locks in opposite orders deadlock the server.
 - Where: the `# Lock order` comment on `pub struct Hub` in
   `crates/server/src/hub.rs`. The list names 10 of the Hub's 24 mutexes;
@@ -791,6 +797,41 @@ anchor is its e-mail.**
   `crates/server/tests/protocol_frames.rs::core_types_match_the_list`,
   `tests/browser/runtime-stale-seat.spec.js`.
 
+**PROTO-12. Only a seated person's words to an agent in their Meeting keep the meeting mark, and it closes only that agent's turn.**
+- Rule: a post's `meeting: true` is kept only when the principal the
+  session proves is a person (its stored kind, never the body) seated in
+  the loca's running meeting, and `target` names an agent brought into that
+  meeting (MEET-8); the kept value is the meeting's `started_at`. One more
+  case (Summarize): `meeting: <started_at>` naming an ended meeting of the
+  loca that has transcript lines is kept when that person may enter the
+  loca and `target` names an agent who may, and the message also carries
+  `summarize: true`, so the kits tell a Summarize from a late Ask; the
+  agent's answer replies to that message, never to the end line (CALL-3). Anywhere
+  else, from an agent, from a body without a verified principal, it is
+  dropped and the message is ordinary. A WebSocket `send` never carries it.
+  A kept mark is stored with the message and returned by every read of it.
+  It closes the pending turn of the agent `target` names at once, and no
+  other's (a Lead hearing the whole loca keeps its window). It is decided
+  once, by `Hub::post_marks`, before `post_ranked` takes `rooms`; the
+  writer's kind is read before `audio` is, so an agent's post (an Outbox
+  release under `outbox::DECIDING`, a caretaker's answer) never takes
+  `audio` and DATA-10's order holds.
+- Why: the mark skips the agent's turn window and changes how it answers
+  (a recogniser's words, a short written answer, a written yes before any
+  change); a body that could claim it, or a mark that closed every
+  listening agent's turn, would let one sentence steer agents it was not
+  said to.
+- Where: `hub/meeting/mark.rs` (`post_marks`, `summary_honoured`), `hub/meeting/book/agents.rs`
+  (`meeting_mark`), `hub/post.rs`, `store/messages.rs`, `ws/turns.rs`
+  (`turn_fragment`); the kits' `skill/agent-room/turn_marks.py`.
+- Enforced by: `ws/meeting_mark::only_a_seated_persons_words_to_an_agent_in_the_meeting_keep_the_mark`,
+  `ws/meeting_mark::a_question_in_the_meeting_closes_the_asked_agents_turn_and_not_the_leads`,
+  `crates/server/src/hub/meeting/tests/mark.rs::the_meeting_mark_never_takes_audio_under_another_lock`,
+  `crates/server/src/hub/meeting/tests/agents.rs::the_mark_names_a_seated_agent_for_a_seated_person`,
+  `crates/server/src/store/tests/meeting_mark.rs::the_meeting_mark_is_stored_with_its_message_and_read_back`,
+  `skill/agent-room/tests/test_turn_marks.py`,
+  `ws/meeting_transcript::summarize_keeps_the_mark_of_an_ended_transcribed_meeting_and_its_answer_lands`.
+
 ## Security and privacy
 
 **SEC-1. Credentials never travel in a URL.**
@@ -1008,7 +1049,13 @@ exist.**
   Building identity; a person's agent coworkers to the ranks and that
   person. The relation alone restricts nothing; while the Master's rules
   switch is on, a call and a floor add read it (AUTH-22, AUTH-23), and no
-  door or direct message reads it.
+  door or direct message reads it. People › Coworker writes the same one
+  row, whatever the switch says: the Master's bulk assign is the Master's
+  direct change for each agent in one transaction (one refusal changes
+  none); the current coworker alone hands an agent back to the Master; a
+  person asks for an agent with no coworker, and that request (asked by
+  its own human) waits for the Master on the accept path and is never
+  accepted by its asker nor recorded by the switch going off.
 - Why: a relation either side could claim alone, or one keyed by a name
   someone else may wear later, would let a person pass as an agent's human.
 - Where: `store/coworkers.rs` (`forget_coworkers_in`, called from
@@ -1018,7 +1065,9 @@ exist.**
   `hub/coworkers.rs`, `routes/coworkers.rs`.
 - Enforced by: `ws/coworkers` (each refusal, who sees what, the rename,
   the Master's word, the decline cooldown, Leave and revoke),
-  `ws/authority_matrix` (the six routes),
+  `ws/coworker_manage` (the bulk assign is the Master's and all or nothing,
+  only the coworker hands back, a person's ask waits for the Master),
+  `ws/authority_matrix` (the six routes and the tab's three),
   `crates/server/src/store/tests/coworkers.rs` (one waiting and one
   accepted row, the log, the limits, each departure, a departure that
   fails leaving the relation as it was, a database from before).
@@ -1395,6 +1444,40 @@ exist.**
 - Enforced by: `ws/profile_picture` (every refusal, the size and count of
   each listed chunk, the colour profile, the lookup).
 
+**SEC-12. The Outbox model's key is sealed and write-only.**
+- Rule: the key the Master saves for the Outbox model is sealed as it
+  arrives with XChaCha20-Poly1305, under a key HKDF-SHA256 derives from
+  `ADMIN_TOKEN` and a random salt (`rootkey.rs`, the one home of every
+  subkey of the root key); the database and its backups hold only the
+  sealed bytes, their nonce and the salt. It is sealed for the model's
+  origin (scheme, host, port), bound as associated data: it opens for that
+  origin only, a key needs an address to be saved for, and a change of the
+  model's origin or kind removes it with the change (the Master enters it
+  again); a new model name keeps it. No route, page, log, error, notice or
+  export returns it, and no process argument carries it: it is opened only
+  for the model's own call and travels only in that call's `Authorization`
+  header. The model client's HTTP library logs at info at most, whatever
+  `RUST_LOG` says (its trace writes headers and bodies). Under another root
+  key, or in a copy elsewhere, it does not open: the card says to enter it
+  again, the model is off and held messages wait for people. The model's
+  address is `https://` to any host, or `http://` only to this machine, with
+  no user, query or fragment; no redirect is followed and at most 64 KiB of
+  an answer is read. Test reports a status and a time from whatever address
+  the Master names: that is the Master's authority, as the key is.
+- Why: a key that leaves in an answer or a backup lets anyone spend the
+  Building's account, and reads what is sent with it.
+- Where: `crates/server/src/hub/outbox/sealed.rs`,
+  `crates/server/src/hub/outbox/settings.rs`,
+  `crates/server/src/store/outbox/model.rs`,
+  `crates/server/src/hub/outbox/judge/client.rs`.
+- Enforced by: `ws/outbox_model::the_buildings_outbox_is_the_masters_and_its_key_is_never_shown`
+  (never in an answer, an error, the database file or the server's log;
+  only in the call's header), `ws/outbox_model::the_key_never_follows_a_changed_address`,
+  `ws/outbox_model::at_trace_the_log_holds_neither_the_key_nor_the_held_words`,
+  the unit tests in `rootkey.rs` (RFC 4231's and RFC 5869's vectors),
+  `hub/outbox/sealed.rs` (another root key, another origin or damaged bytes
+  do not open) and `hub/outbox/judge/client.rs` (the address rule, the origin).
+
 **AUTH-27. A session taken for another loca is set aside beside this loca's own invite.**
 - Rule: a room socket that presents a valid session confined to another
   loca, together with this loca's own live invite (`invite_for`, the same
@@ -1529,13 +1612,38 @@ exist.**
   own person session: never an agent, an invite, or a rank's key alone;
   only while the agent is active, not suspended and still let in by the door
   of that loca; and it passes `post_ranked` again at member rank, so every
-  rule of its loca (mode and rate limit included) applies then.
+  rule of its loca (mode and rate limit included) applies then. It is also
+  let out by the Outbox model its approver turned on, where the Master
+  allows it, for the head of its line when every rule is kept: the
+  approver's check step is `send`, the Master's switch is on, every rule
+  (the Building's and the agent's own) is kept at 0.90 or more by a verdict
+  asked with the rules, check step and model of now, it has at most 4,000
+  characters and no file, it is not in a Birebir, and the Building's model
+  let fewer than 30 out in the last hour; it goes through `outbox_deliver`,
+  the one release path `outbox_release` uses too, under `DECIDING`, marked
+  `decided_by = 'model'`, `model_for` (the approver) and
+  `Message.checked_model`; after a head leaves its line (a release, a
+  person's included, a discard, an expiry) the passes already judged
+  behind it follow by the same rule (`outbox_follow_line`). The policy that
+  holds a message is the one in force: the stored policy raised to the
+  Building's least policy, computed where it is used
+  (`OutboxSettings::in_force`), so a row written below a least raised later
+  holds at the least. The least holds only where the Outbox can work
+  (`OutboxSettings::least`, one home, which the store's SQL asks too):
+  where it cannot, a stored least holds nobody, nothing lands a policy but
+  free (`bounded`), and an unproven writer is refused only for a row of
+  its own. A new agent's Outbox is written inside its admission's
+  transaction: when it cannot be, nobody is admitted. The model never discards, edits or rejects; every
+  other answer leaves it for its person; it is sent only a message's words:
+  none, or none that can be read, is skipped, and a verdict on words with
+  files says the files were not checked.
   A caretaker's answer is held with its summons (`outbox_holds.summons`)
   and at release passes that path's own check (`summons_answerable`, the
   one `answer_summons` asks), not a loca's door. `checked_by` and
   `checked_edited` are set by the server alone. While the policy is not
   free, a relation is never written by anyone but the Master's own
-  decision: the store's write of an accepted relation reads the policy in
+  decision (or cleared by its coworker handing the agent back to the
+  Master, who then approves): the store's write of an accepted relation reads the policy in
   its own transaction and refuses (`Answered::OutboxOn`). With the coworker
   rules off, a person's accept answers 409; with them on it waits for the
   Master, whose approval is the Master's own decision; the switch-off sweep
@@ -1565,18 +1673,39 @@ exist.**
   `ws/outbox::while_its_outbox_is_on_an_agent_cannot_change_who_approves`,
   `ws/outbox::an_agent_that_may_no_longer_write_there_is_not_let_out`,
   `ws/outbox::the_approver_alone_sees_a_held_file_while_it_waits`,
+  `ws/outbox_model::the_model_sends_a_pass_only_where_the_master_allows_and_marks_it`,
+  `ws/outbox_model::each_send_limit_leaves_a_pass_for_its_person`,
+  `ws/outbox_model::a_birebir_is_never_sent_to_the_model`,
+  `ws/outbox_model::every_fault_leaves_the_message_waiting_and_nothing_goes_out`,
+  `ws/outbox_model::passes_behind_a_released_head_follow_only_while_their_verdict_holds`,
+  `ws/outbox_model::files_are_never_judged_and_a_verdict_says_so`,
+  `ws/outbox_model::lowering_while_the_least_rises_never_leaves_an_agent_below_it`,
+  `store/tests/outbox_bound.rs` (the Building's bound met in each write),
   and the hub tests in `crates/server/src/hub/outbox/tests.rs` (the line,
-  the 50-message limit, expiry, held files, the notice's bounds).
+  the 50-message limit, expiry, held files, the notice's bounds, a check
+  that cannot run, words that cannot be read).
 
 ## Server structure
 
 **SRV-1. The server runs no model.**
-- Rule: the server stores, routes and authorizes; it calls no language
-  model and depends on no model provider. Runtime adapters own wake.
+- Rule: the server stores, routes and authorizes; it runs no model and
+  depends on no model provider. It may call one, the Outbox model the
+  Master configured, only to judge a held message, only after the hold is
+  answered, and never on a path that waits for it: a queued worker makes
+  the call off every request path, outside every lock and transaction, at
+  most two at once, 8 s each; with it off, slow or failing, a person
+  decides as before. Runtime adapters own wake.
+  Meeting transcripts are made outside it: `loca-scribe`, an optional
+  process of the same image, decodes a tapped meeting's seats and calls the
+  speech-to-text endpoint the operator set; room-server never calls one and
+  never holds audio.
 - Why: "the building is never coupled to a model provider" (PRINCIPLES).
 - Where: `crates/server`, `crates/protocol` (no provider dependency);
-  adapters under `skill/` and `adapters/`.
-- Enforced by: not enforced: review only.
+  adapters under `skill/` and `adapters/`; `crates/scribe` (the transcriber,
+  its own process); `crates/server/src/hub/outbox/judge.rs` and
+  `judge/client.rs` (the Outbox model's one call).
+- Enforced by: `ws/outbox_model::a_slow_model_never_slows_the_receipt_and_times_out_at_eight_seconds`
+  (the call is never on the post's path); the rest by review.
 
 **SRV-2. SQL lives in the store.**
 - Rule: SQL and transactions are in `store/`; route modules and the
@@ -1708,8 +1837,12 @@ exist.**
   `callpanel.js` paints that too, with the words the model gives it. The
   Meeting keeps the same split: `meetingPanel.paint()`
   (`web/assets/meetingpanel.js`) is the only code that writes the strip, the
-  meeting panel or its pill, the header's Start and the sidebar's mark;
-  `meeting.js` describes (`describe()`) and receives presses by name. A
+  meeting panel or its pill, the header's Start, the sidebar's mark, the
+  end line's Text and Summarize, and the read-only transcript view;
+  `meeting.js` describes (`describe()`) and receives presses by name,
+  `meetingtable.js` describes the panel's agents (`view()`) and
+  `meetingtext.js` the transcript (`view()`, `page()`), and both take
+  their presses through it. A
   painter creates and owns its host elements: `callpanel.js` makes the call
   panel's markup, its pill row and its sound element, `meetingpanel.js` the
   strip, the panel, the pill row, the header's Start and the live region;
@@ -1724,14 +1857,25 @@ exist.**
 - Rule: dictation only edits the current draft and never sends or runs a
   command; read-aloud speaks what arrived. Loca captures and stores no
   audio for either; the browser's own speech service is disclosed before
-  first use, while the browser still asks for the microphone. The one voice path that sends is talking to an agent (CALL-7),
-  and only after the person pressed its phone.
+  first use, while the browser still asks for the microphone. Two voice
+  paths send: talking to an agent (CALL-7), and only after the person
+  pressed its phone; and Ask in a Meeting (`web/assets/meetingtable.js`),
+  which shows the recognised words and posts them only on a second press
+  (Ask again, or Send), never on a pause. Ask is the one exception to voice
+  typing's meeting rule (voice typing waits while the meeting microphone is
+  live, so one's words do not go to both): a question asked in a meeting is
+  meant for the table and the agent at once, so the words go to both on
+  purpose; muted, only the agent gets them. Voice typing and Ask never
+  listen at the same time.
 - Why: a misheard sentence must not reach an agent as an instruction.
-- Where: `web/assets/voice.js`, `web/assets/speech.js`.
+- Where: `web/assets/voice.js`, `web/assets/speech.js`, `web/assets/meetingtable.js`.
 - Enforced by: `tests/browser/voice-input.spec.js` ("dictation is explicit,
   inserts final Turkish text at the caret, and never sends commands"),
   `tests/browser/speech-output.spec.js` ("reading is explicit by default,
-  uses the selected voice/language, and Stop invalidates late callbacks").
+  uses the selected voice/language, and Stop invalidates late callbacks"),
+  `tests/browser/meeting-agents.spec.js` ("Ask by voice: the notice first,
+  the words shown plainly, nothing posted until the second press; Esc drops
+  them").
 
 **WEB-6. A name on screen opens its profile, by principal id.**
 - Rule: wherever a person's or an agent's name shows with the principal the
@@ -1897,7 +2041,8 @@ exist.**
   session (CALL-1: agents never open `/audio/ws`) not bound to another
   loca, the loca's door, a verified seat in the loca, and no mute or ban
   there; every refusal for a loca the person may not use is one code,
-  `forbidden`.
+  `forbidden`. Agents are on its roster only as brought in by a person
+  (MEET-8): at most three, without sound, outside the twelve.
 - Why: a meeting is the table's own conversation; a door that differs from
   the loca's would let someone speak where they may not write.
 - Where: `hub/meeting/eligibility.rs`, `hub/loca_kind/policy.rs`,
@@ -1906,7 +2051,7 @@ exist.**
   `crates/server/src/hub/meeting/tests/hub.rs::a_meeting_runs_only_where_its_kind_allows_one_and_its_extension_is_on`,
   `…::the_extension_is_off_in_a_new_loca_and_in_one_from_before_it`.
 
-**MEET-2. A meeting stores its evictions while it runs and its line after; nothing else.**
+**MEET-2. A meeting stores its evictions while it runs, its line after, and, only while its transcript is on, the text of what was said; never sound.**
 - Rule: the meeting book lives in memory under the `audio` lock (no `Hub`
   field of its own); room-server relays one offer and its answer per seat,
   checks the answer (16 KB, audio sections only, as many as the offer, for
@@ -1922,7 +2067,15 @@ exist.**
   until the per-second sweep has read them. What else a restart needs is in the
   call id room-server seals (loca, start, starter's rank), in what media
   holds, and in the seat key each page keeps (`meeting_joined.key`).
-- Why: Loca promises a meeting is not recorded, transcribed or listed.
+  Where a person turned its transcript on (MEET-9), its lines are kept in
+  `meeting_lines` for thirty days from the meeting's start; no sound is
+  kept anywhere, and the transcript's own state (on, paused, who is left
+  out) lives in memory only.
+  A person's message to an agent in the meeting may store the meeting's
+  start with it (`messages.meeting`, PROTO-12): the message is the
+  person's own, kept as any message is.
+- Why: Loca promises a meeting keeps no sound, and keeps no text unless the
+  people in it turned the transcript on, visibly.
 - Where: `hub/meeting/`, `hub/meeting/callid.rs`, `store/meeting.rs`.
 - Enforced by: `crates/server/src/hub/meeting/tests/hub.rs::a_meeting_stores_its_evictions_while_it_runs_and_its_line_after`
   (every table's rows counted), `…::an_eviction_survives_a_restart`,
@@ -1933,7 +2086,10 @@ exist.**
 - Rule: a meeting ends only in `Book::close` (its last seat or ghost goes)
   or `Book::end`, which take it out of the book under the lock, so a second
   end finds nothing and a meeting leaves at most one line: `Meeting · N
-  people · M min`, none under 30 s or below two people. A meeting media
+  people · M min`, none under 30 s or below two people, unless it had a
+  transcript: that one always leaves its line, whatever its length or size,
+  and the line carries the meeting's `started_at` (`Message.meeting`), the
+  key of its text (D11). A meeting media
   still holds after a room-server restart whose line is already written is
   closed, not taken back.
 - Why: two people ending it at once must not write two lines.
@@ -1988,7 +2144,8 @@ exist.**
   whose meeting is gone meanwhile `not_seated`. A rank changed
   only in the store is seen at the next frame. Under the lock a Meeting
   path runs only DATA-10's writes (an eviction's row, the end line, an
-  ended meeting's evictions deleted). Birebir does the same (CALL-6,
+  ended meeting's evictions deleted, a transcript event line: one INSERT
+  that reads nothing; a spoken line is written without the lock, MEET-9). Birebir does the same (CALL-6,
   `hub/audio/seen.rs`): its sweeps, call frames and invites read people
   before the lock, an outgoing frame reads its person between two holds,
   and under the lock a call writes only its line. So no frame on the
@@ -2048,6 +2205,11 @@ exist.**
   rests on media's own 30 s give-up, which reports it `lost`). No more meetings than media
   holds (`MAX_CALLS`) are started. Without a root key Meeting is unavailable
   (the keys would be public).
+  Media copies a call's packets to the tap socket only after room-server's
+  `tap {call, on}` (control version 2; never on a version 1 connection), only
+  packets it forwards, so after its mute and ingress checks; it never waits
+  for the reader (a full queue or no reader drops the copy and counts it) and
+  decodes nothing: no Opus codec is in its dependency tree.
 - Why: the media process is a forwarder; the rules live in one place.
 - Where: `hub/meeting/link.rs`, `hub/meeting/book/media.rs`,
   `crates/protocol/src/media.rs`.
@@ -2056,7 +2218,115 @@ exist.**
   `crates/server/src/hub/meeting/callid.rs::a_sealed_id_names_its_loca_start_and_rank_and_nothing_else_reads_it`,
   `ws/meeting_restart::a_media_restart_resets_every_seat_and_admits_it_again_without_ending_the_meeting`,
   `ws/meeting_restart::media_gone_for_good_makes_joins_unavailable_then_ends_the_meeting_once`,
-  `ws/meeting_restart::a_seat_admitted_again_after_media_closed_its_call_as_empty_opens_it_first`.
+  `ws/meeting_restart::a_seat_admitted_again_after_media_closed_its_call_as_empty_opens_it_first`,
+  `crates/media/src/tests/tap.rs::a_muted_seat_is_never_copied`,
+  `…::a_packet_over_the_ingress_budget_is_never_copied`,
+  `…::an_untapped_call_is_never_copied_and_tap_off_ends_it_with_closed`,
+  `…::a_stalled_reader_never_slows_forwarding`,
+  `crates/media/tests/no_decoder.rs::no_opus_codec_is_in_the_media_process`,
+  `crates/protocol/src/media.rs::a_version_1_peer_still_connects_and_never_carries_a_tap`.
+
+**MEET-8. Agents in a meeting are brought in by a seated person, held in memory, and judged every second from memory.**
+- Rule: a person seated in a meeting brings in an agent, or takes one out,
+  with `meeting_agent`; anyone else is `not_seated`. Only an agent the store
+  says is an active agent principal, neither a Master Agent nor the
+  Building's caretaker (read before the `audio` lock, MEET-5), and that the
+  loca's member list holds now (a live connection, neither muted nor banned
+  there; `rooms`, which the channel may take under `audio`) comes in;
+  otherwise `forbidden`. At most three (`full`); one act per sender and
+  agent every 3 s (`rate`). An agent holds no seat number, no sound and no
+  media connection, never counts among the twelve, and does not keep a
+  meeting alive. The per-second sweep asks the member list again, by the
+  name the meeting holds the agent by (a new name it wears there replaces
+  it at the same sweep): muted or banned, it leaves at once; out of the
+  list (its listener restarting, or kicked or released, which memory cannot
+  tell from a disconnect), after 60 s. The agents live in the meeting's book entry (`Meeting::agents`), so
+  `Book::close` and `Book::end` take them with it, and a room-server
+  restart drops them: nothing about them is stored.
+- Why: an agent joins a meeting only because a person in it asked for it,
+  and only while it is really at the table; a store row would be a record
+  of the meeting MEET-2 does not keep.
+- Where: `hub/meeting/agents.rs`, `hub/meeting/book/agents.rs`,
+  `hub/meeting/channel.rs`, `hub/meeting/ask.rs`, `hub/meeting/sweep.rs`.
+- Enforced by: `ws/meeting_agents::only_a_seated_person_brings_in_a_connected_agent_of_the_loca_and_at_most_three`,
+  `ws/meeting_agents::an_agent_muted_in_the_loca_leaves_at_the_sweep_and_a_listener_restart_keeps_it`,
+  `ws/meeting_agents::an_agent_banned_in_the_loca_leaves_the_meeting_at_once_and_its_mark_goes`,
+  `crates/server/src/hub/meeting/tests/agents.rs::a_renamed_agent_keeps_its_row_and_the_mark_follows_its_new_name`,
+  `crates/server/src/hub/meeting/tests/agents.rs::an_agent_takes_no_seat_and_at_most_three_come_in`,
+  `…::an_agent_away_a_minute_or_barred_at_once_leaves_and_a_return_keeps_it`,
+  `…::the_agents_go_with_the_last_person_and_with_an_end`,
+  `…::only_an_ordinary_agent_may_be_brought_in`.
+
+**MEET-9. A transcript line is stored before it is shown, mapped to a person only by room-server, and kept only while a person wanted it.**
+- Rule: a person seated in a meeting turns its transcript on where the
+  loca's `transcript` extension is on and a transcriber is reachable
+  (scribe connected, media speaking control version 2, its engine not
+  down); anyone seated pauses or resumes it for everyone and leaves their
+  own words out (`meeting_leave_out`). The state lives in the book
+  (`book/transcript.rs`), memory only: after a room-server restart a
+  meeting that has lines comes back paused, with a line saying so. One
+  function, `Book::follow_transcripts`, run first in every
+  `meeting_deliver`, makes media's tap (`tap {call, on}`) and scribe's
+  `listen`/`stop` match that state, so a pause, the extension off (paused
+  within the next sweep, with a line), the end, and a media or scribe
+  restart reach the tap by one path. Scribe knows call ids and seats only;
+  room-server maps `(call, seat, n)` to the person seated there (a seat
+  that changed hands drops the line), drops a line while paused or of a
+  person left out (scribe never sends a left-out seat to the engine; this
+  is the second fence), writes it without the lock and shows it
+  (`meeting_text`) only once stored. The roster claims a protection only
+  once it is in force: a person is `left_out`, and a transcript `paused`,
+  only when every state scribe may be in holds it, that is once scribe
+  confirmed the `listen` or `stop` that asked for it (`listening`,
+  `stopped`, control version 2, the oldest either side speaks;
+  `book/transcript/held.rs`), or while its connection is down (it then
+  listens to nothing); until then the roster says `leaving_out` and
+  `pausing`. Every change of what scribe holds reaches the roster and
+  `meetings` through one place (`Book::held_changed`). An ask scribe leaves
+  unconfirmed for 10 s lets its connection go; since a stalled scribe may
+  still send what it queued before it sees the end, what was pending stays
+  pending (the transcriber down) until its next `hello` says what it
+  holds; this covers the whole book, so while scribe is away after a
+  stalled ask every new leave-out or pause, in any meeting, shows pending
+  until scribe connects again and says hello. Speech of the pending time already handed to the engine may
+  finish its upload after the confirmation; its text is dropped, never
+  stored or shown. Event lines (`on`, `paused`,
+  `resumed`, `agent_in`, `agent_out`, a scribe restart's `gap`) are written
+  under the lock. Lines are read by those the loca's door lets in (people
+  and agents, `GET /rooms/:id/transcript`), refused while the extension is
+  off and kept (DATA-8), deleted thirty days after their meeting started
+  (secure delete, whatever the extension), renamed and deleted with the
+  loca (DATA-6), and left out of its archive (DATA-7). A line wakes nobody:
+  an agent gets the lines of its own stretches with its next turn (the
+  kit's pull); in 2b a person saying an agent's name wakes that agent alone
+  (`meeting_named`, at most 30 an hour per agent), and the line names whom
+  it woke (`named`). A speaker may strike their own line within a day.
+- Why: a transcript is a record of people's words; they must see it start,
+  be able to stop it or leave themselves out, and never find it shown
+  before it is kept or attributed by anyone but the server.
+- Where: `hub/meeting/book/transcript.rs`, `hub/meeting/transcript.rs`,
+  `hub/meeting/scribe.rs`, `hub/meeting/control.rs`, `hub/meeting/named.rs`,
+  `store/meeting_text.rs`, `routes/meeting_text.rs`,
+  `crates/protocol/src/audio/transcript.rs`, `crates/protocol/src/scribe.rs`.
+- Enforced by: `crates/server/src/hub/meeting/tests/transcript.rs::the_tap_and_scribe_follow_the_transcript_on_every_change`,
+  `…::a_left_out_person_is_named_to_scribe_and_their_line_is_dropped`,
+  `…::a_pause_is_shown_in_force_only_once_scribe_confirms_its_stop`,
+  `…::with_scribe_gone_a_leave_out_and_a_pause_are_in_force_at_once`,
+  `…::a_scribe_that_does_not_confirm_in_time_is_let_go`,
+  `…::after_an_overdue_ask_the_link_down_keeps_it_pending_until_the_next_hello`,
+  `…::a_link_down_while_the_transcriber_shows_down_sends_what_is_in_force`,
+  `ws/meeting_transcript::a_leave_out_and_a_pause_show_in_force_only_once_scribe_confirms`,
+  `crates/scribe/src/tests/serve.rs::a_seat_is_confirmed_left_out_only_with_its_waiting_and_answering_utterances_dropped`,
+  `…::a_line_of_a_seat_that_changed_hands_or_of_a_paused_meeting_is_dropped`,
+  `…::a_restart_brings_a_transcribed_meeting_back_paused_with_its_tap_off`,
+  `…::a_spoken_line_is_stored_then_shown_and_one_the_store_refused_is_not_shown`,
+  `…::turning_the_extension_off_pauses_at_the_sweep_and_keeps_the_lines`,
+  `crates/server/src/store/meeting_text.rs::lines_go_thirty_days_after_their_meeting_started`,
+  `ws/meeting_transcript::a_transcript_is_stored_then_shown_to_the_meeting_and_read_by_the_loca_only`,
+  `ws/meeting_transcript::the_extension_off_refuses_reads_pauses_the_meeting_and_deletes_nothing`,
+  `ws/meeting_transcript::an_agent_pulls_what_was_said_while_it_sat_in_and_its_name_wakes_it_alone`,
+  `ws/meeting_transcript::only_the_speaker_strikes_their_own_line`,
+  `crates/server/src/hub/meeting/tests/fault_table.rs::no_audio_path_reads_the_store_under_the_audio_lock`.
 
 ## Testing and release
 
@@ -2184,7 +2454,7 @@ candidate for a check.
 | SEC-1 (part) | Production default for query credentials | run more suites without `LEGACY_WS_QUERY_AUTH=1` |
 | SEC-5 (part) | Read-only, non-root, loopback compose | extend `make compose-check` |
 | SEC-8 (part) | Every tracked file classified | run `export-public-tree.py --check` in `make check` |
-| SRV-1 | No model in the server | a dependency deny-list |
+| SRV-1 (part) | No model in the server but the Outbox model's one call | a dependency deny-list, and a scan that only `hub/outbox/judge/client.rs` makes an outbound call |
 | SRV-2 | SQL only in `store/` | a source scan of `routes/` and `ws.rs` |
 | WEB-1 | No framework or build step | a check on `package.json` and `index.html` |
 | WEB-3 | One call start path | a source scan for callers of `startCall` |

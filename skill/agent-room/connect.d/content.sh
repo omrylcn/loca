@@ -158,4 +158,8 @@ case "$cmd" in
     fi
     printf '%s' "$body" | _jq_raw '"proposed lesson #\(.id): \(.text)"'
     ;;
+  meeting-text)
+    # shellcheck disable=SC1091 # connect.d/meeting.sh is checked on its own
+    . "$SCRIPT_DIR/connect.d/meeting.sh"
+    ;;
 esac

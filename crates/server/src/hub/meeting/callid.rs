@@ -8,22 +8,20 @@
 //! computing the mac for each loca it holds and each rank, so nothing about
 //! a meeting needs to be stored for a restart to find it again.
 //!
-//! Two keys are derived from the root key, HKDF-style (an extract with a
-//! fixed salt, then one expand block per fixed label): one seals call ids,
-//! the other makes the key a page proves its seat with. A changed root key
+//! Two keys are derived from the root key (`rootkey::derive`, a fixed salt
+//! and one label each): one seals call ids, the other makes the key a page
+//! proves its seat with. A changed root key
 //! reads no earlier call id: a restart then closes those meetings, logging
 //! one line each (`link.rs`).
-use sha2::{Digest, Sha256};
-
 use protocol::media::CallId;
 
 use super::types::Adopted;
+use crate::rootkey::{derive, hmac_sha256};
 
 const SALT: &[u8] = b"loca meeting keys";
 const CALL_LABEL: &[u8] = b"call id v1";
 const SEAT_LABEL: &[u8] = b"seat key v1";
 const MAC_BYTES: usize = 16;
-const BLOCK: usize = 64;
 
 /// The keys call ids are sealed with and seat keys are made with.
 #[derive(Clone)]
@@ -43,15 +41,9 @@ impl CallKey {
     /// Derived from the Building's root key, so the same Building reads its
     /// own ids after a restart; a changed root key reads none of them.
     pub(crate) fn from_root(root: &str) -> Self {
-        let prk = hmac_sha256(&key_block(SALT), root.as_bytes());
-        let expand = |label: &[u8]| {
-            let mut info = label.to_vec();
-            info.push(1);
-            hmac_sha256(&key_block(&prk), &info)
-        };
         Self {
-            call: expand(CALL_LABEL),
-            seat: expand(SEAT_LABEL),
+            call: derive(SALT, root.as_bytes(), CALL_LABEL),
+            seat: derive(SALT, root.as_bytes(), SEAT_LABEL),
         }
     }
 
@@ -92,6 +84,7 @@ impl CallKey {
                         started_by_rank: rank,
                         evicted: Default::default(),
                         evictions_unread: false,
+                        transcribed: false,
                     });
                 }
             }
@@ -109,7 +102,7 @@ impl CallKey {
             principal.len(),
             conn.len()
         );
-        hex(&hmac_sha256(&key_block(&self.seat), message.as_bytes()))
+        hex(&hmac_sha256(&self.seat, message.as_bytes()))
     }
 
     /// Whether `key` is `seat_key` of these, compared in full.
@@ -126,7 +119,7 @@ impl CallKey {
 
     fn mac(&self, nonce: &str, started_at: u64, rank: u8, room: &str) -> String {
         let message = format!("{nonce}|{started_at}|{rank}|{room}");
-        hex(&hmac_sha256(&key_block(&self.call), message.as_bytes()))
+        hex(&hmac_sha256(&self.call, message.as_bytes()))
     }
 }
 
@@ -142,25 +135,6 @@ fn hex(mac: &[u8; 32]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-/// A key of at most one block, zero-padded, as HMAC takes it.
-fn key_block(key: &[u8]) -> [u8; BLOCK] {
-    let mut block = [0u8; BLOCK];
-    block[..key.len()].copy_from_slice(key);
-    block
-}
-
-/// RFC 2104 over SHA-256.
-fn hmac_sha256(block: &[u8; BLOCK], message: &[u8]) -> [u8; 32] {
-    let pad = |byte: u8| block.map(|k| k ^ byte);
-    let mut inner = Sha256::new();
-    inner.update(pad(0x36));
-    inner.update(message);
-    let mut outer = Sha256::new();
-    outer.update(pad(0x5c));
-    outer.update(inner.finalize());
-    outer.finalize().into()
 }
 
 /// Equal strings, compared without stopping at the first difference.
@@ -180,19 +154,20 @@ mod tests {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
+    /// The keys derived from a root key are the ones every Building has
+    /// derived since call ids began: after a restart or an upgrade the ids
+    /// and seat keys handed out before still read.
     #[test]
-    fn hmac_matches_rfc_4231_case_2_shape() {
-        // RFC 4231 test case 2 uses a 4-byte key; ours are always 32 bytes,
-        // so check against the same construction with the key zero-padded,
-        // which HMAC defines as identical.
-        let mut key = [0u8; 32];
-        key[..4].copy_from_slice(b"Jefe");
+    fn the_derived_keys_stay_the_same() {
+        let key = CallKey::from_root("meeting-unit-root");
+        let call = CallId("m1-0123456789ab-1700000000123-0123456789abcdef0123456789abcdef".into());
         assert_eq!(
-            hex(&hmac_sha256(
-                &key_block(&key),
-                b"what do ya want for nothing?"
-            )),
-            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+            key.seat_key(&call, 2, "p_ada", "c1"),
+            "3b3ff3e194e50b9f54d410fa4aeaacbc"
+        );
+        assert_eq!(
+            key.mac("0123456789ab", 1_700_000_000_123, 2, "desk"),
+            "1bfad166546dc674a89281e27de37004"
         );
     }
 
@@ -217,6 +192,7 @@ mod tests {
                 started_by_rank: 2,
                 evicted: Default::default(),
                 evictions_unread: false,
+                transcribed: false,
             })
         );
         assert_eq!(

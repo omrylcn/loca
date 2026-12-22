@@ -18,16 +18,22 @@ use tokio::sync::mpsc;
 
 use super::super::Hub;
 
+pub(crate) mod agents;
 pub(crate) mod ask;
 pub(crate) mod book;
 mod callid;
 mod channel;
+mod control;
 pub(crate) mod eligibility;
 mod line;
 mod link;
+mod mark;
+pub(crate) mod named;
+pub(crate) mod scribe;
 mod sweep;
 #[cfg(test)]
 mod tests;
+mod transcript;
 pub(crate) mod types;
 
 pub(in crate::hub) use channel::meeting_delivery;
@@ -113,6 +119,8 @@ pub(crate) struct Meetings {
     #[cfg(test)]
     pub(crate) ask_hook: Option<crate::hub::TestHook>,
     pub(crate) link: LinkState,
+    /// The transcriber's link (`scribe.rs`).
+    pub(crate) scribe: scribe::ScribeLink,
     /// The session each seat is judged by, by principal. Gone with the seat.
     pub(crate) access: HashMap<String, SeatAccess>,
     /// When (monotonic) each actor last acted on each target, per action.
@@ -143,6 +151,7 @@ impl Default for Meetings {
             judging: false,
             rows_to_clean: false,
             link: LinkState::default(),
+            scribe: scribe::ScribeLink::default(),
             access: HashMap::new(),
             acts: HashMap::new(),
             seated_until: HashMap::new(),

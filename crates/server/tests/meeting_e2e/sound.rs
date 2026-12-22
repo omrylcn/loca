@@ -144,6 +144,9 @@ async fn a_self_mute_silences_the_seat_at_media_and_speech_after_a_long_mute_con
         tokio::time::sleep(Duration::from_millis(5)).await;
         assert!(Instant::now() < by, "{:?}", t.media().status());
     }
+    // Taken before the unmute is sent: media may act on it before `mute` returns, so the instant after
+    // the send can fall after packets media already forwarded again.
+    let unmuting = Instant::now();
     let unmuted = t.mute(a, false).await;
     t.until("b and c hear a again", STUCK, |_, line| {
         line.heard_after(b, a, unmuted) >= WITNESS && line.heard_after(c, a, unmuted) >= WITNESS
@@ -160,12 +163,12 @@ async fn a_self_mute_silences_the_seat_at_media_and_speech_after_a_long_mute_con
         // reached it count too.
         let before = heard
             .iter()
-            .rfind(|h| sent(h.number) < unmuted)
+            .rfind(|h| sent(h.number) < unmuting)
             .expect("heard before the mute");
         assert!(sent(before.number) < muted + STOP_WITHIN);
         let after = heard
             .iter()
-            .find(|h| sent(h.number) > unmuted)
+            .find(|h| sent(h.number) > unmuting)
             .expect("heard after the unmute");
         assert_eq!(
             after.seq,

@@ -8,7 +8,9 @@
 use serde::{Deserialize, Serialize};
 
 pub mod meeting;
-pub use meeting::{MeetingPerson, MeetingSeatState, MeetingSummary};
+pub use meeting::{MeetingAgent, MeetingPerson, MeetingSeatState, MeetingSummary};
+pub mod transcript;
+pub use transcript::{MeetingLine, MeetingLineKind, MeetingTranscript};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
 /// How long a call rings before it ends unanswered: long enough to reach a
@@ -214,6 +216,25 @@ pub enum AudioClientFrame {
         room: String,
         principal: String,
     },
+    /// Bring an agent seated in this loca into the meeting (`seated`), or
+    /// take it out. `agent` is its principal id.
+    MeetingAgent {
+        room: String,
+        agent: String,
+        seated: bool,
+    },
+    /// Turn the meeting's transcript on or resume it (`on`), or pause it,
+    /// for everyone.
+    MeetingTranscript {
+        room: String,
+        on: bool,
+    },
+    /// Leave the sender's own words out of the transcript (`out`), or put
+    /// them back.
+    MeetingLeaveOut {
+        room: String,
+        out: bool,
+    },
 }
 
 impl AudioClientFrame {
@@ -249,6 +270,9 @@ impl AudioClientFrame {
             Self::MeetingMutePerson { .. } => "meeting_mute_person",
             Self::MeetingMuteAll { .. } => "meeting_mute_all",
             Self::MeetingEvict { .. } => "meeting_evict",
+            Self::MeetingAgent { .. } => "meeting_agent",
+            Self::MeetingTranscript { .. } => "meeting_transcript",
+            Self::MeetingLeaveOut { .. } => "meeting_leave_out",
             _ => return None,
         })
     }
@@ -266,7 +290,10 @@ impl AudioClientFrame {
             | Self::MeetingHandLower { room, .. }
             | Self::MeetingMutePerson { room, .. }
             | Self::MeetingMuteAll { room }
-            | Self::MeetingEvict { room, .. } => Some(room),
+            | Self::MeetingEvict { room, .. }
+            | Self::MeetingAgent { room, .. }
+            | Self::MeetingTranscript { room, .. }
+            | Self::MeetingLeaveOut { room, .. } => Some(room),
             _ => None,
         }
     }
@@ -365,6 +392,18 @@ pub enum AudioServerFrame {
         started_at: u64,
         started_by_rank: u8,
         people: Vec<MeetingPerson>,
+        /// The agents brought in, in the order they came; at most
+        /// [`meeting::MEETING_AGENT_CAP`].
+        agents: Vec<MeetingAgent>,
+        /// The transcript's state, `off` until someone turns it on.
+        transcript: MeetingTranscript,
+    },
+    /// Lines of the meeting's transcript, each once it is stored: to every
+    /// socket seated in the meeting and every person who has the loca open.
+    MeetingText {
+        room: String,
+        started_at: u64,
+        lines: Vec<MeetingLine>,
     },
     /// To the joiner: the seat is held.
     MeetingJoined {

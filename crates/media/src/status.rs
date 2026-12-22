@@ -1,15 +1,11 @@
 //! The status socket behind `--status` and `--health`: counts only.
 //!
 //! Never a call id, a seat's address or anything that names a loca or a person.
-use std::io::Read;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
 use tokio::net::UnixListener;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 use crate::engine::Event;
 
@@ -45,47 +41,24 @@ pub struct Status {
     /// Packets not written to a slot: the browser's answer refused that line, or the packet came after a
     /// handover yet was older than its sender's first packet on the slot.
     pub slot_misses: u64,
+    /// Calls room-server tapped for the transcriber.
+    pub tapped_calls: usize,
+    /// Tap readers connected now: 0 or 1.
+    pub tap_clients: usize,
+    /// Packets copied to the tap reader.
+    pub tap_copies: u64,
+    /// Packets of tapped calls not copied: the reader's queue was full, or no reader was connected.
+    pub tap_drops: u64,
+    /// Tap readers turned away because another was connected.
+    pub tap_refused: u64,
 }
 
 /// Answers every connection to the status socket with one JSON line of counts.
 pub(crate) async fn serve(listener: UnixListener, events: mpsc::Sender<Event>) {
-    loop {
-        let mut stream = match listener.accept().await {
-            Ok((stream, _)) => stream,
-            Err(e) => {
-                eprintln!("loca-media: status accept failed: {e}");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
-        };
-        let (reply, counts) = oneshot::channel();
-        if events.send(Event::Status(reply)).await.is_err() {
-            return;
-        }
-        let Ok(status) = counts.await else { return };
-        let mut line = match serde_json::to_vec(&status) {
-            Ok(line) => line,
-            Err(e) => {
-                eprintln!("loca-media: status could not be written: {e}");
-                continue;
-            }
-        };
-        line.push(b'\n');
-        if let Err(e) = stream.write_all(&line).await {
-            eprintln!("loca-media: status reader left: {e}");
-        }
-    }
+    loca_sidecar::serve_status("loca-media", listener, events, Event::Status).await
 }
 
 /// Reads the counts of the media process whose status socket is `path`.
 pub fn query(path: &Path) -> Result<Status, String> {
-    let mut stream = UnixStream::connect(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .map_err(|e| e.to_string())?;
-    let mut line = String::new();
-    stream
-        .read_to_string(&mut line)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_str(line.trim()).map_err(|e| format!("{}: not a status: {e}", path.display()))
+    loca_sidecar::query_status(path)
 }

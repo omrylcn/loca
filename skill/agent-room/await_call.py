@@ -62,7 +62,7 @@ from wake_inbox import (  # noqa: F401
     scan,
     settle_previous,
 )
-import voice_turn
+import turn_marks
 from wake_output import MAX_BYTES, MAX_TURNS, connect_path, frame, select, turn_line  # noqa: F401
 
 TERMINATING_SIGNALS = ("SIGTERM", "SIGHUP", "SIGINT")
@@ -250,8 +250,8 @@ def emit(args, paths, server, name, owner, pending) -> int:
     # line a loca, well inside what the harness still shows.
     lines = [line if record is before else turn_line(record, server, name, env_file)
              for record, before, line in zip(records, chosen, lines)]
-    spoken = any(voice_turn.spoken(record.get("event")) for record in records)
-    text = frame(server, name, len(records), len(pending) - len(records), spoken) + "\n"
+    marks = turn_marks.paragraph((record.get("event") for record in records), name, send=True)
+    text = frame(server, name, len(records), len(pending) - len(records), marks) + "\n"
     text += "".join(line + "\n" for line in lines)
     # Output first, then the record that lets the next waiter acknowledge:
     # if this run is stopped in between, the turns are given again rather

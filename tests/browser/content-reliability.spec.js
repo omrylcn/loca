@@ -658,6 +658,98 @@ test("a delete by someone who gave no name is said as such", async ({ page, requ
   await expect(page.locator("#feed .sysline").last()).toHaveText('⚠ Someone who gave no name deleted note "plan" but can_write = [ada]');
 });
 
+// Two people at one loca: what one deletes goes from the other's page, at
+// once when the other hears it, else at the other's next Save, Delete or
+// History, each asked once (a 404 is no reason to ask again).
+test("a note another person deleted goes from the page, live or at the next Save, Delete or History", async ({ page, browser, request }) => {
+  const run = Date.now().toString(36);
+  const room = `notes-gone-${run}`;
+  await provisionRooms(request, [room]);
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  await page.goto("/");
+  const headers = await seat(page, request, room, `ada-${run}`);
+  const other = await (await browser.newContext()).newPage();
+  await other.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  await other.goto("/");
+  await seat(other, request, room, `kerem-${run}`);
+  for (const key of ["plan", "runbook", "ledger", "memo"]) {
+    expect((await request.post(`/rooms/${room}/notes`, { headers, data: { key, title: key, body: `${key} original`, by: "ignored" } })).ok()).toBeTruthy();
+  }
+  const asked = [];
+  page.on("request", r => { if (r.url().includes(`/rooms/${room}/notes/`)) asked.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+  for (const p of [page, other]) p.on("dialog", dialog => dialog.accept());
+  for (const p of [page, other]) {
+    await p.locator("#tabNotes").click();
+    await expect(p.locator('[data-del="ledger"]')).toBeVisible();
+  }
+  const deletes = async key => {
+    await other.locator(`[data-del="${key}"]`).click();
+    await expect(other.locator(`[data-del="${key}"]`)).toHaveCount(0);
+  };
+
+  // Live: the editor open on the note closes, and the typed words are kept.
+  await page.locator('[data-edit="plan"]').click();
+  await page.locator("#ed-body").fill("ADA WAS WRITING");
+  await deletes("plan");
+  await expect(page.locator("#ed-body")).toHaveCount(0);
+  await expect(page.locator('[data-edit="plan"]')).toHaveCount(0);
+  await expect(page.locator("#notesError")).toContainText('Note "plan" was deleted by someone else.');
+  await expect(page.locator(".gonedraft textarea")).toHaveValue("ADA WAS WRITING");
+
+  // Missed (a socket that was away): the next Save, Delete or History finds out.
+  await page.evaluate(() => { window.onFrame = () => {}; });
+  await page.locator('[data-edit="runbook"]').click();
+  await page.locator("#ed-body").fill("runbook original");
+  await deletes("runbook");
+  await deletes("ledger");
+  await deletes("memo");
+  await page.locator('[data-save="runbook"]').click();
+  await expect(page.locator('[data-edit="runbook"]')).toHaveCount(0);
+  await expect(page.locator("#ed-body")).toHaveCount(0);
+  await expect(page.locator("#notesError")).toContainText('Note "runbook" was deleted by someone else.');
+  await page.locator('[data-del="ledger"]').click();
+  await expect(page.locator('[data-del="ledger"]')).toHaveCount(0);
+  await page.locator('[data-hist="memo"]').click();
+  await expect(page.locator('[data-hist="memo"]')).toHaveCount(0);
+  await expect(page.locator("#notesError")).toContainText('Note "memo" was deleted by someone else.');
+  await expect(page.locator(".notecard:not(.gonedraft)")).toHaveCount(0);
+  await expect(page.locator(".notesempty")).toContainText("No notes yet");
+  // One request each, no second try; the page goes on working.
+  expect(asked).toEqual([`PUT /rooms/${room}/notes/runbook`, `DELETE /rooms/${room}/notes/ledger`,
+    `GET /rooms/${room}/notes/memo/history`]);
+  await page.locator("#nnKey").fill("fresh");
+  await page.locator("#nnBody").fill("after the deletes");
+  await page.locator("#nnCreate").click();
+  await expect.poll(async () => (await request.get(`/rooms/${room}/notes/fresh`, { headers })).status()).toBe(200);
+  await expect(page.locator("#nnKey")).toHaveValue("");
+  await other.context().close();
+});
+
+// A refused History, or none, says the history failed, keeps the note, and
+// asks once.
+for (const refusal of [401, 409, 503, "offline"]) {
+  test(`History refused (${refusal}) asks once, keeps the note and says so`, async ({ page, request }) => {
+    const { room, headers } = await ownerRoom(page, request, `hist-${refusal}-${Date.now().toString(36)}`);
+    expect((await request.post(`/rooms/${room}/notes`, { headers, data: { key: "plan", body: "plan original", by: "ignored" } })).ok()).toBeTruthy();
+    await page.locator("#tabNotes").click();
+    let asked = 0;
+    await page.route(`**/rooms/${room}/notes/plan/history`, route => {
+      asked++;
+      return refusal === "offline" ? route.abort("internetdisconnected") : route.fulfill({ status: refusal, body: "refused" });
+    });
+    await page.locator('[data-hist="plan"]').click();
+    await expect(page.locator("#nhist-plan")).toHaveText("history failed");
+    await expect(page.locator('[data-edit="plan"]')).toBeVisible();
+    await expect(page.locator("#notesError")).toBeHidden();
+    expect(asked).toBe(1);
+    await page.unroute(`**/rooms/${room}/notes/plan/history`);
+    await page.locator('[data-hist="plan"]').click();
+    await page.locator('[data-hist="plan"]').click();
+    await expect(page.locator("#nhist-plan")).toHaveText("no earlier versions");
+    expect(asked).toBe(1);
+  });
+}
+
 for (const status of [401, 413, 503]) {
   test(`note create keeps its draft on HTTP ${status}`, async ({ page, request }) => {
     const { room } = await ownerRoom(page, request, `create-${status}`);

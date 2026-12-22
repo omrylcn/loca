@@ -8,4 +8,5 @@ mod hostile;
 mod impaired;
 mod load;
 mod soak;
+mod tap;
 mod tcp;

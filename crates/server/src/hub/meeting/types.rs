@@ -3,6 +3,9 @@ use std::collections::BTreeSet;
 
 use protocol::audio::AudioServerFrame;
 use protocol::media::{CallId, ToMedia};
+use protocol::scribe::ToScribe;
+
+use crate::store::messages::meeting_text::NewLine;
 
 /// A personal audio socket, as numbered by the audio channel.
 pub(crate) type SocketId = u64;
@@ -115,6 +118,8 @@ pub(crate) enum Effect {
     },
     /// One message to the media process.
     Media(ToMedia),
+    /// One message to the transcriber (`loca-scribe`).
+    Scribe(ToScribe),
 }
 
 /// A meeting that ended, for its one line in the loca. `ended_at` is the
@@ -125,6 +130,9 @@ pub(crate) struct Ended {
     pub started_at: u64,
     pub ended_at: u64,
     pub peak: usize,
+    /// It had a transcript: its line is written whatever its length or size,
+    /// and names it (D11).
+    pub transcribed: bool,
 }
 
 /// What a change did.
@@ -138,6 +146,8 @@ pub(crate) struct Outcome {
     /// or its count changed.
     pub changed: BTreeSet<String>,
     pub ended: Vec<Ended>,
+    /// Transcript event lines to write under the lock and show (MEET-9).
+    pub lines: Vec<NewLine>,
 }
 
 impl Outcome {
@@ -149,11 +159,16 @@ impl Outcome {
         self.effects.push(Effect::Media(message));
     }
 
+    pub(crate) fn scribe(&mut self, message: ToScribe) {
+        self.effects.push(Effect::Scribe(message));
+    }
+
     pub(crate) fn merge(&mut self, other: Outcome) {
         self.closed.extend(other.closed);
         self.effects.extend(other.effects);
         self.changed.extend(other.changed);
         self.ended.extend(other.ended);
+        self.lines.extend(other.lines);
     }
 }
 
@@ -181,4 +196,6 @@ pub(crate) struct Adopted {
     /// Those rows could not be read: nobody not seated may come in until
     /// they are (review 4, S1).
     pub evictions_unread: bool,
+    /// It has transcript lines: it comes back with its transcript paused.
+    pub transcribed: bool,
 }

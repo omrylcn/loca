@@ -29,13 +29,18 @@ NAME = "wake-probe-7f3"
 def fake_process(argv):
     """A sleeping process whose command line reads as ``argv``."""
     process = subprocess.Popen(["bash", "-c", 'exec -a "$1" sleep 30', "bash", argv])
-    for _ in range(200):
+    # On a loaded machine the exec can take seconds to show; a test that went
+    # on before it showed would fail for the wrong reason, so wait or say so.
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
         probe = subprocess.run(["ps", "-o", "args=", "-p", str(process.pid)],
                                capture_output=True, text=True, check=False)
         if probe.stdout.startswith(argv[:40]):
-            break
+            return process
         time.sleep(0.02)
-    return process
+    process.kill()
+    process.wait()
+    raise AssertionError(f"the fake process never showed its command line: {argv[:40]}")
 
 
 def legacy_monitor(name=NAME, host="127.0.0.1"):

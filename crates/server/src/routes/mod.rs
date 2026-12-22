@@ -14,6 +14,7 @@ mod board_off;
 mod building_settings;
 mod care_reply;
 mod content;
+mod coworker_manage;
 mod coworker_rules;
 mod coworkers;
 mod dm;
@@ -28,6 +29,7 @@ mod lobby;
 mod loca_files;
 mod loca_removal;
 mod master_agent;
+mod meeting_text;
 mod members;
 mod membership;
 mod mentat;
@@ -35,6 +37,7 @@ mod my_loca_agents;
 mod notifications;
 mod operators;
 mod outbox;
+mod outbox_model;
 mod profile;
 mod profile_picture;
 mod rank_seats;
@@ -83,9 +86,10 @@ pub(crate) use content::{
     note_history, post_journal, post_message, search_room, set_loca_memory_owner, set_reaction,
     update_note, write_short_memory,
 };
+pub(crate) use coworker_manage::routes as coworker_manage_routes;
 pub(crate) use coworker_rules::{
-    accept_entry_request, ask_master_for_entry, coworker_agents, coworker_pass_join,
-    coworker_pass_leave, coworker_stay, decline_entry_request, pending, rules_refused,
+    accept_entry_request, ask_master_for_entry, coworker_pass_join, coworker_pass_leave,
+    coworker_stay, decline_entry_request, pending, rules_refused,
 };
 pub(crate) use coworkers::{
     accept_coworker, ask_coworker, coworker_of, decline_coworker, own_coworker, set_coworker_of,
@@ -126,6 +130,7 @@ pub(crate) use master_agent::{
     ack_admission, admit_into_loca, get_master_agent_setting, list_master_agents,
     master_agent_fence, put_master_agent_setting, revoke_master_agent_route,
 };
+pub(crate) use meeting_text::{read_text, strike};
 pub(crate) use members::{
     admit_member, caretaker_of_request, caretaker_refusal, caretaker_residents, caretaker_viewer,
     create_smaster, list_building_ranks, list_members, list_profiles, list_residents,
@@ -149,10 +154,7 @@ pub(crate) use notifications::{
 pub(crate) use operators::{
     appoint_loca_operator_route, get_loca_operator, revoke_loca_operator_route,
 };
-pub(crate) use outbox::{
-    approve_outbox, discard_outbox, edit_outbox, get_outbox_policy, held_file, list_outbox,
-    outbox_refusal, put_outbox_policy, room_outbox,
-};
+pub(crate) use outbox::{outbox_refusal, routes as outbox_routes};
 pub(crate) use profile::{
     create_profile_credential_route, get_profile_card_of, get_profile_preferences,
     list_profile_credentials, profile_view, put_profile_card, put_profile_card_of,

@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.34.0` release tag:
+Once published, clone the repository and pin the signed `v0.35.0` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.34.0
+git checkout v0.35.0
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -90,7 +90,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.34.0","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.35.0","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -129,7 +129,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.34.0
+LOCA_VERSION=0.35.0
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -232,7 +232,9 @@ or a person: room-server tells it whom to let in, over a socket the two
 containers share.
 
 `loca-media` ships in the same image as the server and is off until you turn
-it on. Put two lines in `.env`:
+it on. Put two lines in `.env`; nothing else is needed, because the compose
+file already tells room-server where media's control socket is
+(`LOCA_MEDIA_SOCKET`, `/run/loca-media/ctl.sock` in the volume both share):
 
 ```text
 COMPOSE_PROFILES=meeting
@@ -258,7 +260,10 @@ fall back to TCP 7882 on networks that block UDP. A network that lets only
 TLS on port 443 out cannot reach a meeting.
 
 Without the profile, or with port 7882 closed, everything else works as
-before, including two-person audio calls; a meeting cannot start. The media
+before, including two-person audio calls; a meeting cannot start. Without
+the profile room-server finds no socket, logs once that Meeting is
+unavailable until a media process starts, and picks media up when you turn
+the profile on later, without a restart of its own. The media
 process holds its calls for five minutes if room-server is away (a restart,
 an upgrade) and then ends them, because without room-server it cannot apply
 a ban or the end of a session. Restarting `media` ends no meeting: every
@@ -278,6 +283,153 @@ two minutes is closed by media and counted as `empty_calls_closed` in
 `--status`. `loop_lag_ms` in `--status` is how late, at worst over about the
 last minute, media got to its own timers: a few milliseconds is normal; tens
 that stay mean the core no longer keeps up, and every meeting on it suffers.
+
+## Meeting transcripts (optional transcriber)
+
+A meeting can have a transcript: where a loca allows it, a person in the
+meeting turns it on, everyone is told, and each person's words come back as
+text under their name. Sound is never kept. The text is made by a third
+process, `loca-scribe`, from the same image, and by a speech-to-text service
+you run beside Loca. Loca supports voxserve;
+install it by its own documentation and accept the licence of the model you
+serve with it. Loca's image ships no model.
+
+How the pieces meet:
+
+- `loca-media` copies the packets of a meeting whose transcript is on, and
+  only those, after its mute check, to a socket in the `media-tap` volume.
+  It still decodes nothing.
+- `loca-scribe` decodes each seat, finds where a person starts and stops
+  speaking (half a second of silence ends an utterance; fifteen seconds is
+  the longest), and sends each utterance, as audio held in memory, to the
+  service's `POST /v1/audio/transcriptions`. Nothing is written to disk: the
+  container is read-only and the audio is dropped when the request ends.
+- `loca-scribe` hands room-server the seat, the time and the text over a
+  socket in the `scribe-control` volume; room-server knows who sat there.
+  A person who chose "Leave me out" is decoded only to judge echo between
+  seats and is never sent to the service. Scribe confirms each such change
+  to room-server, and the page shows it in force only then; a scribe that
+  stops confirming is disconnected within 10 s, and the change shows as
+  pending until scribe connects again. Run room-server and `loca-scribe`
+  from the same release: each refuses the other's control version 1.
+
+Turn it on with the meeting profile and the transcript profile, and tell
+scribe where the service is. In `.env`:
+
+```text
+COMPOSE_PROFILES=meeting,transcript
+LOCA_SCRIBE_STT_URL=http://host.docker.internal:8090
+LOCA_SCRIBE_STT_MODEL=balbal
+LOCA_SCRIBE_STT_KEY=<the key voxserve gave this client>
+LOCA_SCRIBE_LANG=tr
+```
+
+- `LOCA_SCRIBE_STT_URL` is the service's base URL as the scribe container
+  reaches it. **Audio goes there**: keep the service on this host or a
+  private network, never on a public address. `host.docker.internal` is this
+  host as the container sees it (the compose file maps it); the service must
+  listen on an address the container reaches and your firewall keeps closed
+  to the outside. Running voxserve in its own compose project, you can
+  instead attach both to one external Docker network and use its service
+  name.
+- `LOCA_SCRIBE_STT_MODEL` is the model alias the service serves; scribe
+  checks every 10 s that `GET /v1/models` lists it.
+- `LOCA_SCRIBE_STT_KEY` reaches scribe as a file (`/run/secrets/scribe-stt-key`,
+  a compose secret), never as an argument or in its environment, and is
+  never logged. Left empty, scribe asks the service with no key (a
+  voxserve that takes none). Run outside compose, point `LOCA_SCRIBE_STT_KEY_FILE` at a
+  file holding it.
+- `LOCA_SCRIBE_LANG` is the two-letter language sent with every utterance.
+
+Then:
+
+```bash
+docker compose up -d
+docker compose ps                                # scribe should become healthy
+docker compose exec scribe loca-scribe --status
+```
+
+`--status` prints counts only: utterances, lines, gaps by reason, queued
+and in-flight requests, audio held in memory, the service's state (`up`,
+`busy`, `down`), never a call number, a name or a word.
+
+**What only voxserve does.** Scribe sends three things that are voxserve's
+own extensions of the OpenAI-style API: the names of the people and agents in
+the meeting as `hotwords[]`, so the model favours their spelling; a
+`deadline_ms` of 3000, so a busy service answers "busy" at once instead of
+late; and it reads voxserve's `speech` answer, which says when no speech was
+heard. Another OpenAI-style service ignores the first two and never sends
+the third: names are not favoured, there is no deadline, and silence comes
+back as empty text, which scribe drops. A name voxserve would refuse (one
+with an emoji, say) is left out of the list rather than costing the request.
+
+**When the service is busy or down.** Scribe sends at most two utterances at
+once and keeps at most eight, or ten seconds of audio, waiting; past that
+the oldest waiting one is given up and shows in the transcript as a gap
+("not transcribed: transcriber busy"). A `429` is tried once more if its
+`Retry-After` fits the deadline. When the service does not answer, every
+utterance becomes a gap and the meeting shows "transcriber unavailable";
+text comes back by itself once the service answers. Restarting `scribe`
+loses the utterances it held and room-server marks the gap; restarting
+`media` makes scribe reconnect.
+
+**Cost.** Scribe decodes on one thread and waits on the service in two
+more; the compose file gives it one core and 256 MB. Twelve seats all
+talking at once cost it about 3 % of a core and under 10 MB of memory;
+one seat, under 1 % and 6 MB (measured on an Intel Core i7-9700K, release
+build, against a service that answers at once). The service is the real
+cost: voxserve with the balbal model took 0.9 to 1.3 GB and 0.06 to 0.37 of a
+core for one to twelve people talking, measured on the same desktop. The Opus decoder scribe
+uses is pure Rust (`opus-pure`, BSD-3-Clause); the image installs no codec
+library.
+
+Without the transcript profile, nothing listens on scribe's socket, media
+copies nothing, and the transcript cannot be turned on; meetings work as
+before.
+
+**What room-server keeps.** Room-server reaches scribe at
+`LOCA_SCRIBE_SOCKET` (the compose file sets `/run/loca-scribe/ctl.sock`).
+It stores each line in the database (`meeting_lines`) for 30 days from the
+meeting's start, deletes older ones with SQLite's secure delete on its
+15-second sweep, leaves them out of a loca's archive, and moves or deletes
+them with the loca. A loca's Operator, the Master or a Smaster turns the
+`transcript` extension on per loca; with it off, the text is refused and
+kept. After a room-server restart a transcribed meeting comes back paused;
+anyone in it may resume. The database's backups hold the lines until they
+roll over.
+
+## Outbox model (optional)
+
+The Master may connect a model that checks agents' held messages against
+rules people wrote (People › Settings › Outbox). It is off until the Master
+turns it on, and nothing changes without it. room-server makes the call
+itself, after a held message's receipt has been answered, at most two at a
+time, 8 s each; it never waits for it on a request.
+
+- **Online or local.** A decision model (OpenRouter's `POST
+  {address}/decisions`; Ollama serves the same body at `{address}/systemone`,
+  for example `http://localhost:11434/v1`) or an OpenAI-compatible chat
+  model with structured answers. The address is `https://`, or `http://`
+  only to this machine. With an online address, every held message an
+  approver lets the model check, its loca's title and the rules are sent to
+  that host; Settings and the Coworker tab say so. A Birebir, files and
+  earlier messages are never sent.
+- **The key** is sealed in the database with a key derived from
+  `ADMIN_TOKEN`, for the model's address (scheme, host and port); backups
+  hold only the sealed bytes. Changing `ADMIN_TOKEN`, or restoring a backup
+  on another server, makes it unreadable, and another address or kind
+  removes it: the card says to enter it again and held messages wait for
+  people meanwhile. The model's HTTP client logs at info at most, whatever
+  `RUST_LOG` says.
+- **The address is the Master's word.** Any `https://` host, or any port on
+  this machine, may be named, and Test reports its status and how long it
+  took: like the key, it is the Master's to set.
+- **Outbound access.** The container needs to reach the model's host on
+  443 (or the local model's port). No redirect is followed.
+- **What it may do.** It advises, or, where the Master turns on **The model
+  may send messages** and an approver chose it, sends a message that keeps
+  every rule at 90 % or more, at most 4,000 characters, with no file, at most
+  30 an hour for the Building. It never discards or edits.
 
 ## 5. Backup, upgrade, rollback
 

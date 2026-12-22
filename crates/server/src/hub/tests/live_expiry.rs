@@ -63,6 +63,7 @@ fn post(hub: &Hub, who: &str, sender_type: SenderType, kind: MessageKind) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         },
         false,

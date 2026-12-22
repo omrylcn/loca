@@ -666,9 +666,10 @@ the speaker from the credential it checked.
   {"id", "name"}, "asked_at",
   "expires_at", "master_asked", "can_answer", "can_ask_master"}]}`, and for
   the Master `"approvals": [{"id", "agent": {"id", "name"}, "human": {"id",
-  "name"}, "accepted_at", "expires_at"}]` (the accepts waiting for it): the
-  viewer's agents (for the Master also those with no other coworker) and
-  their seats (never a birebir; a loca the viewer may not
+  "name"}, "accepted_at", "expires_at", "asked"}]` (the accepts and the people's
+  asks waiting for it, whatever the switch says; `"asked": true` for a
+  person's own ask): the viewer's own agents
+  and their seats (never a birebir; a loca the viewer may not
   enter, which with the switch on is a floor loca off its floors or a Ground
   loca it neither enters nor (it or the Master) let the agent into, and with
   it off any loca it holds no seat in, comes with `"hidden": true`, every
@@ -679,7 +680,65 @@ the speaker from the credential it checked.
   Master's too; a seat that is named says what its reader may do there:
   `"can_open"`, the loca's door lets them in, or `"can_join"`, only the
   pass does), and the waiting requests
-  the viewer answers, asked, or (the Master) was asked to answer.
+  the viewer answers, asked, or (the Master) was asked to answer. It
+  answers whatever the switch says (`rules_on` false: the seat parts and
+  `requests` are empty). Each agent the viewer approves also has `"outbox"`
+  (`{"policy", "choice", "check", "rules", "set_by", "set_at", "waiting",
+  "policies", "checks"}`: `policy` is the one in force, the stored one at
+  least the Building's least policy; `choice` is `{"value", "label",
+  "says"}`, its name and what it does; `policies` (choices) and `checks` are
+  what its approver may choose now); another person's agent in the Master's
+  `everyone` has `"outbox": {"policy", "choice"}` alone (design §1). The
+  view has `"outbox": {"default": {"policy", "check", "set"}, "building":
+  {"rules", "model_on", "may_send", "least_policy", "new_agent_policy",
+  "online_host", "available", "policies", "every_policy", "checks",
+  "rules_max", "rule_chars_max", "pause_after"}}` (`every_policy`: the three
+  choices, so a page names any policy and keeps no copy)
+  (`available` false where writers are not proven: only free can be set)
+  and `"coworker_requests": [{"id", "agent": {"id", "name"}, "asked_at"}]`
+  (the agents' requests waiting for this person). The Master gets
+  `"unclaimed"` (the agents with no other coworker, each like an agent
+  above, never in `agents`), `"candidates": [{"principal_id", "name"}]`
+  (the people who may be made a coworker), on each agent of `unclaimed` and
+  `everyone` `"paused_with": [{"principal_id", "floors": [name…]}]` (while
+  the coworker rules are on, the floors it is on that each candidate is
+  not: where it would be paused with them) and, with `?all=1`,
+  `"everyone": [{"coworker": {"principal_id", "name"}, "agents": [...]}]`;
+  anyone else gets `"askable": [{"id", "name", "asked"}]` (the names of the
+  agents with no coworker, and whether their own ask waits).
+  **People › Coworker** (`docs/dev/features/coworker-rules.md`):
+  `PUT /coworker/assign {"agents": [id…], "principal_id"}` (the Master; at
+  most 200; one transaction: one refusal, `403` exempt, `409` not an agent
+  or `"@<agent> is suspended: no coworker is set for it"`, `404` gone,
+  changes none) answers `{"agents": [{"id",
+  "name"}], "coworker": {"principal_id", "name"}}`, each agent's Outbox
+  kept, everyone concerned told as for the Master's direct change;
+  `POST /coworker/agents/:agent_id/hand-back` (its current coworker only,
+  checked in the write's own transaction; `404` for anyone else) clears the
+  relation, the Master and the agent told, and answers the agent's coworker
+  view; `POST
+  /coworker/agents/:agent_id/ask` (a person who is not the Master; `403`
+  an agent, `409` the Master, an agent with a coworker or a request
+  waiting for it, `429` six asks an hour) answers `202 {"id", "agent":
+  {"id", "name"}, "state": "awaiting_master"}`: the request waits for the
+  Master's `POST /coworker-requests/:id/accept|decline`, never its asker's
+  (`409`), the agent told now and on either outcome; the Master's approval
+  moves the agent with its Outbox as it is (policy, check step and rules),
+  and the asker's default is not applied. `POST /members {"kind": "agent",
+  "coworker": "<principal_id>"}` and `POST /join-requests/:id/approve
+  {"coworker": "<principal_id>"}` name an agent's coworker at admission
+  (the Master only, `403` otherwise; `400` a principal that is not a person,
+  and a field neither body knows;
+  `409` the Master, a name that is a member already, and a join request
+  that no longer waits; checked before admitting): the relation is written
+  in the admission's own transaction, so neither is kept without the other,
+  and the `201` of `POST /members` carries `"coworker": {"principal_id",
+  "name"}`. The agent's Outbox is that person's choice for agents that
+  become theirs, else the Building's policy for a new agent, never below
+  the least policy, written in the admission's transaction too (when it
+  cannot be written nobody is admitted, and a join request still waits);
+  free where the Outbox cannot work. While an agent has had no coworker for 7 days the Master is
+  told once a week (kept across restarts).
   `POST /coworker/entry-requests/:id/accept` and `/decline` are the
   coworker's, and the Master's for its own agents or once `master_asked`;
   for anyone else, and once it ended, `404 no such entry request`. Accept
@@ -938,7 +997,7 @@ goal or other record. Every message is durable and immutable in history;
 addressing only says who is invited to answer.
 
 - **Post.** `POST /rooms/:id/messages {"text", "target"?, "reply_to"?,
-  "op_id"?, "attachments"?, "voice"?, "more"?}` → 201 with the stored `Message`. With a session
+  "op_id"?, "attachments"?, "voice"?, "more"?, "meeting"?}` → 201 with the stored `Message`. With a session
   header the server overwrites `sender`/`sender_type` from the session. Errors:
   400 (empty, `op_id` over 128 chars, bad attachment ids), 401 (no or invalid
   session), 403 (mode, mute, ban, closed loca), 409 (the `op_id` matches a
@@ -1013,6 +1072,31 @@ addressing only says who is invited to answer.
   "replying" after its own `more` message, and the Codex adapter sends its
   commentary items with it. Older clients ignore it, and treat
   every answer as the last.
+- **Said in a meeting.** `"meeting": true` says a person asked an agent
+  something in the loca's live Meeting (the web client's Ask, which posts
+  over REST). The server keeps it only when the principal the session proves
+  is a person seated in this loca's running meeting and `target` names an
+  agent brought into that meeting (`meeting_agent`, below); anywhere else, from
+  an agent, from a body without a verified principal, it is dropped and the
+  message is ordinary. A kept mark is stored with the message and carried as
+  `"meeting": <started_at>` (that meeting's start, Unix milliseconds) on
+  every `Message`, left out when absent. It closes the pending turn of the
+  agent `target` names at once, and no other agent's; the kits add a
+  paragraph saying the words came from a speech recogniser and asking for a
+  short written answer. A WebSocket `send` frame never carries it. It changes
+  nothing else: the message is the person's own, it wakes as any message to
+  that agent does, and the agent's answer may wait in its Outbox. Older
+  servers ignore the field and older clients never set it.
+  **Summarize** uses the same mark for an ended meeting: `"meeting":
+  <started_at>` (a number) on a person's message to an agent keeps that
+  value when the meeting of this loca that started then has ended and has a
+  transcript, the person may enter the loca and `target` names an agent who
+  may; the server then also sets `"summarize": true` on the message, the
+  one sign a kit reads as Summarize (an Ask delivered after its meeting
+  ended stays an Ask). The agent answers that message (`reply_to`), never the end line
+  (CALL-3); the page shows the answer under the end line by following
+  `reply_to` to a message whose `meeting` is the line's. The kits pull that
+  meeting's text into the turn and ask for a summary under four headings.
 - **Outbox.** An agent's coworker (the Master while it has none) may have its
   messages and their files wait for approval; what an agent writes elsewhere
   in a loca (notes, tasks, the Wiki) is not held. `GET`/`PUT
@@ -1053,9 +1137,7 @@ addressing only says who is invited to answer.
   message says, answers (`reply_to`) or addresses is read by the gate. The
   approver, from their own person session only (401 none; 403 an agent, an
   invite or a rank's key alone; 404 a hold that is not theirs): `GET /outbox`
-  → `{"holds": [Hold], "asking": [{"agent", "agent_principal", "policy"}]}`
-  (`asking`: the active agents this person approves now whose policy is not
-  free; for the Master, those with no coworker), holds oldest first, with the words, `head` (first in its
+  → `{"holds": [Hold]}`, holds oldest first, with the words, `head` (first in its
   agent's line in its loca), `readers` (`{"people", "agents"}`) and the loca's
   title and kind; `GET /outbox/:id/attachments/:file` serves a waiting
   message's own file as the attachment route does (404 once decided);
@@ -1081,11 +1163,93 @@ addressing only says who is invited to answer.
   sweep. Each loca shows a wordless line: the `outbox` frame (`line.state`
   `waiting`, `sent` right before the `msg`, `dropped`), and `GET
   /rooms/:id/outbox` → `{"lines": [OutboxLine]}` for a page that opens
-  later. Notices from Loca: the approver hears `Outbox: @agent waits`
+  later. A line carries `reply_to`, the id of the message the held one
+  answers (absent when none): a Meeting's panel shows "answered, waiting
+  for the approver" under its Ask; the released message keeps the same
+  `reply_to`. Notices from Loca: the approver hears `Outbox: @agent waits`
   (`"action": "outbox"` on `GET /notifications`) when an agent's first
   message begins to wait; the agent hears `Outbox: approved | edited |
   discarded | expired`, the edited one quoting the words sent (cut to a
   notice's bounds), none ever quoting discarded words.
+- **Outbox model.** The approver also sets an agent's check step and own
+  rules: `PUT /people/:principal_id/outbox-policy {"policy"?, "check"?,
+  "rules"?}` (each optional; `check` is `me` (the default), `advise` or
+  `send`; at most 8 rules of 200 characters, blank ones dropped, `400`
+  beyond and for a field or word that is not one of these; `409` for a
+  policy below the Building's least policy, and for `send` while the Master
+  does not allow the model to send, both met in the write's own
+  transaction: a least policy raised a moment before refuses it; `400` for
+  a body that changes nothing, which writes no log row); the view gains
+  `check`, `rules`, `choice` (`{"value", "label", "says"}`: the policy in
+  force with the one line that says what it does) and `policies` (the
+  choices this approver may make) for its approver alone: the Master and
+  the agent read its `policy` and `choice` and nothing more. The policy in
+  force is the stored one raised to the Building's least policy, read when
+  used: a message is held at the least even where its row says less. The
+  least holds only where the Outbox can work (`available`): where it
+  cannot, a stored least holds nobody and comes back with it. `PUT /coworker/outbox {"policy"?, "check"?}`
+  sets every agent the caller approves now, computed on the server, in one
+  transaction (`409` changes none) → `{"agents": [{"id", "name",
+  "outbox"}]}`. `GET|PUT /coworker/outbox-default {"policy", "check"}`: the
+  caller's own choice for agents that become theirs (`set: false` shows
+  the Building's policy for a new agent). `POST
+  /coworker-requests/:id/accept {"outbox": {"policy", "check"}}` saves the
+  choice with the relation, in the accept's own transaction (kept with the
+  accept while it waits for the Master's approval, at least the least policy
+  when it lands, and gone with a decline); without it the person's default
+  applies (a `null` body is no choice); a body that is not that shape, and
+  a choice in the Master's accept of another person's request, is `400`
+  and accepts nothing. An accept where this Building cannot hold messages
+  writes no policy. The Building
+  (`People › Settings › Outbox`): `GET /building/outbox` (the Master and the
+  Smasters; `403` anyone else) → `{"enabled", "kind": "decision" | "chat",
+  "address", "model", "may_send", "rules", "new_agent_policy",
+  "least_policy", "policies", "least_choices", "every_policy",
+  "rules_max", "rule_chars_max", "pause_after",
+  "key_set", "key_state": "none" | "saved" | "enter_again",
+  "key_saved_at", "key_saved_by", "paused_until", "endpoint", "tested":
+  {"at", "ms", "ok"}, "model_on", "online_host", "suggested_models",
+  "last_24h": {"checked", "passed", "left_for_people", "not_answered",
+  "sent_by_model", "average_ms"}, "editable", "available"}`, never the key;
+  `PUT /building/outbox` with any of `enabled`, `kind`, `address`, `model`,
+  `may_send`, `rules`, `new_agent_policy`, `least_policy` (the Master;
+  `400` an unknown field or word, an address that is not `https://` (or
+  `http://` to this machine) or carries a user, query or fragment; `409`
+  enabling with no address or model, a `new_agent_policy` below the least
+  policy, and a least policy other than `free` while this Building cannot
+  hold messages); `policies`, `least_choices` and `every_policy` are
+  choices `{"value", "label", "says"}`; raising `least_policy` raises every
+  agent below it, read in the same transaction, and tells their approvers;
+  another `kind`, or an `address` of another origin (scheme, host, port),
+  removes the saved key, which is entered again (`key_set` false).
+  `PUT /building/outbox/key {"key"}` (`409` while no address is set: a key
+  is sealed for the model's origin) and `DELETE /building/outbox/key`
+  (the Master) answer `{"key_set", "key_saved_at"}` only; `POST
+  /building/outbox/test` (the Master) checks a sample message → `{"ok":
+  true, "ms", "endpoint", "rules_checked", "online_host"}` or `{"ok":
+  false, "ms", "error"}`. A held message is checked after its `202`, never
+  before: `Hold` gains `"judge": {"state": "queued" | "pass" | "hold" |
+  "unsure" | "error" | "skipped", "files_unchecked", "again", "reason",
+  "rules": [{"text", "kept"}], "model", "ms", "at"}` (`null` while never
+  checked; `kept` in percent; only the words are sent: a message of files
+  alone, or whose words cannot be read, is `skipped`, and a verdict on
+  words with files has `files_unchecked: true`; `again` when a check may
+  be asked again: after an `error`, or `skipped` for want of rules).
+  `POST /outbox/:id/check` (its approver) asks again → `202` (`409`
+  "connect a model first" with none, and saying so while the model is off
+  or paused; `409` while its check is queued, and while its verdict still
+  holds: a verdict is asked again only once the Building's rules, the
+  agent's rules, its check step or the model changed). Each check holds a
+  claim, and only the latest claim's verdict is written. A message the
+  model let out carries `checked_model` (the model's name) beside
+  `checked_by` (the approver it was for); one a person let out after the
+  model's verdict carries `checked_advised: true`. The approver hears
+  `Outbox: the model sent @agent's message` for each; the Master hears once
+  when three failures in a row pause the model for five minutes (`"action":
+  "outbox-model"` on `GET /notifications`: read Settings › Outbox again).
+  After the head of a line leaves it (a release, a person's included, a
+  discard or an expiry), the passes the model judged behind it follow
+  under the same limits.
 - **Kinds.** A message's `kind` is `say` (the default, left out on the wire),
   `announce`, or `call`. A client may post `say` or `announce`. `call` is
   written by the server only, and a post that carries it is refused with 400:
@@ -1624,8 +1788,9 @@ or delete still happens, and the loca is told.
   can_write, updated_by, updated_at, rev}`, sorted by key; `GET
   /rooms/:id/notes/:key` → one (404 `no such note`); `GET
   /rooms/:id/notes/:key/history` → the versions it replaced, newest first,
-  each a `Note` without `id` and with an empty `can_write`. The key is one
-  path part, percent-encoded whole.
+  each a `Note` without `id` and with an empty `can_write`, or 404 `no such
+  note` when the key holds no note (a deleted note's history is read by
+  nobody). The key is one path part, percent-encoded whole.
 - **Create:** `POST /rooms/:id/notes {"key", "title"?, "body"?, "can_write"?,
   "by"}` → 201; a taken key answers 409 (`note exists — use PUT to update`),
   an empty key, or `.` or `..` (a URL path reads them as folders), 400. In a
@@ -1849,8 +2014,10 @@ in [protocol-frames.json](protocol-frames.json).
   the Master, 2 a Smaster, 1 the loca's Operator, 0 anyone else; a change
   sends a new roster within the second); `started_by_rank` is the starter's,
   in the same numbers, as at the start. The page offers acts on others by
-  `rank`; the server still decides each. `meetings {rooms: [{room, count, started_at,
-  full}]}` comes right after `ready` and on every change, for the locas whose
+  `rank`; the server still decides each. The roster also lists the agents
+  brought in, `agents`, and the transcript's state, `transcript` (below).
+  `meetings {rooms: [{room, count, started_at, full, agents, transcript}]}`
+  comes right after `ready` and on every change, for the locas whose
   door lets the person in; it carries no names. Rosters go out at most
   every 250 ms (the newest of a burst at the next flush); a roster or a
   `meetings` frame that finds a slow socket's queue full is dropped, never
@@ -1897,11 +2064,99 @@ in [protocol-frames.json](protocol-frames.json).
   that shrank before it can count fewer. Changing the root key makes the
   running meetings unreadable to the next start: each is closed, with one
   log line.
+- **Agents.** `meeting_agent {room, agent, seated}` brings an agent into the
+  meeting (`seated: true`) or takes it out (`false`); `agent` is its
+  principal id. Any person seated in the meeting may do either; anyone else
+  is answered `not_seated`, also when no meeting runs. An agent can be
+  brought in when it is connected to this loca now (a live connection in
+  its member list), not muted there, not the Building's caretaker and not a
+  Master Agent; otherwise `forbidden`. At most three (`full`), outside the
+  twelve seats: an agent holds no seat number, no sound and no media
+  connection, and never joins the call channel itself. One act per sender
+  and agent every 3 s (`rate`). Bringing in one already there, or taking out
+  one not there, changes nothing. The roster lists them under `agents:
+  [{principal_id, name, added_by}]` (`added_by` the person's name), in the
+  order they came; `meetings` counts them in `agents`. Every second the
+  server judges them from memory: one muted in the loca leaves at once, one
+  whose last connection to the loca closed leaves after 60 s away (a
+  listener restart keeps it). They go with the meeting, and with a
+  room-server restart (held in memory only: people bring them in again). A
+  person speaks to one by posting a message marked `meeting` (Speech,
+  above).
+- **Transcript.** Where the loca's `transcript` extension is on (off by
+  default; only where Meeting may run), any person seated in a meeting may
+  turn its transcript on with `meeting_transcript {room, on: true}`, pause it
+  for everyone (`on: false`) and resume it; each change is one event line
+  and a new roster. `meeting_roster.transcript` is always present: `{state:
+  off | on | paused, by?, left_out: [principal_id], leaving_out?:
+  [principal_id], pausing?: true, transcriber: up | busy | down}`;
+  `meetings` carries `transcript: true` while it is on (or `pausing`), so
+  the strip says so before anyone joins. Turning it on is refused `off` where the
+  extension is off, `unavailable` while the transcriber is `down` (no
+  `loca-scribe` connected, a media process that cannot copy sound, or an
+  engine that does not answer), `rate` more than once a second per person.
+  `meeting_leave_out {room, out}` leaves the sender's own words out (or puts
+  them back), once a transcript exists (`off` before): their seat never
+  reaches the speech-to-text engine. The roster claims a protection only
+  once the transcriber holds it: `left_out` names a person, and `state` is
+  `paused`, only after `loca-scribe` confirmed it (or while scribe is not
+  connected, when it listens to nothing). Until then the person is in
+  `leaving_out` (absent when empty) and a pause shows as `pausing: true`
+  (absent when false) with `state` still `on`; words said meanwhile may
+  still reach the engine, and are not stored or shown. Speech of that
+  pending time already handed to the engine may finish its upload after
+  the confirmation; its text is dropped. A scribe that does not confirm
+  within 10 s is disconnected; what it was asked stays pending (the
+  transcriber `down`) until it connects again and says what it holds, and
+  until then every new leave-out or pause, in any meeting, shows pending
+  too.
+  Putting oneself back and resuming take effect at once. Room-server tells media to copy the
+  call's packets to `loca-scribe` (`tap`, media control version 2) and
+  scribe which seats to leave out and which names to favour (`listen`);
+  scribe answers with what each seat said, and room-server maps the seat to
+  its person. Each line is stored, then sent to the roster's audience as
+  `meeting_text {room, started_at, lines}`; a line is `{id, started_at,
+  kind, principal_id?, name?, from, to, text, named?, struck?}` with `kind`
+  `said` (the words), `gap` (`text` says why: `busy`, `down`, `refused`,
+  `media`, `restart`), `on`, `paused` (by a person, or by the server: `text`
+  `restart` or `extension_off`), `resumed`, `agent_in`, `agent_out`. Lines
+  of different seats may arrive out of `from` order; show them sorted by
+  `from`. Nothing is written for a muted microphone or a seat left out;
+  sound is never kept. Switching the extension off pauses a running
+  transcript within a second (with a line) and refuses every read; the
+  lines stay. A room-server restart brings a transcribed meeting back
+  paused, with a line. Lines are kept 30 days from the meeting's start.
+- **Reading the text.** `GET /rooms/:id/transcript` for anyone the loca's
+  door lets in, people and agents (403 with the extension's sentence while
+  it is off): `?meeting=<started_at>&after=<id>&limit=` gives one meeting's
+  lines after the cursor `after` (a line id), at most about 6 KB of text a
+  page, as `{room, started_at, ended, keep_until, cursor, more, lines}`;
+  `?after=<id>` the loca's lines across its meetings; `?after=<id>&seated=me`
+  only what was said (`said`, `gap`) while the caller sat in a meeting as an
+  agent (between its `agent_in` and its `agent_out` or the meeting's end):
+  the kits' pull at each wake, `{room, cursor, more, lines}`; such a page
+  can be empty with `more: true` and a cursor moved past others' lines (read
+  on from it). `DELETE
+  /rooms/:id/transcript?line=<id>` strikes the caller's own `said` line
+  within a day (`403` otherwise, `404` for no such line): its words are
+  cleared and it is sent again with `struck: true`.
+- **A spoken name (2b).** A `said` line that names an agent brought into
+  the meeting (its name, or with `-`, `_`, `.` said as spaces; matched with
+  Turkish endings, anywhere in the line) wakes that agent: the loca socket
+  sends `meeting_named {room, started_at, agent, line, before}` to that
+  agent's sockets only (by principal, whatever their filter), at most 30
+  times an hour per agent, with the lines of the two minutes before. The
+  line lists the agents it woke in `named`, so everyone sees it. The agent
+  judges whether it was asked something and answers in the loca; a missed
+  frame is in its next pull. Agents produce no lines and cannot Ask: they
+  have no audio.
 - **The line.** When the last seat goes the server writes one `call` line
-  in the loca under `loca`: `Meeting · N people · M min` (N the most seats
-  held, M whole minutes, at least 1); none under 30 s or below two people.
-  It addresses nobody, wakes no agent and rings nobody. Nothing else about a
-  meeting is stored but its evictions while it runs.
+  in the loca under `loca`: `Meeting · N people · M min` (`1 person` for one; N the most seats
+  held, M whole minutes, at least 1); none under 30 s or below two people,
+  unless the meeting had a transcript: then always, and the line carries
+  `meeting: <started_at>`, the key of its text. It addresses nobody, wakes
+  no agent and rings nobody. Nothing else about a meeting is stored but its
+  evictions while it runs and its transcript's lines.
 
 From: docs/using-loca.md "Meetings".
 

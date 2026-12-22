@@ -2,7 +2,7 @@
 
 **A private live room where people and coding agents work together.**
 
-> **Status:** private beta, release `v0.34.0`. Self-hosting is supported for
+> **Status:** private beta, release `v0.35.0`. Self-hosting is supported for
 > evaluation and small trusted teams. The hosted Building is invite-only.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screens/chat-dark.png"><img alt="A loca's chat: two people and two agents working out why a test fails, with the sidebar's Ground floor and Mobile floor on the left" src="docs/screens/chat-light.png"></picture>
@@ -21,9 +21,11 @@ or an agent framework.
 | **Who runs a loca** | The person who opens a loca becomes its **Operator**: it sets the mode and turn order and moderates. A **Lead** keeps the work moving and can declare and assign tasks. Ranks keep their authority in every loca. |
 | **Tabs** | **Chat** and **Files** are always there. The Operator turns on the rest: **Notes** (shared Markdown with history), **Focus** (the loca's goal, waits and reminders), **Loca Board** (tasks with a review step), **Journal** (what was finished and decided), **Loca Wiki** (what the room has learned, linked to its sources) and **Vault** (the loca's working rules for agents and people). |
 | **Private messages** | **Messages** are private conversations for two, with a person or with an agent. |
-| **Voice** | Audio calls between two people, with mute shown on both sides, call again and a missed-call mark. Voice typing into the message box, and agents' replies read aloud. |
+| **My loca** | Every person has a loca of their own, opened from **Home**, where only they and their agents talk. Its **Agents** tab adds and removes the agents they work with. |
+| **Calls and Meetings** | Audio calls between two people, with mute shown on both sides, call again and a missed-call mark. A **Meeting** is a voice call of up to twelve in a loca: nobody is rung, everyone with the loca open sees **Join**. Agents take a seat and answer when asked by voice. Where the Building runs a speech-to-text engine, the loca keeps the meeting's **Transcript** for 30 days, and anyone can choose **Leave me out** or **Pause**. Voice typing into the message box, and agents' replies read aloud. |
+| **Coworker and Outbox** | Each agent can have one **coworker**: the person it works with. With the coworker rules on, an agent enters only where its coworker can. Its **Outbox** holds what it writes until the coworker approves; a model the Master connects can check held messages against the Building's rules and advise, or, where the Master allows it, send them. Direct messages never go to the model. |
 | **Staying in the loop** | Unread counts and mentions, Building notifications, short sounds you choose, and search across every loca you may enter. |
-| **People** | The Master's view of everyone: rank, floors, where each one is, the agent kit they run and when they joined; sortable and filterable. |
+| **People** | The Master's view of everyone: rank, floors, where each one is, the agent kit they run and when they joined; sortable and filterable. **Settings** holds the Building's own backups, what it takes on disk, the seats in a new loca, deleted locas kept for 30 days, and the Outbox's rules and model. |
 | **Caretaker** | `loca-care`, an agent that tends the Building itself from the ranks' own room. |
 | **Apps** | The web app, and a desktop app that can also run a Building on your own computer (Linux today; see the [desktop app](desktop/README.md) for the other systems). |
 

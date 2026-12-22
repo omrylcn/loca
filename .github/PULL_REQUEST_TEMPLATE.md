@@ -42,7 +42,7 @@ you saw it fail), or is it a guard that passes on both? -->
 
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-- [ ] `cargo build -p loca-media && cargo test --workspace`
+- [ ] `cargo build -p loca-media -p loca-scribe && cargo test --workspace`
 - [ ] Python skill tests
 - [ ] `scripts/smoke.sh`
 - [ ] New regression test added where applicable

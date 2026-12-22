@@ -32,6 +32,8 @@ pub(crate) struct Asked {
     pub(super) reads: Reads,
     /// The call of the loca's meeting when read: an act lands only on it.
     pub(super) call: Option<protocol::media::CallId>,
+    /// What the store says of an agent being brought in (`meeting_agent`).
+    pub(super) agent: Option<Read<super::agents::AgentRead>>,
 }
 
 /// The reads a frame needs: none for one about the sender's own seat.
@@ -147,7 +149,20 @@ impl Hub {
             },
             _ => Reads::None,
         };
-        Some(Asked { token, reads, call })
+        let agent = match frame {
+            AudioClientFrame::MeetingAgent {
+                agent,
+                seated: true,
+                ..
+            } => Some(self.meeting_agent_read(agent)),
+            _ => None,
+        };
+        Some(Asked {
+            token,
+            reads,
+            call,
+            agent,
+        })
     }
 
     /// Under the lock, before a frame applies: what was read and may have

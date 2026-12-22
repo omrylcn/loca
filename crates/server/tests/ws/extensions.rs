@@ -222,7 +222,17 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
         .collect();
     assert_eq!(
         ids,
-        ["notes", "focus", "board", "journal", "wiki", "live", "vault", "meeting"]
+        [
+            "notes",
+            "focus",
+            "board",
+            "journal",
+            "wiki",
+            "live",
+            "vault",
+            "meeting",
+            "transcript"
+        ]
     );
     assert_eq!(
         catalog["defaults"],

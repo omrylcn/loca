@@ -73,19 +73,37 @@ fn a_request_waits_is_replaced_answered_and_every_change_is_logged() {
     // The replaced request is not wren's to accept any more.
     let first_id = pending.id - 1;
     let stale = store
-        .answer_coworker_request(first_id, (&wren, &wren), true, 13, |_, _, _| Vec::new())
+        .answer_coworker_request(
+            first_id,
+            (&wren, &wren),
+            (true, None, false),
+            13,
+            |_, _, _| Vec::new(),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(stale, super::super::Answered::NotFound);
     // Nor is heron's request anyone else's.
     let not_wrens = store
-        .answer_coworker_request(pending.id, (&wren, &wren), true, 13, |_, _, _| Vec::new())
+        .answer_coworker_request(
+            pending.id,
+            (&wren, &wren),
+            (true, None, false),
+            13,
+            |_, _, _| Vec::new(),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(not_wrens, super::super::Answered::NotFound);
 
     store
-        .answer_coworker_request(pending.id, (&heron, &heron), true, 14, |_, _, _| Vec::new())
+        .answer_coworker_request(
+            pending.id,
+            (&heron, &heron),
+            (true, None, false),
+            14,
+            |_, _, _| Vec::new(),
+        )
         .unwrap()
         .unwrap();
     let record = store.coworker_record(&agent).unwrap();
@@ -98,13 +116,19 @@ fn a_request_waits_is_replaced_answered_and_every_change_is_logged() {
         .unwrap();
     let id = store.coworker_record(&agent).unwrap().pending.unwrap().id;
     store
-        .answer_coworker_request(id, (&wren, &wren), true, 16, |_, _, previous| {
-            assert_eq!(
-                previous.map(|p| p.human_principal.clone()),
-                Some(heron.clone())
-            );
-            Vec::new()
-        })
+        .answer_coworker_request(
+            id,
+            (&wren, &wren),
+            (true, None, false),
+            16,
+            |_, _, previous| {
+                assert_eq!(
+                    previous.map(|p| p.human_principal.clone()),
+                    Some(heron.clone())
+                );
+                Vec::new()
+            },
+        )
         .unwrap();
     assert_eq!(
         human_of(&store.coworker_record(&agent).unwrap()),
@@ -288,7 +312,9 @@ fn a_decline_keeps_that_agent_from_asking_that_human_for_a_day() {
         .unwrap();
     let id = store.coworker_record(&agent).unwrap().pending.unwrap().id;
     store
-        .answer_coworker_request(id, (&wren, &wren), false, 200, |_, _, _| Vec::new())
+        .answer_coworker_request(id, (&wren, &wren), (false, None, false), 200, |_, _, _| {
+            Vec::new()
+        })
         .unwrap();
     let again = store
         .ask_coworker(&agent, &wren, &ask_notice(&wren), 300, LIMIT)
@@ -470,13 +496,17 @@ fn a_suspended_agents_request_cannot_be_accepted() {
     assert!(store.suspend_member(&agent_member, "fixture", 3).unwrap());
     assert_eq!(
         store
-            .answer_coworker_request(id, (&human, &human), true, 4, |_, _, _| Vec::new())
+            .answer_coworker_request(id, (&human, &human), (true, None, false), 4, |_, _, _| {
+                Vec::new()
+            })
             .unwrap(),
         Some(super::super::Answered::NotFound)
     );
     assert!(store.resume_member(&agent_member).unwrap());
     store
-        .answer_coworker_request(id, (&human, &human), true, 5, |_, _, _| Vec::new())
+        .answer_coworker_request(id, (&human, &human), (true, None, false), 5, |_, _, _| {
+            Vec::new()
+        })
         .unwrap();
     assert_eq!(
         human_of(&store.coworker_record(&agent).unwrap()),
@@ -517,7 +547,9 @@ fn an_accept_is_not_written_while_the_agents_outbox_is_on() {
         .unwrap();
     assert_eq!(
         store
-            .answer_coworker_request(id, (&wren, &wren), true, 3, |_, _, _| Vec::new())
+            .answer_coworker_request(id, (&wren, &wren), (true, None, false), 3, |_, _, _| {
+                Vec::new()
+            })
             .unwrap(),
         Some(Answered::OutboxOn {
             agent_principal: agent.clone()
@@ -527,7 +559,13 @@ fn an_accept_is_not_written_while_the_agents_outbox_is_on() {
     // The Master's own decision (the actor is not the human) is written.
     assert!(matches!(
         store
-            .answer_coworker_request(id, (&wren, "pr_master"), true, 4, |_, _, _| Vec::new())
+            .answer_coworker_request(
+                id,
+                (&wren, "pr_master"),
+                (true, None, false),
+                4,
+                |_, _, _| { Vec::new() }
+            )
             .unwrap(),
         Some(Answered::Done { .. })
     ));
@@ -545,7 +583,9 @@ fn an_accept_is_not_written_while_the_agents_outbox_is_on() {
     let next = store.coworker_record(&agent).unwrap().pending.unwrap().id;
     assert!(matches!(
         store
-            .answer_coworker_request(next, (&heron, &heron), true, 7, |_, _, _| Vec::new())
+            .answer_coworker_request(next, (&heron, &heron), (true, None, false), 7, |_, _, _| {
+                Vec::new()
+            })
             .unwrap(),
         Some(Answered::Done { .. })
     ));

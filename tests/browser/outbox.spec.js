@@ -1,10 +1,10 @@
 // The Outbox in the page: an agent whose coworker asks to see its messages
 // outside their places writes in a Ground loca; everyone there sees one
-// wordless line that it waits; the coworker finds the message in My loca's
-// Agents tab (from the notice too), and approves it, edits it or discards
-// it. A sent one arrives once with "checked by @coworker" (and "edited");
-// a discarded one never arrives. Only the approver sees the list and the
-// policy on the agent's card, and the policy is kept. Every name is
+// wordless line that it waits; the coworker finds the message at the top of
+// People › Coworker (from the notice too), and approves it, edits it or
+// discards it. A sent one arrives once with "checked by @coworker" (and
+// "edited"); a discarded one never arrives. Only the approver sees the list
+// and sets the policy (on the agent's row there), and the policy is kept. Every name is
 // invented per test, so the spec runs again on a server already used.
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
@@ -127,11 +127,17 @@ async function agentSays(request, s, text) {
   return r;
 }
 
-// The approver's Outbox: My loca, the Agents tab.
+// The approver's People › Coworker, the list read again.
+async function openDesk(page) {
+  await page.evaluate(() => fetchCoworkerDesk());
+  await page.locator("#tabPeople").click();
+  await page.locator("#btabCoworker").click();
+  await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
+}
+// The approver's Outbox: at the top of People › Coworker.
 async function openOutbox(page) {
-  await page.locator("#homeLink").click();
-  await page.locator("#tabAgents").click();
-  await expect(page.locator("#mlOutbox")).toBeVisible();
+  await openDesk(page);
+  await expect(page.locator("#obxPanel")).toBeVisible();
 }
 
 // The reader says something and sees it arrive: frames come in order, so
@@ -156,7 +162,7 @@ async function seatAgent(s) {
   return seat;
 }
 
-const rowOf = (page, text) => page.locator("#mlOutboxList .mloutboxrow", { hasText: text });
+const rowOf = (page, text) => page.locator("#obxList .obxrow", { hasText: text });
 const waitLine = (s) => `@${s.names.agent}'s reply waits for @${s.names.approver}'s approval`;
 
 test("a held reply waits with a wordless line, and its approver's Approve sends it once, checked", async ({ browser, request }) => {
@@ -177,20 +183,20 @@ test("a held reply waits with a wordless line, and its approver's Approve sends 
   await approver.page.locator("#notifBell").click();
   await approver.page.locator(".notifitem", { hasText: `Outbox: @${s.names.agent} waits` })
     .getByRole("button", { name: "Open your Outbox" }).click();
-  await expect(approver.page.locator("#mlOutbox")).toBeVisible();
-  await expect(approver.page.locator("#tabAgents")).toHaveAttribute("aria-selected", "true");
-  await expect(approver.page.locator("#tabAgentsOutbox [aria-hidden]")).toHaveText("1");
-  await expect(approver.page.locator("#tabAgentsOutbox .visuallyhidden")).toHaveText(" (1 message waiting for your approval)");
+  await expect(approver.page.locator("#obxPanel")).toBeVisible();
+  await expect(approver.page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
+  await expect(approver.page.locator("#btabCoworkerOutbox [aria-hidden]")).toHaveText("1");
+  await expect(approver.page.locator("#btabCoworkerOutbox .visuallyhidden")).toHaveText(" (1 message waiting for your approval)");
   const row = rowOf(approver.page, words);
   await expect(row).toContainText(`@${s.names.agent}`);
   await expect(row).toContainText(`in ${s.names.room}`);
   await expect(row).toContainText("read by 1 person");
   await expect(row).toContainText(/expires in (23|24) hours/);
-  await expect(row.locator(".mloutboxtext")).toHaveText(words);
+  await expect(row.locator(".obxtext")).toHaveText(words);
 
   await row.getByRole("button", { name: "Approve" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toContainText(`Sent: @${s.names.agent}'s message`);
-  await expect(approver.page.locator("#tabAgentsOutbox")).toBeHidden();
+  await expect(approver.page.locator("#obxStatus")).toContainText(`Sent: @${s.names.agent}'s message`);
+  await expect(approver.page.locator("#btabCoworkerOutbox")).toBeHidden();
 
   // The reader: the line goes, the message comes once, checked.
   const arrived = reader.page.locator("#feed .row", { hasText: words });
@@ -217,13 +223,13 @@ test("a late page sees the waiting line, and Edit sends the edited words marked 
   await openOutbox(approver.page);
   const row = rowOf(approver.page, words);
   await row.getByRole("button", { name: "Edit" }).click();
-  const box = approver.page.locator(`#mlOutboxList textarea`);
+  const box = approver.page.locator(`#obxList textarea`);
   await expect(box).toBeFocused();
   await expect(box).toHaveValue(words);
   const edited = `checked words ${tag()}`;
   await box.fill(edited);
   await approver.page.getByRole("button", { name: "Send edited" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toContainText("Sent as edited");
+  await expect(approver.page.locator("#obxStatus")).toContainText("Sent as edited");
 
   const arrived = reader.page.locator("#feed .row", { hasText: edited });
   await expect(arrived).toHaveCount(1);
@@ -243,9 +249,9 @@ test("Discard is asked once in the row, sends nothing, and the line goes; a late
 
   const approver = await signIn(browser, s.names.approver, s.approverKey);
   await openOutbox(approver.page);
-  await expect(approver.page.locator("#tabAgentsOutbox [aria-hidden]")).toHaveText("2");
+  await expect(approver.page.locator("#btabCoworkerOutbox [aria-hidden]")).toHaveText("2");
   // Oldest first; only the first may be approved or edited.
-  await expect(approver.page.locator("#mlOutboxList .mloutboxrow").first()).toContainText(first);
+  await expect(approver.page.locator("#obxList .obxrow").first()).toContainText(first);
   const behind = rowOf(approver.page, second);
   await expect(behind).toContainText(`Waits behind an earlier message of @${s.names.agent}`);
   await expect(behind.getByRole("button", { name: "Approve" })).toHaveCount(0);
@@ -259,13 +265,13 @@ test("Discard is asked once in the row, sends nothing, and the line goes; a late
   await expect(row.getByRole("button", { name: "Approve" })).toBeVisible();
   await row.getByRole("button", { name: "Discard" }).click();
   await row.getByRole("button", { name: "Discard" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toContainText("was not sent");
+  await expect(approver.page.locator("#obxStatus")).toContainText("was not sent");
   await expect(rowOf(approver.page, first)).toHaveCount(0);
   // The second is first in line now.
   await expect(rowOf(approver.page, second).getByRole("button", { name: "Approve" })).toBeVisible();
   await rowOf(approver.page, second).getByRole("button", { name: "Discard" }).click();
   await rowOf(approver.page, second).getByRole("button", { name: "Discard" }).click();
-  await expect(approver.page.locator("#mlOutboxList")).toContainText("Nothing waits for your approval.");
+  await expect(approver.page.locator("#obxList")).toContainText("Nothing waits for your approval.");
 
   await expect(reader.page.locator("#outboxLines")).toBeHidden();
   await readerMark(reader);
@@ -278,34 +284,31 @@ test("only the approver sees the list and the policy; the policy is saved and ke
   test.setTimeout(60_000);
   const s = await stage(request, "free");
   const approver = await signIn(browser, s.names.approver, s.approverKey);
-  // Nothing waits and no policy is on: no section.
-  await approver.page.locator("#homeLink").click();
-  await approver.page.locator("#tabAgents").click();
-  await expect(approver.page.locator(`#mlAgentsHere [data-ml-row="${s.names.agent}"]`)).toBeVisible();
-  await expect(approver.page.locator("#mlOutbox")).toBeHidden();
-
-  // The agent's card, opened from its row: the three choices.
-  await approver.page.locator(`#mlAgentsHere [data-ml-row="${s.names.agent}"] [data-person-ref]`).click();
-  const select = approver.page.locator("#personCardOutboxPolicy");
+  // Nothing waits: no section; the agent's row offers the three policies.
+  await openDesk(approver.page);
+  const select = approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator("[data-ob-part=policy]");
   await expect(select).toHaveValue("free");
   await expect(select.locator("option")).toHaveText(["Send freely", "Ask me outside our places", "Ask me always"]);
-  await expect(approver.page.locator("#personCardOutboxSays")).toHaveText("Its messages go out at once, wherever it writes.");
+  // What the chosen policy does, said under the row, as the server words it.
+  const says = approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator(".obsays");
+  await expect(says).toHaveText("Its messages go out at once, wherever it writes.");
+  await expect(approver.page.locator("#obxPanel")).toBeHidden();
   await select.selectOption("outside");
-  await expect(approver.page.locator("#personCardOutboxSaid")).toHaveText("Saved.");
-  await expect(approver.page.locator("#personCardOutboxSays")).toContainText("except in your Birebir with it and in your My loca");
+  await expect(approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator(".cwoutbox .cwsaid")).toHaveText("Saved.");
+  await expect(says).toContainText("except in the approver's Birebir with it and in the approver's My loca");
   const kept = await (await request.get(`/people/${s.agentId}/outbox-policy`, { headers: s.approverH })).json();
   expect(kept.policy).toBe("outside");
-  // A policy on shows the section, with nothing waiting.
-  await approver.page.locator("#personCardClose").click();
-  await expect(approver.page.locator("#mlOutbox")).toBeVisible();
-  await expect(approver.page.locator("#mlOutboxAsking")).toContainText(`@${s.names.agent} (Ask me outside our places)`);
 
-  // Kept across a reload.
+  // Kept across a reload; the agent's card says it, read only.
   await approver.page.reload();
+  await openDesk(approver.page);
+  await expect(select).toHaveValue("outside");
   await approver.page.locator("#homeLink").click();
   await approver.page.locator("#tabAgents").click();
   await approver.page.locator(`#mlAgentsHere [data-ml-row="${s.names.agent}"] [data-person-ref]`).click();
-  await expect(approver.page.locator("#personCardOutboxPolicy")).toHaveValue("outside");
+  await expect(approver.page.locator("#personCardOutboxPolicy")).toHaveText("Ask me outside our places · you check every message");
+  await expect(approver.page.locator("#personCardOutboxSays")).toContainText("except in the approver's Birebir with it");
+  await expect(approver.page.locator("#personCardOutbox select")).toHaveCount(0);
 
   // Someone else: a message waits, and they see no list, no count, no control.
   expect((await agentSays(request, s, `for the approver only ${tag()}`)).status()).toBe(202);
@@ -320,15 +323,13 @@ test("only the approver sees the list and the policy; the policy is saved and ke
   expect((await refused).status()).toBe(403);
   await expect(reader.page.locator("#personCardOutbox")).toBeEmpty();
   await expect(reader.page.locator("#personCardOutboxPolicy")).toHaveCount(0);
-  // Their own list, read: nothing in it, no count, no section on their Agents tab.
+  // Their own list, read: nothing in it, no count, and no Coworker tab to show it.
   await expect.poll(() => reader.page.evaluate(() => outbox.describe().status)).toBe("ready");
   expect(await reader.page.evaluate(() => outbox.describe().count)).toBe(0);
   await reader.page.locator("#personCardClose").click();
-  await reader.page.locator("#homeLink").click();
-  await reader.page.locator("#tabAgents").click();
-  await expect(reader.page.locator("#mlAgentsHere")).not.toContainText("Reading…");
-  await expect(reader.page.locator("#tabAgentsOutbox")).toBeHidden();
-  await expect(reader.page.locator("#mlOutbox")).toBeHidden();
+  await expect(reader.page.locator("#tabPeople")).toBeHidden();
+  await expect(reader.page.locator("#btabCoworkerOutbox")).toBeHidden();
+  await expect(reader.page.locator("#obxPanel")).toBeHidden();
   seat.close();
   expect([...reader.errors, ...approver.errors]).toEqual([]);
 });
@@ -343,34 +344,34 @@ test("a decision in another tab leaves with its reason; an open edit says it was
   const b = await signIn(browser, s.names.approver, s.approverKey);
   await openOutbox(a.page);
   await openOutbox(b.page);
-  await expect(a.page.locator("#mlOutboxList .mloutboxrow")).toHaveCount(2);
-  await expect(b.page.locator("#mlOutboxList .mloutboxrow")).toHaveCount(2);
+  await expect(a.page.locator("#obxList .obxrow")).toHaveCount(2);
+  await expect(b.page.locator("#obxList .obxrow")).toHaveCount(2);
 
   // In B: Approve the first; the focus goes to the next row's Approve.
   await b.page.bringToFront();
   await rowOf(b.page, first).getByRole("button", { name: "Approve" }).click();
-  await expect(b.page.locator("#mlOutboxStatus")).toContainText("Sent:");
+  await expect(b.page.locator("#obxStatus")).toContainText("Sent:");
   await expect(rowOf(b.page, second).getByRole("button", { name: "Approve" })).toBeFocused();
 
   // A reads its list again: the row goes, and A is told why.
-  await a.page.locator("#tabAgents").click();
+  await a.page.locator("#btabCoworker").click();
   await expect(rowOf(a.page, first)).toHaveCount(0);
-  await expect(a.page.locator("#mlOutboxStatus")).toHaveText(`@${s.names.agent}'s message in ${s.names.room} was decided elsewhere or expired.`);
+  await expect(a.page.locator("#obxStatus")).toHaveText(`@${s.names.agent}'s message in ${s.names.room} was decided elsewhere or expired.`);
 
   // A edits the second while B discards it: A's edit is said not to be sent.
   await rowOf(a.page, second).getByRole("button", { name: "Edit" }).click();
-  await a.page.locator("#mlOutboxList textarea").fill("words that never go");
+  await a.page.locator("#obxList textarea").fill("words that never go");
   const discard = rowOf(b.page, second);
   await b.page.bringToFront();
   await discard.getByRole("button", { name: "Discard" }).click();
   await discard.getByRole("button", { name: "Discard" }).click();
-  await expect(b.page.locator("#mlOutboxList")).toContainText("Nothing waits for your approval.");
-  // The policy is on, so the section stays: the focus is on its title.
-  await expect(b.page.locator("#mlOutboxTitle")).toBeFocused();
+  await expect(b.page.locator("#obxList")).toContainText("Nothing waits for your approval.");
+  // Its sentence keeps the section there: the focus is on its title.
+  await expect(b.page.locator("#obxTitle")).toBeFocused();
   // A reads its list on its own every 15 s while it is on screen.
-  await expect(a.page.locator("#mlOutboxStatus")).toHaveText(
+  await expect(a.page.locator("#obxStatus")).toHaveText(
     `@${s.names.agent}'s message in ${s.names.room} expired or was decided elsewhere; your edit was not sent.`, { timeout: 25_000 });
-  await expect(a.page.locator("#mlOutboxList textarea")).toHaveCount(0);
+  await expect(a.page.locator("#obxList textarea")).toHaveCount(0);
   expect([...a.errors, ...b.errors]).toEqual([]);
 });
 
@@ -397,27 +398,27 @@ test("a refused decision says why in words; one press sends one request; a file 
   const approver = await signIn(browser, s.names.approver, s.approverKey);
   await openOutbox(approver.page);
   const row = rowOf(approver.page, words);
-  await expect(row.locator(".mloutboxfile")).toContainText("notes-for-ada.txt");
+  await expect(row.locator(".obxfile")).toContainText("notes-for-ada.txt");
   await expect(row).toContainText(`replies to @${s.names.agent}'s message`);
 
   // The server refuses: its reason, in words, and the row stays.
   const approveUrl = /\/outbox\/\d+\/approve$/;
   await approver.page.route(approveUrl, r => r.fulfill({ status: 409, body: "not first in line" }));
   await row.getByRole("button", { name: "Approve" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toHaveText(`An earlier message of @${s.names.agent} in ${s.names.room} waits first: decide that one first.`);
-  await expect(row.locator(".mloutboxerr")).toHaveText(`An earlier message of @${s.names.agent} in ${s.names.room} waits first: decide that one first.`);
+  await expect(approver.page.locator("#obxStatus")).toHaveText(`An earlier message of @${s.names.agent} in ${s.names.room} waits first: decide that one first.`);
+  await expect(row.locator(".obxerr")).toHaveText(`An earlier message of @${s.names.agent} in ${s.names.room} waits first: decide that one first.`);
   await expect(row.getByRole("button", { name: "Approve" })).toBeFocused();
   await approver.page.unroute(approveUrl);
   await approver.page.route(approveUrl, r => r.fulfill({ status: 401, body: "session token required (POST /sessions)" }));
   await row.getByRole("button", { name: "Approve" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toHaveText("You are signed out. Sign in again to decide.");
-  await expect(approver.page.locator("#agentsPanel")).not.toContainText("POST /sessions");
+  await expect(approver.page.locator("#obxStatus")).toHaveText("You are signed out. Sign in again to decide.");
+  await expect(approver.page.locator("#coworkerPane")).not.toContainText("POST /sessions");
   await approver.page.unroute(approveUrl);
 
   // The agent left: said so, and Discard is still there.
   await approver.page.route(approveUrl, r => r.fulfill({ status: 409, body: "the agent left" }));
   await row.getByRole("button", { name: "Approve" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toHaveText(
+  await expect(approver.page.locator("#obxStatus")).toHaveText(
     `@${s.names.agent} is no longer in the Building or in ${s.names.room}, so it cannot be sent. You can still discard it.`);
   await expect(row.getByRole("button", { name: "Discard" })).toBeVisible();
   await approver.page.unroute(approveUrl);
@@ -432,7 +433,7 @@ test("a refused decision says why in words; one press sends one request; a file 
   const isList = u => new URL(u).pathname === "/outbox";
   await approver.page.route(isList, async r => { await gate; await r.continue(); });
   await row.getByRole("button", { name: "Approve" }).dblclick();
-  await expect(approver.page.locator("#mlOutboxStatus")).toHaveText(`Sent: @${s.names.agent}'s message in ${s.names.room}.`);
+  await expect(approver.page.locator("#obxStatus")).toHaveText(`Sent: @${s.names.agent}'s message in ${s.names.room}.`);
   await expect(rowOf(approver.page, words)).toHaveCount(0);
   const listed = approver.page.waitForResponse(r => new URL(r.url()).pathname === "/outbox");
   letGo();
@@ -446,11 +447,11 @@ test("a refused decision says why in words; one press sends one request; a file 
   // An expired one (410), answered by a stand-in server: it goes, and says so.
   const later = `later ${tag()}`;
   expect((await agentSays(request, s, later)).status()).toBe(202);
-  await approver.page.locator("#tabAgents").click();
+  await approver.page.locator("#btabCoworker").click();
   await expect(rowOf(approver.page, later)).toHaveCount(1);
   await approver.page.route(approveUrl, r => r.fulfill({ status: 410, body: "expired" }));
   await rowOf(approver.page, later).getByRole("button", { name: "Approve" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toHaveText(`@${s.names.agent}'s message in ${s.names.room} expired and was not sent.`);
+  await expect(approver.page.locator("#obxStatus")).toHaveText(`@${s.names.agent}'s message in ${s.names.room} expired and was not sent.`);
   await approver.page.unroute(approveUrl);
 
   await expect(rowOf(approver.page, later)).toHaveCount(0);
@@ -458,11 +459,11 @@ test("a refused decision says why in words; one press sends one request; a file 
   // Signing out leaves no word of a waiting message in the page.
   const kept = `kept ${tag()}`;
   expect((await agentSays(request, s, kept)).status()).toBe(202);
-  await approver.page.locator("#tabAgents").click();
+  await approver.page.locator("#btabCoworker").click();
   await expect(rowOf(approver.page, kept)).toHaveCount(1);
   await approver.page.evaluate(() => signOutHere());
-  await expect.poll(() => approver.page.evaluate(() => document.getElementById("mlOutboxList").innerHTML)).toBe("");
-  await expect(approver.page.locator("#tabAgentsOutbox")).toBeHidden();
+  await expect.poll(() => approver.page.evaluate(() => document.getElementById("obxList").innerHTML)).toBe("");
+  await expect(approver.page.locator("#btabCoworkerOutbox")).toBeHidden();
   expect(await approver.page.evaluate(words => document.body.innerHTML.includes(words), kept)).toBe(false);
   expect(approver.errors).toEqual([]);
 });
@@ -530,7 +531,7 @@ test("the approver opens a held file before deciding: an image in place, text in
   const fileUrl = new RegExp(`/outbox/${holdId}/attachments/${ids[0]}$`);
   await approver.page.route(fileUrl, r => r.fulfill({ status: 410, body: "gone" }));
   await row.getByRole("button", { name: "Open pixel.png" }).click();
-  await expect(approver.page.locator("#mlOutboxStatus")).toHaveText("That message was decided; its files are no longer held.");
+  await expect(approver.page.locator("#obxStatus")).toHaveText("That message was decided; its files are no longer held.");
   await approver.page.unroute(fileUrl);
 
   // Text opens in a tab of its own.
@@ -541,18 +542,17 @@ test("the approver opens a held file before deciding: an image in place, text in
   expect(approver.errors).toEqual([]);
 });
 
-test("the asking line comes with the list, with no policy read per agent", async ({ browser, request }) => {
+test("each agent's policy comes with the Coworker tab's one list, with no policy read per agent", async ({ browser, request }) => {
   const s = await stage(request);
   const approver = await signIn(browser, s.names.approver, s.approverKey);
   const policyReads = [];
   approver.page.on("request", r => { if (r.url().includes("/outbox-policy")) policyReads.push(r.url()); });
-  const listed = approver.page.waitForResponse(r => new URL(r.url()).pathname === "/outbox");
-  await approver.page.locator("#homeLink").click();
-  await approver.page.locator("#tabAgents").click();
+  const listed = approver.page.waitForResponse(r => new URL(r.url()).pathname === "/coworker/agents");
+  await openDesk(approver.page);
   await listed;
-  await expect(approver.page.locator(`#mlAgentsHere [data-ml-row="${s.names.agent}"]`)).toBeVisible();
-  await expect(approver.page.locator("#mlOutboxAsking")).toHaveText(`Asking you: @${s.names.agent} (Ask me outside our places).`);
-  await expect(approver.page.locator("#mlOutboxList")).toContainText("Nothing waits for your approval.");
+  const row = approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator(".cwoutbox");
+  await expect(row.locator("[data-ob-part=policy]")).toHaveValue("outside");
+  await expect(approver.page.locator("#obxPanel")).toBeHidden();
   expect(policyReads).toEqual([]);
   expect(approver.errors).toEqual([]);
 });
@@ -576,15 +576,19 @@ test.describe("where writers are not proven", () => {
     expect(refused.status()).toBe(409);
 
     const page = (await signIn(browser, human, humanKey)).page;
+    const why = "The Outbox needs a Building where every writer is proven: invite-only entry, an admin key and sessions required.";
+    // Its row in People › Coworker: the policy shown, not offered, and why.
+    await openDesk(page);
+    const row = page.locator("#coworkerPane .cwagent", { hasText: `@${agentName}` }).locator(".cwoutbox");
+    await expect(row.locator("[data-ob-part=policy]")).toBeDisabled();
+    await expect(row.locator("[data-ob-part=policy]")).toHaveValue("free");
+    await expect(row).toContainText(why);
+    // Its card, read only, says the same.
     await page.locator("#homeLink").click();
     await page.locator("#tabAgents").click();
     await page.locator(`#mlAgentsHere [data-ml-row="${agentName}"] [data-person-ref]`).click();
-    const select = page.locator("#personCardOutboxPolicy");
-    await expect(select).toBeVisible();
-    await expect(select).toBeDisabled();
-    await expect(select).toHaveValue("free");
-    await expect(page.locator("#personCardOutboxSays")).toHaveText(
-      "The Outbox needs a Building where every writer is proven: invite-only entry, an admin key and sessions required.");
+    await expect(page.locator("#personCardOutboxPolicy")).toHaveText("Send freely · you check every message");
+    await expect(page.locator("#personCardOutbox")).toContainText(why);
   });
 });
 

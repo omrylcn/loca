@@ -785,6 +785,23 @@ const ROWS: &[Row] = &[
         Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
         &[],
     ),
+    // People › Coworker's management: the Master alone assigns in bulk
+    // (here the spare agent to idler); only an agent's coworker hands it
+    // back, and the spare agent has none but the Master, so nobody does; a
+    // person asks for an agent with no coworker, and the spare agent's own
+    // request waits already, so every person is turned down on the merits.
+    row("PUT /coworker/assign", Rule::MasterOnly, &[]).iso(PerRow),
+    row(
+        "POST /coworker/agents/:agent_id/hand-back",
+        Rule::Nobody,
+        &[],
+    ),
+    row(
+        "POST /coworker/agents/:agent_id/ask",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    )
+    .merits(),
     row(
         "POST /coworker/entry-requests/:id/accept",
         Rule::Nobody,
@@ -850,6 +867,37 @@ const ROWS: &[Row] = &[
     row("POST /outbox/:id/edit", Rule::MasterOnly, &[]).iso(PerCaller),
     row("POST /outbox/:id/discard", Rule::MasterOnly, &[]).iso(PerCaller),
     row("GET /outbox/:id/attachments/:file", Rule::MasterOnly, &[]),
+    // Check again is its approver's; the model is off in this world, so
+    // the Master is turned down on the merits (409).
+    row("POST /outbox/:id/check", Rule::MasterOnly, &[]).merits(),
+    // Each person's own: their agents' Outbox at once (none of theirs here
+    // but the Master's spare agent, set to what it is), and their default.
+    row(
+        "PUT /coworker/outbox",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    ),
+    row(
+        "GET /coworker/outbox-default",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    ),
+    row(
+        "PUT /coworker/outbox-default",
+        Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
+        &[],
+    ),
+    // The Building's Outbox (People › Settings › Outbox): the ranks read it,
+    // the Master alone changes it, saves or removes its key and tests it
+    // (no model is connected here: the Test is turned down on the merits).
+    row("GET /building/outbox", Rule::Ranks, &[]),
+    row("PUT /building/outbox", Rule::MasterOnly, &[]).iso(PerRow),
+    // A key is saved for an address: the probe's Building has none (409).
+    row("PUT /building/outbox/key", Rule::MasterOnly, &[])
+        .iso(PerRow)
+        .merits(),
+    row("DELETE /building/outbox/key", Rule::MasterOnly, &[]).iso(PerRow),
+    row("POST /building/outbox/test", Rule::MasterOnly, &[]).merits(),
     // The spare agent's policy: read by itself, its approver (the Master)
     // and the Master; set by its approver alone (here to free, which
     // changes nothing other rows read).
@@ -1379,6 +1427,10 @@ const ROWS: &[Row] = &[
     // Smasters. Agents, the Lead and the Wiki editor read it and do not write
     // it." The Participant is the loca's agent, its Lead and its Wiki editor.
     // A write after another caller's is stale (409), a refusal on merits.
+    // A Meeting's transcript (MEET-9): read by whoever may enter where the
+    // extension is on; a line struck by its own speaker only (on its merits).
+    row("GET /rooms/:id/transcript", Rule::Feature, &[]),
+    row("DELETE /rooms/:id/transcript", Rule::Feature, &[]).merits(),
     row("GET /rooms/:id/vault", Rule::Feature, &[]),
     row("GET /rooms/:id/vault/history", Rule::Feature, &[]),
     row("PUT /rooms/:id/vault", Rule::Manage, &[]).merits(),
@@ -1538,8 +1590,49 @@ fn router_block(src: &str, start: &str, end: &str) -> String {
         .join("\n")
 }
 
+/// Routers a module owns that the public router merges whole, before its
+/// fences: the merge as `router.rs` writes it, the module's source, and the
+/// first line of the function that builds it. Each is read like the public
+/// router (one `Router::new()`, plain `.route(` calls, no other construct),
+/// so its paths enter the matrix and every fence applies to them.
+const MERGED_ROUTERS: &[(&str, &str, &str)] = &[
+    (
+        ".merge(outbox_routes())",
+        include_str!("../../src/routes/outbox.rs"),
+        "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
+        ".merge(coworker_manage_routes())",
+        include_str!("../../src/routes/coworker_manage.rs"),
+        "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+];
+
+/// The routes of the merged routers `chain` uses, read from their modules;
+/// each one held plain and merged before `routed_until`.
+fn merged_routes(chain: &str) -> Vec<String> {
+    let mut routes = Vec::new();
+    for (merge, source, start) in MERGED_ROUTERS {
+        if !chain.contains(merge) {
+            continue;
+        }
+        let block = router_block(source, start, "\n}");
+        assert_eq!(
+            block.matches("Router::").count(),
+            1,
+            "{merge}: its router composes another"
+        );
+        for construct in UNREAD_CONSTRUCTS.iter().chain(&["layer("]) {
+            assert!(!block.contains(construct), "{merge} uses `{construct}`");
+        }
+        routes.extend(parse_routes(&block));
+    }
+    routes
+}
+
 /// Ways to give a router paths that are not a literal `.route(` call. None
-/// may appear anywhere a served router is composed.
+/// may appear anywhere a served router is composed (but a merge of
+/// `MERGED_ROUTERS` before the fences).
 const UNREAD_CONSTRUCTS: &[&str] = &[
     ".nest(",
     ".merge(",
@@ -1555,14 +1648,27 @@ const UNREAD_CONSTRUCTS: &[&str] = &[
 /// serves it), comments removed, there is exactly one `Router::` (no second
 /// router composed in), none of `UNREAD_CONSTRUCTS` (before, between or after
 /// the layers, or on the value after `with_state`), and no `.route(` after
-/// `routed_until`. Shared with `principles.rs`, which reads the same chain.
+/// `routed_until`. `merges`: the merged routers this router may take (before
+/// `routed_until`), read by `merged_routes`; none for a router whose routes
+/// are read without them (the master desk). Shared with `principles.rs`,
+/// which reads the same chain.
 pub(super) fn assert_plain_composition(
     main_rs: &str,
     start: &str,
     served: &str,
     routed_until: &str,
+    merges: &[(&str, &str, &str)],
 ) {
-    let region = router_block(main_rs, start, served);
+    let mut region = router_block(main_rs, start, served);
+    for (merge, _, _) in merges {
+        if let Some(at) = region.find(merge) {
+            assert!(
+                region.find(routed_until).is_some_and(|fence| at < fence),
+                "`{merge}` comes after `{routed_until}`: its routes would bypass the fences"
+            );
+            region = region.replacen(merge, "", 1);
+        }
+    }
     assert_eq!(
         region.matches("Router::").count(),
         1,
@@ -1659,7 +1765,9 @@ fn parse_routes(block: &str) -> Vec<String> {
 fn app_routes() -> Vec<String> {
     assert_public_router_plain();
     let chain = router_block(ROUTER_RS, "Router::new()", ".route_layer(");
-    parse_routes(&chain)
+    let mut routes = parse_routes(&chain);
+    routes.extend(merged_routes(&chain));
+    routes
 }
 
 /// The public router's routes as `(METHOD, /path)`, sorted and unique: the
@@ -1683,7 +1791,13 @@ pub(super) fn served_routes() -> Vec<(String, String)> {
 /// `main.rs` serves it without adding a path: between taking it and serving
 /// it there is no route, no second router and no other way to add paths.
 pub(super) fn assert_public_router_plain() {
-    assert_plain_composition(ROUTER_RS, "Router::new()", "\n}", ".route_layer(");
+    assert_plain_composition(
+        ROUTER_RS,
+        "Router::new()",
+        "\n}",
+        ".route_layer(",
+        MERGED_ROUTERS,
+    );
     let served = router_block(
         MAIN_RS,
         "let app = router::router(hub);",
@@ -1705,6 +1819,7 @@ fn console_routes() -> Vec<String> {
         "let admin_app = Router::new()",
         ".expect(\"serve admin console\")",
         ".with_state(",
+        &[],
     );
     parse_routes(&router_block(
         MAIN_RS,
@@ -1789,6 +1904,8 @@ struct World {
     quarry_invite_ref: String,
     group: String,
     spare_principal: String,
+    /// `idler`, the Lobby person: whom the Master's bulk assign names.
+    idler_principal: String,
     /// The spare agent's held message (the Master approves it) and the
     /// file it cites.
     outbox_hold: String,
@@ -1884,6 +2001,7 @@ impl World {
             quarry_invite_ref: String::new(),
             group: String::new(),
             spare_principal: String::new(),
+            idler_principal: String::new(),
             outbox_hold: String::new(),
             outbox_file: String::new(),
             picture: String::new(),
@@ -2064,6 +2182,7 @@ impl World {
         let opal_id = principal("opal");
         let envoy_id = principal("envoy");
         w.spare_principal = principal("reserve");
+        w.idler_principal = principal("idler");
         // A free key whose holder types idler's e-mail at the door: a request
         // only the Master answers.
         ok(
@@ -2600,6 +2719,14 @@ impl World {
             // meet the door and the management check, not the fence.
             w.seed(Who::Master, "PUT", &at("/extensions/vault"), Body::None)
                 .await;
+            // So is the Transcript (where a meeting may run).
+            w.seed(
+                Who::Master,
+                "PUT",
+                &at("/extensions/transcript"),
+                Body::None,
+            )
+            .await;
             // Lesson 1 of every loca, for the accept and dismiss rows.
             w.seed(
                 Who::Master,
@@ -2995,6 +3122,10 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "POST /sessions" => j(serde_json::json!({"name": "probe", "kind": "agent"})),
         "POST /admission-stock" => j(serde_json::json!({"count": 1})),
         "PUT /people/:principal_id/outbox-policy" => j(serde_json::json!({"policy": "free"})),
+        "PUT /coworker/outbox" => j(serde_json::json!({"check": "me"})),
+        "PUT /coworker/outbox-default" => j(serde_json::json!({"policy": "free", "check": "me"})),
+        "PUT /building/outbox" => j(serde_json::json!({"rules": ["Polite."]})),
+        "PUT /building/outbox/key" => j(serde_json::json!({"key": format!("matrix-{t}-made-up")})),
         "POST /outbox/:id/edit" => j(serde_json::json!({"text": "edited by the Master"})),
         "POST /join-requests" => {
             j(serde_json::json!({"name": format!("aday-{t}"), "kind": "agent"}))
@@ -3014,6 +3145,9 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "PUT /profile/coworker" => j(serde_json::json!({"name": "opal"})),
         "PUT /people/:principal_id/coworker" => j(serde_json::json!({"principal_id": null})),
         "POST /coworker/agents/:agent_id/stay" => j(serde_json::json!({"floor": w.group})),
+        "PUT /coworker/assign" => j(serde_json::json!({
+            "agents": [w.spare_principal], "principal_id": w.idler_principal
+        })),
         "POST /coworker/agents/:agent_id/join"
         | "POST /coworker/agents/:agent_id/leave"
         | "POST /coworker/agents/:agent_id/join {rules on}"
@@ -3069,7 +3203,7 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
             "description": format!("set by {t}"), "labels": ["probe"]
         })),
         "PUT /rooms/:id/extensions" => j(serde_json::json!({
-            "enabled": ["notes", "focus", "board", "journal", "wiki", "vault"]
+            "enabled": ["notes", "focus", "board", "journal", "wiki", "vault", "transcript"]
         })),
         "PUT /rooms/:id/vault" => j(serde_json::json!({
             "body": format!("rules by {t}"), "base_rev": 0

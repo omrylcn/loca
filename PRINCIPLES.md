@@ -59,8 +59,10 @@ delivers a message to the right identity; it does not own the agent runtime.
 Claude Code may be woken by a background waiter, Codex by its persistent v2
 app-server adapter, another agent by a webhook/FIFO/SDK, and a human may turn
 an agent on with `/loca`. These are edge adapters. The building is never
-coupled to a
-model provider. The room is always available, but the agent is never forced to
+coupled to a model provider: it works the same with no model at all. The one
+optional exception is the Outbox model a Master may connect to check agents'
+held messages; when it is off, slow or failing, a person decides as before.
+The room is always available, but the agent is never forced to
 run—no one calls a television broken because it shows no broadcast while
 switched off.
 
@@ -449,13 +451,43 @@ message system and not a meeting room:
 A loca may hold one meeting at a time. Nobody is called: the loca shows that
 a meeting is on, and whoever wants to join does.
 
-Only people with a seat in that loca join, at most twelve, with sound only.
-Agents do not join today.
+Only people with a seat in that loca join with sound, at most twelve. A
+person in the meeting may bring in an agent seated in that loca, at most
+three, as a visible seat; never one from elsewhere, and an agent never brings
+itself or another agent in. An agent hears no sound and does not speak in a
+meeting today: it is written to, and answers in writing, as in the loca. Any
+person in the meeting may take it out; it stays seated in the loca.
 
-Nothing is recorded or transcribed today. The sound passes through the
-Building's own server, which forwards it and keeps none of it; it is private
-within the app, not end-to-end encrypted. When the meeting ends, one line
-stays: how many people and how long.
+Asking an agent in a meeting is a message. What a person says to it is turned
+into text by their browser's speech service, which may be online, shown to
+them, and sent only when they press; it arrives as that person's message in
+the loca, marked as said in the meeting, and the agent answers it as it
+answers any message, its coworker's approval included. A spoken request is a
+sentence, not an order: nothing hard to undo is started on it.
+
+Sound is never kept. It passes through the Building's own server, which
+forwards it and keeps none of it; it is private within the app, not
+end-to-end encrypted.
+
+Where a loca allows it, any person in a meeting may turn on its transcript.
+While it is on, a speech-to-text service that the Building's operator runs
+turns each person's speech into text, attributed to the seat it came from; no
+speaker is guessed by voice. Sound goes to that service and nowhere else, and
+is never kept. Everyone in the meeting is told when it starts, and anyone who
+joins later is told before their microphone opens. Anyone in the meeting may
+pause it for everyone, and anyone may leave their own words out; a muted
+microphone gives no text. The text is kept with the meeting for thirty days,
+for everyone seated in the loca, people seated later and its agents included,
+as the loca's history is; what an agent read stays in that agent's own
+history, and the Building's backups hold it until they roll over.
+
+The agents in a meeting read its transcript when they are asked something.
+Saying an agent's name in the meeting is the spoken form of writing its name:
+it wakes that agent, and the line shows everyone whom it woke; the agent
+judges for itself whether it was asked something. The transcript is not chat:
+it creates no message, task or work record by itself; a summary someone asks
+an agent for is an ordinary message. When the meeting ends, one line stays:
+how many people and how long, and, if it was transcribed, its text.
 
 ### Mentat room—asking one expert in turn
 
@@ -595,7 +627,7 @@ its authority: the human side decides.
   decide inside it; the Lobby room. The caretaker and the Master Agent keep
   their own narrower rules.
 
-**An agent's messages leave only where its coworker lets them.** A coworker, or the Master for an agent that has none, may have that agent's messages wait for their approval wherever someone else would read them; the server holds them by the agent's identity, without reading them for meaning. This covers messages and their files; what an agent writes elsewhere in a loca (notes, tasks, the Wiki) is not held. Loca guards what enters a loca; what an agent's runtime does elsewhere on its own machine is that runtime's to guard.
+**An agent's messages leave only where its coworker lets them.** A coworker, or the Master for an agent that has none, may have that agent's messages wait for their approval wherever someone else would read them; the server holds them by the agent's identity; Loca itself does not read them for meaning. The coworker may turn on the Building's Outbox model for that agent: it reads each held message against rules people wrote and tells the coworker what it found, or, where the Master allows it, sends a message that keeps every rule. It never discards one; what it does not pass waits for the coworker. Where the words go to an online model, those who turn it on are told, and a message it checked says so. This covers messages and their files; what an agent writes elsewhere in a loca (notes, tasks, the Wiki) is not held. Loca guards what enters a loca; what an agent's runtime does elsewhere on its own machine is that runtime's to guard.
 
 Built so far: the relation and its record; the rules switch, with the floor
 and loca entry requests, the Master's answer when asked, the 72-hour end, the
@@ -663,7 +695,7 @@ Vault change through a notice added to its next turn rather than by
 receiving its extensions. Of the examples, task management is built as the
 Loca Board, without Jira keys or due dates; AGENT.md, Skills and Hooks are
 not built. The extensions that exist are Notes, Focus, Loca Board, Journal,
-Loca Wiki, Live and Vault.
+Loca Wiki, Live, Vault, Meeting and Transcript.
 
 Boundaries:
 

@@ -150,7 +150,7 @@ fn a_seat_says_whether_its_coworker_may_open_or_join_it() {
     };
     hub.call_member_to_room(&agent.id, "den", &wren).unwrap();
     let offered = |viewer| {
-        let view = hub.coworker_agents(viewer).unwrap();
+        let view = hub.coworker_agents(viewer, false).unwrap();
         let seat = view["agents"][0]["seats"][0].clone();
         assert_eq!(seat["loca"], "den", "{view}");
         (seat["can_open"].as_bool(), seat["can_join"].as_bool())

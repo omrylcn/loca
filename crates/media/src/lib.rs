@@ -2,7 +2,8 @@
 //! others and never decodes, mixes, records or transcribes it.
 //!
 //! Every seat exists only because room-server admitted it on the control socket; media knows a call id and
-//! seat numbers, never a loca or a person. One task on one thread owns every call (see `engine`).
+//! seat numbers, never a loca or a person. One task on one thread owns every call (see `engine`). A call
+//! room-server tapped is also copied, as it is, to the transcriber's socket (see `tap`).
 mod call;
 mod commands;
 mod control;
@@ -14,6 +15,7 @@ mod net;
 mod seat;
 mod slot;
 pub mod status;
+mod tap;
 mod tcp;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -53,12 +55,14 @@ pub struct Settings {
 }
 
 /// The sockets media serves, bound by the caller: one UDP socket and one TCP listener on the same port
-/// (ICE over UDP and ICE-TCP), the control socket and the status socket.
+/// (ICE over UDP and ICE-TCP), the control socket, the status socket and, when transcripts are set up,
+/// the tap socket.
 pub struct Sockets {
     pub udp: std::net::UdpSocket,
     pub tcp: std::net::TcpListener,
     pub control: UnixListener,
     pub status: UnixListener,
+    pub tap: Option<UnixListener>,
 }
 
 /// Serves until `shutdown` resolves. Must run inside a tokio runtime; the media loop is one task.
@@ -73,17 +77,27 @@ pub async fn run(
     sockets.tcp.set_nonblocking(true)?;
     sockets.control.set_nonblocking(true)?;
     sockets.status.set_nonblocking(true)?;
+    let tap = match sockets.tap {
+        Some(tap) => {
+            tap.set_nonblocking(true)?;
+            Some(tokio::net::UnixListener::from_std(tap)?)
+        }
+        None => None,
+    };
     let udp = Arc::new(tokio::net::UdpSocket::from_std(sockets.udp)?);
     let tcp = tokio::net::TcpListener::from_std(sockets.tcp)?;
     let control = tokio::net::UnixListener::from_std(sockets.control)?;
     let status = tokio::net::UnixListener::from_std(sockets.status)?;
     let (events, queue) = tokio::sync::mpsc::channel(EVENT_QUEUE);
     let (tcp_events, tcp_queue) = tokio::sync::mpsc::channel(EVENT_QUEUE);
-    let tasks = [
+    let mut tasks = vec![
         tokio::spawn(tcp::accept(tcp, tcp_events)),
         tokio::spawn(control::accept(control, events.clone())),
-        tokio::spawn(status::serve(status, events)),
     ];
+    if let Some(tap) = tap {
+        tasks.push(tokio::spawn(tap::accept(tap, events.clone())));
+    }
+    tasks.push(tokio::spawn(status::serve(status, events)));
     let net = net::Net::new(udp.clone(), SocketAddr::new(settings.public_ip, port));
     engine::Engine::new(net, &settings)
         .run(udp, queue, tcp_queue, shutdown)

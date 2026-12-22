@@ -379,7 +379,7 @@ function joinRequestsHtml() {
       const kind = r.kind === "user" ? "human" : r.kind === "agent" ? "agent" : "unknown";
       return `<div class="jrrow"><span class="jrwho">${kindMark(kind)}<b>${esc(r.name)}</b>` +
         `<span class="pkind">${esc(kind === "unknown" ? "Unknown type" : kind)}</span> wants to join</span>` +
-        `<span class="jracts"><button class="btn primary" data-jr-approve="${esc(r.id)}">Approve</button>` +
+        `<span class="jracts">${jrCoworkerHtml(r)}<button class="btn primary" data-jr-approve="${esc(r.id)}">Approve</button>` +
         `<button class="btn" data-jr-deny="${esc(r.id)}">Deny</button></span></div>`;
     }).join("");
   }

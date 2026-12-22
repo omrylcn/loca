@@ -227,7 +227,7 @@
       "layer": "loca",
       "source": "ServerFrame::Outbox",
       "fields": { "line": "OutboxLine" },
-      "when": "An agent's message waits for its approver in this loca (line.state waiting), was approved or edited and is sent now (sent, right before its msg), or was discarded or expired (dropped). Wordless: line = {id, agent, approver, approver_is_master, since, state}. filter=all only; GET /rooms/:id/outbox lists the waiting lines for a page that opens later."
+      "when": "An agent's message waits for its approver in this loca (line.state waiting), was approved or edited and is sent now (sent, right before its msg), or was discarded or expired (dropped). Wordless: line = {id, agent, approver, approver_is_master, since, state, reply_to?}; reply_to is the id of the message the held one answers (absent when none), so a page shows that an answer to it waits. filter=all only; GET /rooms/:id/outbox lists the waiting lines for a page that opens later."
     },
     "lobby_ready": {
       "socket": "lobby",
@@ -292,6 +292,19 @@
       "source": "json",
       "fields": {},
       "when": "Sent to a person when something about their agents changed under the coworker rules: the switch turned, an entry request was made, answered or ended, a pass seat given or ended. A refresh hint: GET /coworker/agents stays the record."
+    },
+    "meeting_named": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::MeetingNamed",
+      "fields": {
+        "room": "string",
+        "started_at": "u64",
+        "agent": "string",
+        "line": "MeetingLine",
+        "before": "MeetingLine[]"
+      },
+      "when": "Phase 2b, the transcript extension's one loca frame: a person said this agent's name in the loca's Meeting. Sent only to the sockets of the agent whose principal is agent, whatever their filter, at most 30 times an hour per agent, after the line is stored. line is what was said (line.named lists the agents it woke, the page's chip); before, the stored lines of the two minutes before it. The agent judges whether it was asked something and answers in the loca as to a message; live only, a missed one is in its next pull (GET /rooms/:id/transcript?seated=me)."
     }
   },
   "not_sent_yet": {
@@ -549,7 +562,7 @@
       "fields": {
         "rooms": "MeetingSummary[]"
       },
-      "when": "Right after ready, and whenever it changes: the locas this person may enter that have a meeting. No names."
+      "when": "Right after ready, and whenever it changes: the locas this person may enter that have a meeting. No names: count is the people seated, agents the agents brought in (a count)."
     },
     "meeting_roster": {
       "socket": "audio",
@@ -559,9 +572,21 @@
         "rev": "u64",
         "started_at": "u64",
         "started_by_rank": "u8",
-        "people": "MeetingPerson[]"
+        "people": "MeetingPerson[]",
+        "agents": "MeetingAgent[]",
+        "transcript": "MeetingTranscript"
       },
-      "when": "started_at: Unix time in milliseconds, here and in meetings. The whole list on every change, rev rising across every roster a socket gets: to every socket seated in the meeting and to every socket of a person who has the loca open. started_by_rank (at the start) and each person's rank (now, a change sends a new roster): 3 Master, 2 Smaster, 1 the loca's Operator, 0 anyone else."
+      "when": "started_at: Unix time in milliseconds, here and in meetings. The whole list on every change, rev rising across every roster a socket gets: to every socket seated in the meeting and to every socket of a person who has the loca open. started_by_rank (at the start) and each person's rank (now, a change sends a new roster): 3 Master, 2 Smaster, 1 the loca's Operator, 0 anyone else. agents: the agents brought in (meeting_agent), at most 3, in the order they came, empty when none; they hold no seat, no sound and no media connection. transcript: always present; state off until a person turns it on (meeting_transcript), then on or paused; by the person behind the last change (absent while off or when the server paused it: a restart, the extension turned off); left_out the principal ids whose words are left out, once the transcriber has confirmed it (MEET-9); leaving_out (absent when empty) those who asked and are not confirmed yet: what they say may still reach the speech-to-text engine (it is not shown); pausing (absent when false) a pause asked and not confirmed yet, while state stays on; transcriber up | busy | down (down: no transcriber, a media process that cannot copy, or an engine that does not answer; Turn on is refused unavailable then, and an on transcript says paused: transcriber unavailable)."
+    },
+    "meeting_text": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingText",
+      "fields": {
+        "room": "string",
+        "started_at": "u64",
+        "lines": "MeetingLine[]"
+      },
+      "when": "New transcript lines of the meeting, each once it is stored, to the roster's audience (every socket seated in the meeting and every socket of a person who has the loca open): what a seat said about a second after the speaker paused, gaps, and the transcript's events. A struck line (2b) comes again with struck and no text. Lines of different seats may arrive out of from order: show them sorted by from. A page that opens later reads GET /rooms/:id/transcript?meeting=<started_at>."
     },
     "meeting_joined": {
       "socket": "audio",
@@ -630,7 +655,7 @@
         "n": "u32"
       },
       "optional": ["n"],
-      "when": "A Meeting frame was refused: full | not_seated | forbidden | off | unavailable | elsewhere | busy | rate | bad_answer. for is the t of the client frame it answers; n the offer number when it answers a meeting_answer."
+      "when": "A Meeting frame was refused: full | not_seated | forbidden | off | unavailable | elsewhere | busy | rate | bad_answer. for is the t of the client frame it answers; n the offer number when it answers a meeting_answer. For meeting_agent: not_seated (the sender holds no seat in this meeting, or none runs), forbidden (the agent may not be brought in), full (3 agents already), rate (the same sender and agent within 3 s). For meeting_transcript: not_seated, off (turning on where the loca's transcript extension is off, or pausing one never turned on), unavailable (turning on while the transcriber is down), rate (the same sender within 1 s). For meeting_leave_out: not_seated, off (no transcript in this meeting yet), rate."
     }
   },
   "meeting_client_frames": {
@@ -739,6 +764,34 @@
         "principal": "string"
       },
       "when": "Remove someone until this meeting ends."
+    },
+    "meeting_agent": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingAgent",
+      "fields": {
+        "room": "string",
+        "agent": "string",
+        "seated": "bool"
+      },
+      "when": "Bring an agent into the meeting (seated true) or take it out (false); agent is its principal id. Any person seated in the meeting may do either. Only an agent seated in this loca and connected to it now, not muted there, not the caretaker and not a Master Agent, can be brought in; at most 3. Bringing in one already there, or taking out one not there, changes nothing. The new roster is the answer."
+    },
+    "meeting_transcript": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingTranscript",
+      "fields": {
+        "room": "string",
+        "on": "bool"
+      },
+      "when": "Any person seated in the meeting turns its transcript on or resumes it (on true), or pauses it (false), for everyone. Turning on needs the loca's transcript extension and a transcriber; each change writes an event line (on, resumed, paused). The new roster is the answer; a pause shows as transcript.pausing (state still on) until the transcriber confirms it, then as state paused."
+    },
+    "meeting_leave_out": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingLeaveOut",
+      "fields": {
+        "room": "string",
+        "out": "bool"
+      },
+      "when": "The sender's own words are left out of the transcript (out true) or put back, once the meeting has one: their seat never reaches the speech-to-text engine once the transcriber confirms it, and a line of theirs that crosses the change is dropped. The new roster is the answer: transcript.leaving_out names them until the transcriber confirms, then transcript.left_out."
     }
   },
   "meeting_line_texts": {
@@ -746,9 +799,10 @@
     "line": {
       "4,12": "Meeting · 4 people · 12 min",
       "2,0": "Meeting · 2 people · 1 min",
-      "12,75": "Meeting · 12 people · 75 min"
+      "12,75": "Meeting · 12 people · 75 min",
+      "1,3": "Meeting · 1 person · 3 min"
     },
-    "not_line": ["Meeting · 4 people · 12", "Meeting · 04 people · 12 min", "meeting · 4 people · 12 min", "Meeting · 4 people · 12 min extra", "Audio call · 3:12"]
+    "not_line": ["Meeting · 4 people · 12", "Meeting · 04 people · 12 min", "meeting · 4 people · 12 min", "Meeting · 4 people · 12 min extra", "Audio call · 3:12", "Meeting · 1 people · 1 min", "Meeting · 2 person · 1 min"]
   },
   "types": {
     "Message": {
@@ -767,10 +821,15 @@
         "sender_principal": "string",
         "voice": "bool",
         "more": "bool",
+        "meeting": "u64",
+        "summarize": "bool",
         "checked_by": "string",
-        "checked_edited": "bool"
+        "checked_edited": "bool",
+        "checked_model": "string",
+        "checked_advised": "bool"
       },
-      "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal", "voice", "more", "checked_by", "checked_edited"]
+      "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal", "voice", "more", "meeting",
+        "summarize", "checked_by", "checked_edited", "checked_model", "checked_advised"]
     },
     "Member": {
       "fields": { "name": "string", "type": "agent | user", "role": "string", "full_name": "string", "about": "string", "icon": "string", "avatar_color": "string", "avatar_shape": "string", "picture": "string", "principal_id": "string", "kit_version": "string", "runtime_stale": "bool" },
@@ -850,7 +909,9 @@
         "room": "string",
         "count": "u32",
         "started_at": "u64",
-        "full": "bool"
+        "full": "bool",
+        "agents": "u32",
+        "transcript": "bool"
       }
     },
     "MeetingPerson": {
@@ -865,6 +926,51 @@
         "hand_at": "u64"
       },
       "optional": ["muted_by", "hand_at"]
+    },
+    "MeetingAgent": {
+      "fields": {
+        "principal_id": "string",
+        "name": "string",
+        "added_by": "string"
+      }
+    },
+    "MeetingTranscript": {
+      "fields": {
+        "state": "off | on | paused",
+        "by": "string",
+        "left_out": "string[]",
+        "leaving_out": "string[]",
+        "pausing": "bool",
+        "transcriber": "up | busy | down"
+      },
+      "optional": ["by", "leaving_out", "pausing"]
+    },
+    "MeetingLine": {
+      "fields": {
+        "id": "u64",
+        "started_at": "u64",
+        "kind": "said | gap | on | paused | resumed | agent_in | agent_out",
+        "principal_id": "string",
+        "name": "string",
+        "from": "u64",
+        "to": "u64",
+        "text": "string",
+        "named": "string[]",
+        "struck": "bool"
+      },
+      "optional": ["principal_id", "name", "named", "struck"]
+    },
+    "OutboxLine": {
+      "fields": {
+        "id": "i64",
+        "agent": "string",
+        "approver": "string",
+        "approver_is_master": "bool",
+        "since": "u64",
+        "state": "waiting | sent | dropped",
+        "reply_to": "u64"
+      },
+      "optional": ["reply_to"]
     }
   }
 }

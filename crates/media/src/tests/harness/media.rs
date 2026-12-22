@@ -86,6 +86,7 @@ impl Media {
             tcp,
             control: UnixListener::bind(dir.join("ctl.sock")).expect("control socket"),
             status: UnixListener::bind(dir.join("status.sock")).expect("status socket"),
+            tap: Some(UnixListener::bind(dir.join("tap.sock")).expect("tap socket")),
         };
         let settings = Settings {
             public_ip: [127, 0, 0, 1].into(),
@@ -178,6 +179,11 @@ impl Media {
 
     pub(crate) fn control_path(&self) -> PathBuf {
         self.dir.join("ctl.sock")
+    }
+
+    /// The tap socket of media in a thread of this test.
+    pub(crate) fn tap_path(&self) -> PathBuf {
+        self.dir.join("tap.sock")
     }
 
     pub(crate) fn log(&self) -> PathBuf {

@@ -19,6 +19,8 @@
      "lost": "Loca Wiki was turned off here: there is no Wiki to read."},
     {"id": "live", "title": "Live", "when": {"extension": "live"}, "file": "live.md",
      "lost": "Live was turned off here: you wake only when a message addresses you."},
+    {"id": "transcript", "title": "Meeting transcript", "when": {"extension": "transcript"}, "file": "transcript.md",
+     "lost": "The meeting transcript was turned off here: your turns carry no meeting lines, and meeting-text answers 403. The lines are kept."},
     {"id": "mentat", "title": "You are this room's mentat", "when": {"role": "mentat"}, "file": "mentat.md",
      "lost": "You are no longer this room's mentat: you are one who asks here now, in the line like anyone."},
     {"id": "mentat-room", "title": "A mentat room: ask in turn", "when": {"role": "asker"}, "file": "mentat-room.md",

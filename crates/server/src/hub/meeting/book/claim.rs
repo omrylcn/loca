@@ -74,6 +74,9 @@ impl Book {
             rank: request.rank,
             readmitted: None,
             failures: 0,
+            // Media's number for a connection this server did not see made
+            // is learned from the first transcript line of it.
+            offers: Vec::new(),
         });
         let call = meeting.call.clone();
         out.media(if ghost.connected {

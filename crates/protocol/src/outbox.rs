@@ -17,6 +17,10 @@ pub struct Checked {
     pub by: String,
     /// The approver changed the words before they went out.
     pub edited: bool,
+    /// The Outbox model let it out (its name): `by` is the approver it was for.
+    pub model: Option<String>,
+    /// A person let it out after the model's verdict on it.
+    pub advised: bool,
 }
 
 /// What only the server says about a post (`PostMessage::server`).
@@ -70,6 +74,11 @@ pub struct OutboxLine {
     /// When the message was held, Unix milliseconds.
     pub since: u64,
     pub state: OutboxLineState,
+    /// The message the held one answers (its `reply_to`), so a page can
+    /// show that an answer waits (a Meeting's Ask); never its words.
+    /// Absent when it answers nothing or its body is no longer kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<u64>,
 }
 
 /// How many principals other than the agent sit in a held message's loca.
@@ -110,19 +119,14 @@ pub struct Hold {
     /// The oldest pending hold of its agent in its loca: only it may be
     /// approved or edited, so the messages go out in the order written.
     pub head: bool,
+    /// The Outbox model's check of it; `null` when it was never checked.
+    #[serde(default)]
+    pub judge: Option<crate::HoldJudge>,
 }
 
-/// An agent whose messages a caller approves while its policy is not free
-/// (`GET /outbox`, `asking`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OutboxAsking {
-    pub agent: String,
-    pub agent_principal: String,
-    pub policy: OutboxPolicy,
-}
-
-/// What an agent's coworker asked of its messages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// What an agent's coworker asked of its messages, ordered from the least
+/// strict to the strictest: the order is the rule "at least" compares by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OutboxPolicy {
     /// Send freely (no review).
@@ -158,7 +162,10 @@ impl OutboxPolicy {
 /// it, and who approves now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutboxPolicyView {
+    /// The policy in force: the stored one, at least the Building's least.
     pub policy: OutboxPolicy,
+    /// Its name and what it does.
+    pub choice: crate::PolicyChoice,
     /// The name of who set it; `null` while free.
     pub set_by: Option<String>,
     pub set_at: Option<u64>,
@@ -170,4 +177,11 @@ pub struct OutboxPolicyView {
     /// `false` in a Building where who writes is not proven: there no
     /// policy can be set (`PUT` answers 409).
     pub available: bool,
+    /// How its held messages are checked; only its approver reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<crate::OutboxCheck>,
+    /// The agent's own rules (the Building's apply too); only its approver
+    /// reads them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<Vec<String>>,
 }

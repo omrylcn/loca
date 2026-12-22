@@ -4,8 +4,8 @@ mod account_checks;
 mod arrivals;
 
 use super::{
-    admission_name_refusal, AdminPairing, Approve, ChatMode, Hub, JoinRequestCreate, RecoverMutex,
-    RoomSettings, ServerFrame, HISTORY_LIMIT,
+    admission_name_refusal, AdminPairing, Approve, ChatMode, Hub, JoinRequestCreate,
+    PrincipalIdentity, RecoverMutex, RoomSettings, ServerFrame, HISTORY_LIMIT,
 };
 
 impl Hub {
@@ -334,6 +334,18 @@ impl Hub {
     /// approving rank's principal; the Master's when `None`) in the same
     /// transaction. The route has already checked the rank.
     pub fn approve_join_request(&self, id: &str, by: &str, minter: Option<&str>) -> Approve {
+        self.approve_join_request_with(id, (by, minter), None)
+    }
+
+    /// `approve_join_request`, and the agent's coworker the Master names
+    /// (the person, and the Master's principal as its actor), written in the
+    /// approval's own transaction (`Hub::admission_coworker` checked it).
+    pub fn approve_join_request_with(
+        &self,
+        id: &str,
+        (by, minter): (&str, Option<&str>),
+        coworker: Option<(&PrincipalIdentity, &str)>,
+    ) -> Approve {
         // The ENTIRE approval — pending-guard, name-free check, stock consume,
         // member insert, request-finalize — happens in ONE store transaction
         // (`approve_join_request_atomic`). This closes the identity-takeover race
@@ -365,17 +377,25 @@ impl Hub {
                 return Approve::NameWorn;
             }
         }
-        match self
-            .store
-            .approve_join_request_atomic(id, &mb_token, by, &minted_by, (self.now_ms)())
-        {
-            crate::store::ApproveTxn::Committed(member) => {
+        let (name, kind) = self.pending_join_request(id).unwrap_or_default();
+        let notices = coworker.map(|(person, _)| Self::admission_notices(person, &name));
+        let with = self.admitted_with((&name, &kind), coworker.zip(notices.as_ref()));
+        match self.store.approve_join_request_atomic(
+            (id, &mb_token),
+            (by, &minted_by),
+            (self.now_ms)(),
+            with,
+        ) {
+            crate::store::ApproveTxn::Committed(member, told) => {
                 // Mirror the committed DB row into the in-memory member cache.
                 self.members
                     .lock_or_recover()
                     .insert(member.id.clone(), member.clone());
                 drop(claim);
-                self.bind_first_caretaker(&member, "admission");
+                self.member_admitted(&member);
+                if let Some((person, _)) = coworker {
+                    self.admission_coworker_told(&told, &person.id);
+                }
                 // An agent that asked has its line already: its request's.
                 if member.kind == "user" {
                     self.announce_admitted(&member);

@@ -73,6 +73,8 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     // A held message waits in the loca under its new name, with its files.
     "outbox_holds",
     "outbox_pins",
+    // A Meeting's transcript stays the loca's under its new name.
+    "meeting_lines",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id

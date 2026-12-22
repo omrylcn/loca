@@ -16,6 +16,7 @@ mod hub;
 mod kept_zips;
 mod picture_format;
 mod relay;
+mod rootkey;
 mod router;
 mod routes;
 mod store;
@@ -147,6 +148,26 @@ fn default_room_settings() -> protocol::RoomSettings {
 }
 
 const MAX_HTTP_BODY_BYTES: usize = 64 * 1024;
+/// The log: `RUST_LOG`, else this server at info. The Outbox model's HTTP
+/// client (`ureq` and its transport) logs at info at most, whatever
+/// `RUST_LOG` says: its debug and trace write the `Authorization` header
+/// and the held message unredacted (SEC-12).
+fn init_logging() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let model_client_quiet = |meta: &tracing::Metadata<'_>| {
+        !(meta.target().starts_with("ureq") && *meta.level() > tracing::Level::INFO)
+    };
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "room_server=info,server=info".into()),
+        )
+        .finish()
+        .with(tracing_subscriber::filter::filter_fn(model_client_quiet))
+        .init();
+}
+
 #[tokio::main]
 async fn main() {
     // `room-server --health`: the container healthcheck. The runtime image
@@ -171,12 +192,7 @@ async fn main() {
         std::process::exit(if ok { 0 } else { 1 });
     }
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "room_server=info,server=info".into()),
-        )
-        .init();
+    init_logging();
 
     let admin_token = std::env::var("ADMIN_TOKEN").unwrap_or_default();
     if admin_token.is_empty() {

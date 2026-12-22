@@ -2,7 +2,7 @@
 Verified: 0.32.8
 
 ## What it is
-People › Settings, for the Master and Smasters: General, Agents, Data, Server, one row a setting with its control at the right.
+People › Settings, for the Master and Smasters: General, Agents, Outbox, Data, Server, one row a setting with its control at the right.
 What the Master changes is saved once and says so; what the environment sets is in Server under its variable, read-only.
 Data holds the Building's backups, which the server takes itself, and the copies kept of deleted locas.
 
@@ -20,7 +20,8 @@ Data holds the Building's backups, which the server takes itself, and the copies
   (one zip; `Step` is where a test looks in), `crates/server/src/store/backups.rs`, `crates/server/src/store/backups/copy.rs`, `crates/server/src/store/backups/file_uses.rs`, `crates/server/src/routes/backups.rs`.
 - `crates/server/src/kept_zips.rs`, `crates/server/src/kept_zips/space.rs` (a private folder of zips; free space), `crates/server/src/store/kept_folders.rs`, `crates/server/src/hub/space.rs`.
 - `crates/server/src/hub/loca_removal/copies.rs`, `crates/server/src/store/loca_removal/copies.rs`, `crates/server/src/routes/loca_removal/copies.rs` (deleted locas).
-- also uses: `web/assets/coworkerrules.js` (see `docs/dev/features/coworker-rules.md`), `crates/server/src/hub/sweep.rs` (begins a due backup), `crates/server/src/hub/building_settings.rs` (no page)
+- also uses: `web/assets/coworkerrules.js` (see `docs/dev/features/coworker-rules.md`), `web/assets/buildingoutbox.js` (Settings › Outbox;
+  see `docs/dev/features/outbox-model.md`), `crates/server/src/hub/sweep.rs` (begins a due backup), `crates/server/src/hub/building_settings.rs` (no page)
 
 ## Wire
 - REST: `GET/PUT /building/settings`, `GET/PUT/POST /building/backups`, `DELETE /building/backups/{id}`, `GET /building/space`, `/building/deleted-locas…`,

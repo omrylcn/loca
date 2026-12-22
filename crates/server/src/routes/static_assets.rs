@@ -40,6 +40,8 @@ pub(crate) const WEB_CALL_TONES: &str = include_str!("../../../../web/assets/cal
 pub(crate) const WEB_MEETING_CORE: &str = include_str!("../../../../web/assets/meetingcore.js");
 pub(crate) const WEB_MEETING: &str = include_str!("../../../../web/assets/meeting.js");
 pub(crate) const WEB_MEETING_PANEL: &str = include_str!("../../../../web/assets/meetingpanel.js");
+pub(crate) const WEB_MEETING_TABLE: &str = include_str!("../../../../web/assets/meetingtable.js");
+pub(crate) const WEB_MEETING_TEXT: &str = include_str!("../../../../web/assets/meetingtext.js");
 pub(crate) const WEB_PERSON_KEYS: &str = include_str!("../../../../web/assets/personkeys.js");
 pub(crate) const WEB_PERSON_EMAIL: &str = include_str!("../../../../web/assets/personemail.js");
 pub(crate) const WEB_COWORKER: &str = include_str!("../../../../web/assets/coworker.js");
@@ -58,6 +60,11 @@ pub(crate) const WEB_PERSON_REF_STYLES: &str = include_str!("../../../../web/ass
 pub(crate) const WEB_OUTBOX: &str = include_str!("../../../../web/assets/outbox.js");
 pub(crate) const WEB_OUTBOX_PANEL: &str = include_str!("../../../../web/assets/outboxpanel.js");
 pub(crate) const WEB_OUTBOX_MARKS: &str = include_str!("../../../../web/assets/outboxmarks.js");
+pub(crate) const WEB_OUTBOX_CORE: &str = include_str!("../../../../web/assets/outboxcore.js");
+pub(crate) const WEB_OUTBOX_POLICY: &str = include_str!("../../../../web/assets/outboxpolicy.js");
+pub(crate) const WEB_COWORKER_CORE: &str = include_str!("../../../../web/assets/coworkercore.js");
+pub(crate) const WEB_COWORKER_MANAGE: &str =
+    include_str!("../../../../web/assets/coworkermanage.js");
 pub(crate) const WEB_FLOORS_STYLES: &str = include_str!("../../../../web/assets/floors.css");
 pub(crate) const WEB_BOARD_LIST_STYLES: &str = include_str!("../../../../web/assets/boardlist.css");
 pub(crate) const WEB_BOARD_MOVE_STYLES: &str = include_str!("../../../../web/assets/boardmove.css");
@@ -104,6 +111,8 @@ pub(crate) const WEB_DM: &str = include_str!("../../../../web/assets/dm.js");
 pub(crate) const WEB_KEYS: &str = include_str!("../../../../web/assets/keys.js");
 pub(crate) const WEB_BUILDING_SETTINGS: &str =
     include_str!("../../../../web/assets/buildingsettings.js");
+pub(crate) const WEB_BUILDING_OUTBOX: &str =
+    include_str!("../../../../web/assets/buildingoutbox.js");
 pub(crate) const WEB_MASTER_AGENT: &str = include_str!("../../../../web/assets/masteragent.js");
 pub(crate) const WEB_KEPT_LIST: &str = include_str!("../../../../web/assets/keptlist.js");
 pub(crate) const WEB_DELETED_LOCAS: &str = include_str!("../../../../web/assets/deletedlocas.js");
@@ -134,6 +143,8 @@ pub(crate) const WEB_PAGE_PEOPLE_STYLES: &str =
     include_str!("../../../../web/assets/page-people.css");
 pub(crate) const WEB_BUILDING_SETTINGS_STYLES: &str =
     include_str!("../../../../web/assets/buildingsettings.css");
+pub(crate) const WEB_COWORKER_OUTBOX_STYLES: &str =
+    include_str!("../../../../web/assets/coworkeroutbox.css");
 pub(crate) const WEB_MASTER_AGENT_STYLES: &str =
     include_str!("../../../../web/assets/masteragent.css");
 pub(crate) const WEB_PAGE_MANAGE_STYLES: &str =
@@ -241,6 +252,8 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "meetingcore.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_CORE)),
         "meeting.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING)),
         "meetingpanel.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_PANEL)),
+        "meetingtable.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_TABLE)),
+        "meetingtext.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_TEXT)),
         "personkeys.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_KEYS)),
         "personemail.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_EMAIL)),
         "coworker.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER)),
@@ -254,6 +267,10 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "outbox.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX)),
         "outboxpanel.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_PANEL)),
         "outboxmarks.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_MARKS)),
+        "outboxcore.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_CORE)),
+        "outboxpolicy.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_POLICY)),
+        "coworkercore.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER_CORE)),
+        "coworkermanage.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER_MANAGE)),
         "boardmove.js" => Some(("text/javascript; charset=utf-8", WEB_BOARD_MOVE)),
         "msgactions.js" => Some(("text/javascript; charset=utf-8", WEB_MSG_ACTIONS)),
         "avatar.js" => Some(("text/javascript; charset=utf-8", WEB_AVATAR)),
@@ -293,6 +310,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "dm.js" => Some(("text/javascript; charset=utf-8", WEB_DM)),
         "keys.js" => Some(("text/javascript; charset=utf-8", WEB_KEYS)),
         "buildingsettings.js" => Some(("text/javascript; charset=utf-8", WEB_BUILDING_SETTINGS)),
+        "buildingoutbox.js" => Some(("text/javascript; charset=utf-8", WEB_BUILDING_OUTBOX)),
         "masteragent.js" => Some(("text/javascript; charset=utf-8", WEB_MASTER_AGENT)),
         "keptlist.js" => Some(("text/javascript; charset=utf-8", WEB_KEPT_LIST)),
         "deletedlocas.js" => Some(("text/javascript; charset=utf-8", WEB_DELETED_LOCAS)),
@@ -352,6 +370,7 @@ fn stylesheet(name: &str) -> Option<(&'static str, &'static str)> {
         "page-entry.css" => Some(("text/css; charset=utf-8", WEB_PAGE_ENTRY_STYLES)),
         "page-people.css" => Some(("text/css; charset=utf-8", WEB_PAGE_PEOPLE_STYLES)),
         "buildingsettings.css" => Some(("text/css; charset=utf-8", WEB_BUILDING_SETTINGS_STYLES)),
+        "coworkeroutbox.css" => Some(("text/css; charset=utf-8", WEB_COWORKER_OUTBOX_STYLES)),
         "masteragent.css" => Some(("text/css; charset=utf-8", WEB_MASTER_AGENT_STYLES)),
         "page-manage.css" => Some(("text/css; charset=utf-8", WEB_PAGE_MANAGE_STYLES)),
         "page-content.css" => Some(("text/css; charset=utf-8", WEB_PAGE_CONTENT_STYLES)),

@@ -7,8 +7,8 @@ person card any name on screen opens. Floors are groups of people with their own
 floor for the default), the code says group. A floor's founder or the Master adds and removes its people.
 
 ## Sub-features
-- People (Members tab): search, People · Agents, the floor filter, sortable columns kept per browser; While the coworker
-  rules are on, anyone with agents or a waiting request (and the Master) has People › Coworker (`docs/dev/features/coworker-rules.md`).
+- People (Members tab): search, People · Agents, the floor filter, sortable columns kept per browser; whatever the coworker
+  rules say, anyone with agents or a waiting request (and the Master) has People › Coworker (`docs/dev/features/coworker-rules.md`).
 - Floors tab: create (a rank), rename, archive, delete; locas and people on one card, one of six colours (by id); the add-person
   picker; the sidebar's folding floor headings with their +; moving a loca between floors (the Master, after a preview).
 - The table: one line per seat; away when not connected, or (an agent) when its runtime stopped reporting for 60 s.

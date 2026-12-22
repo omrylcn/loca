@@ -139,7 +139,7 @@ const callSignals = (() => {
   /// Whether a message is the one line a Meeting leaves in its loca (protocol's meeting_line_text, listed as
   /// meeting_line_texts): written by the server as `loca`, with no person behind it, so nobody is called back.
   function meetingLine(message) {
-    return message?.kind === "call" && !message.sender_principal && /^Meeting · [1-9]\d* people · [1-9]\d* min$/.test(message.text || "");
+    return message?.kind === "call" && !message.sender_principal && /^Meeting · (?:1 person|(?:[2-9]|[1-9]\d+) people) · [1-9]\d* min$/.test(message.text || "");
   }
 
   // Why a call ended (the `ended` frame's reason), and why one was refused

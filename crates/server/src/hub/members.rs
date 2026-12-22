@@ -2,7 +2,7 @@
 
 use super::{
     admission_name_refusal, secret_hash, AdmitError, BuildingRole, Hub, InviteRecord, LobbyEvent,
-    MemberRecord, RecoverMutex,
+    MemberRecord, PrincipalIdentity, RecoverMutex,
 };
 
 impl Hub {
@@ -67,6 +67,20 @@ impl Hub {
         kind: &str,
         by: &str,
     ) -> Result<(MemberRecord, Option<String>), AdmitError> {
+        self.admit_member_with(name, kind, by, None)
+    }
+
+    /// `admit_member_once`, and for a new agent the coworker the Master
+    /// names (the person, and the Master's principal as its actor), written
+    /// in the admission's own transaction (`Hub::admission_coworker` checked
+    /// it first). A member found already admitted is answered as it is.
+    pub fn admit_member_with(
+        &self,
+        name: &str,
+        kind: &str,
+        by: &str,
+        coworker: Option<(&PrincipalIdentity, &str)>,
+    ) -> Result<(MemberRecord, Option<String>), AdmitError> {
         let claim = self.name_claims.lock_or_recover();
         if let Some(existing) = self.member_by_name(name) {
             return Ok((existing, None));
@@ -78,9 +92,11 @@ impl Hub {
             return Err(AdmitError::Worn);
         }
         let key = self.new_invite_token().replacen("dv_", "mb_", 1);
-        let m = self
-            .store
-            .add_member(&key, name, kind, (self.now_ms)(), by)?;
+        let notices = coworker.map(|(person, _)| Self::admission_notices(person, name));
+        let with = self.admitted_with((name, kind), coworker.zip(notices.as_ref()));
+        let (m, told) =
+            self.store
+                .add_member_with(&key, (name, kind), ((self.now_ms)(), by), with)?;
         if !self.store.is_persistent() {
             self.member_keys
                 .lock_or_recover()
@@ -90,12 +106,46 @@ impl Hub {
             .lock_or_recover()
             .insert(m.id.clone(), m.clone());
         drop(claim);
-        self.bind_first_caretaker(&m, "admission");
+        self.member_admitted(&m);
+        if let Some((person, _)) = coworker {
+            self.admission_coworker_told(&told, &person.id);
+        }
         self.announce_admitted(&m);
         if let Some(principal) = &m.principal_id {
             self.check_accounts(Some(principal));
         }
         Ok((m, Some(key)))
+    }
+
+    /// What an admission of `name` (`kind`) writes beside the member, in its
+    /// own transaction: the coworker named with it (the person, the actor,
+    /// the notices for the new agent) and its Outbox (`outbox_admitting`).
+    pub(in crate::hub) fn admitted_with<'a, F>(
+        &self,
+        (name, kind): (&str, &str),
+        coworker: Option<((&'a PrincipalIdentity, &'a str), &'a F)>,
+    ) -> crate::store::coworkers::manage::AdmittedWith<'a>
+    where
+        F: Fn(&str) -> Vec<crate::store::CoworkerNotice>,
+    {
+        crate::store::coworkers::manage::AdmittedWith {
+            coworker: coworker.map(|((person, actor), notices)| {
+                crate::store::coworkers::manage::AdmissionCoworker {
+                    human: &person.id,
+                    actor,
+                    notices,
+                }
+            }),
+            outbox: self.outbox_admitting(name, kind),
+        }
+    }
+
+    /// What every admission does once the member is written, whichever door
+    /// it came by (a join request, `POST /members`, a free key): the first
+    /// caretaker is bound. A new agent's Outbox is written inside the
+    /// admission (`Hub::outbox_admitting`).
+    pub(in crate::hub) fn member_admitted(&self, member: &MemberRecord) {
+        self.bind_first_caretaker(member, "admission");
     }
 
     /// End a membership. Their invites are not touched here — losing the

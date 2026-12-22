@@ -7,12 +7,15 @@ use protocol::media::{CallId, ToMedia};
 use super::book::Book;
 use super::types::{Effect, JoinRequest, Now, Outcome, SocketId};
 
+mod agents;
 mod book;
 mod fault_table;
 mod faults;
 mod hub;
+mod mark;
 mod media;
 mod random;
+mod transcript;
 
 /// A clock shaped like a real one (milliseconds since the epoch).
 pub(super) const T0: u64 = 1_800_000_000_000;

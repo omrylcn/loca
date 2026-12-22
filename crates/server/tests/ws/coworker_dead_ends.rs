@@ -66,8 +66,14 @@ async fn masters_agents(base: &str) -> Value {
     view
 }
 
+/// `agent` in a viewer's list: its own agents, or for the Master the agents
+/// with no other coworker (`unclaimed`).
 fn agent_in<'a>(view: &'a Value, agent: &str) -> Option<&'a Value> {
-    view["agents"].as_array()?.iter().find(|a| a["id"] == agent)
+    view["agents"]
+        .as_array()?
+        .iter()
+        .chain(view["unclaimed"].as_array().into_iter().flatten())
+        .find(|a| a["id"] == agent)
 }
 
 async fn master_id(base: &str) -> String {

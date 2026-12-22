@@ -20,6 +20,9 @@ services:
       ADMIN_CONSOLE_BIND_ADDR: "0.0.0.0"
       PUBLIC_SERVER_URL: "http://127.0.0.1:8787"
       RATE_LIMIT: "0"
+      # No LOCA_MEDIA_SOCKET here: a meeting's call ids and seat keys come
+      # from the root key (ADMIN_TOKEN), which this sandbox does not set, so
+      # Meetings are not available in it.
     volumes:
       - agent-room-dev-data:/data
       - media-dev-control:/run/loca-media

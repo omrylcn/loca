@@ -6,6 +6,11 @@
 //! empties both and drops its pins. What stays is the audit record: whose,
 //! where, how long, who decided, and the message it became.
 
+pub(crate) mod bound;
+pub(crate) mod judge;
+pub(crate) mod model;
+
+use protocol::OutboxPolicy;
 use rusqlite::{params, OptionalExtension};
 
 use super::migrations::{record_owed_checkpoint, settle_owed_checkpoint};
@@ -146,24 +151,42 @@ pub struct OutboxNotice<'a> {
 }
 
 /// The page's action for a stored notice: `outbox` (open the Outbox) on
-/// the one that asks an approver to decide; `None` for any other.
+/// the one that asks an approver to decide, `outbox-model` (read People ›
+/// Settings › Outbox again) on the Master's notice that the Outbox model
+/// paused; `None` for any other.
 pub fn outbox_action(audience: &str) -> Option<&'static str> {
     let stored: serde_json::Value = serde_json::from_str(audience).ok()?;
+    if stored.get("outbox_model").is_some() {
+        return Some("outbox-model");
+    }
     (stored.get("outbox")?.as_str()? == "approve").then_some("outbox")
 }
 
-/// Is `agent`'s policy not free, read inside the caller's transaction?
-pub(super) fn reviewed(tx: &rusqlite::Transaction<'_>, agent: &str) -> rusqlite::Result<bool> {
-    tx.query_row(
+/// Is `agent`'s policy in force not free (its own row, or the Building's
+/// least policy where it holds: `OutboxSettings::least_holds`), read inside
+/// the caller's transaction? Asked of an agent in a coworker relation, which
+/// the rules bind.
+pub(super) fn reviewed(
+    tx: &rusqlite::Transaction<'_>,
+    agent: &str,
+    available: bool,
+) -> rusqlite::Result<bool> {
+    let own: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM outbox_policies WHERE agent_principal = ?1)",
         params![agent],
         |r| r.get(0),
-    )
+    )?;
+    Ok(own || model::settings_in(tx, available)?.least_holds())
 }
 
 impl Store {
-    /// The agent's stored policy word and who set it when: `None` is free.
-    pub fn outbox_policy(&self, agent: &str) -> rusqlite::Result<Option<(String, String, u64)>> {
+    /// The agent's stored policy and who set it when: `None` is free. The
+    /// policy in force is this at least the Building's least policy
+    /// (`OutboxSettings::in_force`).
+    pub fn outbox_policy(
+        &self,
+        agent: &str,
+    ) -> rusqlite::Result<Option<model::Stored<OutboxPolicy>>> {
         let Some(c) = self.conn() else {
             return Ok(None);
         };
@@ -172,36 +195,31 @@ impl Store {
                 "SELECT policy, set_by, set_at FROM outbox_policies WHERE agent_principal = ?1",
             )?
             .query_row(params![agent], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)?.max(0) as u64))
+                Ok(model::Stored {
+                    value: OutboxPolicy::from_stored(&r.get::<_, String>(0)?),
+                    set_by: r.get(1)?,
+                    set_at: r.get::<_, i64>(2)?.max(0) as u64,
+                })
             })
             .optional();
         found
     }
 
-    /// Is any agent's policy not free?
-    pub fn any_outbox_policy(&self) -> rusqlite::Result<bool> {
+    /// Is any agent's policy in force not free (a row, or the least policy
+    /// where it holds: `OutboxSettings::least_holds`)?
+    pub fn any_outbox_policy(&self, available: bool) -> rusqlite::Result<bool> {
         let Some(c) = self.conn() else {
             return Ok(false);
         };
-        let any = c
+        let rows: bool = c
             .prepare_cached("SELECT EXISTS(SELECT 1 FROM outbox_policies)")?
-            .query_row([], |r| r.get(0));
-        any
+            .query_row([], |r| r.get(0))?;
+        Ok(rows || model::settings_in(&c, available)?.least_holds())
     }
 
-    /// Every agent whose policy is not free, with its word.
-    pub fn outbox_policies(&self) -> rusqlite::Result<Vec<(String, String)>> {
-        let Some(c) = self.conn() else {
-            return Ok(Vec::new());
-        };
-        let mut st = c.prepare_cached(
-            "SELECT agent_principal, policy FROM outbox_policies ORDER BY agent_principal",
-        )?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        rows.collect()
-    }
-
-    /// Write the agent's policy (`Some` word) or remove it (`None`, free).
+    /// Write the agent's policy (`Some` word) or remove it (`None`, free):
+    /// the stores' tests set one directly.
+    #[cfg(test)]
     pub fn set_outbox_policy(
         &self,
         agent: &str,

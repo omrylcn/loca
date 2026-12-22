@@ -23,7 +23,7 @@ mod caretakers;
 mod coworker_holds;
 mod coworker_list;
 mod coworker_rules;
-mod coworkers;
+pub(crate) mod coworkers;
 mod directory;
 mod dm;
 mod emails;
@@ -39,8 +39,8 @@ pub use coworker_rules::{
     Place, ENTRY_REQUEST_TTL_MS, MASTER_GRANT, UNASSIGNED_GRANT,
 };
 pub use coworkers::{
-    Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow, SetOutcome,
-    WaitingApproval,
+    manage::PersonAsked, Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow,
+    SetOutcome, WaitingApproval,
 };
 pub use credentials::{CredentialGrant, GivenKey, IssuedCredential, Reseat};
 pub use dm::Dm;
@@ -79,7 +79,7 @@ mod master_agents;
 mod members;
 mod memory;
 mod mentat;
-mod messages;
+pub(crate) mod messages;
 mod migrations;
 mod my_loca;
 pub(crate) mod notifications;
@@ -733,7 +733,7 @@ pub enum ApproveTxn {
     /// Stock consumed, Lobby member inserted, request approved. Carries the new
     /// membership's record (never its key) so the caller can mirror it into
     /// the in-memory roster.
-    Committed(MemberRecord),
+    Committed(MemberRecord, Vec<(String, NotificationRow)>),
     /// The request was no longer pending (already approved or denied, or a
     /// racing approve won) — nothing changed and no stock was consumed.
     /// `approved` says which way it was decided.

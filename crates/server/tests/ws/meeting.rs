@@ -48,7 +48,7 @@ async fn a_meeting_runs_through_media_and_a_short_one_leaves_no_line() {
     }
     assert_eq!(
         summary["rooms"][0],
-        serde_json::json!({"room": "desk", "count": 2, "started_at": started, "full": false})
+        serde_json::json!({"room": "desk", "count": 2, "started_at": started, "full": false, "agents": 0, "transcript": false})
     );
 
     let call = media.call();
@@ -484,19 +484,29 @@ async fn closes(ws: &mut Socket) {
 
 #[tokio::test]
 async fn without_a_media_process_meeting_is_unavailable_and_nothing_else_changes() {
-    let dir = tempfile::tempdir().unwrap();
-    let (port, _guard) = super::moderation_kit::server(&dir, &[]).await;
-    let base = format!("http://127.0.0.1:{port}");
-    meeting_room(&base, "desk").await;
-    let (ayse, _loca) = seated_member(&base, port, "desk", "meet-ayse").await;
-    let (mut a, ready) = audio(port, &ayse).await;
-    assert_eq!(ready["features"], serde_json::json!([]));
-    let code = refused(
-        &mut a,
-        serde_json::json!({"t": "meeting_join", "room": "desk", "conn": "page"}),
-    )
-    .await;
-    assert_eq!(code, "unavailable");
+    // The socket unset, or named while nothing listens there: the compose
+    // files name it whether or not the meeting profile runs media.
+    for named in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("ctl.sock").to_string_lossy().into_owned();
+        let env = if named {
+            vec![("LOCA_MEDIA_SOCKET", socket)]
+        } else {
+            Vec::new()
+        };
+        let (port, _guard) = super::moderation_kit::server(&dir, &env).await;
+        let base = format!("http://127.0.0.1:{port}");
+        meeting_room(&base, "desk").await;
+        let (ayse, _loca) = seated_member(&base, port, "desk", "meet-ayse").await;
+        let (mut a, ready) = audio(port, &ayse).await;
+        assert_eq!(ready["features"], serde_json::json!([]), "named: {named}");
+        let code = refused(
+            &mut a,
+            serde_json::json!({"t": "meeting_join", "room": "desk", "conn": "page"}),
+        )
+        .await;
+        assert_eq!(code, "unavailable", "named: {named}");
+    }
 }
 
 #[tokio::test]
