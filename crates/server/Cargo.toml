@@ -16,21 +16,21 @@ serde_json.workspace = true
 tokio.workspace = true
 axum = { version = "0.8", features = ["ws"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-tower-http = { version = "0.6", features = ["cors"] }
+tower-http = { version = "0.7", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-rusqlite = { version = "0.42", features = ["bundled", "functions", "fallible_uint"] }
-rand = "0.9"
+rusqlite = { version = "0.44", features = ["bundled", "functions", "fallible_uint"] }
+rand = "0.10"
 sha2 = "0.11"
 # HMAC-SHA1 only, for the credentials a TURN relay checks (src/relay.rs).
-sha1 = "0.10"
+sha1 = "0.11"
 # The archive of a loca's records a Master may take before deleting it.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # The Outbox model's one HTTPS call (hub/outbox/judge/client.rs), blocking, off the request path;
 # the same crate and version loca-scribe and loca-admin use.
-ureq = "=3.5.2"
+ureq = "=3.6.0"
 # The Outbox model's key sealed at rest (SEC-12, hub/outbox/sealed.rs): XChaCha20-Poly1305.
-chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -38,15 +38,15 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # ReplaceFileW for atomic blob replacement on the Desktop (Windows) build; the
 # no-follow read/delete use std custom_flags and need no extra crate.
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
 
 [dev-dependencies]
 # `ServiceExt::oneshot`: drive the router's gates in process (tests count the
 # work a request does; see `routes/access/same_work.rs`).
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
-rusqlite = { version = "0.42", features = ["bundled", "fallible_uint", "hooks"] }
-tokio-tungstenite = "0.29"
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint", "hooks"] }
+tokio-tungstenite = "0.30"
 reqwest = { version = "0.13", default-features = false, features = ["json", "charset", "http2"] }
 sha2 = "0.11"
 

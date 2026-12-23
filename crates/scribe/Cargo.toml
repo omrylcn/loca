@@ -21,7 +21,7 @@ loca-sidecar = { path = "../sidecar" }
 opus-pure = "=0.2.6"
 # The HTTP client of the speech-to-text endpoint, blocking, in scribe's two worker threads; the same
 # crate and version loca-admin uses.
-ureq = "=3.5.2"
+ureq = "=3.6.0"
 tokio = { version = "1", features = ["rt", "macros", "net", "time", "sync", "io-util", "signal"] }
 serde.workspace = true
 serde_json.workspace = true
