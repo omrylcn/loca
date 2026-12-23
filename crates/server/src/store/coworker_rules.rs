@@ -758,14 +758,15 @@ impl Store {
 
     /// The human a pending coworker request names accepted it while the
     /// switch was on: it waits for the Master, who is told (`to_master`, a
-    /// notice about this request). `None` when no such request waits for
-    /// that human; `Some(None)` when it waited already (nothing written).
+    /// notice about this request), and the Outbox the human chose is kept
+    /// with it. `None` when no such request waits for that human;
+    /// `Some(None)` when it waited already (nothing written).
     pub fn await_master_for_coworker(
         &self,
-        request: i64,
-        human: &str,
+        (request, human): (i64, &str),
         at: u64,
         to_master: Option<&CoworkerNotice>,
+        choice: Option<protocol::OutboxDefault>,
     ) -> rusqlite::Result<Option<Option<NotificationRow>>> {
         let Some(mut c) = self.conn() else {
             return Ok(None);
@@ -787,6 +788,9 @@ impl Store {
         )?;
         if changed == 0 {
             return Ok(Some(None));
+        }
+        if let Some(choice) = choice {
+            super::outbox::model::keep_accept_choice(&tx, request, choice, at)?;
         }
         let told = to_master
             .map(|notice| tell(&tx, notice, Some(request), at))

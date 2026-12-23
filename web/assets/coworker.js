@@ -8,10 +8,11 @@
 // sections through personsections.js, which asks this file for the
 // Coworker one: it reads `GET /people/:id/coworker` when the card shows
 // someone new and draws the section above the floors. Every name is put in
-// as text. Recording the relation restricts nothing in the page. The Master
-// also gets, on an agent's card, the floor card's add row to set its
-// coworker directly (PUT /people/:id/coworker): an agent paused on a floor
-// works there again once it has its coworker there.
+// as text. Recording the relation restricts nothing in the page. The
+// Master changes an agent's coworker in People › Coworker
+// (coworkermanage.js), where the card's link goes. The named person is
+// asked once, above Accept, how the agent's messages go out
+// (`cwFirstTimeHtml`); Accept sends that choice.
 
 // What a request's notice says once it no longer waits, by the state the
 // server gives it (hub/coworkers.rs `notice_state`).
@@ -46,7 +47,8 @@ function coworkerNoticeHtml(notice) {
     return `<p class="notifcoworker done">${esc(done)}</p>`;
   }
   const id = Number(request.id);
-  return `<div class="notifcoworker"><button type="button" class="btn primary" data-coworker-answer="accept" data-coworker-request="${id}">Accept</button>` +
+  const question = masterAnswers ? "" : cwFirstTimeHtml(id, request.agent?.name || "", "n");
+  return `${question}<div class="notifcoworker"><button type="button" class="btn primary" data-coworker-answer="accept" data-coworker-request="${id}">Accept</button>` +
     `<button type="button" class="btn" data-coworker-answer="decline" data-coworker-request="${id}">Decline</button>` +
     `<span class="notifcoworkererr" role="alert"></span></div>`;
 }
@@ -63,7 +65,9 @@ async function answerCoworkerRequest(button) {
   coworkerAnswering = true;
   row?.querySelectorAll("button").forEach(b => { b.disabled = true; });
   try {
-    const response = await requestJson("POST", `/coworker-requests/${id}/${verb}`);
+    // The Outbox chosen above Accept, when the notice asked it.
+    const body = verb === "accept" && button.closest(".notifitem")?.querySelector("[data-cw-first]") ? cwFirstTimeChoice(id) : undefined;
+    const response = await requestJson("POST", `/coworker-requests/${id}/${verb}`, body);
     if (buildingStale(gen)) return;
     const notice = (state.notif.items || []).find(x => Number(x.coworker_request?.id) === id);
     if (response.ok || response.status === 404) {
@@ -79,9 +83,10 @@ async function answerCoworkerRequest(button) {
     // the accept was recorded); the server says how, and the notice keeps it.
     if (response.status === 409 && notice) {
       const text = await response.text();
-      // The agent's Outbox is on: the request still waits, and the server
-      // says what comes first; its buttons stay.
-      if (/Outbox is on/i.test(text)) { if (said) said.textContent = text; return; }
+      // The Outbox stands in the way (it is on, a message waits, or the
+      // rules went off under a choice made here): the request still waits,
+      // the server says why, and the buttons stay.
+      if (/Outbox is on|message waiting for approval|the Outbox works while/i.test(text)) { if (said) said.textContent = text; return; }
       notice.coworker_request.state = "closed";
       notice.coworker_request.said = text;
       renderNotifPanel();
@@ -168,7 +173,7 @@ function coworkerCardParts(view) {
       : coworkerRow(`@${c.name || ""}`, "", c)];
     if (view.pending) rows.push(coworkerRow(`@${view.pending.name || ""}`, "asked, not answered yet", view.pending));
     const parts = coworkerSection("Coworker", rows, "");
-    if (state.profile?.building_role === "master") parts.push(...coworkerSetParts(view));
+    if (state.profile?.building_role === "master") parts.push(coworkerDeskLink());
     return parts;
   }
   if (!Array.isArray(view.agents) && !Array.isArray(view.requests)) return [];
@@ -189,135 +194,23 @@ function coworkerCardParts(view) {
   return parts;
 }
 
-// The Master's Set coworker row on an agent's card: a select of "None (the
-// Master)", which clears a recorded coworker, then the Building's people
-// (its coworker first, the one its request names next), and the button.
-// Then a line for what the server said. Its coworker is chosen; while that
-// is the Master, the one its request names: Set left as it opened never
-// clears a coworker or drops a request. Both are offered by the names the
-// card read, whether or not the Building's people are read yet.
-function coworkerSetParts(view) {
-  const current = view.coworker?.master ? "" : String(view.coworker?.principal_id || "");
-  const pending = String(view.pending?.principal_id || "");
-  const chosen = current || pending;
-  const named = [current && view.coworker, pending && view.pending]
-    .filter(Boolean).map(p => ({ principal_id: String(p.principal_id), name: p.name || "" }));
-  const people = [...(state.ranks || []), ...(state.people || [])]
-    .filter(p => p.principal_id && p.kind !== "agent" && p.role !== "master" && !p.suspended)
-    .concat(named)
-    .filter((p, i, all) => all.findIndex(q => q.principal_id === p.principal_id) === i)
-    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  const first = id => people.findIndex(p => p.principal_id === id);
-  for (const id of [pending, current]) {
-    const at = first(id);
-    if (at > 0) people.unshift(...people.splice(at, 1));
-  }
-  const row = document.createElement("div");
-  row.className = "grpadd";
-  const select = document.createElement("select");
-  select.id = "personCardCoworkerPick";
-  select.setAttribute("aria-label", `Coworker for @${view.name || ""}`);
-  select.addEventListener("change", () => $("personCardCoworkerAsk")?.remove());
-  const none = document.createElement("option");
-  none.value = "";
-  none.textContent = "None (the Master)";
-  select.append(none);
-  for (const p of people) {
-    const option = document.createElement("option");
-    option.value = p.principal_id;
-    option.textContent = `@${p.name}`;
-    option.selected = p.principal_id === chosen;
-    select.append(option);
-  }
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "btn primary";
-  button.id = "personCardCoworkerSet";
-  button.dataset.coworkerSet = view.principal_id || "";
-  button.textContent = "Set coworker";
-  row.append(select, button);
-  const said = document.createElement("p");
-  said.className = "extnote";
-  said.id = "personCardCoworkerSaid";
-  said.setAttribute("role", "status");
-  return [row, said];
-}
-
-// While the rules are on, a new coworker leaves its agent paused on every
-// floor the coworker is not on (it stays a member; the server's holds): the
-// floors this viewer sees where it would be paused.
-function coworkerFloorsPaused(agent, human) {
-  const on = state.buildingSettings?.coworker_rules === true || cwView?.rules_on === true;
-  if (!on || !human) return [];
-  const has = (g, id) => (g.members || []).some(m => m.principal_id === id);
-  return (state.groups || []).filter(g => has(g, agent) && !has(g, human)).map(g => g.name);
-}
-
-// Before a Set that leaves the agent paused on floors: the floors, and two
-// buttons.
-function coworkerAskPause(agent, paused) {
-  const ask = document.createElement("div");
-  ask.id = "personCardCoworkerAsk";
-  const text = document.createElement("p");
-  text.className = "extnote";
-  text.setAttribute("role", "alert");
-  text.textContent = `It will be paused on the floors ${paused.join(", ")}, where that person is not.`;
-  const row = document.createElement("div");
-  row.className = "grpadd";
-  const go = document.createElement("button");
-  go.type = "button";
-  go.className = "btn primary";
-  go.dataset.coworkerSet = agent;
-  go.dataset.coworkerConfirmed = "1";
-  go.textContent = "Set anyway";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "btn";
-  cancel.textContent = "Cancel";
-  cancel.addEventListener("click", () => ask.remove());
-  row.append(go, cancel);
-  ask.append(text, row);
-  return ask;
-}
-
-let coworkerSetting = false;
-async function setCoworkerFromCard(button) {
-  if (coworkerSetting) return;
-  const agent = button.dataset.coworkerSet;
-  const select = $("personCardCoworkerPick");
-  if (!agent || !select) return;
-  const paused = coworkerFloorsPaused(agent, select.value);
-  if (paused.length && !button.dataset.coworkerConfirmed) {
-    $("personCardCoworkerAsk")?.remove();
-    $("personCardCoworkerSaid")?.after(coworkerAskPause(agent, paused));
-    return;
-  }
-  const gen = state.buildingGen;
-  coworkerSetting = true;
-  button.disabled = true;
-  let said = "";
-  try {
-    const response = await requestJson("PUT", `/people/${encodeURIComponent(agent)}/coworker`,
-      { principal_id: select.value || null });
-    if (buildingStale(gen)) return;
-    said = response.ok ? "" : (await response.text()) || "Could not set the coworker. Try again.";
-  } catch (error) {
-    if (buildingStale(gen)) return;
-    said = "Could not reach the Building. Nothing was changed.";
-  } finally {
-    coworkerSetting = false;
-  }
-  if (said) {
-    button.disabled = false;
-    const line = $("personCardCoworkerSaid");
-    if (line) line.textContent = said;
-    return;
-  }
-  if (coworkerCardId) await renderPersonCardCoworker(coworkerCardId, true);
+// The way from a card to People › Coworker, where the relation and the
+// Outbox are changed.
+function coworkerDeskLink() {
+  const line = document.createElement("p");
+  line.className = "extnote";
+  const link = document.createElement("button");
+  link.type = "button";
+  link.className = "cwlink";
+  link.dataset.openCoworkerDesk = "";
+  link.textContent = "Change in People › Coworker";
+  line.append(link);
+  return line;
 }
 document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-coworker-set]");
-  if (button) setCoworkerFromCard(button);
+  if (!event.target.closest("[data-open-coworker-desk]")) return;
+  closePersonCard();
+  openCoworkerDesk();
 });
 
 // The Coworker section of the card that shows `id` now (personsections.js

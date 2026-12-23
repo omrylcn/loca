@@ -42,7 +42,7 @@ pub async fn exclusive() -> Turn {
 }
 
 /// Ends the child with the test's thread, should the test process die without dropping it.
-fn die_with_test(command: &mut Command) {
+pub fn die_with_test(command: &mut Command) {
     // SAFETY: prctl is async-signal-safe and the closure touches no memory of the parent.
     unsafe {
         command.pre_exec(|| {
@@ -54,7 +54,7 @@ fn die_with_test(command: &mut Command) {
     }
 }
 
-fn stop(child: &mut Child, what: &str) {
+pub fn stop(child: &mut Child, what: &str) {
     if let Err(e) = child.kill() {
         eprintln!("{what} not killed: {e}");
     }
@@ -64,12 +64,18 @@ fn stop(child: &mut Child, what: &str) {
 }
 
 /// The `loca-media` binary of this build, beside room-server. Build it first with
-/// `cargo build -p loca-media` (`make rust-check` does): `cargo test` puts a binary there but not the
+/// `cargo build -p loca-media -p loca-scribe` (`make rust-check` does): `cargo test` puts a binary there but not the
 /// dep-info file it is judged by. A binary older than any source cargo built it from (its dep-info file
 /// lists them) is refused rather than tested.
 fn media_binary() -> PathBuf {
-    let binary = Path::new(env!("CARGO_BIN_EXE_room-server")).with_file_name("loca-media");
-    let rebuild = "build it with cargo build -p loca-media";
+    helper_binary("loca-media")
+}
+
+/// A helper binary of this build beside room-server (`loca-media`, `loca-scribe`), refused when older
+/// than a source it was built from.
+pub fn helper_binary(name: &str) -> PathBuf {
+    let binary = Path::new(env!("CARGO_BIN_EXE_room-server")).with_file_name(name);
+    let rebuild = format!("build it with cargo build -p {name}");
     let built = std::fs::metadata(&binary)
         .and_then(|m| m.modified())
         .unwrap_or_else(|e| panic!("{}: {e}; {rebuild}", binary.display()));
@@ -89,6 +95,15 @@ fn media_binary() -> PathBuf {
         );
     }
     binary
+}
+
+/// `dir`, made if missing and closed to other users (0700), as the helpers require of their socket
+/// directories; the test directory itself takes the runner's umask.
+pub fn private_dir(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir).expect("socket directory");
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).expect("mode 0700");
+    dir.to_path_buf()
 }
 
 /// A loopback port free for both UDP and TCP, as media binds both.
@@ -153,6 +168,8 @@ impl MediaProcess {
             .env("LOCA_MEDIA_BIND", "127.0.0.1")
             .env("LOCA_MEDIA_PORT", port.to_string())
             .env("LOCA_MEDIA_SOCKET_DIR", dir)
+            // The transcriber's copies, taken only for a call room-server taps.
+            .env("LOCA_MEDIA_TAP_DIR", private_dir(&dir.join("tap")))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log);

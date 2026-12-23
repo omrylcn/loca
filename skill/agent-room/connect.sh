@@ -860,7 +860,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/wiki.sh"
     ;;
 
-  memory|memory-short|memory-append|memory-entries|notes|note-get|note-create|note-update|journal|vault|context|lessons|lesson-propose)
+  memory|memory-short|memory-append|memory-entries|notes|note-get|note-create|note-update|journal|vault|context|lessons|lesson-propose|meeting-text)
     # shellcheck disable=SC1091 # connect.d/content.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/content.sh"
     ;;

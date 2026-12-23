@@ -5,28 +5,34 @@
 // the Master for an agent with none) asked for it (docs/protocol.md
 // "Outbox"); this file reads and changes what it holds and says so with a
 // `loca-outbox` event. It draws nothing: outboxpanel.js draws the list in
-// My loca's Agents tab and its count, outboxmarks.js the loca's waiting
+// People › Coworker and its count, outboxmarks.js the loca's waiting
 // lines, the "checked by" mark and the policy on an agent's card.
 //
-// The list is read at sign-in, when an Outbox notice arrives, when the
-// Agents tab opens, on an `outbox` frame naming this person as approver,
-// after each decision, and every 15 s while the list is on screen or its
-// last read failed: the server tells the approver only of an agent's first
-// waiting message, and the frames reach only the loca they are about. A
-// read asked for while one runs is made once more after it. A hold this
+// The list is read at sign-in, when an Outbox notice arrives, when People ›
+// Coworker opens, on an `outbox` frame naming this person as approver,
+// after each decision, and by one loop while the list is on screen or its
+// last read failed: every 2 s while the model's verdict on a message is
+// coming, else every 15 s (OUTBOX_READ). The server tells the
+// approver only of an agent's first waiting message, and the frames reach
+// only the loca they are about. A read asked for while one runs is made
+// once more after it. A hold this
 // page decided leaves the model at once and never comes back from a read
 // that started before. What happened to a hold is said in one sentence.
 
-const OUTBOX_POLICIES = [
-  { value: "free", label: "Send freely",
-    says: "Its messages go out at once, wherever it writes." },
-  { value: "outside", label: "Ask me outside our places",
-    says: "Its messages wait for you, except in your Birebir with it and in your My loca." },
-  { value: "always", label: "Ask me always",
-    says: "Every message it writes waits for you, even in your Birebir and your My loca." },
-];
+// How often GET /outbox is read again while the list is on screen (or its
+// last read failed): every 2 s while the model's verdict on a held message
+// is coming, else every 15 s. Pure; here, where the loop is, so the loop
+// never waits for a later script (outboxCore offers them to its spec).
+const OUTBOX_READ = (() => {
+  const POLL_MS = 2000;
+  const LIST_MS = 15000;
+  const pollWanted = (holds, shown, hidden) =>
+    !!shown && !hidden && (Array.isArray(holds) ? holds : []).some(h => h?.judge?.state === "queued");
+  const pollEvery = (holds, shown, hidden) => (pollWanted(holds, shown, hidden) ? POLL_MS : LIST_MS);
+  return { POLL_MS, LIST_MS, pollWanted, pollEvery };
+})();
 
-const OUTBOX_UNAVAILABLE = "The Outbox needs a Building where every writer is proven: invite-only entry, an admin key and sessions required.";
+const OUTBOX_UNAVAILABLE = "The Outbox works while the coworker rules are on (Settings › Agents).";
 
 const outbox = (() => {
   // `holds`: pending, oldest first. `gone`: holds decided here. `editing`:
@@ -34,11 +40,10 @@ const outbox = (() => {
   // hold whose Discard is being asked. `notes`: a row's sentence after a
   // refused decision; `note`: the section's last sentence. `lines`: by loca,
   // its waiting lines; `lineReads`: frames heard while a loca's lines are
-  // read. `askingAgents`: the agents this person approves whose policy is
-  // not free (GET /outbox `asking`).
+  // read.
   const fresh = () => ({
     gen: state.buildingGen, status: "idle", holds: [], gone: new Set(), busy: null, editing: null,
-    asking: null, askingAgents: [], note: "", fileRefused: 0, notes: new Map(), lines: new Map(),
+    asking: null, note: "", fileRefused: 0, notes: new Map(), lines: new Map(),
     lineReads: new Map(), shown: false, room: null,
   });
   let view = fresh();
@@ -48,8 +53,10 @@ const outbox = (() => {
     if (view.gen !== state.buildingGen) { view = fresh(); reading = null; }
     return view;
   }
-  function changed(what) {
-    document.dispatchEvent(new CustomEvent("loca-outbox", { detail: { what } }));
+  // `line`: the frame's line, when a frame changed the lines.
+  function changed(what, line = null) {
+    document.dispatchEvent(new CustomEvent("loca-outbox", { detail: { what, line } }));
+    if (what === "holds") plan();
   }
   const where = h => h.room_title || h.room;
 
@@ -87,7 +94,6 @@ const outbox = (() => {
     if ([401, 403, 404].includes(r.status)) {
       v.status = "none";
       v.holds = [];
-      v.askingAgents = [];
       changed("holds");
       return;
     }
@@ -103,7 +109,6 @@ const outbox = (() => {
     const before = v.holds;
     v.holds = (body.holds || []).filter(h => !v.gone.has(h.id))
       .sort((a, b) => a.created_at - b.created_at || a.id - b.id);
-    v.askingAgents = Array.isArray(body.asking) ? body.asking : [];
     v.status = "ready";
     const ids = new Set(v.holds.map(h => h.id));
     const vanished = before.filter(h => !ids.has(h.id) && !v.gone.has(h.id));
@@ -234,7 +239,7 @@ const outbox = (() => {
     const v = current();
     applyLine(room, line);
     v.lineReads.get(room)?.push(line);
-    changed("lines");
+    changed("lines", line);
     if (approves(line) && v.status !== "none") load();
   }
   function approves(line) { return !!line.approver && line.approver === state.name; }
@@ -288,22 +293,6 @@ const outbox = (() => {
     }
     return { view: remember(agent, await r.json()) };
   }
-  async function setPolicy(agent, policy) {
-    const gen = state.buildingGen;
-    const r = await requestJson("PUT", `/people/${encodeURIComponent(agent)}/outbox-policy`, { policy });
-    if (buildingStale(gen)) return { ok: false, said: "" };
-    if (r.ok) {
-      const view = remember(agent, await r.json());
-      load();
-      return { ok: true, view };
-    }
-    if (r.status === 401) return { ok: false, said: "You are signed out. Sign in again to change it." };
-    if (r.status === 403) return { ok: false, said: "Only its approver changes this." };
-    if (r.status === 503) return { ok: false, said: "The Building could not save it. Try again." };
-    // Where the Outbox cannot work (writers not proven), the server's sentence.
-    if (r.status === 409) return { ok: false, said: (await r.text()) || OUTBOX_UNAVAILABLE };
-    return { ok: false, said: `Could not change it (the Building answered ${r.status}). Try again.` };
-  }
   function remember(agent, policy) {
     return { ...policy, agent, mine: policy?.you_approve === true, available: policy?.available !== false };
   }
@@ -337,7 +326,7 @@ const outbox = (() => {
     const v = current();
     return {
       status: v.status, holds: v.holds, busy: v.busy, editing: v.editing, asking: v.asking,
-      note: v.note, notes: v.notes, policies: v.askingAgents, count: v.holds.length,
+      note: v.note, notes: v.notes, count: v.holds.length, shown: v.shown,
     };
   }
   // The list on screen, or not: a sentence about the last decision is kept
@@ -345,17 +334,31 @@ const outbox = (() => {
   function setShown(on) {
     const v = current();
     if (v.shown && !on) v.note = "";
-    v.shown = on;
+    if (v.shown !== on) { v.shown = on; plan(); }
   }
 
   // The approver's notice "Outbox: @agent waits" (`action: "outbox"`).
   function isNotice(notice) { return notice?.action === "outbox"; }
 
-  setInterval(() => {
+  // The one loop that reads the list again; `every` is when it reads next.
+  let tick = null;
+  let every = 0;
+  function plan() {
     const v = current();
-    if (document.hidden || v.status === "none" || v.status === "idle") return;
-    if (v.shown || v.status === "error") load();
-  }, 15_000);
+    const next = OUTBOX_READ.pollEvery(v.holds, v.shown, document.hidden);
+    if (tick && next === every) return;
+    clearTimeout(tick);
+    every = next;
+    tick = setTimeout(() => {
+      tick = null;
+      const now = current();
+      if (!document.hidden && now.status !== "none" && now.status !== "idle" && (now.shown || now.status === "error")) load();
+      plan();
+    }, every);
+  }
+  // How often the list is read now, for the specs.
+  function readsEvery() { return every; }
+  document.addEventListener("visibilitychange", plan);
   document.addEventListener("loca-notices", (e) => { if ((e.detail || []).some(isNotice)) load(); });
   // Signed in (the locas are listed): the count is known from the start.
   document.addEventListener("loca-rooms", () => { if (current().status === "idle") load(); });
@@ -372,6 +375,6 @@ const outbox = (() => {
 
   return {
     load, describe, decide, startEdit, draft, cancelEdit, askDiscard, keep, isNotice,
-    onFrame, linesOf, readPolicy, setPolicy, setShown, fileBlob, fileNotOpened, say,
+    onFrame, linesOf, readPolicy, setShown, fileBlob, fileNotOpened, say, readsEvery,
   };
 })();

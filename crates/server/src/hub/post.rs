@@ -54,6 +54,17 @@ impl Hub {
 
     /// The author a reply addresses: from the loca's tail, then the store; a
     /// lookup error rejects the post, a reply to a call line is refused.
+    ///
+    /// A reply addresses the AUTHOR of the message it answers, as a separate
+    /// recipient alongside any explicit `target` — so a reply that also
+    /// targets/@mentions someone else wakes BOTH. `msg_addresses` keys wake
+    /// on `target`/`@name` and never looked at `reply_to`, so a bare reply
+    /// used to be a silent UI-only link. Resolve the author from the room's
+    /// in-memory tail first (you usually reply to what you can see), then the
+    /// durable store — the reply UI allows answering a message older than the
+    /// 200-message tail, and those must wake their author too; a cross-room
+    /// or unknown id resolves to nobody (message_owner_kind is room-scoped), and a
+    /// self-reply never addresses the sender. `target` is left untouched.
     fn reply_author(
         store: &crate::store::Store,
         r: &super::Room,
@@ -86,6 +97,38 @@ impl Hub {
                     .filter(|owner| owner.as_str() != sender && !owner.is_empty())
             }
         })
+    }
+
+    /// Resolve cited attachments BEFORE anything persists (an available upload
+    /// in THIS room, so no cross-room hash guess resolves); the refs ride on
+    /// the message and are flipped pending→referenced in its commit.
+    fn cited_attachments(
+        &self,
+        room: &str,
+        ids: &[String],
+    ) -> Result<Vec<protocol::Attachment>, PostReject> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if ids.len() > MAX_ATTACHMENTS_PER_MESSAGE {
+            return Err(PostReject::TooManyAttachments {
+                max: MAX_ATTACHMENTS_PER_MESSAGE,
+            });
+        }
+        let mut resolved: Vec<protocol::Attachment> = Vec::with_capacity(ids.len());
+        for id in ids {
+            // Dedup: citing the same file twice is one reference, and keeps
+            // each (message, sha) unique so the in-tx claim never sees a
+            // spurious zero-row insert.
+            if resolved.iter().any(|a| &a.id == id) {
+                continue;
+            }
+            match self.store.resolve_room_attachment(room, id) {
+                Some(a) => resolved.push(a),
+                None => return Err(PostReject::UnknownAttachment),
+            }
+        }
+        Ok(resolved)
     }
 
     /// `post`, with the sender's standing told apart: only the Master passes a
@@ -159,33 +202,7 @@ impl Hub {
                 }
             }
         }
-        // Resolve cited attachments BEFORE anything persists (an available upload
-        // in THIS room, so no cross-room hash guess resolves); the refs ride on
-        // the message and are flipped pending→referenced in its commit.
-        let attachments: Vec<protocol::Attachment> = if body.attachments.is_empty() {
-            Vec::new()
-        } else {
-            if body.attachments.len() > MAX_ATTACHMENTS_PER_MESSAGE {
-                return Err(PostReject::TooManyAttachments {
-                    max: MAX_ATTACHMENTS_PER_MESSAGE,
-                });
-            }
-            let mut resolved: Vec<protocol::Attachment> =
-                Vec::with_capacity(body.attachments.len());
-            for id in &body.attachments {
-                // Dedup: citing the same file twice is one reference, and keeps
-                // each (message, sha) unique so the in-tx claim never sees a
-                // spurious zero-row insert.
-                if resolved.iter().any(|a| &a.id == id) {
-                    continue;
-                }
-                match self.store.resolve_room_attachment(room, id) {
-                    Some(a) => resolved.push(a),
-                    None => return Err(PostReject::UnknownAttachment),
-                }
-            }
-            resolved
-        };
+        let attachments = self.cited_attachments(room, &body.attachments)?;
         self.outbox_gate(
             room,
             &body,
@@ -194,6 +211,7 @@ impl Hub {
             scope,
             &attachments,
         )?;
+        let marks = self.post_marks(room, sender_principal, &body);
         let now = (self.now_ms)();
         let summons = self.loca_policy(room).caretaker_summons;
         let mut rooms = self.rooms.lock_or_recover();
@@ -235,16 +253,7 @@ impl Hub {
             }
         }
 
-        // A reply addresses the AUTHOR of the message it answers, as a separate
-        // recipient alongside any explicit `target` — so a reply that also
-        // targets/@mentions someone else wakes BOTH. `msg_addresses` keys wake
-        // on `target`/`@name` and never looked at `reply_to`, so a bare reply
-        // used to be a silent UI-only link. Resolve the author from the room's
-        // in-memory tail first (you usually reply to what you can see), then the
-        // durable store — the reply UI allows answering a message older than the
-        // 200-message tail, and those must wake their author too; a cross-room
-        // or unknown id resolves to nobody (message_owner_kind is room-scoped), and a
-        // self-reply never addresses the sender. `target` is left untouched.
+        // A reply addresses the author of what it answers too (`reply_author`).
         let reply_to_sender =
             Self::reply_author(&self.store, r, room, body.reply_to, &body.sender)?;
         let msg = Message {
@@ -260,10 +269,11 @@ impl Hub {
             reply_to_sender,
             ts: self.next_condition_generation(now, r.last_msg_ms),
             sender_principal: sender_principal.map(str::to_string),
-            voice: body.voice && self.voice_honoured(room, sender_principal),
-            more: body.more && self.more_honoured(room, sender_principal),
-            checked_edited: body.server.checked.as_ref().is_some_and(|c| c.edited),
-            checked_by: body.server.checked.map(|c| c.by),
+            voice: marks.voice,
+            more: marks.more,
+            meeting: marks.meeting,
+            summarize: marks.summarize,
+            checked: body.server.checked.into(),
         };
         // Nothing leaves a direct message (PRINCIPLES "Birebir"). A group loca calls its
         // caretaker like any loca: the envelope reaches the caretaker alone (ws.rs),

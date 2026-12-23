@@ -22,7 +22,7 @@ read aloud by the browser's voice. No sound leaves the browser; the server is no
 - also uses: `web/assets/chat.js` (`SPOKEN_MARK`), `web/assets/speech.js` (`locaSpeech.speak`),
   `crates/protocol/src/lib.rs`, `crates/server/src/hub/dm.rs` (`voice_honoured`, `more_honoured`),
   `crates/server/src/hub/post.rs`, `crates/server/src/store/messages.rs`, `crates/server/src/ws/turns.rs` (no page)
-- `skill/agent-room/voice_turn.py`: the paragraph asking for a short spoken answer (Claude wake frame, Codex prompt).
+- `skill/agent-room/turn_marks.py`: the paragraphs a marked turn adds, the one asking for a short spoken answer among them (Claude wake frame, Codex prompt).
 - `skill/agent-room/listen_replying.py`: a Claude agent's "replying", kept on after its own `more` (90 s at most).
 
 ## Wire
@@ -41,9 +41,9 @@ read aloud by the browser's voice. No sound leaves the browser; the server is no
   `birebir` (the Master in a Birebir with a new agent, seated by `seat`), `answer` (optionally `more`),
   `replying`, `startTalk` (waits for the recogniser), `speak`, `finishVoice`, `backIn`, `echoMarked`.
 - `crates/server/tests/ws/voice.rs` (a module of `ws_roundtrip`): who keeps the marks; a spoken word closes the turn.
-- `skill/agent-room/tests/test_voice_turn.py`; `skill/agent-room/tests/test_monitor_replying_e2e.py` (builds the server).
+- `skill/agent-room/tests/test_turn_marks.py`; `skill/agent-room/tests/test_monitor_replying_e2e.py` (builds the server).
 - `npx playwright test tests/browser/agent-talk.spec.js`; `cargo test -p server --test ws_roundtrip voice::`;
-  `cd skill/agent-room/tests && python3 -m unittest test_voice_turn` (no cargo).
+  `cd skill/agent-room/tests && python3 -m unittest test_turn_marks` (no cargo).
 
 ## Invariants
 - CALL-7 (messages, not a call), PROTO-10 (who keeps the spoken mark), WEB-4 (one painter for the call panel),

@@ -133,6 +133,41 @@ async function reloadInto(page, room = ROOM) {
 }
 const atTable = (page, who, present = true) =>
   expect.poll(() => page.evaluate(id => state.members.some(m => m.principal_id === id), who.id)).toBe(present);
+// The loca's roster as the page hears it. From `says(change)` on, every
+// members frame the server sends is changed before the page reads it, and
+// one changed frame goes out at once: a frame of the page's own join that
+// lands late cannot put back whom a test took off the table. Set up before
+// the page connects.
+async function roster(page) {
+  let change = null;
+  let latest = null;   // the newest table socket and the last roster the server sent on it
+  await page.routeWebSocket(/\/ws\?room=/, ws => {
+    const server = ws.connectToServer();
+    const line = { ws, members: null };
+    latest = line;
+    server.onMessage(message => {
+      let frame = null;
+      try { frame = JSON.parse(message); } catch (e) { frame = null; }
+      if (frame?.t === "members") {
+        line.members = frame.members;
+        if (change) message = JSON.stringify({ ...frame, members: change(frame.members) });
+      }
+      ws.send(message);
+    });
+  });
+  return {
+    async says(next) {
+      change = next;
+      expect(latest?.members, "the page has heard its roster").toBeTruthy();
+      latest.ws.send(JSON.stringify({ t: "members", members: next(latest.members) }));
+    },
+  };
+}
+// `who` replaced at the table by a namesake with another identity.
+const namesake = (who, id, name = who.name) =>
+  members => members.map(m => m.principal_id === who.id ? { name, type: "agent", principal_id: id } : m);
+const hears = (page, id) =>
+  expect.poll(() => page.evaluate(id => state.members.some(m => m.principal_id === id), id)).toBe(true);
 // One tap of the microphone, one settled phrase, then stop: the draft it
 // leaves. Nothing about recipients is shown or asked on the way.
 async function dictate(page, words) {
@@ -406,17 +441,15 @@ test("reselection edits only the generated prefix, keeps prose and existing ment
 
 test("a replacement with the same name cannot inherit voice selection or late recognition", async ({ page, request }) => {
   await installSpeech(page);
+  const table = await roster(page);
   const one = await recipient(request, "voice-replaced");
   try {
     await seated(page, request);
     await page.locator("#voiceSettingsBtn").click();
     await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
     await page.locator("#voiceStart").click();
-    await page.evaluate(({ id, name }) => {
-      state.members = state.members.filter(m => m.principal_id !== id);
-      state.members.push({ name, type: "agent", principal_id: "pr_replacement" });
-      renderMembers();
-    }, { id: one.id, name: one.name });
+    await table.says(namesake(one, "pr_replacement"));
+    await hears(page, "pr_replacement");
     await expect.poll(() => page.evaluate(() => speechRuns[0].aborted)).toBe(true);
     // The chosen one is shown away, still chosen; the namesake is not.
     await expect(page.locator('#voiceRecipientList input[value="pr_replacement"]')).not.toBeChecked();
@@ -436,6 +469,7 @@ test("a replacement with the same name cannot inherit voice selection or late re
 
 test("closing the picker does not let an old recipient reach a namesake on Send", async ({ page, request }) => {
   await installSpeech(page);
+  const table = await roster(page);
   const one = await recipient(request, "voice-before-send");
   try {
     await seated(page, request);
@@ -443,11 +477,8 @@ test("closing the picker does not let an old recipient reach a namesake on Send"
     await page.locator("#voiceSettingsBtn").click();
     await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
     await page.locator("#voiceClose").click();
-    await page.evaluate(({ id, name }) => {
-      state.members = state.members.filter(m => m.principal_id !== id);
-      state.members.push({ name, type: "agent", principal_id: "pr_later_namesake" });
-      renderMembers();
-    }, { id: one.id, name: one.name });
+    await table.says(namesake(one, "pr_later_namesake"));
+    await hears(page, "pr_later_namesake");
     let posts = 0;
     page.on("request", req => { if (req.method() === "POST" && /\/messages$/.test(req.url())) posts++; });
     await page.locator("#sendBtn").click();
@@ -827,23 +858,18 @@ test("a direct message adds no remembered mention", async ({ page, request }) =>
 
 test("a remembered choice follows the identity: a namesake is not addressed, a rename is", async ({ page, request }) => {
   await installSpeech(page);
+  const table = await roster(page);
   const one = await recipient(request, "voice-rename");
   try {
     await seated(page, request);
     await atTable(page, one);
     await choose(page, one);
-    await page.evaluate(({ id, name }) => {
-      state.members = state.members.filter(m => m.principal_id !== id);
-      state.members.push({ name, type: "agent", principal_id: "pr_namesake" });
-      renderMembers();
-    }, { id: one.id, name: one.name });
+    await table.says(namesake(one, "pr_namesake"));
+    await hears(page, "pr_namesake");
     expect(await dictate(page, "not the namesake")).toBe("not the namesake");
     await page.locator("#msg").fill("");
-    await page.evaluate(({ id, name }) => {
-      state.members = state.members.filter(m => m.principal_id !== "pr_namesake");
-      state.members.push({ name: `${name}-renamed`, type: "agent", principal_id: id });
-      renderMembers();
-    }, { id: one.id, name: one.name });
+    await table.says(namesake(one, one.id, `${one.name}-renamed`));
+    await expect.poll(() => page.evaluate(() => state.members.map(m => m.name))).toContain(`${one.name}-renamed`);
     expect(await dictate(page, "renamed")).toBe(`@${one.name}-renamed renamed`);
   } finally { one.socket.close(); }
 });

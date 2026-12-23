@@ -44,8 +44,9 @@ async function pollHealth() {
     }
     retryOwedRenewal();
     // A /profile the network or the server failed is read again here: the
-    // person's principal (and with it the call channel) must not stay unknown.
-    if (state.profileOwed && state.session && !state.principalId) fetchProfile();
+    // person's principal (and with it the call channel) must not stay
+    // unknown, nor their rank, which is dropped with a read that failed later.
+    if (state.profileOwed && state.session) fetchProfile();
     if (!document.body.classList.contains("locked")) refreshRooms();
     // Notifications ride the same tick (notifications.js, loaded later).
     if (typeof pollNotifications === "function") pollNotifications();
@@ -457,6 +458,14 @@ async function sendFrom(box) {
 // Connecting = applying the identity inputs + joining a room. Room clicks and
 // the connect button share this, so joining always uses what's typed in the
 // sidebar (no more "joined as the default name before pressing connect").
+// The page connects while its later scripts are still on their way. What
+// draws with them waits here: a function not yet loaded would throw, and a
+// profile whose drawing threw is taken as one the server did not give.
+function pageScriptsLoaded() {
+  if (document.readyState !== "loading") return Promise.resolve();
+  return new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+}
+
 async function doConnect(room, door = null) {
   setMobileSidebar(false);
   if (hostWithoutServer()) { showHostWithoutServer(); return; }
@@ -510,16 +519,14 @@ async function doConnect(room, door = null) {
     return;
   }
   document.body.classList.remove("auth-pending");
+  // A reload with a remembered seat comes here while the page still loads:
+  // the door and the loca are both drawn by scripts after this one.
+  await pageScriptsLoaded();
+  if (buildingStale(gen)) return;
   // The server refused the key itself (a reload with a remembered key that
   // was ended since, or a key typed wrong): the door, saying so. Going on
-  // would wait for a loca list that key can never read. On a page still
-  // loading (a reload's own connect) the door waits for the rest of the page:
-  // what it clears is defined by the scripts after this one.
+  // would wait for a loca list that key can never read.
   if (state.authStatus === "unauthenticated" && state.roomToken && !state.pairing) {
-    if (document.readyState === "loading") {
-      await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
-      if (buildingStale(gen)) return;
-    }
     lockRefusedSession();
     return;
   }

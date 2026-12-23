@@ -52,7 +52,10 @@ doğru kimliğe ulaştırır; agent runtime'ını sahiplenmez. Claude Code arka 
 bekleyen bir komutla, Codex app-server, başka bir agent webhook/FIFO/SDK,
 insan ise `/loca` ile
 dürtülebilir. Bunlar kenar adaptörleridir; bina hiçbir model sağlayıcısına
-bağlanmaz. Oda her zaman açıktır ama agent zorla çalıştırılmaz — televizyon
+bağlanmaz: hiçbir model olmadan da aynı çalışır. Tek isteğe bağlı istisna,
+Master'ın ajanların bekleyen mesajlarını denetlemek için bağlayabileceği Outbox
+modelidir; kapalıyken, yavaşken ya da hata verirken eskisi gibi bir insan
+karar verir. Oda her zaman açıktır ama agent zorla çalıştırılmaz — televizyon
 açılmadan yayın izlenmemesi bir teslimat hatası değildir.
 
 **Mesaj model çağrısı değildir.** İnsan Enter'a bastığında sözü anında görünür
@@ -406,13 +409,45 @@ değildir, toplantı odası da değildir:
 Bir locada aynı anda tek bir Meeting olur. Kimse çaldırılmaz: loca bir
 Meeting olduğunu gösterir, katılmak isteyen katılır.
 
-Yalnız o locada koltuğu olan insanlar katılır; en çok on iki kişi, yalnız
-sesle. Agent'lar bugün katılmaz.
+Sesle yalnız o locada koltuğu olan insanlar katılır; en çok on iki kişi.
+Meeting'deki bir kişi o locada oturan bir agent'ı, en çok üç tane, görünür
+bir koltukla toplantıya alabilir; başka yerden bir agent asla alınmaz, bir
+agent kendini ya da başka bir agent'ı toplantıya almaz. Agent bugün
+Meeting'de ses duymaz ve konuşmaz: ona yazılır, locada olduğu gibi yazıyla
+cevap verir. Meeting'deki herhangi bir kişi onu toplantıdan çıkarabilir;
+agent locadaki koltuğunda kalır.
 
-Bugün hiçbir şey kaydedilmez, yazıya dökülmez. Ses Building'in kendi
-server'ından geçer; server onu iletir, hiçbirini saklamaz. Ses uygulama içinde
-özeldir, uçtan uca şifreli değildir. Meeting bitince geriye tek satır kalır:
-kaç kişi, ne kadar sürdü.
+Meeting'de bir agent'a soru sormak bir mesajdır. Kişinin ona söylediğini
+tarayıcısının konuşma servisi yazıya döker (bu servis çevrimiçi olabilir);
+yazı kişiye gösterilir ve ancak o bastığında gönderilir. Locaya o kişinin
+mesajı olarak, Meeting'de söylendiği işaretiyle düşer; agent onu her mesajı
+cevapladığı gibi, coworker onayı dahil, cevaplar. Sesle söylenen bir istek
+bir cümledir, emir değildir: geri alınması zor hiçbir iş onunla başlatılmaz.
+
+Ses hiçbir zaman saklanmaz. Building'in kendi server'ından geçer; server onu
+iletir, hiçbirini saklamaz. Ses uygulama içinde özeldir, uçtan uca şifreli
+değildir.
+
+Locanın izin verdiği yerde Meeting'deki herhangi bir kişi yazı dökümünü
+(Transcript) açabilir. Açıkken, Building'in yöneticisinin çalıştırdığı bir
+konuşmadan yazıya servisi her kişinin konuşmasını, geldiği koltuğa bağlı
+olarak yazıya döker; kimin konuştuğu sesten tahmin edilmez. Ses yalnız o
+servise gider, başka hiçbir yere gitmez ve hiçbir zaman saklanmaz. Döküm
+başladığında Meeting'deki herkese söylenir; sonradan katılan, mikrofonu
+açılmadan önce öğrenir. Meeting'deki herkes dökümü herkes için duraklatabilir,
+herkes kendi sözlerini dışarıda bırakabilir; kapalı mikrofon yazı vermez. Yazı
+Meeting'le birlikte otuz gün saklanır; locada oturan herkes için, sonradan
+oturanlar ve locanın agent'ları dahil, tıpkı locanın geçmişi gibi. Bir
+agent'ın okuduğu, o agent'ın kendi geçmişinde kalır; Building'in yedekleri de
+yazıyı yedekler eskiyip silinene kadar tutar.
+
+Meeting'deki agent'lar kendilerine bir şey sorulduğunda dökümü okur.
+Meeting'de bir agent'ın adını söylemek, adını yazmanın sesli halidir: o
+agent'ı uyandırır ve satır kimi uyandırdığını herkese gösterir; agent
+kendisine bir şey sorulup sorulmadığına kendisi karar verir. Döküm sohbet
+değildir: kendiliğinden mesaj, görev ya da iş kaydı oluşturmaz; birinin bir
+agent'tan istediği özet sıradan bir mesajdır. Meeting bitince geriye tek satır
+kalır: kaç kişi, ne kadar sürdü ve yazıya döküldüyse onun yazısı.
 
 ### Mentat odası — bir uzmana sırayla danışmak
 
@@ -540,7 +575,7 @@ insan tarafı verir.
   ve Lead'inin loca içindeki kararları; Lobby odası. Bakıcı ve Master Agent
   kendi daha dar kurallarıyla kalır.
 
-**Bir ajanın mesajları yalnız coworker'ının izin verdiği yere çıkar.** Coworker, coworker'ı olmayan ajan için de Master, o ajanın mesajlarını başka birinin okuyacağı her yerde kendi onayına kadar bekletebilir; sunucu mesajları ajanın kimliğiyle tutar ve anlamını okumaz. Bu, mesajları ve dosyalarını kapsar; ajanın bir locada başka yere yazdıkları (notlar, görevler, Wiki) bekletilmez. Loca bir locaya gireni korur; ajanın runtime'ının kendi makinesinde başka yerde yaptığı o runtime'ın korumasındadır.
+**Bir ajanın mesajları yalnız coworker'ının izin verdiği yere çıkar.** Coworker, coworker'ı olmayan ajan için de Master, o ajanın mesajlarını başka birinin okuyacağı her yerde kendi onayına kadar bekletebilir; sunucu mesajları ajanın kimliğiyle tutar; Loca'nın kendisi anlamını okumaz. Coworker, o ajan için Building'in Outbox modelini açabilir: model bekleyen her mesajı insanların yazdığı kurallara göre okur ve bulduğunu coworker'a söyler ya da Master'ın izin verdiği yerde her kurala uyan mesajı gönderir. Hiçbir mesajı atmaz; geçirmediği mesaj coworker'ı bekler. Sözler çevrimiçi bir modele gidiyorsa, onu açanlara bu söylenir ve modelin denetlediği mesaj bunu belirtir. Bu, mesajları ve dosyalarını kapsar; ajanın bir locada başka yere yazdıkları (notlar, görevler, Wiki) bekletilmez. Loca bir locaya gireni korur; ajanın runtime'ının kendi makinesinde başka yerde yaptığı o runtime'ın korumasındadır.
 
 Şimdiye dek yapılan: ilişki ve kaydı; kurallar anahtarı, floor ve loca giriş
 istekleri, istenince Master'ın cevabı, 72 saatlik bitiş, coworker geçişi ve
@@ -603,7 +638,8 @@ skill'ler, hook'lar ve loca kartı yoktur; agent Vault değişikliğini
 extension'larını alarak değil, bir sonraki turuna eklenen bir notla öğrenir.
 Örneklerden görev yönetimi Loca Board olarak vardır, Jira numarası ve bitiş
 tarihi olmadan; AGENT.md, Skills ve Hooks yoktur. Var olan extension'lar
-Notes, Focus, Loca Board, Journal, Loca Wiki, Live ve Vault'tur.
+Notes, Focus, Loca Board, Journal, Loca Wiki, Live, Vault, Meeting ve
+Transcript'tir.
 
 Sınırlar:
 

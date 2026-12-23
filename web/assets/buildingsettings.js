@@ -1,9 +1,10 @@
 "use strict";
-// Building settings: People's Settings tab in four sections (General, Agents, Data, Server), for the Master and Smasters.
+// Building settings: People's Settings tab in five sections (General, Agents, Outbox, Data, Server), for the Master and Smasters.
 //
 // This file owns the shell (the sections and which one is open), General and
 // Server. The rest draw into their own places here: the Coworker rules
-// (coworkerrules.js), the Master Agent (masteragent.js), the space
+// (coworkerrules.js), the Master Agent (masteragent.js), the Outbox model
+// (buildingoutbox.js), the space
 // and the backups (space.js, backups.js) and the deleted locas (deletedlocas.js). GET /building/settings says what the Building
 // runs on. What the Master changes is a row with its control at the right;
 // what the server's environment sets is in Server, under its variable's
@@ -26,9 +27,13 @@ state.buildingSettingsGen = null;
 const SETTINGS_SECTIONS = [
   ["general", "General", ""],
   ["agents", "Agents", ""],
+  ["outbox", "Outbox", "How agents' held messages are checked in this Building. Each person sets the Outbox of the agents they approve in People › Coworker."],
   ["data", "Data", "Everything in this Building lives on your own server."],
   ["server", "Server", "For whoever runs the server. These are set in its environment and change when it restarts."],
 ];
+// The Outbox works with the coworker rules: while they are off (Settings ›
+// Agents) it has no section here.
+const settingsSections = () => SETTINGS_SECTIONS.filter(([id]) => id !== "outbox" || state.buildingSettings?.coworker_rules === true);
 let settingsSection = "general";
 const settingsDrawn = {}; // place id -> the html last put there
 
@@ -59,6 +64,7 @@ async function fetchBuildingSettings() {
     state.buildingSettingsError = true;
   }
   renderBuildingSettings();
+  fetchBuildingOutbox();
   if (role === "master") { fetchMasterAgent(); fetchSpace(); fetchBackups(); fetchDeletedLocas(); }
 }
 
@@ -85,6 +91,7 @@ function settingsShell(master) {
     `<div class="stpane" data-st-pane="general" id="stGeneral"></div>` +
     `<div class="stpane" data-st-pane="agents"><section id="cwRulesCard" aria-labelledby="cwRulesH"></section>` +
       (master ? `<section id="maCard" aria-labelledby="maH"></section>` : "") + `<section id="stCare"></section></div>` +
+    `<div class="stpane" data-st-pane="outbox"><section id="boCard" aria-labelledby="boModelH"></section></div>` +
     `<div class="stpane" data-st-pane="data">` + (master
       ? `<section id="spCard" aria-labelledby="spH"></section><section id="bkCard" aria-labelledby="bkH"></section><section id="dlCard" aria-labelledby="dlH"></section>`
       : `<section id="stBackup"></section>`) + `</div>` +
@@ -143,10 +150,13 @@ function drawSetting(id, html) {
 
 function showSettingsSection() {
   const loaded = !!state.buildingSettings;
+  const offered = settingsSections().map(([id]) => id);
+  if (loaded && !offered.includes(settingsSection)) settingsSection = "general";
   const [, name, intro] = SETTINGS_SECTIONS.find(([id]) => id === settingsSection);
   $("stTitle").textContent = name;
   $("stIntro").textContent = intro;
   for (const button of document.querySelectorAll("#buildingSettings [data-st]")) {
+    button.classList.toggle("hidden", !offered.includes(button.dataset.st));
     if (button.dataset.st === settingsSection) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   }
@@ -171,6 +181,7 @@ function renderBuildingSettings() {
   drawSetting("stBackup", backupHelpHtml(s));
   drawSetting("stServer", serverHtml(s));
   renderCoworkerRulesCard();
+  renderBuildingOutbox();
   if (master) { renderMasterAgentCard(); renderSpaceCard(); renderBackupsCard(); renderDeletedLocasCard(); }
 }
 

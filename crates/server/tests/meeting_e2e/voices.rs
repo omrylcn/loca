@@ -16,6 +16,9 @@ pub struct Voice {
     pub peer: Peer,
     /// Speaks every 20 ms while true (a person who stopped sending, or a muted page that sends nothing).
     pub speaking: bool,
+    /// Payloads to send instead, one every 20 ms, before any marked packet: real Opus, for the
+    /// transcriber.
+    pub script: std::collections::VecDeque<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -131,12 +134,20 @@ impl Voices {
             Voice {
                 peer,
                 speaking: true,
+                script: Default::default(),
             },
         );
     }
 
     pub fn remove(&self, person: usize) -> Option<Voice> {
         self.line().voices.remove(&person)
+    }
+
+    /// The person sends these payloads, one every 20 ms, then goes on as before.
+    pub fn say(&self, person: usize, payloads: Vec<Vec<u8>>) {
+        if let Some(voice) = self.line().voices.get_mut(&person) {
+            voice.script.extend(payloads);
+        }
     }
 
     pub fn speaking(&self, person: usize, speaking: bool) {
@@ -168,7 +179,12 @@ fn run(line: &Mutex<Line>, stop: &AtomicBool) {
             if Instant::now() >= next_speak {
                 next_speak = Instant::now() + PACKET_EVERY;
                 for voice in line.voices.values_mut() {
-                    if voice.peer.connected && voice.speaking {
+                    if !voice.peer.connected {
+                        continue;
+                    }
+                    if let Some(payload) = voice.script.pop_front() {
+                        voice.peer.send_payload(payload);
+                    } else if voice.speaking {
                         voice.peer.speak();
                     }
                 }

@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/protocol", "crates/server", "crates/admin", "crates/skill-bundles", "crates/media"]
+members = ["crates/protocol", "crates/server", "crates/admin", "crates/skill-bundles", "crates/media", "crates/scribe", "crates/sidecar"]
 
 [workspace.package]
-version = "0.34.0"
+version = "0.35.1"
 edition = "2021"
 license = "AGPL-3.0-only"
 
@@ -11,3 +11,8 @@ license = "AGPL-3.0-only"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
+
+# The Opus codec decodes every seat of a transcribed call, and encodes the scribe tests' fixtures: a debug
+# build of it is many times slower than real time.
+[profile.dev.package.opus-pure]
+opt-level = 3

@@ -20,6 +20,8 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
 - A human's accept to be an agent's coworker waits for the Master's Approve while the switch is on (72 hours). A decline names who declined (`Answerer`), to the agent and, when it was the Master, to the human. Ask the Master: the asker or the coworker lets the Master answer in the coworker's place; never a request the Master asked.
   The pass: join (a seat in the coworker's own name, recorded) and leave (the agent's seat ends; by loca or by a seat handle).
 - Off: waiting requests drop (both sides told), pass seats end; seats from a call, invite or floor stay.
+- People › Coworker, whatever the switch says: bulk assign (one transaction; `candidates`, `paused_with`), hand-back and a person's ask (checked in their write; `person_asked`,
+  limited apart), an approved ask keeps the Outbox, a coworker at admission (its transaction), the weekly notice (only while the rules are on): `crates/server/src/hub/coworkers/manage.rs`, `crates/server/src/store/coworkers/manage.rs`, `crates/server/tests/ws/coworker_manage.rs`.
 
 ## Where it lives
 - `crates/server/src/hub/coworkers/`: `rules.rs` (the gates, filing, `entry_access`), `answers.rs` (answers, ask-master,
@@ -27,11 +29,10 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
   `DoorMemo`), `holds.rs`, `hold_notices.rs`, `floors.rs`, `floor_view.rs` (a held floor shows no more), `listing.rs`.
 - `crates/server/src/ws/wanted.rs` (the door only for frames a socket sends), `crates/server/src/store/coworker_rules.rs` (entry
   requests, pass seats), `crates/server/src/store/coworker_holds.rs` (holds told), `crates/server/src/routes/coworker_rules.rs` (`pending`).
-- `web/assets/coworkerrules.js`: the switch and the paused agents in People › Settings › Agents; People › Coworker.
+- `web/assets/coworkerrules.js` (the switch, paused agents; the tab's read, seats, requests), `web/assets/coworkermanage.js`, `web/assets/coworkercore.js`, `web/assets/coworkeroutbox.css` (the rest of the tab).
 - also uses: `crates/server/src/hub/coworkers.rs`, `crates/server/src/routes/coworkers.rs`, `crates/server/src/store/coworkers.rs`, `crates/server/src/store/coworker_list.rs`
   (the relation), `crates/server/src/*/building_settings.rs` (the switch's row), `crates/server/src/hub/invites.rs` (`call_member_to_room`), `crates/server/src/hub/sweep.rs` (no page)
-- also uses: `crates/server/src/routes/groups.rs`, `crates/server/src/hub/groups.rs` (`add_group_member`: the one floor add),
-  `web/assets/coworker.js` (the person card's Coworker section) (see `docs/dev/features/people-and-floors.md`)
+- also uses: `crates/server/src/routes/groups.rs`, `crates/server/src/hub/groups.rs` (`add_group_member`: the one floor add), `web/assets/coworker.js` (the person card's Coworker section) (see `docs/dev/features/people-and-floors.md`)
 
 ## Wire
 - REST: `GET /coworker/agents`; `POST /coworker/entry-requests/{id}/accept|decline|ask-master`; `POST /coworker/agents/{agent_id}/join {"loca"}`,
@@ -41,14 +42,14 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
   has no Lobby socket, so whatever a person must act on is also a notification, and the page reads `GET /coworker/agents` again.
 
 ## How a user reaches it
-- The Master: People › Settings › Agents, Coworker rules on/off, paused agents with Let it stay; People › Coworker: Approve or Decline.
-- A coworker: a notification "… asks to bring @agent into …"; People › Coworker: Accept, Decline, Ask the Master, Join, Take out.
+- The Master: Settings › Agents, the switch, paused agents (Let it stay; the row opens People › Coworker); People › Coworker: Approve, Decline, No coworker, Everyone's; Join requests: an optional coworker.
+- A coworker: a notification "… asks to bring @agent into …"; People › Coworker: Accept, Decline, Ask the Master, Join, Take out, Hand back, Ask.
 
 ## How to drive it in a test
 - Server: `crates/server/tests/ws/coworker_*.rs` (`coworker_rules.rs` holds the helpers the others import: `building`, `member`,
   `smaster`, `make_coworker`, `switch`, `loca`, `call_in`, `agents`, `entry`, `titles`): `cargo test -p server --test ws_roundtrip coworker_`
 - Hub, on a moved clock: `crates/server/src/hub/tests/coworker_entry.rs`, `coworker_switch.rs`, `coworker_door_memo.rs`:
-  `cargo test -p server --bin room-server coworker`. Browser: `tests/browser/coworker-rules.spec.js`, `coworker-waiting.spec.js`.
+  `cargo test -p server --bin room-server coworker`. Browser: `tests/browser/coworker-rules.spec.js`, `coworker-waiting.spec.js`, `coworker-manage.spec.js`.
 
 ## Invariants
 - AUTH-20 (the relation), AUTH-22 (entry requests), AUTH-23 (the pass, the switch off), AUTH-25 (one door); PRINCIPLES.md "Coworker—an agent and the human it works with".
@@ -56,8 +57,7 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
 ## Traps
 - Off must be today's behaviour exactly: every gate checks the switch first and answers `Open`.
 - A request is one row whose state changes once; never delete it, and never act before claiming it.
-- Who is exempt is one test, `rules_bind_agent` (the caretaker, Master Agents). An event that can narrow the door ends in
-  `coworker_state_changed`: it moves the epoch sockets keep.
+- Who is exempt is one test, `rules_bind_agent` (the caretaker, Master Agents). An event that can narrow the door ends in `coworker_state_changed`: it moves the epoch sockets keep.
 - Never call `invite_member_to_room` for a person's call: it is the raw mint; the gate is in `call_member_to_room`.
 
 ## Decisions

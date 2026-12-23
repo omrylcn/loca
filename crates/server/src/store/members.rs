@@ -16,6 +16,28 @@ impl Store {
         joined_at: u64,
         admitted_by: &str,
     ) -> rusqlite::Result<MemberRecord> {
+        self.add_member_with(
+            key,
+            (name, kind),
+            (joined_at, admitted_by),
+            Default::default(),
+        )
+        .map(|(record, _)| record)
+    }
+
+    /// `add_member`, and what `with` names beside it in the same
+    /// transaction (`admitted_with_in`: the new agent's coworker, its
+    /// Outbox): a human no longer active, or an Outbox that cannot be
+    /// written, writes nothing at all (an error). The notices the relation
+    /// gave.
+    #[allow(clippy::type_complexity)]
+    pub fn add_member_with(
+        &self,
+        key: &str,
+        (name, kind): (&str, &str),
+        (joined_at, admitted_by): (u64, &str),
+        with: super::coworkers::manage::AdmittedWith<'_>,
+    ) -> rusqlite::Result<(MemberRecord, Vec<(String, super::NotificationRow)>)> {
         let ids = MemberIds::minted(key);
         let mut record = MemberRecord {
             id: ids.id.clone(),
@@ -27,15 +49,17 @@ impl Store {
             admitted_by: admitted_by.to_string(),
         };
         let Some(mut c) = self.conn() else {
-            return Ok(record);
+            return Ok((record, Vec::new()));
         };
         let tx = c.transaction()?;
         let principal_id =
             insert_member_record(&tx, "members", &ids, &record, None, "Member access")?;
+        record.principal_id = Some(principal_id);
+        let told = super::admission::admitted_with_in(&tx, &record, with, joined_at)?
+            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, "add_member failed"))?;
-        record.principal_id = Some(principal_id);
-        Ok(record)
+        Ok((record, told))
     }
     /// Revoke a building identity, every invite derived from it, every
     /// Operator seat its principal holds, its picture, the seats it kept at

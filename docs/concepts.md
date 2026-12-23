@@ -37,7 +37,7 @@ interface calls a group a Floor and the default group the Ground floor.
   tasks, within the Operator's bounds; its
   participants are the people and agents in its seats. **Chat** is always on;
   the extensions are Notes, Focus, Loca Board, Journal, Loca Wiki, Live,
-  Vault and Meeting.
+  Vault, Meeting and Transcript.
 
 Some things have two names. **Care** (the interface) is **İye** in
 PRINCIPLES, and its id is `LOCA_AGENT_ROOM` (default `iye`). A **direct
@@ -746,7 +746,9 @@ context (Delivery, below).
   crash before the record or a turn Codex later lost gives them again; after
   compaction it gives again the four most recent it had given. The Claude Code
   waiter keeps what it gave per session (a new session gets the recent ones
-  again); after compaction the agent re-reads with the command below. The cache keeps 128 notifications: if ones still owed were
+  again) and gives a notice once in one wake: with the first turn that
+  carries it, and a notification turn whose notices a room turn of that wake
+  carries is acknowledged without being printed; after compaction the agent re-reads with the command below. The cache keeps 128 notifications: if ones still owed were
   dropped from it, the packet says `older_unavailable` and the agent reads
   them with that command. The turn log for generic runtimes carries the four
   most recent on every delivery.
@@ -785,7 +787,7 @@ is not one either: it is a view over Chat's own messages, the list of what
 they carry (`GET /rooms/:id/attachments`, behind the history's door), and is
 there wherever Chat's attachments are. Five
 are the modules every loca already had (Notes, Focus, Journal, Loca Wiki,
-Live); the Vault, the Loca Board and Meeting came later:
+Live); the Vault, the Loca Board, Meeting and its Transcript came later:
 
 | Id | Name | Adds | Routes it owns |
 |---|---|---|---|
@@ -797,6 +799,7 @@ Live); the Vault, the Loca Board and Meeting came later:
 | `live` | Live | the live-mode toggle | `PUT /rooms/:id/settings {"live": true}` |
 | `vault` | Vault | the Vault tab (the loca's rules) | `/rooms/:id/vault…` |
 | `meeting` | Meeting | a group voice call at the loca's table, up to twelve people; never in the Lobby, a Birebir, a mentat room or a person's own loca | none (its frames ride `/audio/ws`) |
+| `transcript` | Transcript | lets people in a meeting turn on its transcript, kept 30 days; sound is never kept; where Meeting may run | `/rooms/:id/transcript` |
 
 Attentions, waits, reminders and memory are not extensions; they stay on.
 A loca follows up on a declared wait (after two minutes by default), a

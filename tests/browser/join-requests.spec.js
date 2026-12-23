@@ -138,6 +138,9 @@ test("mint and deny each show a visible success confirmation", async ({ page, re
   await denyRow.locator("[data-jr-deny]").click();
   await expect(page.locator(".jrrow", { hasText: "denyme" })).toHaveCount(0);
   await expect(page.locator("#jrNotice")).toContainText("denied");
+  // The health tick draws the list again: what was done is still said.
+  await page.evaluate(() => renderPeople());
+  await expect(page.locator("#jrNotice")).toContainText("denied");
 });
 
 // The worst combination: approve returns a SERVER error (500, not a transport

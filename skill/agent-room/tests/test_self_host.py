@@ -1,3 +1,4 @@
+import re
 import stat
 import subprocess
 import tempfile
@@ -97,3 +98,97 @@ class ComposeUpgradeSpaceTests(unittest.TestCase):
         self.assertRegex(compose, r"(?m)^\s+- /tmp:size=\d+m", "this test is about the tmpfs")
         self.assertRegex(compose, r"(?m)^\s+- agent-room-data:/data\s*$")
         self.assertRegex(compose, r"(?m)^\s+SQLITE_TMPDIR: /data\s*$")
+
+
+def _service(compose, name):
+    """The lines of one top-level service of a compose file, by indentation."""
+    lines = compose.splitlines()
+    start = lines.index(f"  {name}:")
+    block = []
+    for line in lines[start + 1:]:
+        if line.strip() and not line.startswith("    ") and not line.lstrip().startswith("#"):
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+def _env(service, key):
+    found = re.search(rf"(?m)^\s+{key}:\s*\"?([^\"\s]+)\"?\s*$", service)
+    return found.group(1) if found else None
+
+
+def _mounts(service):
+    return dict(
+        (target, volume)
+        for volume, target in re.findall(r"(?m)^\s+- ([\w-]+):(/[^\s:]+)\s*$", service)
+    )
+
+
+class ComposeMeetingSocketTests(unittest.TestCase):
+    """Turning on the meeting profile must be enough for room-server to use media."""
+
+    def test_room_server_names_the_control_socket_media_creates(self):
+        # 0.34.0 shipped compose files that started media but never told
+        # room-server where its control socket was (LOCA_MEDIA_SOCKET): media
+        # ran healthy and Meeting stayed unavailable. room-server must name
+        # <media's LOCA_MEDIA_SOCKET_DIR>/ctl.sock, inside the volume both mount.
+        # (compose.dev.yml has no root key, so no Meetings: not checked here.)
+        compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+            encoding="utf-8"
+        )
+        server = _service(compose, "room-server")
+        media = _service(compose, "media")
+        self.assertIn('command: ["loca-media"]', media, "this test is about media")
+        socket_dir = _env(media, "LOCA_MEDIA_SOCKET_DIR")
+        self.assertTrue(socket_dir, "media names its socket directory")
+        volume = _mounts(media).get(socket_dir)
+        self.assertTrue(volume, "media's socket directory is a volume")
+        self.assertEqual(
+            _mounts(server).get(socket_dir), volume,
+            "room-server mounts the same volume at the same place",
+        )
+        self.assertEqual(_env(server, "LOCA_MEDIA_SOCKET"), f"{socket_dir}/ctl.sock")
+        self.assertNotIn("profiles:", server, "room-server runs without the profile")
+
+
+class ComposeTranscriptTests(unittest.TestCase):
+    """Turning on the transcript profile must connect media, scribe and room-server, and nothing more."""
+
+    def setUp(self):
+        self.compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+            encoding="utf-8"
+        )
+        self.server = _service(self.compose, "room-server")
+        self.media = _service(self.compose, "media")
+        self.scribe = _service(self.compose, "scribe")
+        self.assertIn('command: ["loca-scribe"]', self.scribe, "this test is about scribe")
+
+    def test_room_server_names_the_control_socket_scribe_creates(self):
+        socket_dir = _env(self.scribe, "LOCA_SCRIBE_SOCKET_DIR")
+        self.assertTrue(socket_dir, "scribe names its socket directory")
+        volume = _mounts(self.scribe).get(socket_dir)
+        self.assertTrue(volume, "scribe's socket directory is a volume")
+        self.assertEqual(_mounts(self.server).get(socket_dir), volume)
+        self.assertEqual(_env(self.server, "LOCA_SCRIBE_SOCKET"), f"{socket_dir}/ctl.sock")
+
+    def test_scribe_reads_the_tap_media_writes(self):
+        tap_dir = _env(self.media, "LOCA_MEDIA_TAP_DIR")
+        self.assertTrue(tap_dir, "media names its tap directory")
+        volume = _mounts(self.media).get(tap_dir)
+        self.assertTrue(volume, "media's tap directory is a volume")
+        self.assertEqual(_mounts(self.scribe).get(tap_dir), volume, "scribe mounts the same volume")
+        self.assertEqual(_env(self.scribe, "LOCA_MEDIA_TAP"), f"{tap_dir}/tap.sock")
+        self.assertNotIn(volume, _mounts(self.server).values(), "room-server never reads the sound")
+
+    def test_scribe_runs_only_with_its_profile_closed_and_bounded(self):
+        self.assertRegex(self.scribe, r'profiles: \["transcript"\]')
+        self.assertIn("read_only: true", self.scribe)
+        self.assertIn('user: "10001:10001"', self.scribe)
+        self.assertNotIn("ports:", self.scribe, "nothing reaches scribe from outside")
+        self.assertRegex(self.scribe, r"(?m)^\s+memory: 256M\s*$")
+
+    def test_the_speech_service_key_is_a_file_never_a_value_in_the_environment(self):
+        key_file = _env(self.scribe, "LOCA_SCRIBE_STT_KEY_FILE")
+        self.assertTrue(key_file and key_file.startswith("/run/secrets/"), key_file)
+        self.assertNotRegex(self.scribe, r"(?m)^\s+LOCA_SCRIBE_STT_KEY:")
+        self.assertRegex(self.compose, r"(?m)^\s+environment: LOCA_SCRIBE_STT_KEY\s*$")

@@ -133,10 +133,13 @@ async function startTalk(page) {
   await expect.poll(() => runs(page)).toBe(1);
 }
 const status = page => page.locator("#audioCallStatus");
-// Say words to run `i` and let the pause send them: done once the talk has
-// left listening (waiting for the agent, or paused by a refused send).
+// Say words to run `i` and let the pause send them: done once the server has
+// answered the send (taken or refused) and the talk has left listening. An
+// agent's answer stored before the words is older than them, and is not read.
 async function speak(page, i, text) {
+  const sent = page.waitForResponse(r => r.request().method() === "POST" && /\/rooms\/[^/]+\/messages$/.test(new URL(r.url()).pathname));
   await page.evaluate(([i, text]) => talkRuns[i].say(text), [i, text]);
+  await sent;
   await expect(status(page)).not.toContainText("Listening");
 }
 const act = page => page.locator("#talkAct");

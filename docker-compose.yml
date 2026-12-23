@@ -39,11 +39,22 @@ services:
       # other (docs/self-host.md "Audio calls"). Empty means direct paths only.
       LOCA_TURN_URLS: "${LOCA_TURN_URLS:-}"
       LOCA_TURN_SECRET: "${LOCA_TURN_SECRET:-}"
+      # Meetings: the control socket the media service (below) creates in the
+      # shared volume. Set whether or not media runs: without the `meeting`
+      # profile nothing listens there and Meeting stays unavailable; with it,
+      # room-server connects as soon as media is up.
+      LOCA_MEDIA_SOCKET: /run/loca-media/ctl.sock
+      # Meeting transcripts: the control socket the scribe service (below)
+      # creates. Set whether or not scribe runs: without the `transcript`
+      # profile nothing listens there and the transcriber is unavailable.
+      LOCA_SCRIBE_SOCKET: /run/loca-scribe/ctl.sock
     volumes:
       - agent-room-data:/data
       # The media process's control socket (service media below). Present
       # whether or not media runs; room-server reaches media only through it.
       - media-control:/run/loca-media
+      # The transcriber's control socket (service scribe below), likewise.
+      - scribe-control:/run/loca-scribe
     tmpfs:
       - /tmp:size=16m,mode=1777
     restart: unless-stopped
@@ -80,8 +91,12 @@ services:
       LOCA_MEDIA_PUBLIC_IP: "${LOCA_MEDIA_PUBLIC_IP:-}"
       LOCA_MEDIA_PORT: "7882"
       LOCA_MEDIA_SOCKET_DIR: /run/loca-media
+      # Where media copies a meeting's packets for the transcriber, only for a
+      # meeting room-server asked it to (its transcript on).
+      LOCA_MEDIA_TAP_DIR: /run/loca-media-tap
     volumes:
       - media-control:/run/loca-media
+      - media-tap:/run/loca-media-tap
     deploy:
       resources:
         limits:
@@ -97,6 +112,65 @@ services:
       retries: 3
       start_period: 5s
 
+  # Meeting transcripts: the process that turns a transcribed meeting's
+  # speech into text with the operator's speech-to-text service (voxserve)
+  # and keeps no sound (docs/self-host.md "Meeting transcripts"). Off unless
+  # the operator turns it on with the profile: COMPOSE_PROFILES=meeting,transcript
+  # in .env. It needs the meeting profile too: media feeds it.
+  scribe:
+    image: loca-room-server
+    pull_policy: never
+    profiles: ["transcript"]
+    command: ["loca-scribe"]
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # No port: it reaches the speech-to-text service and nothing reaches it
+    # but room-server and media, through the two volumes.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      # The speech-to-text service's base URL and model alias. Audio goes
+      # there: keep it on this host or a private network.
+      LOCA_SCRIBE_STT_URL: "${LOCA_SCRIBE_STT_URL:-}"
+      LOCA_SCRIBE_STT_MODEL: "${LOCA_SCRIBE_STT_MODEL:-}"
+      LOCA_SCRIBE_LANG: "${LOCA_SCRIBE_LANG:-tr}"
+      # The service's key, as a file (the secret below): never an argument.
+      LOCA_SCRIBE_STT_KEY_FILE: /run/secrets/scribe-stt-key
+      LOCA_MEDIA_TAP: /run/loca-media-tap/tap.sock
+      LOCA_SCRIBE_SOCKET_DIR: /run/loca-scribe
+    secrets:
+      - source: scribe-stt-key
+        target: scribe-stt-key
+    volumes:
+      - media-tap:/run/loca-media-tap
+      - scribe-control:/run/loca-scribe
+    deploy:
+      resources:
+        limits:
+          # One decoding thread and two that wait on the service.
+          cpus: "1"
+          memory: 256M
+          pids: 64
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "loca-scribe", "--health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
 volumes:
   agent-room-data:
   media-control:
+  media-tap:
+  scribe-control:
+
+secrets:
+  # The speech-to-text service's key, from .env (LOCA_SCRIBE_STT_KEY).
+  scribe-stt-key:
+    environment: LOCA_SCRIBE_STT_KEY

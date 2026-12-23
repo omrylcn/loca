@@ -119,13 +119,27 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         id: "meeting",
         name: "Meeting",
         tab: None,
-        summary: "A voice meeting at the loca's table, up to twelve people; nothing is recorded.",
+        summary: "A voice meeting at the loca's table, up to twelve people; sound is never kept.",
         default_on_new: false,
         tab_key: None,
         // Its frames travel on the personal audio channel (`/audio/ws`),
         // never on the loca's socket, and it owns no route.
         routes: &[],
         frames: &[],
+    },
+    ExtensionSpec {
+        id: "transcript",
+        name: "Transcript",
+        tab: None,
+        summary: "Lets people in a meeting turn on a transcript kept for 30 days; sound is never kept.",
+        default_on_new: false,
+        tab_key: None,
+        // Its text is read at `/rooms/:id/transcript`; the lines reach
+        // people on the audio channel. Its one loca-socket frame wakes an
+        // agent named in the meeting (2b). Where Meeting may run only, and
+        // inert without it: nothing transcribes but a running meeting.
+        routes: &["transcript"],
+        frames: &["meeting_named"],
     },
 ];
 

@@ -917,10 +917,11 @@ async fn deleting_a_note_warns_like_writing_it() {
     );
 }
 
-/// A note's history ends with the note: a new note later made under the same
-/// key starts with none, so nobody reads a deleted note's words as its past.
-/// What an older server left of a deleted note stays stored until a note is
-/// made again under its key, and the room's revision counter never meets it.
+/// A note's history ends with the note: once it is deleted its history
+/// answers 404, and a new note later made under the same key starts with
+/// none, so nobody reads a deleted note's words as its past. What an older
+/// server left of a deleted note stays stored, unread, until a note is made
+/// again under its key, and the room's revision counter never meets it.
 #[tokio::test]
 async fn a_deleted_notes_history_does_not_become_a_new_notes() {
     let directory = tempfile::tempdir().unwrap();
@@ -938,6 +939,17 @@ async fn a_deleted_notes_history_does_not_become_a_new_notes() {
                 .json::<Vec<Value>>()
                 .await
                 .unwrap()
+        }
+    };
+    let history_status = |base: String, key: &'static str| {
+        let client = client.clone();
+        async move {
+            client
+                .get(format!("{base}/rooms/general/notes/{key}/history"))
+                .send()
+                .await
+                .unwrap()
+                .status()
         }
     };
     let write = |method: reqwest::Method, url: String, by: &'static str, body: &'static str| {
@@ -968,6 +980,16 @@ async fn a_deleted_notes_history_does_not_become_a_new_notes() {
         assert_eq!(history(base.clone(), "plan").await.len(), 1);
         let deleted = client.delete(&plan).send().await.unwrap();
         assert_eq!(deleted.status(), 204);
+        assert_eq!(
+            history_status(base.clone(), "plan").await,
+            404,
+            "a deleted note"
+        );
+        assert_eq!(
+            history_status(base.clone(), "never").await,
+            404,
+            "no note ever"
+        );
         assert_eq!(
             write(reqwest::Method::POST, notes, "bob", "new v1").await,
             201
@@ -1020,9 +1042,18 @@ async fn a_deleted_notes_history_does_not_become_a_new_notes() {
     let past = history(base.clone(), "plan").await;
     assert_eq!(past.len(), 3, "{past:?}");
     assert!(past.iter().all(|v| v["body"] != "left behind"), "{past:?}");
-    // A deleted note's leftover stays stored until its key is used again;
-    // the note made then starts with no past.
-    assert_eq!(history(base.clone(), "gone").await.len(), 1);
+    // A deleted note's leftover stays stored until its key is used again,
+    // and nobody reads it; the note made then starts with no past.
+    assert_eq!(history_status(base.clone(), "gone").await, 404);
+    let left: i64 = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM note_revisions WHERE room = 'general' AND key = 'gone'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 1);
     let made = client
         .post(&notes)
         .json(&serde_json::json!({ "key": "gone", "body": "fresh", "by": "bob" }))

@@ -291,17 +291,28 @@ pub(crate) const ALREADY_DENIED: &str = "this join request was already denied, s
 /// Lobby membership, using one stock right (minted by the approval itself when
 /// none is left). Exactly-once: a repeat approve is a no-op that answers the
 /// request's real outcome (200 approved, or 409 for a denied one).
+///
+/// With `{"coworker": "<principal id>"}` (the Master alone, for an agent)
+/// the relation is written in the approval's own transaction.
 pub(crate) async fn approve_join_request_route(
     State(hub): State<Hub>,
     headers: HeaderMap,
     axum::extract::Path(id): axum::extract::Path<String>,
+    body: axum::body::Bytes,
 ) -> impl IntoResponse {
     if !is_admin_req(&hub, &headers) {
         return (StatusCode::UNAUTHORIZED, "building admin required").into_response();
     }
     let by = super::actor::rank_actor(&hub, &headers);
     let minter = request_principal(&hub, &headers);
-    match hub.approve_join_request(&id, &by, minter.as_deref()) {
+    let coworker = match approval_coworker(&hub, &headers, &id, &body) {
+        Ok(coworker) => coworker,
+        Err(refused) => return refused,
+    };
+    let with = coworker
+        .as_ref()
+        .map(|(person, master)| (person, master.as_str()));
+    match hub.approve_join_request_with(&id, (&by, minter.as_deref()), with) {
         crate::hub::Approve::Approved | crate::hub::Approve::AlreadyApproved => (
             StatusCode::OK,
             Json(serde_json::json!({ "status": "approved" })),
@@ -326,6 +337,42 @@ pub(crate) async fn approve_join_request_route(
         )
             .into_response(),
     }
+}
+
+/// The coworker an Approve names for the agent it admits: `None` with no
+/// body or no `coworker`; the person and the Master's principal once
+/// `Hub::admission_coworker` allows them; a refusal answered as it is.
+#[allow(clippy::result_large_err)]
+fn approval_coworker(
+    hub: &Hub,
+    headers: &HeaderMap,
+    id: &str,
+    body: &[u8],
+) -> Result<Option<(crate::store::PrincipalIdentity, String)>, axum::response::Response> {
+    use super::members::{AdmissionCoworkerBody, ADMISSION_COWORKER};
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(None);
+    }
+    // `null`, as no body, names nobody.
+    let Ok(named) = serde_json::from_slice::<Option<AdmissionCoworkerBody>>(body) else {
+        return Err((StatusCode::BAD_REQUEST, ADMISSION_COWORKER).into_response());
+    };
+    let coworker = named.and_then(|named| named.coworker);
+    if coworker.is_none() {
+        return Ok(None);
+    }
+    // A coworker named for a request that no longer waits is refused, never
+    // dropped: nothing would be admitted to give it to.
+    let Some((name, kind)) = hub.pending_join_request(id) else {
+        return Err((
+            StatusCode::CONFLICT,
+            "this join request no longer waits: no coworker was set",
+        )
+            .into_response());
+    };
+    let actor = hub.resolve_authority(crate::admin_token_of(headers), crate::session_of(headers));
+    hub.admission_coworker(&actor, (&name, &kind), coworker.as_deref())
+        .map_err(super::coworkers::refused)
 }
 
 /// POST /join-requests/:id/deny — Master denies a pending request.

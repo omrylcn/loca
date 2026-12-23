@@ -911,6 +911,7 @@ impl World {
                     started_by_rank: 1,
                     evicted: meeting.evicted.clone(),
                     evictions_unread: false,
+                    transcribed: false,
                 },
             );
             held.push(CallSeats {

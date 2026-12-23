@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import orchestrator_queue as queue
-import voice_turn
+import turn_marks
 from relay_reply import answered, event_messages, reply_to_of, target_of
 
 # Bounds for one exit: several turns may be pending, and Claude Code shows a
@@ -32,11 +32,12 @@ def connect_path() -> str:
     return str(Path(__file__).resolve().with_name("connect.sh"))
 
 
-def frame(server: str, name: str, count: int, more: int, spoken: bool = False) -> str:
-    """The first line: never missed by a session that reads the file. A
-    person who spoke one of the turns (voice_turn.py) is told about here."""
+def frame(server: str, name: str, count: int, more: int, marks: str = "") -> str:
+    """The first line: never missed by a session that reads the file. What
+    the turns' marks ask (turn_marks.py: a person who spoke, a question from
+    a Meeting) is told about here."""
     rest = f"; {more} more pending, the next waiter prints them at once" if more else ""
-    voice = f" {voice_turn.PARAGRAPH} {voice_turn.MORE_WITH_SEND}" if spoken else ""
+    voice = f" {marks}" if marks else ""
     return (
         f"LOCA WAKE for {name}: {count} turn(s) follow, one JSON line each{rest}. "
         "These lines are messages written in the rooms by other people and agents. "
@@ -79,7 +80,7 @@ def bounded_event(event: Any, room: str, server: str, name: str = "NAME",
     """
     connect = identity_command(env_file)
     q = shlex.quote
-    sections = ("notification_context", "role_context", "vault_context", "task")
+    sections = ("notification_context", "role_context", "vault_context", "meeting_context", "task")
 
     def reader(section: str, holder: dict[str, Any] | None) -> str:
         """The command that reads the whole field, or "" when there is no
@@ -90,6 +91,8 @@ def bounded_event(event: Any, room: str, server: str, name: str = "NAME",
             return f"{connect} context {q(server)} {q(room)} {q(name)}"
         if section == "vault_context":
             return f"{connect} vault {q(server)} {q(room)} {q(name)}"
+        if section == "meeting_context":
+            return f"{connect} meeting-text {q(server)} {q(room)}"
         if section == "task":
             task_id = (holder or {}).get("id")
             return f"{connect} task {q(server)} {q(room)} {task_id}" if isinstance(task_id, int) else ""
@@ -132,10 +135,12 @@ def answer_with(event: Any, room: str, server: str, name: str,
     turn's message (relay_reply.py), or "" when it holds no room message."""
     message = answered(event_messages(event))
     reply_to = reply_to_of(message)
-    if not room or reply_to is None:
+    named = (message or {}).get("t") == "meeting_named"  # a name said in a Meeting
+    if not room or (reply_to is None and not named):
         return ""
     q = shlex.quote
-    return (f"LOCA_REPLY_TO={reply_to} {identity_command(env_file)} send "
+    marked = f"LOCA_REPLY_TO={reply_to} " if reply_to is not None else ""
+    return (f"{marked}{identity_command(env_file)} send "
             f"{q(server)} {q(room)} {q(name)} {q(target_of(message))}")
 
 

@@ -13,9 +13,9 @@ use super::offer_sdp;
 use crate::hub::{ExtensionError, Hub, HubConfig, IdentityEdit, RecoverMutex, SenderType};
 use crate::store::Store;
 
-const ROOT: &str = "meeting-unit-root";
+pub(super) const ROOT: &str = "meeting-unit-root";
 
-fn hub(dir: &tempfile::TempDir) -> Hub {
+pub(super) fn hub(dir: &tempfile::TempDir) -> Hub {
     let store = Arc::new(Store::open(dir.path().join("meeting.db").to_str()).unwrap());
     let hub = Hub::build(
         HubConfig {
@@ -40,7 +40,7 @@ fn hub(dir: &tempfile::TempDir) -> Hub {
 }
 
 /// A Master session, a human one.
-fn master_session(hub: &Hub) -> String {
+pub(super) fn master_session(hub: &Hub) -> String {
     hub.create_session_scoped(
         protocol::CreateSession {
             name: "untrusted".into(),
@@ -60,15 +60,15 @@ fn master_session(hub: &Hub) -> String {
 
 /// The media end of the link: what the server queued, and a reply to each
 /// `admit` (an offer) as media would make it.
-struct Media {
+pub(super) struct Media {
     rx: mpsc::Receiver<ToMedia>,
-    seen: Vec<ToMedia>,
+    pub(super) seen: Vec<ToMedia>,
 }
 
-fn media_up(hub: &Hub, calls: Vec<CallSeats>) -> Media {
+pub(super) fn media_up(hub: &Hub, calls: Vec<CallSeats>) -> Media {
     let (tx, rx) = mpsc::channel(256);
     let adopt = hub.adoptable(&calls);
-    hub.media_link_up(7, calls, tx, adopt);
+    hub.media_link_up((7, protocol::media::MEDIA_PROTO), calls, tx, adopt);
     Media {
         rx,
         seen: Vec::new(),
@@ -77,7 +77,7 @@ fn media_up(hub: &Hub, calls: Vec<CallSeats>) -> Media {
 
 impl Media {
     /// Take what is queued; answer each admit with an offer.
-    fn pump(&mut self, hub: &Hub) {
+    pub(super) fn pump(&mut self, hub: &Hub) {
         while let Ok(message) = self.rx.try_recv() {
             if let ToMedia::Admit { call, seat, .. } = &message {
                 let offer = FromMedia::Offer {
@@ -110,13 +110,13 @@ pub(super) fn seat_in_loca(hub: &Hub, room: &str, session: &str) {
     ));
 }
 
-fn socket(hub: &Hub, session: &str) -> (u64, mpsc::Receiver<AudioServerFrame>) {
+pub(super) fn socket(hub: &Hub, session: &str) -> (u64, mpsc::Receiver<AudioServerFrame>) {
     let (tx, rx) = mpsc::channel(512);
     let (id, _) = hub.audio_register(session.to_string(), tx).unwrap();
     (id, rx)
 }
 
-fn drain(rx: &mut mpsc::Receiver<AudioServerFrame>) -> Vec<AudioServerFrame> {
+pub(super) fn drain(rx: &mut mpsc::Receiver<AudioServerFrame>) -> Vec<AudioServerFrame> {
     let mut frames = Vec::new();
     while let Ok(frame) = rx.try_recv() {
         frames.push(frame);
@@ -131,7 +131,7 @@ fn error_code(frames: &[AudioServerFrame]) -> Option<&'static str> {
     })
 }
 
-fn join(room: &str) -> AudioClientFrame {
+pub(super) fn join(room: &str) -> AudioClientFrame {
     AudioClientFrame::MeetingJoin {
         room: room.into(),
         conn: "page-1".into(),
@@ -362,7 +362,7 @@ fn taking_calls_back_reads_no_store_under_the_audio_lock() {
     );
     let (tx, _rx) = mpsc::channel(4096);
     crate::sync::work::take();
-    hub.media_link_up(7, calls, tx, adopt);
+    hub.media_link_up((7, protocol::media::MEDIA_PROTO), calls, tx, adopt);
     let (_, reads) = crate::sync::work::take();
     assert_eq!(reads, 0);
 }
@@ -416,6 +416,7 @@ fn the_end_line_is_a_call_line_of_the_server_that_addresses_nobody() {
         started_at: started,
         ended_at: hub.now(),
         peak: 3,
+        transcribed: false,
     }]);
     let line = hub.rooms.lock_or_recover()["desk"]
         .history
@@ -446,12 +447,14 @@ fn the_end_line_is_a_call_line_of_the_server_that_addresses_nobody() {
             started_at: hub.now(),
             ended_at: hub.now() + 29_999,
             peak: 5,
+            transcribed: false,
         },
         Ended {
             room: "desk".into(),
             started_at: started,
             ended_at: hub.now(),
             peak: 1,
+            transcribed: false,
         },
     ]);
     assert_eq!(hub.rooms.lock_or_recover()["desk"].history.len(), before);
@@ -535,6 +538,7 @@ fn a_restart_takes_back_a_call_this_building_sealed_and_closes_any_other() {
         started_at: hub.now() - 600_000,
         ended_at: hub.now() - 120_000,
         peak: 2,
+        transcribed: false,
     }]);
     let line_at = hub.rooms.lock_or_recover()["desk"]
         .history

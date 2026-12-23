@@ -60,7 +60,13 @@ pub(super) fn add_loca_columns(conn: &Connection) -> rusqlite::Result<()> {
     // Who let a held message out (`Message::checked_by`), and 1 when they
     // changed its words first; NULL on a message that was never held.
     add_column(conn, "messages", "checked_by TEXT")?;
-    add_column(conn, "messages", "checked_edited INTEGER")
+    add_column(conn, "messages", "checked_edited INTEGER")?;
+    // The `started_at` of the Meeting a person asked an agent in
+    // (`Message::meeting`, PROTO-12); NULL on any other message.
+    add_column(conn, "messages", "meeting INTEGER")?;
+    // 1 when that mark was kept for Summarize (`Message::summarize`).
+    add_column(conn, "messages", "summarize INTEGER")?;
+    super::outbox::model::add_columns(conn)
 }
 
 pub(super) fn is_duplicate_column(error: &rusqlite::Error) -> bool {

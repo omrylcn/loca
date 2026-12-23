@@ -7,7 +7,8 @@ use crate::{Hub, SenderType, WsMessage};
 
 /// A message as the turn detector sees it. One said by voice
 /// (`Message::voice`) is complete: it closes its turn at once, with any typed
-/// words still pending in it.
+/// words still pending in it. So is a person's question in a Meeting
+/// (`Message::meeting`, PROTO-12), but only for the agent it names.
 fn turn_fragment(message: protocol::Message, me: &str) -> turn::Fragment<protocol::Message> {
     turn::Fragment {
         sender: message.sender.clone(),
@@ -17,7 +18,8 @@ fn turn_fragment(message: protocol::Message, me: &str) -> turn::Fragment<protoco
             SenderType::Agent => turn::Origin::Agent,
         },
         announcement: message.kind == protocol::MessageKind::Announce,
-        complete: message.voice,
+        complete: message.voice
+            || message.meeting.is_some() && message.target.as_deref() == Some(me),
         message,
     }
 }

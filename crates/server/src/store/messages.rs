@@ -5,6 +5,9 @@
 // its size ceiling.
 #[path = "meeting.rs"]
 pub(super) mod meeting;
+// A Meeting's transcript on disk, beside it.
+#[path = "meeting_text.rs"]
+pub(crate) mod meeting_text;
 
 use super::{
     attachments_from_json, attachments_to_json, kind_str, params, parse_kind, parse_sender_type,
@@ -16,7 +19,8 @@ use super::{
 /// `message_from_row` reads them.
 pub(super) const MESSAGE_COLUMNS: &str =
     "id, room, sender, sender_type, target, text, reply_to, ts, kind, \
-     attachments, sender_principal, voice, more, checked_by, checked_edited";
+     attachments, sender_principal, voice, more, checked_by, checked_edited, meeting, summarize, \
+     checked_model, checked_advised";
 
 /// One stored message, from a row that selected `MESSAGE_COLUMNS`. The
 /// author it replies to is the hub's to resolve, never stored.
@@ -36,8 +40,14 @@ pub(super) fn message_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
         sender_principal: r.get(10)?,
         voice: r.get::<_, Option<i64>>(11)?.is_some_and(|v| v != 0),
         more: r.get::<_, Option<i64>>(12)?.is_some_and(|v| v != 0),
-        checked_by: r.get(13)?,
-        checked_edited: r.get::<_, Option<i64>>(14)?.is_some_and(|v| v != 0),
+        checked: protocol::CheckedMarks {
+            checked_by: r.get(13)?,
+            checked_edited: r.get::<_, Option<i64>>(14)?.is_some_and(|v| v != 0),
+            checked_model: r.get(17)?,
+            checked_advised: r.get::<_, Option<i64>>(18)?.is_some_and(|v| v != 0),
+        },
+        meeting: r.get(15)?,
+        summarize: r.get::<_, Option<i64>>(16)?.is_some_and(|v| v != 0),
     })
 }
 
@@ -248,8 +258,10 @@ impl Store {
         tx.execute(
             "INSERT INTO messages
              (id, room, sender, sender_type, target, text, reply_to, ts, kind, principal, op_id,
-              attachments, sender_principal, voice, more, checked_by, checked_edited)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+              attachments, sender_principal, voice, more, checked_by, checked_edited, meeting,
+              summarize, checked_model, checked_advised)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                     ?18, ?19, ?20, ?21)",
             params![
                 m.id,
                 m.room,
@@ -266,8 +278,12 @@ impl Store {
                 m.sender_principal,
                 m.voice.then_some(1),
                 m.more.then_some(1),
-                m.checked_by,
-                m.checked_edited.then_some(1)
+                m.checked.checked_by,
+                m.checked.checked_edited.then_some(1),
+                m.meeting,
+                m.summarize.then_some(1),
+                m.checked.checked_model,
+                m.checked.checked_advised.then_some(1)
             ],
         )?;
         Ok(())

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use protocol::{MessageKind, OutboxPolicy, PostMessage, SenderType, ServerFrame};
 
 use super::{OutboxCaller, OUTBOX_HOLD_MS, OUTBOX_PENDING_MAX};
-use crate::hub::tests::{critical_restart_hub, test_now_ms, TEST_CLOCK_LOCK, TEST_NOW};
+use crate::hub::tests::{
+    critical_restart_hub, test_now_ms, turn_coworker_rules, TEST_CLOCK_LOCK, TEST_NOW,
+};
 use crate::hub::{Hub, OperationScope, PostRank, PostReject};
 use crate::store::Store;
 
@@ -45,6 +47,7 @@ fn fixture() -> Fixture {
         hub.invite_member_to_room(&agent_member, loca, "master")
             .unwrap();
     }
+    turn_coworker_rules(&hub, ROOT, true);
     Fixture {
         hub,
         agent,
@@ -90,6 +93,7 @@ impl Fixture {
             attachments: files.iter().map(|f| f.to_string()).collect(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         };
         let scope = OperationScope::stored(format!("pr:{}", self.agent), Some(self.agent.clone()));
@@ -121,6 +125,55 @@ impl Fixture {
             _ => unreachable!(),
         }
     }
+}
+
+/// Off with the coworker rules, the Outbox holds nobody and refuses nobody,
+/// whatever is stored, the least policy included; what waits already is not
+/// let out by the switch, only by its approver; on again, the stored policy
+/// holds again.
+#[test]
+fn with_the_coworker_rules_off_no_policy_holds_and_none_is_lost() {
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let f = fixture();
+    f.policy(OutboxPolicy::Always);
+    let waiting = f.held("harbour", "written before", &[]);
+    turn_coworker_rules(&f.hub, ROOT, false);
+    assert!(!f.hub.outbox_available());
+    f.say("atelier", "goes out", &[]).unwrap();
+    f.say("harbour", "not behind it either", &[]).unwrap();
+    assert_eq!(
+        f.column(waiting, "state").as_deref(),
+        Some("pending"),
+        "the switch lets out nothing that waits"
+    );
+    // A stored policy refuses no unproven writer of the Building either.
+    let unproven = PostMessage {
+        sender: "nobody-ob".into(),
+        sender_type: SenderType::Agent,
+        text: "hello".into(),
+        kind: MessageKind::Say,
+        target: None,
+        reply_to: None,
+        op_id: None,
+        attachments: vec![],
+        voice: false,
+        more: false,
+        meeting: protocol::MeetingClaim::None,
+        server: Default::default(),
+    };
+    assert!(!matches!(
+        f.hub.outbox_gate(
+            "atelier",
+            &unproven,
+            (PostRank::Member, None),
+            None,
+            &OperationScope::stored("test:nobody".into(), None),
+            &[],
+        ),
+        Err(PostReject::SessionRequired)
+    ));
+    turn_coworker_rules(&f.hub, ROOT, true);
+    f.held("atelier", "waits again", &[]);
 }
 
 #[test]
@@ -453,6 +506,7 @@ fn a_writer_that_is_no_longer_active_is_refused_while_words_are_reviewed() {
         attachments: Vec::new(),
         voice: false,
         more: false,
+        meeting: protocol::MeetingClaim::None,
         server: Default::default(),
     };
     let scope = OperationScope::stored("pr:pr_ghost".into(), Some("pr_ghost".into()));
@@ -500,6 +554,7 @@ fn a_held_care_answer_is_not_let_out_once_its_summons_is_too_old() {
     let care = hub.admit_member("loca-care", "agent", "master").unwrap();
     let care_id = care.principal_id.clone().unwrap();
     hub.create_loca("atelier", &master, None).unwrap();
+    turn_coworker_rules(&hub, ROOT, true);
     let caller = OutboxCaller {
         principal: master_id,
     };
@@ -519,6 +574,7 @@ fn a_held_care_answer_is_not_let_out_once_its_summons_is_too_old() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                meeting: protocol::MeetingClaim::None,
                 server: Default::default(),
             },
             true,
@@ -548,5 +604,178 @@ fn a_held_care_answer_is_not_let_out_once_its_summons_is_too_old() {
     assert!(
         matches!(&refused, super::OutboxError::Refused(why) if why.contains("older than a day")),
         "{refused:?}"
+    );
+}
+
+impl Fixture {
+    /// The model on at a loopback address nobody answers, with one rule,
+    /// and the agent's check `advise`: a check runs as far as the model.
+    fn model_on(&self) {
+        use crate::store::outbox::model::{AgentChange, BuildingChange};
+        let change = BuildingChange {
+            enabled: Some(true),
+            address: Some("http://127.0.0.1:9/v1".into()),
+            model: Some("unit/d1".into()),
+            rules: Some(vec!["No keys.".into()]),
+            ..BuildingChange::default()
+        };
+        self.hub
+            .store
+            .set_building_outbox(&change, &[], "pr_master", (1, true))
+            .unwrap()
+            .unwrap();
+        let advise = AgentChange {
+            check: Some(protocol::OutboxCheck::Advise),
+            ..AgentChange::default()
+        };
+        self.hub
+            .store
+            .change_agents_outbox(
+                std::slice::from_ref(&self.agent),
+                &advise,
+                (&self.human, "set"),
+                (1, true),
+            )
+            .unwrap()
+            .unwrap();
+    }
+
+    fn judge(&self, id: i64) -> crate::store::outbox::judge::JudgeRow {
+        self.hub.store.judge_of(id).unwrap()
+    }
+}
+
+/// A claimed check that cannot run ends in `error` with its reason, and is
+/// never left `queued`: here the Building's Outbox cannot be read.
+#[test]
+fn a_check_that_cannot_run_ends_in_error_and_is_never_left_queued() {
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let f = fixture();
+    f.policy(OutboxPolicy::Always);
+    f.model_on();
+    let id = f.held("atelier", "words to check", &[]);
+    let n = f
+        .hub
+        .store
+        .claim_judge(id, test_now_ms(), true)
+        .unwrap()
+        .unwrap();
+    let conn = rusqlite::Connection::open(&f.db).unwrap();
+    conn.execute(
+        "UPDATE outbox_model SET enabled = 'broken' WHERE id = 1",
+        [],
+    )
+    .unwrap();
+    f.hub.outbox_judge_job(super::judge::Claim { id, n });
+    let judged = f.judge(id);
+    assert_eq!(
+        judged.state,
+        Some(protocol::JudgeState::Error),
+        "{judged:?}"
+    );
+    assert_eq!(
+        judged.reason.as_deref(),
+        Some("the Building's Outbox could not be read")
+    );
+}
+
+/// Words that cannot be read are never judged as an empty message:
+/// the check is skipped, saying why, and a person decides.
+#[test]
+fn words_that_cannot_be_read_are_skipped_never_judged_empty() {
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let f = fixture();
+    f.policy(OutboxPolicy::Always);
+    f.model_on();
+    let id = f.held("atelier", "words to check", &[]);
+    let n = f
+        .hub
+        .store
+        .claim_judge(id, test_now_ms(), true)
+        .unwrap()
+        .unwrap();
+    let conn = rusqlite::Connection::open(&f.db).unwrap();
+    conn.execute(
+        "UPDATE outbox_holds SET body = '{not a post' WHERE id = ?1",
+        [id],
+    )
+    .unwrap();
+    f.hub.outbox_judge_job(super::judge::Claim { id, n });
+    let judged = f.judge(id);
+    assert_eq!(
+        judged.state,
+        Some(protocol::JudgeState::Skipped),
+        "{judged:?}"
+    );
+    assert_eq!(
+        judged.reason.as_deref(),
+        Some("its words could not be read")
+    );
+}
+
+/// A pass the model judged behind a head that expires follows the
+/// line, by the same limits as after a release.
+#[test]
+fn a_pass_behind_an_expired_head_follows() {
+    use crate::store::outbox::judge::JudgeRow;
+    use crate::store::outbox::model::{AgentChange, BuildingChange};
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let f = fixture();
+    f.policy(OutboxPolicy::Always);
+    let change = BuildingChange {
+        enabled: Some(true),
+        address: Some("http://127.0.0.1:9/v1".into()),
+        model: Some("unit/d1".into()),
+        may_send: Some(true),
+        rules: Some(vec!["No keys.".into()]),
+        ..BuildingChange::default()
+    };
+    f.hub
+        .store
+        .set_building_outbox(&change, &[], "pr_master", (1, true))
+        .unwrap()
+        .unwrap();
+    let send = AgentChange {
+        check: Some(protocol::OutboxCheck::Send),
+        ..AgentChange::default()
+    };
+    f.hub
+        .store
+        .change_agents_outbox(
+            std::slice::from_ref(&f.agent),
+            &send,
+            (&f.human, "set"),
+            (1, true),
+        )
+        .unwrap()
+        .unwrap();
+    let head = f.held("atelier", "the head", &[]);
+    TEST_NOW.fetch_add(23 * HOUR_MS, Ordering::Relaxed);
+    let behind = f.held("atelier", "behind it", &[]);
+    let n = f
+        .hub
+        .store
+        .claim_judge(behind, test_now_ms(), true)
+        .unwrap()
+        .unwrap();
+    let pass = JudgeRow {
+        state: Some(protocol::JudgeState::Pass),
+        at: Some(test_now_ms()),
+        model: Some("unit/d1".into()),
+        rules: Some(super::judge::verdict::rules_hash(
+            &["No keys.".into()],
+            "send",
+            "unit/d1",
+        )),
+        ..JudgeRow::default()
+    };
+    assert!(f.hub.store.record_judge(behind, n, &pass).unwrap());
+    TEST_NOW.fetch_add(2 * HOUR_MS, Ordering::Relaxed);
+    f.hub.expire_outbox();
+    assert_eq!(f.column(head, "state").as_deref(), Some("expired"));
+    assert_eq!(
+        f.column(behind, "state").as_deref(),
+        Some("approved"),
+        "the pass behind it followed"
     );
 }

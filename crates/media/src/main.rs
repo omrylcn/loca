@@ -10,10 +10,10 @@
 //! LOCA_MEDIA_BIND       (0.0.0.0)  the address the media port binds
 //! LOCA_MEDIA_SOCKET_DIR (/run/loca-media) where ctl.sock and status.sock live
 //! LOCA_MEDIA_ORPHAN_SECS (300)     how long calls outlive a lost room-server
+//! LOCA_MEDIA_TAP_DIR    (unset)    where tap.sock lives, for the transcriber; unset, no call is copied
 use std::net::{IpAddr, SocketAddr};
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -26,6 +26,7 @@ struct Config {
     public_ip: IpAddr,
     bind: SocketAddr,
     socket_dir: PathBuf,
+    tap_dir: Option<PathBuf>,
     orphan_after: Duration,
 }
 
@@ -42,6 +43,31 @@ fn env_or<T: std::str::FromStr>(name: &str, default: T) -> Result<T, String> {
 
 fn socket_dir() -> Result<PathBuf, String> {
     env_or("LOCA_MEDIA_SOCKET_DIR", PathBuf::from("/run/loca-media"))
+}
+
+/// The tap socket's directory, if transcripts are set up. It must be a directory of its own, closed to
+/// other users: whoever reads the tap hears every tapped call.
+fn tap_dir() -> Result<Option<PathBuf>, String> {
+    let Some(dir) = std::env::var_os("LOCA_MEDIA_TAP_DIR").filter(|d| !d.is_empty()) else {
+        return Ok(None);
+    };
+    let dir = PathBuf::from(dir);
+    let meta = std::fs::metadata(&dir)
+        .map_err(|e| format!("LOCA_MEDIA_TAP_DIR {}: {e}", dir.display()))?;
+    if !meta.is_dir() {
+        return Err(format!(
+            "LOCA_MEDIA_TAP_DIR {} is not a directory",
+            dir.display()
+        ));
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        return Err(format!(
+            "LOCA_MEDIA_TAP_DIR {} is open to other users (mode {:o}); make it 0700",
+            dir.display(),
+            meta.permissions().mode() & 0o777
+        ));
+    }
+    Ok(Some(dir))
 }
 
 fn config() -> Result<Config, String> {
@@ -87,25 +113,9 @@ fn config() -> Result<Config, String> {
         public_ip,
         bind: SocketAddr::new(bind, port),
         socket_dir: socket_dir()?,
+        tap_dir: tap_dir()?,
         orphan_after: Duration::from_secs(orphan_secs),
     })
-}
-
-/// Binds a Unix socket only the process's own user may use. A socket file left by an earlier run is
-/// replaced; any other file at that path is an error.
-fn bind_unix(path: &Path) -> Result<UnixListener, String> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_socket() => {
-            std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?
-        }
-        Ok(_) => return Err(format!("{} exists and is not a socket", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("{}: {e}", path.display())),
-    }
-    let listener = UnixListener::bind(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(listener)
 }
 
 fn sockets(config: &Config) -> Result<Sockets, String> {
@@ -116,28 +126,13 @@ fn sockets(config: &Config) -> Result<Sockets, String> {
     Ok(Sockets {
         udp,
         tcp,
-        control: bind_unix(&config.socket_dir.join("ctl.sock"))?,
-        status: bind_unix(&config.socket_dir.join("status.sock"))?,
+        control: loca_sidecar::bind_private(&config.socket_dir.join("ctl.sock"))?,
+        status: loca_sidecar::bind_private(&config.socket_dir.join("status.sock"))?,
+        tap: match &config.tap_dir {
+            Some(dir) => Some(loca_sidecar::bind_private(&dir.join("tap.sock"))?),
+            None => None,
+        },
     })
-}
-
-async fn terminated() {
-    use tokio::signal::unix::{signal, SignalKind};
-    match (
-        signal(SignalKind::terminate()),
-        signal(SignalKind::interrupt()),
-    ) {
-        (Ok(mut term), Ok(mut int)) => {
-            tokio::select! {
-                _ = term.recv() => {}
-                _ = int.recv() => {}
-            }
-        }
-        (Err(e), _) | (_, Err(e)) => {
-            eprintln!("loca-media: signals cannot be watched ({e}); stop it with SIGKILL");
-            std::future::pending::<()>().await
-        }
-    }
 }
 
 fn serve() -> Result<(), String> {
@@ -154,43 +149,37 @@ fn serve() -> Result<(), String> {
         empty_call_for: Duration::from_secs(protocol::media::EMPTY_CALL_SECS),
     };
     eprintln!(
-        "loca-media: serving {} (advertised {}), control in {}",
+        "loca-media: serving {} (advertised {}), control in {}{}",
         config.bind,
         config.public_ip,
-        config.socket_dir.display()
+        config.socket_dir.display(),
+        config
+            .tap_dir
+            .as_ref()
+            .map_or(String::new(), |d| format!(", tap in {}", d.display()))
     );
-    let served = runtime.block_on(loca_media::run(settings, sockets, terminated()));
-    for name in ["ctl.sock", "status.sock"] {
-        if let Err(e) = std::fs::remove_file(config.socket_dir.join(name)) {
-            eprintln!("loca-media: {name} not removed: {e}");
+    let served = runtime.block_on(loca_media::run(
+        settings,
+        sockets,
+        loca_sidecar::terminated("loca-media"),
+    ));
+    let tap = config.tap_dir.as_ref().map(|d| d.join("tap.sock"));
+    for path in [
+        config.socket_dir.join("ctl.sock"),
+        config.socket_dir.join("status.sock"),
+    ]
+    .into_iter()
+    .chain(tap)
+    {
+        if let Err(e) = std::fs::remove_file(&path) {
+            eprintln!("loca-media: {} not removed: {e}", path.display());
         }
     }
     served.map_err(|e| e.to_string())
 }
 
 fn main() -> ExitCode {
-    let arg = std::env::args().nth(1);
-    let result = match arg.as_deref() {
-        None => serve(),
-        Some(check @ ("--status" | "--health")) => socket_dir().and_then(|dir| {
-            let status = loca_media::status::query(&dir.join("status.sock"))?;
-            if check == "--status" {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?
-                );
-            }
-            Ok(())
-        }),
-        Some(other) => Err(format!(
-            "unknown argument {other:?}; use --status, --health or none"
-        )),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("loca-media: {e}");
-            ExitCode::FAILURE
-        }
-    }
+    loca_sidecar::main::<loca_media::Status>("loca-media", serve, || {
+        socket_dir().map(|dir| dir.join("status.sock"))
+    })
 }

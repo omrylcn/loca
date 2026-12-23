@@ -47,7 +47,7 @@ struct Said {
 
 fn said(hub: &Hub, person: &str) -> Said {
     let tab = hub
-        .coworker_agents(&hub.resolve_authority(Some(ROOT), None))
+        .coworker_agents(&hub.resolve_authority(Some(ROOT), None), false)
         .unwrap();
     let resident = hub
         .residents()
@@ -66,7 +66,7 @@ fn said(hub: &Hub, person: &str) -> Said {
         .cloned()
         .unwrap_or_else(|| panic!("the agent is on the Agents tab: {my_loca}"));
     Said {
-        coworker_tab: tab["agents"][0]["online"].clone(),
+        coworker_tab: tab["unclaimed"][0]["online"].clone(),
         resident_online: resident.online,
         resident_stale: resident.runtime_stale,
         my_loca: row["online"].clone(),

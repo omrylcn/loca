@@ -140,20 +140,20 @@ test("the switch: the Master turns it with one click, a Smaster sees it and cann
   }
 });
 
-test("the Coworker tab is there only while the rules are on", async ({ browser, request }, testInfo) => {
+test("the Coworker tab is there whatever the switch says, for a person with an agent and for the Master", async ({ browser, request }, testInfo) => {
   const t = tag();
-  const human = `cw-plover-${t}`, name = `cw-dunlin-${t}`;
+  const human = `cw-plover-${t}`, name = `cw-dunlin-${t}`, none = `cw-knot-${t}`;
   await setRules(request, false);
   const page = await openPerson(browser, request, human);
+  const plain = await openPerson(browser, request, none);
   await agentOf(request, name, human);
   const master = await masterPage(browser, request);
   try {
-    // Off: a person who is no rank has no People button at all.
-    await page.evaluate(() => fetchCoworkerDesk());
-    await expect(page.locator("#tabPeople")).toBeHidden();
+    // A person with no agent and nothing to answer has no People button.
+    await plain.evaluate(() => fetchCoworkerDesk());
+    await expect(plain.locator("#tabPeople")).toBeHidden();
 
-    // On: the notice the change sends brings the tab.
-    await setRules(request, true);
+    // Off: the person with an agent has the tab, and the People button for it alone.
     const pane = await openCoworkerTab(page);
     await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#btabPeople")).toBeHidden();
@@ -163,22 +163,23 @@ test("the Coworker tab is there only while the rules are on", async ({ browser, 
     await expect(card.locator("[data-cw-message]")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("coworker-tab-1280.png") });
 
-    // The Master has the tab too, with every agent that has no other coworker.
+    // The Master has the tab too.
     await master.evaluate(() => switchTab("people"));
     await master.evaluate(() => fetchCoworkerDesk());
     await expect(master.locator("#btabCoworker")).toBeVisible();
     await expect(master.locator("#btabPeople")).toBeVisible();
 
-    // Off again: the tab and the button go, and the page is back in Chat.
-    await setRules(request, false);
-    await expect(page.locator("#tabPeople")).toBeHidden(TICK);
-    await expect.poll(() => page.evaluate(() => state.tab)).toBe("chat");
+    // On: both still have it, the same.
+    await setRules(request, true);
+    await page.evaluate(() => fetchCoworkerDesk());
+    await expect(card).toContainText("Not in any loca now.");
     await master.evaluate(() => fetchCoworkerDesk());
-    await expect(master.locator("#btabCoworker")).toBeHidden();
+    await expect(master.locator("#btabCoworker")).toBeVisible();
   } finally {
     await setRules(request, false);
     await master.context().close();
     await page.context().close();
+    await plain.context().close();
   }
 });
 
@@ -357,7 +358,7 @@ test("an entry request: the coworker accepts one, declines one, and asks the Mas
   }
 });
 
-test("the switch turns on over an agent on a floor without its coworker: it is paused there, and the Master sets its coworker from afar", async ({ browser, request }, testInfo) => {
+test("the switch turns on over an agent on a floor without its coworker: it is paused there, and its coworker is given in People › Coworker", async ({ browser, request }, testInfo) => {
   const t = tag();
   const human = `cw-sandpiper-${t}`, heron = `cw-heron-${t}`, name = `cw-knot-${t}`;
   const vaultName = `Vault ${t}`, shelfName = `Shelf ${t}`;
@@ -384,24 +385,22 @@ test("the switch turns on over an agent on a floor without its coworker: it is p
     const rows = card.locator("#cwPaused li");
     const inVault = rows.filter({ hasText: `@${name} on the floor ${vaultName}` });
     await expect(inVault).toContainText(`its coworker @${human} is not on this floor`, TICK);
-    await expect(rows.filter({ hasText: `@${name} on the floor ${shelfName}` })).toContainText("Nobody on this floor can be its coworker yet.");
-    // Let it stay is for an agent held for want of the Master's hand only.
+    await expect(rows.filter({ hasText: `@${name} on the floor ${shelfName}` })).toBeVisible();
+    // Let it stay is for an agent held for want of the Master's hand only;
+    // a coworker is given in People › Coworker, not here (design §13).
     await expect(inVault.locator("[data-cw-paused-act=stay]")).toHaveCount(0);
-    await expect(inVault.locator("select option")).toHaveText([`@${heron}`]);
+    await expect(inVault.locator("select")).toHaveCount(0);
     await master.screenshot({ path: testInfo.outputPath("rules-paused-1280.png") });
-    // Set asks first, in the row: the agent will be paused on Shelf, where heron is not.
-    await inVault.locator("[data-cw-paused-act=set]").click();
-    await expect(inVault).toContainText(`will be paused on the floors ${shelfName}, where @${heron} is not.`);
-    await inVault.locator("[data-cw-paused-act=cancel]").click();
-    await expect(inVault.locator("[data-cw-paused-act=confirm]")).toHaveCount(0);
-    await inVault.locator("[data-cw-paused-act=set]").click();
-    await inVault.locator("[data-cw-paused-act=confirm]").click();
-    await expect(card.locator("#cwRulesNote")).toHaveText(`@${heron} is @${name}'s coworker now.`, TICK);
-    await expect(rows.filter({ hasText: `@${name} on the floor ${vaultName}` })).toHaveCount(0);
+    await inVault.locator("[data-cw-paused-act=coworker]").click();
+    await expect(master.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true", TICK);
+    // Given there to heron: it works on Vault, and is paused on Shelf.
+    expect((await request.put("/coworker/assign", { headers: MASTER, data: { agents: [agentId], principal_id: heronId } })).ok()).toBeTruthy();
+    await master.locator("#btabSettings").click();
+    await master.locator('[data-st="agents"]').click();
+    await master.evaluate(() => fetchBuildingSettings());
+    await expect(rows.filter({ hasText: `@${name} on the floor ${vaultName}` })).toHaveCount(0, TICK);
     // Still on Shelf, paused there now for want of heron: nothing takes it off.
     await expect(rows.filter({ hasText: `@${name} on the floor ${shelfName}` })).toContainText(`its coworker @${heron} is not on this floor`);
-    const view = await (await request.get(`/people/${agentId}/coworker`, { headers: MASTER })).json();
-    expect(view.coworker.name).toBe(heron);
     const shelfNow = await (await request.get(`/groups/${shelf}`, { headers: MASTER })).json();
     expect(shelfNow.members.some(m => m.principal_id === agentId)).toBe(true);
     expect(master.dialogs).toEqual([]);

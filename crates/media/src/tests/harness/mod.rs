@@ -4,9 +4,11 @@
 //! Every wait ends at a wall-clock deadline.
 mod media;
 mod room;
+mod tap;
 
 pub(crate) use crate::test_support::{
     deadline, Heard, Impair, Peer, PeerOpts, Transport, PACKET_EVERY, UNITS_PER_PACKET,
 };
 pub(crate) use media::{Control, Media};
 pub(crate) use room::Room;
+pub(crate) use tap::TapReader;

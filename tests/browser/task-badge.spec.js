@@ -87,6 +87,8 @@ test("the assignee wears the task number in the roster until it is done, never o
   const second = await (await request.post("/rooms/task-badge/tasks", {
     headers: master.sessionHeaders, data: { title: "write the note", by: "x", assigned_to: "tb-ada" },
   })).json();
+  // The page takes a task it knows: it hears of the new one a moment later.
+  await expect.poll(() => ada.evaluate(id => !!state.tasks[id], second.id)).toBe(true);
   await ada.evaluate(id => taskAct("take", id), second.id);
   await expect(seatTag(master, "tb-ada")).toHaveText(`#${second.id} +1`);
 

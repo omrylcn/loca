@@ -15,10 +15,14 @@
 //! The word "hold" in this module's names is always `outbox_*`: the
 //! coworker holds of `hub/coworkers/holds.rs` are something else.
 
+pub(crate) mod agent;
 mod audience;
 mod decide;
 mod expire;
 mod gate;
+pub(crate) mod judge;
+pub(crate) mod sealed;
+pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -41,8 +45,9 @@ pub const OUTBOX_HOLD_MS: u64 = 86_400_000;
 pub const RELEASE_OP_PREFIX: &str = "outbox-";
 
 /// Why no policy can be set in this Building.
-pub const OUTBOX_UNAVAILABLE: &str = "the Outbox needs a Building where every writer is proven: \
-     invite-only entry (no shared Building key, REQUIRE_INVITE), an ADMIN_TOKEN and REQUIRE_SESSIONS";
+pub const OUTBOX_UNAVAILABLE: &str = "the Outbox works while the coworker rules are on, in a \
+     Building where every writer is proven: invite-only entry (no shared Building key, \
+     REQUIRE_INVITE), an ADMIN_TOKEN and REQUIRE_SESSIONS";
 
 /// How many messages one agent may have waiting at once.
 pub const OUTBOX_PENDING_MAX: u32 = 50;
@@ -69,8 +74,8 @@ pub enum OutboxError {
     AlreadyDecided,
     /// The agent left the Building: it can no longer be let out.
     AgentLeft,
-    /// A Building where a writer's kind or name can still be chosen by the
-    /// caller: no policy can be set there (`outbox_unavailable`).
+    /// The coworker rules are off, or a writer's kind or name can still be
+    /// chosen by the caller: no policy can be set (`outbox_available`).
     Unavailable,
     /// Past its 24 hours.
     Expired,
@@ -78,19 +83,50 @@ pub enum OutboxError {
     Refused(String),
     /// A body the route cannot use.
     BadRequest(&'static str),
+    /// A policy below the Building's least policy.
+    BelowLeast(OutboxPolicy),
+    /// `send` while the Master does not allow the model to send.
+    SendNotAllowed,
+    /// Only the Master changes the Building's Outbox.
+    MasterOnly,
+    /// The model has no usable address or name yet.
+    NotConnected,
+    /// The model is connected but off, or paused after failures (`true`).
+    ModelOff(bool),
+    /// The saved key does not open under this Building's root key.
+    KeyUnreadable,
     Storage,
+}
+
+impl From<crate::store::outbox::model::ChoiceRefused> for OutboxError {
+    fn from(refused: crate::store::outbox::model::ChoiceRefused) -> Self {
+        match refused {
+            crate::store::outbox::model::ChoiceRefused::BelowLeast(least) => {
+                OutboxError::BelowLeast(least)
+            }
+            crate::store::outbox::model::ChoiceRefused::SendNotAllowed => {
+                OutboxError::SendNotAllowed
+            }
+            crate::store::outbox::model::ChoiceRefused::Unavailable => OutboxError::Unavailable,
+        }
+    }
 }
 
 impl OutboxError {
     pub fn status(&self) -> u16 {
         match self {
             OutboxError::Unauthenticated => 401,
-            OutboxError::OwnSession | OutboxError::NotApprover => 403,
+            OutboxError::OwnSession | OutboxError::NotApprover | OutboxError::MasterOnly => 403,
             OutboxError::NotFound => 404,
             OutboxError::NotHead
             | OutboxError::AlreadyDecided
             | OutboxError::AgentLeft
             | OutboxError::Unavailable
+            | OutboxError::BelowLeast(_)
+            | OutboxError::SendNotAllowed
+            | OutboxError::NotConnected
+            | OutboxError::ModelOff(_)
+            | OutboxError::KeyUnreadable
             | OutboxError::Refused(_) => 409,
             OutboxError::Expired => 410,
             OutboxError::BadRequest(_) => 400,
@@ -113,6 +149,31 @@ impl OutboxError {
             OutboxError::Expired => "it waited 24 hours and was dropped".into(),
             OutboxError::Refused(why) => why.clone(),
             OutboxError::BadRequest(why) => (*why).into(),
+            OutboxError::BelowLeast(least) => format!(
+                "the Building's least policy is \"{}\": choose it or a stricter one",
+                least.word()
+            ),
+            OutboxError::SendNotAllowed => {
+                "the Master does not allow the Outbox model to send messages".into()
+            }
+            OutboxError::MasterOnly => "only the Master changes the Building's Outbox".into(),
+            OutboxError::NotConnected => {
+                "connect a model first: an https:// address (http:// only to this machine) and \
+                 a model's name"
+                    .into()
+            }
+            OutboxError::ModelOff(true) => {
+                "the Outbox model is paused for five minutes after three failures in a row; \
+                 check again once it answers again"
+                    .into()
+            }
+            OutboxError::ModelOff(false) => {
+                "the Outbox model is off: the Master turns it on in People › Settings › Outbox"
+                    .into()
+            }
+            OutboxError::KeyUnreadable => {
+                "the saved key cannot be read on this server: enter it again".into()
+            }
             OutboxError::Storage => "could not read the Outbox — try again".into(),
         }
     }
@@ -149,11 +210,23 @@ impl OperationScope {
 }
 
 impl Hub {
-    /// Whether the Outbox can work here: only where who writes is proven,
-    /// the same door the coworker rules need (`coworker_rules_unavailable`):
-    /// no shared Building key, REQUIRE_INVITE, an ADMIN_TOKEN, REQUIRE_SESSIONS.
+    /// Whether the Outbox works here: while the coworker rules are on, and
+    /// only where who writes is proven, the door those rules need
+    /// (`coworker_rules_unavailable`): no shared Building key,
+    /// REQUIRE_INVITE, an ADMIN_TOKEN, REQUIRE_SESSIONS.
     pub fn outbox_available(&self) -> bool {
-        self.coworker_rules_unavailable().is_none()
+        self.coworker_rules_unavailable().is_none() && !self.outbox_switched_off()
+    }
+
+    /// The Outbox is part of the coworker rules: while the Master has them
+    /// off, no policy holds anyone, whatever is stored (it holds again when
+    /// they are turned on). A switch that cannot be read is not off: words
+    /// under review are never let out by a failed read.
+    pub(in crate::hub) fn outbox_switched_off(&self) -> bool {
+        !self.store.coworker_rules_on().unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not read the coworker rules switch; the Outbox stays on");
+            true
+        })
     }
 
     /// The agent's approver: its coworker, else the Master; `None` while the
@@ -194,11 +267,19 @@ impl Hub {
         new_human: &str,
     ) -> Result<(), crate::hub::coworkers::CoworkerError> {
         use crate::hub::coworkers::CoworkerError;
-        if self
-            .outbox_policy_of(agent)
-            .map_err(|_| CoworkerError::Storage)?
-            == OutboxPolicy::Free
-        {
+        // Off with the coworker rules, only a message that already waits
+        // binds the agent to who decides it (the store's `reviewed`).
+        let reviewed = if self.outbox_switched_off() {
+            self.store
+                .outbox_waiting_of(agent)
+                .map_err(|_| CoworkerError::Storage)?
+                > 0
+        } else {
+            self.outbox_policy_of(agent)
+                .map_err(|_| CoworkerError::Storage)?
+                != OutboxPolicy::Free
+        };
+        if !reviewed {
             return Ok(());
         }
         let approver = self
@@ -221,21 +302,33 @@ impl Hub {
         crate::hub::coworkers::CoworkerError::OutboxOn {
             agent: self.outbox_name(agent),
             approver: approver.map_or_else(|| "the Master".into(), |a| a.name),
+            waiting: self.outbox_switched_off(),
         }
     }
 
-    /// The agent's policy now.
+    /// The agent's policy in force now, the one the hold path uses: free
+    /// while the coworker rules are off (`outbox_switched_off`), else its
+    /// stored policy, and for an agent the rules bind at least the
+    /// Building's least policy (`OutboxSettings::in_force`), whatever row a
+    /// raise missed or wrote before.
     pub(in crate::hub) fn outbox_policy_of(
         &self,
         agent: &str,
     ) -> Result<OutboxPolicy, OutboxError> {
-        Ok(self
+        if self.outbox_switched_off() {
+            return Ok(OutboxPolicy::Free);
+        }
+        let stored = self
             .store
             .outbox_policy(agent)
             .map_err(|_| OutboxError::Storage)?
-            .map_or(OutboxPolicy::Free, |(word, _, _)| {
-                OutboxPolicy::from_stored(&word)
-            }))
+            .map_or(OutboxPolicy::Free, |s| s.value);
+        // One that cannot be read counts as ruled: held, never let out.
+        if !self.ruled_or_unread(agent) {
+            return Ok(stored);
+        }
+        let settings = self.outbox_settings().map_err(|_| OutboxError::Storage)?;
+        Ok(settings.in_force(stored))
     }
 
     /// A principal's name now, or its id when it is gone.
@@ -259,6 +352,7 @@ impl Hub {
             approver_is_master: approver.is_none_or(|a| a.is_master),
             since: row.created_at,
             state,
+            reply_to: view::held_body(row).and_then(|body| body.reply_to),
         }
     }
 

@@ -13,6 +13,8 @@
 //! writes the notices it gives in that same transaction (`insert_notification`),
 //! as the other notices the server gives do.
 
+pub(crate) mod manage;
+
 use rusqlite::{params, OptionalExtension, Transaction};
 
 use super::identity::parse_building_role;
@@ -149,6 +151,9 @@ pub enum Answered {
     /// accept would change who approves, and it is not the Master's own
     /// decision: nothing is written.
     OutboxOn { agent_principal: String },
+    /// The Outbox chosen at this Accept is outside the Building's bound:
+    /// nothing is written.
+    Refused(super::outbox::model::ChoiceRefused),
 }
 
 /// A human's accept that waits for the Master (`coworker_change_approvals`),
@@ -234,7 +239,7 @@ const BOTH_ACTIVE: &str = "EXISTS(SELECT 1 FROM principals WHERE id = ?1 AND dis
 /// selects the times logged for `key` inside the window, newest first, at
 /// most `max`. With `max` of them the window is full, and it has room once
 /// the oldest of those last `max` leaves it.
-fn window_full(
+pub(in crate::store) fn window_full(
     tx: &Transaction<'_>,
     sql: &str,
     key: &str,
@@ -388,7 +393,8 @@ impl Store {
         rows.collect()
     }
 
-    /// The requests waiting for `human`, oldest first, from active agents.
+    /// The requests waiting for `human`, oldest first, from active agents;
+    /// not a person's own ask for an agent, which waits for the Master.
     pub fn requests_waiting_for(&self, human: &str) -> rusqlite::Result<Vec<WaitingRequest>> {
         let Some(c) = self.conn() else {
             return Ok(Vec::new());
@@ -397,6 +403,7 @@ impl Store {
             "SELECT c.id, c.agent_principal, p.display_name, c.asked_at FROM coworkers c
                JOIN principals p ON p.id = c.agent_principal
               WHERE c.human_principal = ?1 AND c.state = 'pending' AND p.disabled_at IS NULL
+                AND c.asked_by <> c.human_principal
               ORDER BY c.id",
         )?;
         let rows = st.query_map(params![human], |r| {
@@ -564,12 +571,15 @@ impl Store {
     /// names, only while it waits and only while its agent is active (not
     /// suspended): anything else is `NotFound`.
     /// `notices(agent, agent's name, previous relation)` says what to tell
-    /// whom, written here; it must not use the store.
+    /// whom, written here; it must not use the store. An accept writes the
+    /// agent's Outbox with the relation (`outbox_on_accept`, `choice` the
+    /// one made at this Accept), except for a person's own ask, where the
+    /// agent keeps its Outbox; any choice kept for the request goes.
     pub fn answer_coworker_request(
         &self,
         id: i64,
         (human, actor): (&str, &str),
-        accept: bool,
+        (accept, choice, available): (bool, Option<protocol::OutboxDefault>, bool),
         at: u64,
         notices: impl FnOnce(&str, &str, Option<&CoworkerRow>) -> Vec<CoworkerNotice>,
     ) -> rusqlite::Result<Option<Answered>> {
@@ -599,7 +609,7 @@ impl Store {
         // decision (`actor` not the human) changes who reviews them: read
         // in this transaction, so a policy set a moment ago counts.
         let changes = previous.as_ref().is_none_or(|p| p.human_principal != human);
-        if accept && changes && actor == human && super::outbox::reviewed(&tx, &agent)? {
+        if accept && changes && actor == human && super::outbox::reviewed(&tx, &agent, available)? {
             return Ok(Some(Answered::OutboxOn {
                 agent_principal: agent,
             }));
@@ -617,13 +627,30 @@ impl Store {
                     at,
                 )?;
             }
+            let person_ask: bool = tx.query_row(
+                "SELECT asked_by = human_principal FROM coworkers WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )?;
             tx.execute(
                 "UPDATE coworkers SET state = 'accepted', decided_by = ?2, decided_at = ?3
                   WHERE id = ?1",
                 params![id, human, at as i64],
             )?;
             log(&tx, Some(id), &agent, Some(human), "accepted", actor, at)?;
+            if person_ask {
+                super::outbox::model::take_accept_choice(&tx, id)?;
+            } else if let Err(refused) = super::outbox::arrival::outbox_on_accept(
+                &tx,
+                id,
+                (&agent, human),
+                (actor, choice),
+                (at, available),
+            )? {
+                return Ok(Some(Answered::Refused(refused)));
+            }
         } else {
+            super::outbox::model::take_accept_choice(&tx, id)?;
             tx.execute("DELETE FROM coworkers WHERE id = ?1", params![id])?;
             log(&tx, Some(id), &agent, Some(human), "declined", actor, at)?;
         }
@@ -658,55 +685,10 @@ impl Store {
             return Ok(None);
         };
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let previous = stored_row_of(&tx, agent, "accepted")?;
-        if human.is_none() && previous.is_none() {
-            return Ok(Some(SetOutcome::Done(Vec::new())));
-        }
-        if let Some(row) = stored_row_of(&tx, agent, "pending")? {
-            tx.execute("DELETE FROM coworkers WHERE id = ?1", params![row.id])?;
-            log(
-                &tx,
-                Some(row.id),
-                agent,
-                Some(&row.human_principal),
-                "dropped",
-                actor,
-                at,
-            )?;
-        }
-        if let Some(old) = &previous {
-            tx.execute("DELETE FROM coworkers WHERE id = ?1", params![old.id])?;
-            let event = if human.is_some() { "ended" } else { "cleared" };
-            log(
-                &tx,
-                Some(old.id),
-                agent,
-                Some(&old.human_principal),
-                event,
-                actor,
-                at,
-            )?;
-        }
-        if let Some(human) = human {
-            let written = tx.execute(
-                &format!(
-                    "INSERT INTO coworkers
-                        (agent_principal, human_principal, state, asked_by, asked_at, decided_by, decided_at)
-                     SELECT ?1, ?2, 'accepted', ?3, ?4, ?3, ?4 WHERE {BOTH_ACTIVE}"
-                ),
-                params![agent, human, actor, at as i64],
-            )?;
-            if written == 0 {
-                // Dropped with the transaction: nothing above is kept.
-                return Ok(Some(SetOutcome::Gone));
-            }
-            let id = tx.last_insert_rowid();
-            log(&tx, Some(id), agent, Some(human), "set", actor, at)?;
-        }
-        let mut told = Vec::new();
-        for notice in notices(previous.as_ref()) {
-            told.push((notice.to.clone(), tell(&tx, &notice, None, at)?));
-        }
+        // Gone: dropped with the transaction, so nothing above is kept.
+        let Some(told) = manage::set_coworker_in(&tx, (agent, human), actor, at, notices)? else {
+            return Ok(Some(SetOutcome::Gone));
+        };
         tx.commit()?;
         Ok(Some(SetOutcome::Done(told)))
     }
@@ -790,6 +772,12 @@ impl Store {
         let Some(c) = self.conn() else {
             return Ok(0);
         };
+        c.execute(
+            "DELETE FROM outbox_accept_choices
+              WHERE NOT EXISTS(SELECT 1 FROM coworkers c
+                                WHERE c.id = request_id AND c.state = 'pending')",
+            [],
+        )?;
         c.execute(
             "DELETE FROM coworker_change_approvals
               WHERE at < ?1 AND NOT EXISTS(SELECT 1 FROM coworkers c

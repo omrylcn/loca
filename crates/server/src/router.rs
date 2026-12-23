@@ -7,21 +7,18 @@ use crate::routes::{
     accept_coworker, accept_entry_request, ack_admission, add_my_loca_agent, admit_into_loca,
     answer_summons, approve_key_claim, ask_coworker, ask_master_for_entry, backup_drop, backup_now,
     backups_change, backups_list, ban_fence, building_space, clear_own_profile_picture,
-    clear_profile_picture_of, coworker_agents, coworker_of, coworker_pass_join,
-    coworker_pass_leave, coworker_stay, decline_coworker, decline_entry_request, delete_mentat,
-    door_claim, end_mentat_consultation, get_master_agent_setting, get_mentat, get_mentat_history,
-    get_profile_card_of, get_profile_picture, give_new_key_route, join_mentat_request,
-    list_master_agents, list_mentats, master_agent_fence, merge_mentat_request, my_loca_agents,
-    open_mentat_request, own_coworker, own_email, pause_mentat_line, people_emails,
-    put_master_agent_setting, put_mentat, put_profile_card_of, put_profile_picture,
-    put_profile_picture_of, put_profile_seats, refuse_key_claim, remove_my_loca_agent,
-    resume_mentat_line, revoke_master_agent_route, set_coworker_of, set_own_email,
-    set_person_email, withdraw_door_claim, withdraw_mentat_request, PICTURE_BODY_LIMIT,
+    clear_profile_picture_of, coworker_of, coworker_pass_join, coworker_pass_leave, coworker_stay,
+    decline_coworker, decline_entry_request, delete_mentat, door_claim, end_mentat_consultation,
+    get_master_agent_setting, get_mentat, get_mentat_history, get_profile_card_of,
+    get_profile_picture, give_new_key_route, join_mentat_request, list_master_agents, list_mentats,
+    master_agent_fence, merge_mentat_request, my_loca_agents, open_mentat_request, own_coworker,
+    own_email, pause_mentat_line, people_emails, put_master_agent_setting, put_mentat,
+    put_profile_card_of, put_profile_picture, put_profile_picture_of, put_profile_seats,
+    refuse_key_claim, remove_my_loca_agent, resume_mentat_line, revoke_master_agent_route,
+    set_coworker_of, set_own_email, set_person_email, withdraw_door_claim, withdraw_mentat_request,
+    PICTURE_BODY_LIMIT,
 };
-use crate::routes::{
-    approve_outbox, discard_outbox, edit_outbox, get_outbox_policy, held_file, list_outbox,
-    put_outbox_policy, room_outbox,
-};
+use crate::routes::{coworker_manage_routes, outbox_routes, read_text, strike};
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
     add_group_member_route, admit_member, append_long_memory, appoint_loca_operator_route,
@@ -161,19 +158,11 @@ pub(crate) fn router(hub: Hub) -> Router {
             get(coworker_of).put(set_coworker_of),
         )
         // The Outbox: an agent's held messages, decided by its approver alone.
-        .route("/outbox", get(list_outbox))
-        .route("/outbox/{id}/approve", post(approve_outbox))
-        .route("/outbox/{id}/edit", post(edit_outbox))
-        .route("/outbox/{id}/discard", post(discard_outbox))
-        .route("/outbox/{id}/attachments/{file}", get(held_file))
-        .route(
-            "/people/{principal_id}/outbox-policy",
-            get(get_outbox_policy).put(put_outbox_policy),
-        )
-        .route("/rooms/{id}/outbox", get(room_outbox))
+        .merge(outbox_routes())
+        .route("/rooms/{id}/transcript", get(read_text).delete(strike))
         .route("/coworker-requests/{id}/accept", post(accept_coworker))
         .route("/coworker-requests/{id}/decline", post(decline_coworker))
-        .route("/coworker/agents", get(coworker_agents))
+        .merge(coworker_manage_routes())
         .route(
             "/coworker/entry-requests/{id}/accept",
             post(accept_entry_request),

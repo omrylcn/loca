@@ -182,8 +182,12 @@ impl Hub {
     pub(in crate::hub) fn meeting_sweep(&self, audio: &mut AudioBook) -> Option<SweepWork> {
         self.follow_media_link(audio);
         let now = audio.meeting.now(self.now());
+        self.scribe_confirm_sweep(audio, now);
         let out = audio.meeting.book.tick(now);
         self.meeting_deliver(audio, out);
+        let out = self.meeting_agents_sweep(audio, now);
+        self.meeting_deliver(audio, out);
+        self.transcript_sweep(audio, now);
         if audio.meeting.link.up() {
             let out = audio.meeting.book.readmit_due(now);
             self.meeting_deliver(audio, out);
@@ -591,8 +595,10 @@ impl Hub {
                 started_at,
                 started_by_rank,
                 people,
+                agents,
+                transcript,
                 ..
-            } => serde_json::to_string(&(started_at, started_by_rank, people))
+            } => serde_json::to_string(&(started_at, started_by_rank, people, agents, transcript))
                 .expect("a roster's numbers, names and states serialize"),
             _ => String::new(),
         };

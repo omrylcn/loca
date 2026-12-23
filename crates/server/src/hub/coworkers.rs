@@ -26,6 +26,7 @@ pub(crate) mod floors;
 pub(crate) mod hold_notices;
 pub(crate) mod holds;
 pub(crate) mod listing;
+pub(crate) mod manage;
 pub(crate) mod pass;
 pub(crate) mod rules;
 
@@ -94,10 +95,26 @@ pub enum CoworkerError {
     /// The agent's Outbox is on: only its approver lowers it, and only the
     /// Master changes its coworker meanwhile (the store refuses the write,
     /// `Answered::OutboxOn`; an agent's own ask is refused before it).
+    /// `waiting`: the coworker rules are off, and only a message that
+    /// already waits stands in the way.
     OutboxOn {
         agent: String,
         approver: String,
+        waiting: bool,
     },
+    /// The agent has a coworker already: only one with none may be asked for.
+    HasCoworker(String),
+    /// A request for the agent waits already (its own, or a person's ask).
+    RequestWaits(String),
+    /// A person's own ask waits for the Master: they cannot accept it.
+    MasterApproves,
+    /// The agent's membership is suspended: no coworker is set for it.
+    AgentSuspended(String),
+    /// Only a person asks to be an agent's coworker.
+    PeopleOnly,
+    /// The Outbox chosen at Accept is outside the Building's bound, or the
+    /// Outbox cannot work in this Building.
+    OutboxChoice(super::outbox::OutboxError),
     Storage,
 }
 
@@ -106,7 +123,7 @@ impl CoworkerError {
     pub fn status(&self) -> u16 {
         match self {
             Self::Unauthenticated => 401,
-            Self::AgentsOnly | Self::MasterOnly | Self::Exempt => 403,
+            Self::AgentsOnly | Self::MasterOnly | Self::Exempt | Self::PeopleOnly => 403,
             Self::NoName | Self::NotAHuman(_) | Self::BadBody => 400,
             Self::NoSuchPerson(_) | Self::NoSuchPrincipal | Self::NoSuchRequest => 404,
             Self::IsTheMaster
@@ -114,7 +131,12 @@ impl CoworkerError {
             | Self::Suspended(_)
             | Self::NotAnAgent
             | Self::OutboxOn { .. }
+            | Self::HasCoworker(_)
+            | Self::RequestWaits(_)
+            | Self::MasterApproves
+            | Self::AgentSuspended(_)
             | Self::Settled(_) => 409,
+            Self::OutboxChoice(refused) => refused.status(),
             Self::RateLimited { .. } | Self::DeclinedRecently { .. } => 429,
             Self::Unavailable | Self::Storage => 503,
         }
@@ -129,7 +151,16 @@ impl CoworkerError {
                                  the request in their notifications"
                 .into(),
             Self::MasterOnly => "only the Master sets an agent's coworker directly".into(),
-            Self::OutboxOn { agent, approver } => format!(
+            Self::OutboxOn {
+                agent,
+                approver,
+                waiting: true,
+            } => format!(
+                "@{agent} has a message waiting for approval: @{approver} decides it first"
+            ),
+            Self::OutboxOn {
+                agent, approver, ..
+            } => format!(
                 "@{agent}'s Outbox is on: @{approver} or the Master must set it to Send freely first"
             ),
             Self::NoName => "say the human's @name: {\"name\": \"...\"}".into(),
@@ -168,6 +199,14 @@ impl CoworkerError {
                 "@{name} declined your request less than a day ago; do not ask them again before then"
             ),
             Self::Unavailable => "coworkers need a persistent database (DB_PATH)".into(),
+            Self::HasCoworker(name) => format!("@{name} has a coworker already"),
+            Self::RequestWaits(name) => {
+                format!("a coworker request for @{name} waits already; ask again once it is answered")
+            }
+            Self::PeopleOnly => "only a person asks to be an agent's coworker".into(),
+            Self::MasterApproves => "your ask waits for the Master: only the Master accepts it".into(),
+            Self::AgentSuspended(name) => format!("@{name} is suspended: no coworker is set for it"),
+            Self::OutboxChoice(refused) => refused.message(),
             Self::Storage => "could not save; try again".into(),
         }
     }
@@ -459,6 +498,29 @@ impl Hub {
         id: &str,
         accept: bool,
     ) -> Result<Value, CoworkerError> {
+        self.answer_coworker(viewer, id, (accept, None))
+    }
+
+    /// `POST /coworker-requests/{id}/accept {outbox}`: the human it names
+    /// accepts and chooses how the agent's messages go out. The choice meets
+    /// the Building's bound and is written in the accept's transaction (or
+    /// kept with the accept while it waits for the Master); a refused accept
+    /// or a decline leaves no choice behind. Only the named human chooses.
+    pub fn accept_coworker_with(
+        &self,
+        viewer: &RequestAuthority,
+        id: &str,
+        choice: protocol::OutboxDefault,
+    ) -> Result<Value, CoworkerError> {
+        self.answer_coworker(viewer, id, (true, Some(choice)))
+    }
+
+    fn answer_coworker(
+        &self,
+        viewer: &RequestAuthority,
+        id: &str,
+        (accept, choice): (bool, Option<protocol::OutboxDefault>),
+    ) -> Result<Value, CoworkerError> {
         // Who asks comes first: a caller with no identity learns nothing of
         // any id, real or not.
         if !viewer.is_master() {
@@ -472,6 +534,15 @@ impl Hub {
             .awaiting_master(request, self.now())
             .map_err(storage)?;
         if viewer.is_master() {
+            // The Outbox at Accept is the named person's choice: the
+            // Master's approval carries none, and is told so.
+            if choice.is_some() {
+                return Err(CoworkerError::OutboxChoice(
+                    super::outbox::OutboxError::BadRequest(
+                        "only the person the request names chooses its Outbox at Accept",
+                    ),
+                ));
+            }
             let Some(human) = waiting else {
                 return Err(self.no_longer_waiting(request, None));
             };
@@ -485,10 +556,13 @@ impl Hub {
                 .unwrap_or_default();
             let master = viewer.principal_id.as_deref().unwrap_or("master");
             let by = Answerer::Master(master);
-            return self.settle_coworker_request(request, (&human, &name), by, accept);
+            return self.settle_coworker_request(request, (&human, &name), by, (accept, None));
         }
         let me = Self::coworker_caller(viewer)?.to_string();
         let human = viewer.display_name.clone().unwrap_or_default();
+        if accept && self.person_ask(request) {
+            return Err(CoworkerError::MasterApproves);
+        }
         if accept && self.exempt_request(request, &me) {
             return Err(CoworkerError::Exempt);
         }
@@ -498,9 +572,13 @@ impl Hub {
         let waits =
             accept && self.coworker_rules_on() && !self.names_recorded_coworker(request, &me);
         let answered = if waits {
-            self.await_master(request, &me, &human)
+            if let Some(choice) = choice {
+                self.outbox_choice_allowed(Some(choice.policy), Some(choice.check))
+                    .map_err(CoworkerError::OutboxChoice)?;
+            }
+            self.await_master(request, (&me, &human), choice)
         } else {
-            self.settle_coworker_request(request, (&me, &human), Answerer::Human, accept)
+            self.settle_coworker_request(request, (&me, &human), Answerer::Human, (accept, choice))
         };
         match answered {
             Err(CoworkerError::NoSuchRequest) => Err(self.no_longer_waiting(request, Some(&me))),
@@ -552,18 +630,19 @@ impl Hub {
         id: i64,
         (me, human): (&str, &str),
         by: Answerer<'_>,
-        accept: bool,
+        (accept, choice): (bool, Option<protocol::OutboxDefault>),
     ) -> Result<Value, CoworkerError> {
         let actor = match by {
             Answerer::Human => me,
             Answerer::Master(principal) => principal,
         };
+        let ask = self.person_ask(id);
         let answered = self
             .store
             .answer_coworker_request(
                 id,
                 (me, actor),
-                accept,
+                (accept, choice, self.outbox_available()),
                 self.now(),
                 |agent, agent_name, previous| {
                     if !accept {
@@ -572,7 +651,11 @@ impl Hub {
                     let mut told = vec![notice(
                         agent,
                         format!("@{human} is your coworker now"),
-                        format!("@{human} accepted your request."),
+                        if ask {
+                            format!("The Master accepted @{human}'s ask.")
+                        } else {
+                            format!("@{human} accepted your request.")
+                        },
                     )];
                     if let Some(old) = previous.filter(|old| old.human_principal != me) {
                         told.push(notice(
@@ -596,6 +679,7 @@ impl Hub {
             Answered::OutboxOn { agent_principal } => {
                 return Err(self.outbox_on(&agent_principal));
             }
+            Answered::Refused(refused) => return Err(CoworkerError::OutboxChoice(refused.into())),
             Answered::NotFound => return Err(CoworkerError::NoSuchRequest),
         };
         for (to, row) in &notices {

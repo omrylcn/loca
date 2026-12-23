@@ -1,11 +1,12 @@
 "use strict";
-// The Outbox section in My loca's Agents tab, its count on the tab, and the way in from its notice: draws what outbox.describe() says.
+// The Outbox section at the top of People › Coworker, its count on the tab, and the way in from its notice: draws what outbox.describe() says.
 //
 // Only the person who approves an agent's messages has a list (outbox.js
-// reads it). The section shows while something waits or a policy is on;
-// hidden, it holds nothing (no words, no draft). Each row is the message as
-// it would be sent, where, to how many readers, what it answers and when it
-// expires, with Approve, Edit and Discard. Only an agent's oldest waiting
+// reads it). The section shows while something waits; hidden, it holds
+// nothing (no words, no draft). Each row is the message as it would be
+// sent, where, to how many readers, what it answers and when it expires,
+// the Outbox model's verdict on it (outboxpolicy.js), with Approve, Edit
+// and Discard. Only an agent's oldest waiting
 // message in a loca (`head`) may be approved or edited; the others wait
 // behind it. Edit opens the words in place; Discard is asked once, in the
 // row. While a decision runs the buttons say so (aria-disabled) and keep
@@ -15,25 +16,24 @@
 
 (function outboxPanel() {
   const section = document.createElement("section");
-  section.className = "mloutbox hidden";
-  section.id = "mlOutbox";
-  section.setAttribute("aria-labelledby", "mlOutboxTitle");
+  section.className = "obx hidden";
+  section.id = "obxPanel";
+  section.setAttribute("aria-labelledby", "obxTitle");
   section.innerHTML = `
-    <h2 class="mloutboxtitle" id="mlOutboxTitle" tabindex="-1">Outbox <span class="mloutboxcount hidden" id="mlOutboxCount" aria-hidden="true"></span></h2>
-    <p class="mlagentslead">Your agents' messages that wait for your approval, oldest first. Nothing here is sent until you approve it; a message not decided in 24 hours is not sent.</p>
-    <ul class="mlagentslist mloutboxlist" id="mlOutboxList" aria-label="Messages waiting for your approval"></ul>
-    <p class="mlagentsnote" id="mlOutboxAsking"></p>
-    <p class="mlagentsstatus" id="mlOutboxStatus" role="status" aria-live="polite"></p>`;
-  $("agentsPanel").querySelector(".mlagents").prepend(section);
-  const list = $("mlOutboxList");
+    <h2 class="obxtitle" id="obxTitle" tabindex="-1">Outbox <span class="obxcount hidden" id="obxCount" aria-hidden="true"></span></h2>
+    <p class="obxlead">Your agents' messages that wait for your approval, oldest first. Nothing here is sent until you approve it; a message not decided in 24 hours is not sent.</p>
+    <ul class="obxitems obxlist" id="obxList" aria-label="Messages waiting for your approval"></ul>
+    <p class="obxstatus" id="obxStatus" role="status" aria-live="polite"></p>`;
+  $("cwOutboxSlot").append(section);
+  const list = $("obxList");
 
-  // The count on the Agents tab, as Join requests shows its own; its words
+  // The count on the Coworker tab, as Join requests shows its own; its words
   // for a screen reader, and a line that says so when it rises.
   const count = document.createElement("span");
   count.className = "tabcount hidden";
-  count.id = "tabAgentsOutbox";
+  count.id = "btabCoworkerOutbox";
   count.innerHTML = `<span aria-hidden="true"></span><span class="visuallyhidden"></span>`;
-  $("tabAgents").append(count);
+  $("btabCoworker").append(count);
   const told = document.createElement("p");
   told.className = "visuallyhidden";
   told.id = "outboxCountSaid";
@@ -60,51 +60,51 @@
   // saved), read from the hold before anyone else can.
   function fileHtml(a, holdId) {
     const ext = (/\.([a-z0-9]{1,4})$/i.exec(a.name || "")?.[1] || "file").toLowerCase();
-    return `<button type="button" class="attachchip mloutboxfile" data-ext="${esc(ext)}" data-outbox-file="${esc(a.id)}" data-outbox-hold="${Number(holdId)}"` +
+    return `<button type="button" class="attachchip obxfile" data-ext="${esc(ext)}" data-outbox-file="${esc(a.id)}" data-outbox-hold="${Number(holdId)}"` +
       ` aria-label="Open ${esc(a.name || "file")}"><span class="aglyph" aria-hidden="true">${esc(ext.toUpperCase())}</span>` +
       `<span class="aname">${esc(a.name || "file")}</span><span class="asize">${esc(fmtBytes(a.size))}</span></button>`;
   }
   const button = (act, id, label, look, busy) =>
-    `<button type="button" class="mlagentbtn${look}" data-outbox-act="${act}" data-outbox-hold="${Number(id)}"${busy ? ` aria-disabled="true"` : ""}>${esc(label)}</button>`;
+    `<button type="button" class="obxbtn${look}" data-outbox-act="${act}" data-outbox-hold="${Number(id)}"${busy ? ` aria-disabled="true"` : ""}>${esc(label)}</button>`;
 
   function rowHtml(h, model) {
     const id = Number(h.id);
     const busy = model.busy !== null;
     const where = h.room_title || h.room;
     const about = [
-      `in <b class="mloutboxloca">${esc(where)}</b>`,
+      `in <b class="obxloca">${esc(where)}</b>`,
       h.target ? `to @${esc(h.target)}` : "",
       h.reply_to ? `replies to ${h.reply_to_sender ? `@${esc(h.reply_to_sender)}'s message` : "an earlier message"}` : "",
       esc(readersText(h.readers)),
       esc(expiresText(h.expires_at)),
     ].filter(Boolean).join(" · ");
-    const head = `<div class="mloutboxhead"><span class="mlagentmark" aria-hidden="true">✱</span>` +
-      `<span class="mlagentwho">${personRefHtml(h.agent_principal, h.agent, `@${esc(h.agent)}`, "mlagentname")}` +
-      `<span class="mlagentsub">${about}</span></span></div>`;
+    const head = `<div class="obxhead"><span class="obxmark" aria-hidden="true">✱</span>` +
+      `<span class="obxwho">${personRefHtml(h.agent_principal, h.agent, `@${esc(h.agent)}`, "obxname")}` +
+      `<span class="obxsub">${about}</span></span></div>`;
     const files = (h.attachments || []).length
-      ? `<div class="mloutboxfiles" aria-label="Files it sends">${h.attachments.map(a => fileHtml(a, id)).join("")}</div>` : "";
+      ? `<div class="obxfiles" aria-label="Files it sends">${h.attachments.map(a => fileHtml(a, id)).join("")}</div>` : "";
     const note = model.notes.get(id);
-    const said = note ? `<p class="mloutboxerr">${esc(note)}</p>` : "";
+    const said = note ? `<p class="obxerr">${esc(note)}</p>` : "";
     if (model.editing?.id === id) {
-      return `<li class="mlagentrow mloutboxrow editing" data-outbox-row="${id}">${head}` +
-        `<label class="mloutboxeditlabel" for="mlOutboxEdit${id}">Edit the message @${esc(h.agent)} sends</label>` +
-        `<textarea class="mloutboxedit" id="mlOutboxEdit${id}" data-outbox-draft="${id}" rows="5">${esc(model.editing.draft)}</textarea>` +
+      return `<li class="obxitem obxrow editing" data-outbox-row="${id}">${head}` +
+        `<label class="obxeditlabel" for="obxEdit${id}">Edit the message @${esc(h.agent)} sends</label>` +
+        `<textarea class="obxedit" id="obxEdit${id}" data-outbox-draft="${id}" rows="5">${esc(model.editing.draft)}</textarea>` +
         files + said +
-        `<div class="mloutboxacts">${button("send-edit", id, "Send edited", " add", busy)}${button("cancel-edit", id, "Cancel", "", busy)}</div></li>`;
+        `<div class="obxacts">${button("send-edit", id, "Send edited", " add", busy)}${button("cancel-edit", id, "Cancel", "", busy)}</div></li>`;
     }
-    const words = `<div class="mloutboxtext markdown chatmarkdown">${renderChatMarkdown(h.text || "")}</div>`;
+    const words = `<div class="obxtext markdown chatmarkdown">${renderChatMarkdown(h.text || "")}</div>${outboxVerdictHtml(h)}`;
     let acts;
     if (model.asking === id) {
-      acts = `<div class="mloutboxacts ask"><span>Discard it? @${esc(h.agent)} is told it was not sent; its words are not kept.</span>` +
+      acts = `<div class="obxacts ask"><span>Discard it? @${esc(h.agent)} is told it was not sent; its words are not kept.</span>` +
         `${button("keep", id, "Keep", "", busy)}${button("discard", id, "Discard", " danger", busy)}</div>`;
     } else if (h.head) {
-      acts = `<div class="mloutboxacts">${button("approve", id, "Approve", " add", busy)}${button("edit", id, "Edit", "", busy)}` +
+      acts = `<div class="obxacts">${button("approve", id, "Approve", " add", busy)}${button("edit", id, "Edit", "", busy)}` +
         `${button("ask-discard", id, "Discard", "", busy)}</div>`;
     } else {
-      acts = `<div class="mloutboxacts"><span class="mloutboxbehind">Waits behind an earlier message of @${esc(h.agent)} in ${esc(where)}.</span>` +
+      acts = `<div class="obxacts"><span class="obxbehind">Waits behind an earlier message of @${esc(h.agent)} in ${esc(where)}.</span>` +
         `${button("ask-discard", id, "Discard", "", busy)}</div>`;
     }
-    return `<li class="mlagentrow mloutboxrow${h.head ? "" : " behind"}" data-outbox-row="${id}">${head}${words}${files}${said}${acts}</li>`;
+    return `<li class="obxitem obxrow${h.head ? "" : " behind"}" data-outbox-row="${id}">${head}${words}${files}${said}${acts}</li>`;
   }
 
   // Where the person's focus is in the list (kept across a redraw), or null
@@ -129,7 +129,7 @@
     const target = (row && (at.act ? row.querySelector(`[data-outbox-act="${CSS.escape(at.act)}"]`) : row.querySelector("[data-outbox-draft]")))
       || row?.querySelector("[data-outbox-act]")
       || (at.index >= 0 && list.children[Math.min(at.index, list.children.length - 1)]?.querySelector("[data-outbox-act]"))
-      || (section.classList.contains("hidden") ? $("tabAgents") : $("mlOutboxTitle"));
+      || (section.classList.contains("hidden") ? $("btabCoworker") : $("obxTitle"));
     if (target !== document.activeElement) target.focus({ preventScroll: true });
   }
 
@@ -139,8 +139,8 @@
   function paintRows(model) {
     const rows = model.holds.map(h => ({ id: Number(h.id), html: rowHtml(h, model) }));
     if (!rows.length) {
-      const empty = `<li class="mlagentsempty">Nothing waits for your approval.</li>`;
-      if (drawn.length || !list.firstElementChild?.classList.contains("mlagentsempty")) list.innerHTML = empty;
+      const empty = `<li class="obxempty">Nothing waits for your approval.</li>`;
+      if (drawn.length || !list.firstElementChild?.classList.contains("obxempty")) list.innerHTML = empty;
       drawn = [];
       return;
     }
@@ -164,8 +164,8 @@
     put(count.firstElementChild, n ? String(n) : "");
     put(count.lastElementChild, n ? ` (${plural(n, "message")} waiting for your approval)` : "");
     count.classList.toggle("hidden", !n);
-    put($("mlOutboxCount"), n ? String(n) : "");
-    $("mlOutboxCount").classList.toggle("hidden", !n);
+    put($("obxCount"), n ? String(n) : "");
+    $("obxCount").classList.toggle("hidden", !n);
     if (lastCount !== null && n > lastCount) put(told, `Outbox: ${plural(n, "message")} ${n === 1 ? "waits" : "wait"} for your approval.`);
     lastCount = n;
   }
@@ -174,25 +174,21 @@
     const model = outbox.describe();
     const had = section.contains(document.activeElement);
     paintCount(model.count);
-    // Shown while something waits, a policy is on, or there is something to say.
-    const on = model.count > 0 || model.policies.length > 0 || !!model.note;
+    // Shown while something waits, or there is something to say.
+    const on = model.count > 0 || !!model.note;
     section.classList.toggle("hidden", !on);
-    outbox.setShown(on && state.tab === "agents");
+    outbox.setShown(on && outboxDeskOpen());
     if (!on) {
       // Nothing of it stays in the page: no words, no draft, no sentence.
       list.innerHTML = "";
       drawn = [];
-      put($("mlOutboxAsking"), "");
-      put($("mlOutboxStatus"), "");
+      put($("obxStatus"), "");
       refocus(had);
       return;
     }
     paintRows(model);
-    put($("mlOutboxAsking"), model.policies.length
-      ? `Asking you: ${model.policies.map(p => `@${p.agent} (${OUTBOX_POLICIES.find(o => o.value === p.policy)?.label || p.policy})`).join(", ")}.`
-      : "");
     const unread = model.status === "error" ? "Could not read your Outbox; it is read again shortly." : "";
-    put($("mlOutboxStatus"), [unread, model.note].filter(Boolean).join(" "));
+    put($("obxStatus"), [unread, model.note].filter(Boolean).join(" "));
     refocus(had);
   }
 
@@ -205,10 +201,10 @@
     const act = b.dataset.outboxAct;
     if (act === "approve") outbox.decide(id, "approve");
     else if (act === "discard") outbox.decide(id, "discard");
-    else if (act === "send-edit") outbox.decide(id, "edit", $(`mlOutboxEdit${id}`)?.value ?? "");
+    else if (act === "send-edit") outbox.decide(id, "edit", $(`obxEdit${id}`)?.value ?? "");
     else if (act === "edit") {
       outbox.startEdit(id);
-      const box = $(`mlOutboxEdit${id}`);
+      const box = $(`obxEdit${id}`);
       if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
     } else if (act === "cancel-edit") {
       outbox.cancelEdit();
@@ -233,18 +229,19 @@
     await openAttachment(state.room, a, outbox.fileNotOpened(a), (_, id, mime) => outbox.fileBlob(holdId, id, mime));
   }
 
+  // People › Coworker is on screen.
+  function outboxDeskOpen() {
+    return state.tab === "people" && state.buildingTab === "coworker";
+  }
   // The notice "Outbox: @agent waits" opens the section.
-  function open() {
-    const mine = myLocaRoom();
+  async function open() {
     closeNotifPanel();
-    if (!mine) return;
-    if (state.room !== mine) joinRoom(mine);
-    switchTab("agents");
+    await openCoworkerDesk();
     outbox.load().then(() => {
       if (section.classList.contains("hidden")) outbox.say("Nothing waits for your approval now: it was decided elsewhere or it expired.");
       if (section.classList.contains("hidden")) return;
       section.scrollIntoView({ block: "start" });
-      $("mlOutboxTitle").focus({ preventScroll: true });
+      $("obxTitle").focus({ preventScroll: true });
     });
   }
   document.addEventListener("click", (e) => { if (e.target.closest("[data-outbox-open]")) open(); });
@@ -252,7 +249,10 @@
   document.addEventListener("loca-outbox", (e) => { if (e.detail.what !== "lines") paint(); });
   // Nothing of the last person's count is said again.
   document.addEventListener("loca-building-cleared", () => { told.textContent = ""; lastCount = null; });
-  document.addEventListener("loca-view", () => outbox.setShown(!section.classList.contains("hidden") && state.tab === "agents"));
+  const shown = () => outbox.setShown(!section.classList.contains("hidden") && outboxDeskOpen());
+  document.addEventListener("loca-view", shown);
+  // Another People tab: after it is chosen.
+  document.addEventListener("loca-building-tab-left", () => queueMicrotask(shown));
   paint();
 })();
 

@@ -8,18 +8,18 @@
 // {"coworker_rules"}), nothing asks again; a Smaster sees where it stands.
 // A refusal is the server's own sentence, shown under it. While it is on,
 // the Master also sees the agents paused on a floor without their coworker
-// (`coworker_paused`: agent, floor, why, that floor's humans) and may set
-// each one's coworker from them (PUT /people/:id/coworker) or let it stay
-// (POST /coworker/agents/:id/stay), never entering the floor; the agent
-// then works there again by itself. Nothing here takes an agent off a
-// floor: a new coworker who is not on another of its floors leaves it
-// paused there too, which the row says before the Set.
+// (`coworker_paused`: agent, floor, why) and may let one stay (POST
+// /coworker/agents/:id/stay), never entering the floor; a coworker is given
+// in People › Coworker, which the row opens. The agent then works there
+// again by itself. Nothing here takes an agent off a floor.
 //
-// The tab reads GET /coworker/agents: the viewer's agents, where each sits
-// (a seat outside the coworker's reach is marked), and the entry requests
-// waiting. It exists only while the rules are on, for a human who has
-// agents or requests there, and for the Master. A human who is no rank gets
-// the People button for this tab alone. The page opens no Lobby socket, so
+// The tab reads GET /coworker/agents (the Master's with `?all=1`): the
+// viewer's agents, where each sits (a seat outside the coworker's reach is
+// marked), and the entry requests waiting; coworkermanage.js draws the rest
+// of it (coworkerCore.tabShown says when it exists, whatever the switch
+// says). A human who is no rank gets the People button for this tab alone.
+// The Outbox's held messages sit in their own place under the head
+// (outboxpanel.js), which a redraw of the list never touches. The page opens no Lobby socket, so
 // the `coworker_changed` frame is not heard as such: the list is read again
 // when a notice arrives on the notification poll (every change a person
 // must act on sends one), when the tab opens, at sign-in, and after each
@@ -36,8 +36,6 @@ let cwNoteBad = false;
 let cwFetchSequence = 0;
 let cwRulesNote = "";     // what the switch last said, for cwGen
 let cwRulesNoteBad = false;
-let cwPausedPick = {};     // "agent|floor" -> the human chosen in its row, kept across a redraw
-let cwPausedAsk = null;    // {key, human}: the Set waiting for "Set anyway" in its row
 let cwSetting = false;     // one Set coworker or Let it stay at a time
 let cwDrawn = "";         // the pane's last html
 
@@ -48,8 +46,6 @@ function cwForgetAnother() {
   cwError = false;
   cwNote = "";
   cwRulesNote = "";
-  cwPausedPick = {};
-  cwPausedAsk = null;
 }
 
 function cwIsMaster() {
@@ -79,11 +75,10 @@ function renderCoworkerRulesCard() {
     (on && can ? cwPausedHtml(s.coworker_paused) : ""));
 }
 
-// The paused agents (the server's holds on floors), each with why, and the
-// floor card's add row: a select of that floor's humans (the one who put it
-// there first) and Set coworker; Let it stay too where only the Master's
-// hand is missing. A Set that leaves the agent paused on other floors (the
-// new coworker is not on them) asks first, in the row.
+// The paused agents (the server's holds on floors), each with why; Let it
+// stay where only the Master's hand is missing. A coworker is given in
+// People › Coworker, where the relation is made (design §13), and the row
+// opens it.
 const CW_PAUSED_WHY = {
   not_placed_by_master: p => p.stands_in_for
     ? `its coworker @${p.stands_in_for.name || ""} is suspended, and someone other than the Master put it there`
@@ -100,66 +95,37 @@ function cwPausedHtml(paused) {
   const rows = paused.map(p => {
     const key = cwPausedKey(p);
     const name = p.agent?.name || "";
-    const humans = Array.isArray(p.humans) ? p.humans : [];
-    const pick = cwPausedPick[key] || humans[0]?.id;
     const why = (CW_PAUSED_WHY[p.reason] || CW_PAUSED_WHY.not_placed_by_master)(p);
     const data = `data-cw-paused="${esc(key)}"`;
     const stay = p.reason === "not_placed_by_master"
       ? `<button type="button" class="btn" ${data} data-cw-paused-act="stay">Let it stay</button>` : "";
-    const select = humans.length
-      ? `<select ${data} data-cw-paused-pick aria-label="Coworker for @${esc(name)}">` +
-        humans.map(h => `<option value="${esc(h.id)}"${h.id === pick ? " selected" : ""}>@${esc(h.name || "")}</option>`).join("") +
-        `</select><button type="button" class="btn primary" ${data} data-cw-paused-act="set">Set coworker</button>`
-      : "";
-    const control = select || stay
-      ? `<div class="grpadd">${select}${stay}</div>`
-      : `<small class="bsnote">Nobody on this floor can be its coworker yet.</small>`;
-    let ask = "";
-    if (cwPausedAsk?.key === key) {
-      const human = humans.find(h => h.id === cwPausedAsk.human);
-      const paused = (human?.paused_on || []).map(f => f.name).join(", ");
-      ask = `<small class="bsnote bad" role="alert">@${esc(name)} will be paused on the floors ${esc(paused)}, where @${esc(human?.name || "")} is not.</small>` +
-        `<div class="grpadd"><button type="button" class="btn primary" ${data} data-cw-paused-act="confirm">Set anyway</button>` +
-        `<button type="button" class="btn" ${data} data-cw-paused-act="cancel">Cancel</button></div>`;
-    }
-    return `<li class="cwpausedrow"><span class="bsnote">@${esc(name)} on the floor ${esc(p.floor?.name || "")}: ${esc(why)}</span>${control}${ask}</li>`;
+    const give = `<button type="button" class="btn" ${data} data-cw-paused-act="coworker">Give it a coworker in People › Coworker</button>`;
+    return `<li class="cwpausedrow"><span class="bsnote">@${esc(name)} on the floor ${esc(p.floor?.name || "")}: ${esc(why)}</span>` +
+      `<div class="grpadd">${give}${stay}</div></li>`;
   }).join("");
   return `<small class="bsnote">Paused agents: on these floors they neither read nor write until they have their coworker there.</small>` +
     `<ul class="bslist cwpaused" id="cwPaused">${rows}</ul>`;
 }
 
-// Set coworker, Let it stay, and the row's ask before a Set that leaves the
-// agent paused on other floors. The list is then read again from the server.
+// Let it stay, or People › Coworker to give the agent a coworker. The list
+// is then read again from the server.
 async function cwPausedAct(button) {
   if (cwSetting) return;
   const key = button.dataset.cwPaused;
   const act = button.dataset.cwPausedAct;
   const row = (state.buildingSettings?.coworker_paused || []).find(p => cwPausedKey(p) === key);
   if (!row) return;
+  if (act === "coworker") { openCoworkerDesk(); return; }
   const name = row.agent?.name || "";
-  if (act === "cancel") { cwPausedAsk = null; renderCoworkerRulesCard(); return; }
-  const humanId = act === "confirm" ? cwPausedAsk?.human : (cwPausedPick[key] || row.humans?.[0]?.id);
-  const human = (row.humans || []).find(h => h.id === humanId);
-  if (act === "set") {
-    if (!human) return;
-    if ((human.paused_on || []).length) { cwPausedAsk = { key, human: human.id }; renderCoworkerRulesCard(); return; }
-  }
   const gen = state.buildingGen;
-  const stay = act === "stay";
   cwSetting = true;
   button.disabled = true;
   try {
-    const r = stay
-      ? await requestJson("POST", `/coworker/agents/${encodeURIComponent(row.agent.id)}/stay`, { floor: row.floor.id })
-      : await requestJson("PUT", `/people/${encodeURIComponent(row.agent.id)}/coworker`, { principal_id: human?.id });
+    const r = await requestJson("POST", `/coworker/agents/${encodeURIComponent(row.agent.id)}/stay`, { floor: row.floor.id });
     if (buildingStale(gen)) return;
     if (r.ok) {
-      cwRulesNote = stay
-        ? `@${name} stays on the floor ${row.floor.name || ""}; the Master is still its coworker.`
-        : `@${human?.name || ""} is @${name}'s coworker now.`;
+      cwRulesNote = `@${name} stays on the floor ${row.floor.name || ""}; the Master is still its coworker.`;
       cwRulesNoteBad = false;
-      delete cwPausedPick[key];
-      cwPausedAsk = null;
     } else {
       cwRulesNote = (await r.text()) || "Could not change it. Try again.";
       cwRulesNoteBad = true;
@@ -204,10 +170,6 @@ async function turnCoworkerRules(input) {
 
 $("buildingSettings").addEventListener("change", (event) => {
   if (event.target.id === "cwRules") turnCoworkerRules(event.target);
-  if ("cwPausedPick" in event.target.dataset) {
-    cwPausedPick[event.target.dataset.cwPaused] = event.target.value;
-    cwPausedAsk = null;
-  }
 });
 $("buildingSettings").addEventListener("click", (event) => {
   const act = event.target.closest("[data-cw-paused-act]");
@@ -217,8 +179,7 @@ $("buildingSettings").addEventListener("click", (event) => {
 // ---- The Coworker tab ----------------------------------------------------
 
 function coworkerTabShown() {
-  if (cwGen !== state.buildingGen || !cwView?.rules_on) return false;
-  return cwIsMaster() || (cwView.agents || []).length > 0 || (cwView.requests || []).length > 0;
+  return cwGen === state.buildingGen && coworkerCore.tabShown(cwView, cwIsMaster());
 }
 
 // The People button: a rank's always; anyone else's while their Coworker
@@ -235,7 +196,7 @@ async function fetchCoworkerDesk() {
   const gen = state.buildingGen;
   const sequence = ++cwFetchSequence;
   try {
-    const r = await requestJson("GET", "/coworker/agents");
+    const r = await requestJson("GET", cwIsMaster() ? "/coworker/agents?all=1" : "/coworker/agents");
     if (buildingStale(gen) || sequence !== cwFetchSequence) return;
     // 404: a server without the rules; 401/403: nobody a coworker could be.
     if (r.ok) {
@@ -305,14 +266,18 @@ function cwRequestHtml(request) {
     `<span class="pacts">${acts.join("")}</span></div>`;
 }
 
-// A human's accept that waits for the Master (the Master's list only):
-// Approve records the new coworker, Decline leaves the agent's as it is.
+// A human's accept, or a person's own ask (`asked`), that waits for the
+// Master (the Master's list only): Approve records the new coworker,
+// Decline leaves the agent's as it is.
 function cwApprovalHtml(approval) {
   const id = esc(approval.id);
-  const meta = [`accepted ${esc(cwWhen(approval.accepted_at))}`,
+  const what = approval.asked
+    ? `<b>${cwPersonHtml(approval.human)}</b> asks to be <b>${cwPersonHtml(approval.agent)}</b>'s coworker`
+    : `<b>${cwPersonHtml(approval.human)}</b> accepted to be <b>${cwPersonHtml(approval.agent)}</b>'s coworker`;
+  const meta = [`${approval.asked ? "asked" : "accepted"} ${esc(cwWhen(approval.accepted_at))}`,
     `ends ${esc(cwWhen(approval.expires_at))} unanswered`].join(" · ");
   return `<div class="grpmember cwrequest cwapproval">` +
-    `<span class="pname">${kindMark("agent")}<span class="cwtext"><b>${cwPersonHtml(approval.human)}</b> accepted to be <b>${cwPersonHtml(approval.agent)}</b>'s coworker` +
+    `<span class="pname">${kindMark("agent")}<span class="cwtext">${what}` +
     `<small class="cwmeta">${meta}</small></span></span>` +
     `<span class="pacts"><button type="button" class="btn primary" data-cw-approval="${id}" data-cw-act="accept">Approve</button>` +
     `<button type="button" class="btn" data-cw-approval="${id}" data-cw-act="decline">Decline</button></span></div>`;
@@ -359,52 +324,55 @@ function cwSeatHtml(agent, seat) {
     `<span class="pacts">${join}${out}</span></div>`;
 }
 
-function cwAgentHtml(agent) {
+// An agent's card: `parts.tick` before its name (the Master's selection),
+// `parts.rows` between its head and its locas (its coworker, its Outbox).
+function cwAgentHtml(agent, parts = {}) {
   const seats = agent.seats || [];
   const status = agent.online
     ? `<span class="pstatus ok">online</span>` : `<span class="pstatus off">offline</span>`;
   const message = `<button type="button" class="btn" data-cw-message="${esc(agent.name)}" aria-label="Message @${esc(agent.name)}">Message</button>`;
   const list = seats.length ? seats.map(seat => cwSeatHtml(agent, seat)).join("")
     : `<div class="bbempty">Not in any loca now.</div>`;
-  return `<article class="grpcard cwagent">` +
-    `<div class="grphead"><span class="grpname">${kindMark("agent")}<b>${cwPersonHtml(agent)}</b>${status}</span>` +
-      `<span class="pacts grpacts">${message}</span></div>` +
+  return `<article class="grpcard cwagent" data-cw-card="${esc(agent.id)}">` +
+    `<div class="grphead"><span class="grpname">${parts.tick || ""}${kindMark("agent")}<b>${cwPersonHtml(agent)}</b>${status}</span>` +
+      `<span class="pacts grpacts">${message}</span></div>${parts.rows || ""}` +
     `<div class="grpmembers"><span class="grplabel">Locas</span>${list}</div></article>`;
 }
 
+// Draw the list again only when it changed; the control that had the focus
+// (by its id) keeps it, with its caret.
 function setCoworkerHtml(box, html) {
   if (cwDrawn === html && box.innerHTML) return;
   cwDrawn = html;
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
+  const caret = focused?.selectionStart ?? null;
   box.innerHTML = html;
+  const again = focused?.id ? document.getElementById(focused.id) : null;
+  if (!again || !box.contains(again)) return;
+  again.focus({ preventScroll: true });
+  if (caret !== null && again.setSelectionRange) again.setSelectionRange(caret, caret);
 }
 
 function renderCoworkerDesk() {
-  const box = $("coworkerPane");
+  const box = $("cwDesk");
   if (!box) return;
   cwForgetAnother();
   const master = cwIsMaster();
   const head = `<div class="bbhead"><h2 class="bbtitle">Coworker</h2>` +
     `<small>${master
       ? "The agents whose coworker you are: those with no other. Requests wait for you only where someone asked the Master."
-      : "The agents you work with, where they sit, and the entries waiting for your answer."}</small></div>` +
+      : outboxWorks(cwView) ? "The agents you approve: their messages waiting for you, how each one's messages go out, where they sit, and the entries waiting for your answer."
+        : "Your agents: where they sit, and what waits for your answer."}</small></div>` +
     `<div class="cwnotice${cwNoteBad ? " bad" : ""}" id="cwNotice" role="status" aria-live="polite">${esc(cwNote)}</div>`;
+  if ($("cwHead").innerHTML !== head) $("cwHead").innerHTML = head;
   if (!cwView) {
-    setCoworkerHtml(box, head + (cwError
+    setCoworkerHtml(box, cwError
       ? `<div class="bbempty" role="alert">Your agents could not be loaded. <button type="button" class="btn" data-cw-retry>Try again</button></div>`
-      : `<div class="bbempty">Loading…</div>`));
+      : `<div class="bbempty">Loading…</div>`);
     return;
   }
-  const requests = cwView.requests || [];
-  const agents = cwView.agents || [];
   const stale = cwError ? `<div class="bbempty" role="alert">This may be out of date: the list could not be read again.</div>` : "";
-  const approvals = cwView.approvals || [];
-  const waiting = requests.length || approvals.length
-    ? `<h3 class="cwlabel">Waiting for an answer</h3><div class="grplist cwrequests">${approvals.map(cwApprovalHtml).join("")}${requests.map(cwRequestHtml).join("")}</div>` : "";
-  const list = agents.length
-    ? agents.map(cwAgentHtml).join("")
-    : `<div class="bbempty">${master ? "Every agent has a coworker of its own." : "No agent works with you yet."}</div>`;
-  setCoworkerHtml(box, head + stale + waiting +
-    `<h3 class="cwlabel">Agents</h3><div class="grplist">${list}</div>`);
+  setCoworkerHtml(box, stale + cwDeskHtml(cwView, master));
 }
 
 function cwSay(text, bad = false) {
@@ -441,7 +409,7 @@ async function cwAct(button) {
   const body = button.dataset.cwSeat ? { seat: button.dataset.cwSeat }
     : button.dataset.cwLoca ? { loca: button.dataset.cwLoca } : undefined;
   cwBusy = true;
-  $("coworkerPane").querySelectorAll("button").forEach(b => { b.disabled = true; });
+  $("cwDesk").querySelectorAll("button").forEach(b => { b.disabled = true; });
   try {
     const r = await requestJson("POST", path, body);
     if (buildingStale(gen)) return;
@@ -481,11 +449,10 @@ document.addEventListener("loca-building-cleared", () => {
   cwError = false;
   cwNote = "";
   cwRulesNote = "";
-  cwPausedPick = {};
-  cwPausedAsk = null;
   cwSetting = false;
   cwBusy = false;
   cwDrawn = "";
-  $("coworkerPane").innerHTML = "";
+  $("cwHead").innerHTML = "";
+  $("cwDesk").innerHTML = "";
 });
 

@@ -171,30 +171,50 @@ def given_notices(paths: wake.WakePaths, owner: str) -> set[int]:
     return {value for value in record.get("given") or [] if type(value) is int}
 
 
+def is_notification_only(record: dict[str, Any]) -> bool:
+    event = record.get("event")
+    return isinstance(event, dict) and event.get("t") == "notification"
+
+
 def drop_given_notices(paths: wake.WakePaths, owner: str, pending: list[dict[str, Any]]):
     """Give each Building notification to this session once.
 
-    Every durable delivery carries the recent notices as context. A session
-    that was already given one does not need it again with each turn, so it
-    is taken out of the printed event; a notification-only delivery with
-    nothing new is acknowledged without waking the session at all. A new
-    session starts from an empty set and gets the recent ones again.
+    Every durable delivery carries the recent notices as context, so one
+    notice reaches the waiter many times: in the batches of earlier wakes,
+    and in one batch both as its own notification record and inside the
+    turns that landed after it. A notice given in an earlier wake is taken
+    out of the printed event. In one batch, a notification-only record whose
+    notices a turn of the batch also carries is acknowledged without being
+    printed (the notice rides with that turn), and of the records left, the
+    first in the order ``select`` ranks them keeps each notice and every
+    later one drops it. A notification-only record left with no notice wakes
+    nobody. A new session starts from an empty given set and gets the recent
+    ones again.
     """
     given = given_notices(paths, owner)
-    if not given:
-        return pending
+    in_turns = {value for record in pending if not is_notification_only(record)
+                for value in notice_ids(record.get("event"))}
+    carried = set(given)
+    cut: dict[int, set[int]] = {}
+    for record in sorted(pending, key=lambda r: (queue.record_priority(r), r.get("_queue_offset", 0))):
+        ids = set(notice_ids(record.get("event")))
+        if is_notification_only(record) and ids - given <= in_turns:
+            cut[id(record)] = ids
+            continue
+        cut[id(record)] = ids & carried
+        carried |= ids
     useful, silent = [], []
     for record in pending:
         event = record.get("event")
         ids = notice_ids(event)
-        fresh_ids = [value for value in ids if value not in given]
-        if isinstance(event, dict) and event.get("t") == "notification" and not fresh_ids:
+        drop = cut[id(record)]
+        if is_notification_only(record) and not set(ids) - drop:
             silent.append(record)
             continue
-        if ids and len(fresh_ids) != len(ids):
+        if drop:
             context = dict(event["notification_context"])
             context["items"] = [item for item in context.get("items") or []
-                                if not (isinstance(item, dict) and item.get("id") in given)]
+                                if not (isinstance(item, dict) and item.get("id") in drop)]
             event = dict(event)
             if context["items"]:
                 event["notification_context"] = context

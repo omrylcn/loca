@@ -456,6 +456,7 @@ const WEB_FRAME_HANDLING = {
   memoryversion: "ignored: a freshness checkpoint for runtimes that inject memory into a model",
   turn: "ignored: sent only on filter=mentions; the browser opens filter=all",
   caretaker: "ignored: never on the wire; the server delivers it as msg",
+  meeting_named: "ignored: sent only to the agent a meeting line named; a page reads the line's named chips",
   lobby_ready: NO_LOBBY_SOCKET,
   called: NO_LOBBY_SOCKET + "; new locas appear through GET /rooms",
   membership_revoked: NO_LOBBY_SOCKET + "; the server ends the browser's session instead",

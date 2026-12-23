@@ -1,5 +1,5 @@
 //! What each control message from room-server does to the calls: open, admit (with its offer), answer,
-//! self-mute, drop and close. A message about a call or seat media does not hold changes nothing.
+//! self-mute, drop, close and tap. A message about a call or seat media does not hold changes nothing.
 use std::time::Instant;
 
 use protocol::media::{CallId, FromMedia, SeatLink, ToMedia, MAX_CALLS, MAX_CAP};
@@ -17,7 +17,8 @@ fn message_call(msg: &ToMedia) -> Option<&CallId> {
         | ToMedia::Answer { call, .. }
         | ToMedia::Muted { call, .. }
         | ToMedia::Drop { call, .. }
-        | ToMedia::Close { call } => Some(call),
+        | ToMedia::Close { call }
+        | ToMedia::Tap { call, .. } => Some(call),
     }
 }
 
@@ -67,6 +68,24 @@ impl Engine {
                 }
             }
             ToMedia::Close { call } => self.close_call(&call),
+            ToMedia::Tap { call, on } => self.tap_call(call, on),
+        }
+    }
+
+    /// Starts or stops copying `call`'s packets to the tap; stopping tells the reader the call is over.
+    fn tap_call(&mut self, call: CallId, on: bool) {
+        let Some(held) = self.calls.get_mut(&call) else {
+            return eprintln!("loca-media: tap for call {call}, which media does not hold");
+        };
+        let was = std::mem::replace(&mut held.tapped, on);
+        if was && !on {
+            self.tap.closed(&call);
+        }
+        if was != on {
+            eprintln!(
+                "loca-media: call {call} tap {}",
+                if on { "on" } else { "off" }
+            );
         }
     }
 

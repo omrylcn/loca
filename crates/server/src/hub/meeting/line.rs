@@ -4,7 +4,9 @@
 //! addresses nobody, so no agent is woken and nobody is rung; it takes no
 //! reply and no reaction, is left out of search, and does not move the
 //! loca's time of the last word. No names, only that people met here, how
-//! many and for how long.
+//! many and for how long. A meeting that had a transcript always leaves it,
+//! whatever its length or size (D11), and the line carries the meeting's
+//! `started_at` (`Message.meeting`), which opens its text.
 use protocol::audio::meeting::{is_meeting_line_text, meeting_line_text};
 use protocol::{Message, MessageKind, ServerFrame};
 
@@ -14,10 +16,11 @@ use super::types::Ended;
 /// Shorter meetings, or meetings never held by two, leave no line.
 pub(crate) const SHORTEST_MS: u64 = 30_000;
 
-/// The line's text; `None` for a meeting too short or too small.
+/// The line's text; `None` for a meeting too short or too small, unless
+/// it had a transcript.
 pub(crate) fn end_line(ended: &Ended) -> Option<String> {
     let lasted = ended.ended_at.saturating_sub(ended.started_at);
-    if ended.peak < 2 || lasted < SHORTEST_MS {
+    if !ended.transcribed && (ended.peak < 2 || lasted < SHORTEST_MS) {
         return None;
     }
     Some(meeting_line_text(ended.peak as u32, lasted / 60_000))
@@ -41,6 +44,7 @@ impl Hub {
             };
             let mut msg: Message = self.loca_line(&meeting.room, None, text);
             msg.kind = MessageKind::Call;
+            msg.meeting = meeting.transcribed.then_some(meeting.started_at);
             msg.ts = self.next_condition_generation(self.now(), r.last_msg_ms);
             // Durable before it is shown, as every message is.
             if let Err(error) = self.store.insert_server_record(&msg) {
@@ -80,6 +84,7 @@ mod tests {
             started_at: 1_000,
             ended_at: 1_000 + lasted,
             peak,
+            transcribed: false,
         }
     }
 
@@ -108,5 +113,17 @@ mod tests {
             ..ended(0, 3)
         };
         assert_eq!(end_line(&backwards), None, "a clock that stepped back");
+    }
+
+    #[test]
+    fn a_transcribed_meeting_always_leaves_its_line() {
+        let short = Ended {
+            transcribed: true,
+            ..ended(5_000, 1)
+        };
+        assert_eq!(
+            end_line(&short).as_deref(),
+            Some("Meeting · 1 person · 1 min")
+        );
     }
 }

@@ -3,8 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use protocol::{
-    Checked, Hold, Message, OutboxAsking, OutboxLine, OutboxLineState, OutboxPolicy,
-    OutboxPolicyView, SenderType,
+    Checked, Hold, Message, OutboxCheck, OutboxLine, OutboxLineState, OutboxPolicyView, SenderType,
 };
 
 use super::view::{held_attachments, held_body};
@@ -21,6 +20,24 @@ use crate::sync::RecoverMutex;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutboxCaller {
     pub principal: String,
+}
+
+/// Who lets a held message out: its approver's person session, or the
+/// Outbox model (its name) under the approver's `send` check step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::hub) enum Decider {
+    Person(String),
+    Model(String),
+}
+
+impl Decider {
+    /// What the hold records as `decided_by`: the person, or `model`.
+    fn id(&self) -> &str {
+        match self {
+            Decider::Person(principal) => principal,
+            Decider::Model(_) => "model",
+        }
+    }
 }
 
 /// What an approver changes before releasing a held message.
@@ -90,28 +107,6 @@ impl Hub {
         Ok(holds)
     }
 
-    /// `GET /outbox`, `asking`: the active agents `caller` approves now
-    /// whose policy is not free (for the Master, those with no coworker).
-    pub fn outbox_asking(&self, caller: &OutboxCaller) -> Result<Vec<OutboxAsking>, OutboxError> {
-        let mut asking = Vec::new();
-        for (agent, word) in self.store.outbox_policies().map_err(storage)? {
-            let theirs = self
-                .outbox_approver(&agent)?
-                .is_some_and(|a| a.principal == caller.principal);
-            let Some(identity) = self.store.active_principal_read(&agent).map_err(storage)? else {
-                continue;
-            };
-            if theirs {
-                asking.push(OutboxAsking {
-                    agent: identity.display_name,
-                    agent_principal: agent,
-                    policy: OutboxPolicy::from_stored(&word),
-                });
-            }
-        }
-        Ok(asking)
-    }
-
     /// `GET /rooms/{id}/outbox`: the wordless lines of what waits in `room`.
     pub fn outbox_room_lines(&self, room: &str) -> Result<Vec<OutboxLine>, OutboxError> {
         let rows = self.store.outbox_pending(Some(room)).map_err(storage)?;
@@ -125,15 +120,41 @@ impl Hub {
 
     /// Approve hold `id` as it is (`edit: None`) or with `caller`'s changes,
     /// and deliver it through every rule of its loca. A loca that refuses
-    /// it now (closed, a ban, its mode) leaves it waiting.
+    /// it now (closed, a ban, its mode) leaves it waiting. The passes the
+    /// model judged behind it then follow, as after the model's release.
     pub fn outbox_release(
         &self,
         caller: &OutboxCaller,
         id: i64,
         edit: Option<OutboxEdit>,
     ) -> Result<(Hold, Message), OutboxError> {
-        let _one = DECIDING.lock_or_recover();
-        let (row, approver) = self.outbox_decidable(caller, id)?;
+        let (row, released) = {
+            let _one = DECIDING.lock_or_recover();
+            let (row, approver) = self.outbox_decidable(caller, id)?;
+            let released = self.outbox_deliver(
+                &row,
+                &approver,
+                edit,
+                &Decider::Person(caller.principal.clone()),
+            )?;
+            (row, released)
+        };
+        self.outbox_follow_line(&row.agent_principal, &row.room);
+        Ok(released)
+    }
+
+    /// Let `row` out as `decider` decided, under `DECIDING`: only the head
+    /// of its line, only while its agent may still write there, through
+    /// every rule of its loca (`post_ranked` at member rank). The one way a
+    /// held message is sent, for a person and for the Outbox model alike.
+    pub(in crate::hub) fn outbox_deliver(
+        &self,
+        row: &HoldRow,
+        approver: &Approver,
+        edit: Option<OutboxEdit>,
+        decider: &Decider,
+    ) -> Result<(Hold, Message), OutboxError> {
+        let row = row.clone();
         let head = self
             .store
             .outbox_head(&row.agent_principal, &row.room)
@@ -160,9 +181,19 @@ impl Hub {
             body.text = edit.text;
         }
         body.sender = self.outbox_name(&row.agent_principal);
-        body.server.checked = Some(Checked {
-            by: self.outbox_name(&caller.principal),
-            edited,
+        body.server.checked = Some(match decider {
+            Decider::Person(principal) => Checked {
+                by: self.outbox_name(principal),
+                edited,
+                model: None,
+                advised: self.outbox_was_judged(row.id),
+            },
+            Decider::Model(model) => Checked {
+                by: approver.name.clone(),
+                edited: false,
+                model: Some(model.clone()),
+                advised: false,
+            },
         });
         // A release is one operation: approving twice (a write lost below)
         // answers the message already sent instead of a second copy.
@@ -172,7 +203,7 @@ impl Hub {
         let sent = body.text.clone();
         self.outbox_broadcast(
             &row.room,
-            self.outbox_line(&row, Some(&approver), OutboxLineState::Sent),
+            self.outbox_line(&row, Some(approver), OutboxLineState::Sent),
         );
         let scope =
             OperationScope::stored(row.scope_key.clone(), Some(row.agent_principal.clone()));
@@ -183,7 +214,7 @@ impl Hub {
             Err(reject) => {
                 self.outbox_broadcast(
                     &row.room,
-                    self.outbox_line(&row, Some(&approver), OutboxLineState::Waiting),
+                    self.outbox_line(&row, Some(approver), OutboxLineState::Waiting),
                 );
                 return Err(OutboxError::Refused(reject.message()));
             }
@@ -194,7 +225,7 @@ impl Hub {
         // release's operation id answers with this same message.
         if let Err(error) =
             self.store
-                .close_outbox_hold(row.id, state, &caller.principal, at, Some(message.id))
+                .close_outbox_hold(row.id, state, decider.id(), at, Some(message.id))
         {
             tracing::error!(%error, hold = row.id, "outbox hold sent but not marked");
             return Err(OutboxError::Storage);
@@ -210,6 +241,11 @@ impl Hub {
             // a notice's bounds with its closing mark.
             let room = NOTIFICATION_BODY_MAX.saturating_sub(said.chars().count() + 1);
             format!("{said}{}\"", shorten(&sent, room))
+        } else if let Decider::Model(_) = decider {
+            format!(
+                "Your message (hold {}) in {place} was sent, checked by the Outbox model.",
+                row.id
+            )
         } else {
             format!("Your message (hold {}) in {place} was sent.", row.id)
         };
@@ -219,8 +255,7 @@ impl Hub {
             &format!("Outbox: {state}"),
             &told,
         );
-        let decided =
-            self.outbox_decided_view(&row, state, &caller.principal, at, Some(message.id));
+        let decided = self.outbox_decided_view(&row, state, decider.id(), at, Some(message.id));
         Ok((decided, message))
     }
 
@@ -233,6 +268,21 @@ impl Hub {
         id: i64,
         file: &str,
     ) -> Result<crate::store::BlobServe, OutboxError> {
+        let row = self.outbox_waiting_for(caller, id)?;
+        let cited = held_attachments(&row)
+            .into_iter()
+            .find(|a| a.id == file)
+            .ok_or(OutboxError::NotFound)?;
+        self.store.held_blob(&cited).ok_or(OutboxError::NotFound)
+    }
+
+    /// Hold `id` while it waits and `caller` approves it now; anyone else,
+    /// or a decided hold: no such hold.
+    pub(super) fn outbox_waiting_for(
+        &self,
+        caller: &OutboxCaller,
+        id: i64,
+    ) -> Result<HoldRow, OutboxError> {
         let row = self
             .store
             .outbox_hold(id)
@@ -242,22 +292,23 @@ impl Hub {
         self.outbox_approver(&row.agent_principal)?
             .filter(|a| a.principal == caller.principal)
             .ok_or(OutboxError::NotFound)?;
-        let cited = held_attachments(&row)
-            .into_iter()
-            .find(|a| a.id == file)
-            .ok_or(OutboxError::NotFound)?;
-        self.store.held_blob(&cited).ok_or(OutboxError::NotFound)
+        Ok(row)
     }
 
     /// Discard hold `id`: it is never sent, and its words are gone. Any
     /// waiting hold may be discarded, first in line or not.
     pub fn outbox_discard(&self, caller: &OutboxCaller, id: i64) -> Result<Hold, OutboxError> {
-        let _one = DECIDING.lock_or_recover();
-        let (row, _) = self.outbox_decidable(caller, id)?;
-        if !self.outbox_drop(&row, "discarded", &caller.principal)? {
-            return Err(OutboxError::AlreadyDecided);
-        }
-        self.store.settle_outbox_checkpoint();
+        let row = {
+            let _one = DECIDING.lock_or_recover();
+            let (row, _) = self.outbox_decidable(caller, id)?;
+            if !self.outbox_drop(&row, "discarded", &caller.principal)? {
+                return Err(OutboxError::AlreadyDecided);
+            }
+            self.store.settle_outbox_checkpoint();
+            row
+        };
+        // The passes the model judged behind it follow, as after a release.
+        self.outbox_follow_line(&row.agent_principal, &row.room);
         let at = (self.now_ms)();
         Ok(self.outbox_decided_view(&row, "discarded", &caller.principal, at, None))
     }
@@ -353,7 +404,8 @@ impl Hub {
     }
 
     /// `GET /people/{id}/outbox-policy`: the agent itself, its approver and
-    /// the Master read it.
+    /// the Master read its policy; only its approver reads its check step
+    /// and rules (design §1).
     pub fn outbox_policy_view(
         &self,
         viewer: &RequestAuthority,
@@ -377,54 +429,62 @@ impl Hub {
         self.outbox_policy_answer(agent, approver.as_ref(), session)
     }
 
-    /// `PUT /people/{id}/outbox-policy`: only the agent's approver, from
-    /// their own session. Holds already waiting are not touched.
+    /// The policy alone (`set_agent_outbox`), for the hub's tests.
+    #[cfg(test)]
     pub fn set_outbox_policy(
         &self,
         caller: &OutboxCaller,
         agent: &str,
-        policy: OutboxPolicy,
+        policy: protocol::OutboxPolicy,
     ) -> Result<OutboxPolicyView, OutboxError> {
-        // Where it cannot work, a policy can only be lowered.
-        if !self.outbox_available() && policy != OutboxPolicy::Free {
-            return Err(OutboxError::Unavailable);
-        }
-        self.outbox_agent(agent)?;
-        let approver = self.outbox_approver(agent)?;
-        if approver.as_ref().map(|a| a.principal.as_str()) != Some(caller.principal.as_str()) {
-            return Err(OutboxError::NotApprover);
-        }
-        self.store
-            .set_outbox_policy(agent, policy.stored(), &caller.principal, (self.now_ms)())
-            .map_err(storage)?;
-        self.outbox_policy_answer(agent, approver.as_ref(), Some(&caller.principal))
+        let change = super::agent::OutboxChange {
+            policy: Some(policy),
+            ..Default::default()
+        };
+        self.set_agent_outbox(caller, agent, change)
     }
 
     /// An active agent principal, else `NotFound`.
-    fn outbox_agent(&self, agent: &str) -> Result<(), OutboxError> {
+    pub(super) fn outbox_agent(&self, agent: &str) -> Result<(), OutboxError> {
         match self.store.active_principal(agent) {
             Some(p) if p.kind == SenderType::Agent => Ok(()),
             _ => Err(OutboxError::NotFound),
         }
     }
 
-    fn outbox_policy_answer(
+    pub(super) fn outbox_policy_answer(
         &self,
         agent: &str,
         approver: Option<&Approver>,
         reader: Option<&str>,
     ) -> Result<OutboxPolicyView, OutboxError> {
         let stored = self.store.outbox_policy(agent).map_err(storage)?;
+        let approves = reader.is_some() && reader == approver.map(|a| a.principal.as_str());
+        let (check, rules) = if approves {
+            let check = self
+                .store
+                .outbox_check(agent)
+                .map_err(storage)?
+                .map_or(OutboxCheck::Me, |c| c.value);
+            (
+                Some(check),
+                Some(self.store.outbox_rules_of(agent).map_err(storage)?.0),
+            )
+        } else {
+            (None, None)
+        };
+        let policy = self.outbox_policy_of(agent)?;
         Ok(OutboxPolicyView {
-            policy: stored.as_ref().map_or(OutboxPolicy::Free, |(word, _, _)| {
-                OutboxPolicy::from_stored(word)
-            }),
-            set_by: stored.as_ref().map(|(_, by, _)| self.outbox_name(by)),
-            set_at: stored.as_ref().map(|(_, _, at)| *at),
+            policy,
+            choice: policy.choice(),
+            set_by: stored.as_ref().map(|p| self.outbox_name(&p.set_by)),
+            set_at: stored.as_ref().map(|p| p.set_at),
             approver: approver.map(|a| a.name.clone()),
             approver_is_master: approver.is_none_or(|a| a.is_master),
-            you_approve: reader.is_some() && reader == approver.map(|a| a.principal.as_str()),
+            you_approve: approves,
             available: self.outbox_available(),
+            check,
+            rules,
         })
     }
 }

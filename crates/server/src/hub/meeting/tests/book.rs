@@ -314,7 +314,8 @@ fn leaving_tells_the_page_and_the_last_to_leave_ends_it_once_with_its_peak_and_l
             room: "desk".into(),
             started_at: T0,
             ended_at: T0 + 125_000,
-            peak: 3
+            peak: 3,
+            transcribed: false,
         }]
     );
     assert!(book.summaries().is_empty());

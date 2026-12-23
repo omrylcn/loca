@@ -3,38 +3,25 @@
 //!
 //! The orphan rule closes every call once room-server has been gone too long.
 //!
-//! A connection must open with `hello` within [`HELLO_WITHIN`]. A second room-server is refused while one
+//! A connection must open with `hello` within [`loca_sidecar::HELLO_WITHIN`]. A second room-server is refused while one
 //! is connected; a frame that is not a known message ends the connection, as does a room-server that stops
 //! reading its frames.
 use std::time::{Duration, Instant};
 
-use protocol::media::{
-    decode_body, encode_frame, frame_body_len, negotiate, FromMedia, ToMedia, MEDIA_PROTO,
-};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use loca_sidecar::{ControlEvent, ControlSpec, Opening};
+use protocol::media::{negotiate, FromMedia, ToMedia, MEDIA_PROTO};
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 use crate::engine::Event;
 
-/// How long a new connection has to send its `hello`.
-pub(crate) const HELLO_WITHIN: Duration = Duration::from_secs(5);
 /// Frames queued for room-server; a room-server this far behind is disconnected.
 const QUEUE: usize = 4096;
 
-pub(crate) struct Hello {
-    pub link: u64,
-    pub proto: u32,
-    pub server_boot: u64,
-    pub writer: mpsc::Sender<FromMedia>,
-    pub accepted: oneshot::Sender<bool>,
-    /// The connection's writer task and its reader's cut: dropping the link ends both, so a room-server
-    /// that is cut off is closed both ways at once.
-    pub writer_task: AbortHandle,
-    pub cut: oneshot::Sender<()>,
-}
+/// A connection that sent its `hello`. Its writer task and its reader's cut go with the link: dropping
+/// the link ends both, so a room-server that is cut off is closed both ways at once.
+pub(crate) type Hello = Opening<FromMedia>;
 
 struct Link {
     id: u64,
@@ -81,7 +68,7 @@ impl Controller {
         let Hello {
             link,
             proto,
-            server_boot,
+            boot: server_boot,
             writer,
             accepted,
             writer_task,
@@ -156,98 +143,22 @@ fn refuse(accepted: oneshot::Sender<bool>, why: String) {
     let _closed = accepted.send(false);
 }
 
+/// What media's control socket speaks.
+const SPEC: ControlSpec<ToMedia, FromMedia, Event> = ControlSpec {
+    who: "loca-media",
+    queue: QUEUE,
+    hello: |msg| match msg {
+        ToMedia::Hello { proto, server_boot } => Some((*proto, *server_boot)),
+        _ => None,
+    },
+    event: |event| match event {
+        ControlEvent::Opening(hello) => Event::Hello(hello),
+        ControlEvent::Frame { link, msg } => Event::Control { link, msg },
+        ControlEvent::Gone { link, why } => Event::ControlGone { link, why },
+    },
+};
+
 /// Accepts control connections for as long as the media loop runs.
 pub(crate) async fn accept(listener: UnixListener, events: mpsc::Sender<Event>) {
-    let mut next = 0u64;
-    loop {
-        match listener.accept().await {
-            Ok((stream, _)) => {
-                next += 1;
-                let (read, write) = stream.into_split();
-                tokio::spawn(connection(next, read, write, events.clone()));
-            }
-            Err(e) => {
-                eprintln!("loca-media: control accept failed: {e}");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
-    }
-}
-
-async fn connection(
-    link: u64,
-    mut read: OwnedReadHalf,
-    write: OwnedWriteHalf,
-    events: mpsc::Sender<Event>,
-) {
-    let (proto, server_boot) = match tokio::time::timeout(HELLO_WITHIN, read_frame(&mut read)).await
-    {
-        Ok(Ok(ToMedia::Hello { proto, server_boot })) => (proto, server_boot),
-        Ok(Ok(_)) => {
-            return eprintln!("loca-media: control: the first frame was not hello; closed")
-        }
-        Ok(Err(why)) => return eprintln!("loca-media: control: closed before hello: {why}"),
-        Err(_) => {
-            return eprintln!("loca-media: control: no hello within {HELLO_WITHIN:?}; closed")
-        }
-    };
-    let (writer, queue) = mpsc::channel(QUEUE);
-    let writer_task = tokio::spawn(write_frames(write, queue)).abort_handle();
-    let (accepted, verdict) = oneshot::channel();
-    let (cut, mut cut_off) = oneshot::channel();
-    let hello = Hello {
-        link,
-        proto,
-        server_boot,
-        writer,
-        accepted,
-        writer_task,
-        cut,
-    };
-    if events.send(Event::Hello(hello)).await.is_err() || verdict.await != Ok(true) {
-        return;
-    }
-    loop {
-        let event = tokio::select! {
-            frame = read_frame(&mut read) => match frame {
-                Ok(msg) => Event::Control { link, msg },
-                Err(why) => Event::ControlGone { link, why },
-            },
-            _ = &mut cut_off => return,
-        };
-        let last = matches!(event, Event::ControlGone { .. });
-        if events.send(event).await.is_err() || last {
-            return;
-        }
-    }
-}
-
-async fn read_frame(read: &mut OwnedReadHalf) -> Result<ToMedia, String> {
-    let mut header = [0u8; 4];
-    read.read_exact(&mut header)
-        .await
-        .map_err(|e| format!("read: {e}"))?;
-    let len = frame_body_len(header).map_err(|e| e.to_string())?;
-    let mut body = vec![0u8; len];
-    read.read_exact(&mut body)
-        .await
-        .map_err(|e| format!("read: {e}"))?;
-    // serde's message can quote a value from the frame (an SDP, say): the log gets only the kind.
-    decode_body::<ToMedia>(&body)
-        .map_err(|_| "a frame that is not a known control message".to_string())
-}
-
-async fn write_frames(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<FromMedia>) {
-    while let Some(msg) = queue.recv().await {
-        let frame = match encode_frame(&msg) {
-            Ok(frame) => frame,
-            Err(e) => {
-                eprintln!("loca-media: control: a frame could not be written: {e}");
-                continue;
-            }
-        };
-        if let Err(e) = write.write_all(&frame).await {
-            return eprintln!("loca-media: control: write failed: {e}");
-        }
-    }
+    loca_sidecar::serve_control(SPEC, listener, events).await
 }

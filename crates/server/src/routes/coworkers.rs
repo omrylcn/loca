@@ -7,7 +7,7 @@ use crate::{
     admin_token_of, session_of, HeaderMap, Hub, IntoResponse, Json, Path, State, StatusCode,
 };
 
-fn refused(error: CoworkerError) -> Response {
+pub(super) fn refused(error: CoworkerError) -> Response {
     let status = StatusCode::from_u16(error.status()).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
     let mut response = (status, error.message()).into_response();
     if let CoworkerError::RateLimited { retry_after_secs }
@@ -22,7 +22,7 @@ fn refused(error: CoworkerError) -> Response {
     response
 }
 
-fn answer(result: Result<serde_json::Value, CoworkerError>) -> Response {
+pub(super) fn answer(result: Result<serde_json::Value, CoworkerError>) -> Response {
     match result {
         Ok(view) => Json(view).into_response(),
         Err(error) => refused(error),
@@ -55,14 +55,40 @@ pub(crate) async fn ask_coworker(
     }
 }
 
-/// `POST /coworker-requests/:id/accept`: the named human accepts.
+/// What an Accept may carry: the Outbox the named human chooses.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcceptBody {
+    outbox: Option<protocol::OutboxDefault>,
+}
+
+/// `POST /coworker-requests/:id/accept [{"outbox": {"policy", "check"}}]`:
+/// the named human accepts, choosing how the agent's messages go out; the
+/// choice is written with the relation (`Hub::accept_coworker_with`). A
+/// body that is not that shape is 400 and nothing is accepted.
 pub(crate) async fn accept_coworker(
     State(hub): State<Hub>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Response {
     let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    answer(hub.answer_coworker_request(&actor, &id, true))
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return answer(hub.answer_coworker_request(&actor, &id, true));
+    }
+    // `null`, `{}` and `{"outbox": null}` choose nothing, as no body does.
+    match serde_json::from_slice::<Option<AcceptBody>>(&body) {
+        Ok(Some(AcceptBody {
+            outbox: Some(choice),
+        })) => answer(hub.accept_coworker_with(&actor, &id, choice)),
+        Ok(_) => answer(hub.answer_coworker_request(&actor, &id, true)),
+        Err(_) => (
+            StatusCode::BAD_REQUEST,
+            "the body is {\"outbox\": {\"policy\": free, outside or always, \"check\": me, \
+             advise or send}}, or nothing",
+        )
+            .into_response(),
+    }
 }
 
 /// `POST /coworker-requests/:id/decline`: the named human declines.

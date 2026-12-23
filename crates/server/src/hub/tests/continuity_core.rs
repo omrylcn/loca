@@ -98,6 +98,7 @@ fn say(hub: &Hub, text: &str) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         },
         true,

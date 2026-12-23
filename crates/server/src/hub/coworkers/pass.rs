@@ -48,34 +48,31 @@ impl Hub {
         Ok(())
     }
 
-    /// The agents whose coworker is `viewer`: its accepted ones, and for the
-    /// Master every agent with no other (a suspended human is disabled, so
-    /// its agents are the Master's too). The caretaker and Master Agents
-    /// are not listed: the rules do not bind them.
+    /// The agents whose accepted coworker is `viewer`. The Master's agents
+    /// with no other coworker are listed apart (`unclaimed_agents`). The
+    /// caretaker and Master Agents are not listed: the rules do not bind them.
     fn agents_of_viewer(
         &self,
         viewer: &RequestAuthority,
     ) -> Result<Vec<PrincipalIdentity>, RulesError> {
-        let mut ids: Vec<String> = Vec::new();
-        if let Some(me) = viewer.principal_id.as_deref() {
-            ids.extend(
-                self.store
-                    .agents_of_coworker(me)
-                    .map_err(storage)?
-                    .into_iter()
-                    .map(|(id, _, _)| id),
-            );
-        }
-        if viewer.is_master() {
-            ids.extend(
-                self.store
-                    .agents_with_no_coworker()
-                    .map_err(storage)?
-                    .into_iter()
-                    .map(|(id, _, _)| id),
-            );
-        }
-        Ok(ids.iter().filter_map(|id| self.ruled_agent(id)).collect())
+        let Some(me) = viewer.principal_id.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let ids = self.store.agents_of_coworker(me).map_err(storage)?;
+        Ok(ids
+            .iter()
+            .filter_map(|(id, _, _)| self.ruled_agent(id))
+            .collect())
+    }
+
+    /// The agents with no coworker but the Master (a suspended human's
+    /// too), the rules binding them.
+    pub(in crate::hub) fn unclaimed_agents(&self) -> Result<Vec<PrincipalIdentity>, RulesError> {
+        let ids = self.store.agents_with_no_coworker().map_err(storage)?;
+        Ok(ids
+            .iter()
+            .filter_map(|(id, _, _)| self.ruled_agent(id))
+            .collect())
     }
 
     /// Is `viewer` the coworker of `agent`? `Some(coworker)` (`None` inside
@@ -294,8 +291,14 @@ impl Hub {
 
     /// `GET /coworker/agents`: the viewer's agents, where each sits, and
     /// the entry requests the viewer answers, asked, or (the Master) was
-    /// asked to answer.
-    pub fn coworker_agents(&self, viewer: &RequestAuthority) -> Result<Value, RulesError> {
+    /// asked to answer; whatever the switch says. The rest of the tab
+    /// (`coworker_tab_extras`): the Master's agents with no coworker and,
+    /// with `all`, everyone's; the agents anyone may ask for; the Outbox.
+    pub fn coworker_agents(
+        &self,
+        viewer: &RequestAuthority,
+        all: bool,
+    ) -> Result<Value, RulesError> {
         Self::pass_viewer(viewer)?;
         let rules_on = self.coworker_rules_on();
         let master = viewer.is_master();
@@ -310,18 +313,7 @@ impl Hub {
             .unwrap_or_default();
         let mut agents = Vec::new();
         for agent in self.agents_of_viewer(viewer)? {
-            let coworker = self.coworker_of_agent(&agent.id)?;
-            let seats: Vec<Value> = self
-                .seats_of_principal(&agent.id)
-                .iter()
-                .map(|room| self.seat_view(&agent.id, room, coworker.as_deref(), rules_on))
-                .collect();
-            agents.push(json!({
-                "id": agent.id,
-                "name": agent.display_name,
-                "online": self.agent_online(&agent.id),
-                "seats": seats,
-            }));
+            agents.push(self.coworker_agent_view(&agent, rules_on, viewer)?);
         }
         let requests: Vec<Value> = if rules_on {
             self.store
@@ -336,11 +328,42 @@ impl Hub {
             Vec::new()
         };
         let mut view = json!({ "rules_on": rules_on, "agents": agents, "requests": requests });
-        // The Master's: the accepts that wait for its approval (D14).
-        if master && rules_on {
+        // The Master's: the accepts and the asks that wait for its approval
+        // (D14); an ask waits whatever the switch says.
+        if master {
             view["approvals"] = self.coworker_approvals_view().into();
         }
+        self.coworker_tab_extras(viewer, &mut view, all)?;
         Ok(view)
+    }
+
+    /// One agent as the Coworker tab lists it for `viewer`: where it sits,
+    /// whether it is online, and its Outbox as `viewer` may read it.
+    pub(in crate::hub) fn coworker_agent_view(
+        &self,
+        agent: &PrincipalIdentity,
+        rules_on: bool,
+        viewer: &RequestAuthority,
+    ) -> Result<Value, RulesError> {
+        let outbox = self
+            .agent_outbox_view(&agent.id, viewer.principal_id.as_deref())
+            .map_err(|error| {
+                tracing::warn!(?error, "an agent's Outbox was not read");
+                RulesError::Storage
+            })?;
+        let coworker = self.coworker_of_agent(&agent.id)?;
+        let seats: Vec<Value> = self
+            .seats_of_principal(&agent.id)
+            .iter()
+            .map(|room| self.seat_view(&agent.id, room, coworker.as_deref(), rules_on))
+            .collect();
+        Ok(json!({
+            "id": agent.id,
+            "name": agent.display_name,
+            "online": self.agent_online(&agent.id),
+            "seats": seats,
+            "outbox": outbox,
+        }))
     }
 
     /// `POST /coworker/agents/:agent_id/join {"loca"}`: the coworker takes

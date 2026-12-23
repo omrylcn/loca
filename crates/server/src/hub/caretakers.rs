@@ -282,14 +282,17 @@ impl Hub {
         })
     }
 
+    /// Does a member admitted as `name` become a caretaker (a configured
+    /// caretaker name not bound yet), bound by `bind_first_caretaker`?
+    pub(in crate::hub) fn becomes_caretaker(&self, name: &str) -> bool {
+        self.caretakers.unbound_names().iter().any(|n| n == name)
+    }
+
     /// Bind `member` if it is the first agent to wear a configured name that
     /// was never bound. Called where a membership is born and at start-up;
     /// any later wearer of the name is an ordinary member.
     pub(in crate::hub) fn bind_first_caretaker(&self, member: &MemberRecord, by: &str) {
-        if member.kind != "agent" {
-            return;
-        }
-        if !self.caretakers.unbound_names().contains(&member.name) {
+        if member.kind != "agent" || !self.becomes_caretaker(&member.name) {
             return;
         }
         let written = match member.principal_id.as_deref() {

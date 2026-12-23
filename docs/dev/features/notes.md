@@ -9,7 +9,7 @@ An extension (`notes`), on by default; a Birebir's one, always on, for its two a
 ## Sub-features
 - The Notes tab: cards, the New note form, edit with kept drafts, Read more (a reader), Delete (asked once), and History
   (every update archives the replaced version in `note_revisions`, newest first; a delete takes them along).
-- Soft write permission (`can_write`, display names without `@`): an unlisted writer or deleter succeeds; a `notewarn` is broadcast.
+- `can_write` (names, no `@`) only warns (`notewarn`): anyone may write or delete. Deleted elsewhere: a control or a 404 takes the card.
 - Read-only (409) while the loca or Birebir is closed, or its other side left (`notes_read_only`); an empty key, `.` or `..` is refused (400).
 - Save to Notes from a message's ⋯ menu. Kit: `notes`, `note-get`, `note-create`, `note-update` (the body only; the key encoded); no delete.
 
@@ -24,7 +24,7 @@ An extension (`notes`), on by default; a Birebir's one, always on, for its two a
 - also uses: `skill/agent-room/connect.d/content.sh` (the kit's note commands) (see `docs/dev/features/agent-kit.md`)
 
 ## Wire
-- REST: `GET/POST /rooms/{id}/notes`, `GET/PUT/DELETE /rooms/{id}/notes/{key}`, `GET /rooms/{id}/notes/{key}/history`
+- REST: `GET/POST /rooms/{id}/notes`, `GET/PUT/DELETE /rooms/{id}/notes/{key}`, `GET /rooms/{id}/notes/{key}/history` (404 once deleted)
   (`crates/server/src/router.rs`); `docs/protocol.md` section 9, `docs/concepts.md` "Loca extensions" lists the prefix.
 - Frames: `note`, `notewarn`, `control` with `note-deleted:<key>`. 409: a taken key, read-only, or the `id` sent is another note's.
 
@@ -35,7 +35,7 @@ An extension (`notes`), on by default; a Birebir's one, always on, for its two a
 - In the chat, a message's ⋯ menu → Save to Notes; the line under it offers Open note.
 
 ## How to drive it in a test
-- `tests/browser/content-reliability.spec.js`: drafts, words of a deleted note, a refused save or create, Read more and the reader.
+- `tests/browser/content-reliability.spec.js`: drafts, words of a deleted note (two people too), a refused save or create, the reader.
   Helper `ownerRoom(page, request, suffix)` seats an invited human in a fresh loca and joins it by setting `state`.
 - `tests/browser/message-actions.spec.js`: Save to Notes. Helpers `signIn` (Master by pairing code), `say` (a message
   through `window.onFrame`), `openMenu`, `notes` (reads the server's list). `tests/browser/dm-notes.spec.js`: a Birebir's.

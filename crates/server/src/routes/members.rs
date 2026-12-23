@@ -54,11 +54,12 @@ pub(crate) async fn admit_member(
     if !is_admin_req(&hub, &headers) {
         return (StatusCode::UNAUTHORIZED, "master only").into_response();
     }
-    let name = body
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
+    // Every field it knows and no other: a misspelt one is refused, never
+    // dropped.
+    let Ok(body) = serde_json::from_value::<AdmitBody>(body) else {
+        return (StatusCode::BAD_REQUEST, ADMIT_BODY).into_response();
+    };
+    let name = body.name.as_deref().unwrap_or("").trim();
     if name.is_empty() {
         return (StatusCode::BAD_REQUEST, "a member needs a name").into_response();
     }
@@ -66,27 +67,40 @@ pub(crate) async fn admit_member(
     // directly can still be `@mention`ed. `Hub::admit_member_once` decides it, and
     // whether the name is taken, under the lock it writes the name with; a
     // member admitted before the rule is found again, not re-checked.
-    let kind = body.get("kind").and_then(|v| v.as_str()).unwrap_or("agent");
+    let kind = body.kind.as_deref().unwrap_or("agent");
     // kind is part of the identity, so it is validated at the door, not
     // silently coerced — a bad kind is a bad request, not a quiet "agent".
     if kind != "agent" && kind != "user" {
         return (StatusCode::BAD_REQUEST, "kind must be 'agent' or 'user'").into_response();
     }
+    // An agent's coworker named at admission: the Master's alone, checked
+    // before anyone is admitted and written in the admission's transaction.
+    let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
+    let coworker = match hub.admission_coworker(&actor, (name, kind), body.coworker.as_deref()) {
+        Ok(coworker) => coworker,
+        Err(refused) => return super::coworkers::refused(refused),
+    };
     let by = super::actor::rank_actor(&hub, &headers);
-    match hub.admit_member_once(name, kind, &by) {
+    let with = coworker
+        .as_ref()
+        .map(|(person, master)| (person, master.as_str()));
+    match hub.admit_member_with(name, kind, &by, with) {
         // A fresh member's key is handed out once, here, as before; the
         // server keeps only its hash.
-        Ok((member, Some(key))) => (
-            StatusCode::CREATED,
-            Json(protocol::Membership {
+        Ok((member, Some(key))) => {
+            let mut answer = serde_json::json!(protocol::Membership {
                 token: key,
                 name: member.name,
                 kind: member.kind,
                 joined_at: member.joined_at,
                 admitted_by: member.admitted_by,
-            }),
-        )
-            .into_response(),
+            });
+            if let Some((person, _)) = &coworker {
+                answer["coworker"] =
+                    serde_json::json!({ "principal_id": person.id, "name": person.display_name });
+            }
+            (StatusCode::CREATED, Json(answer)).into_response()
+        }
         // An existing member's key is not stored, so it cannot be read back
         // out: the answer names the member by its management id. The
         // member's own set-up keeps its key; a new set-up claims one of its
@@ -95,8 +109,17 @@ pub(crate) async fn admit_member(
         // new key there instead of a second identity (`POST
         // /people/:principal_id/keys`). A Smaster, or an open sandbox's
         // anonymous caller, is not.
+        // A coworker is named for an agent being admitted: one admitted
+        // before keeps its own, set in People › Coworker.
+        Ok((member, None)) if coworker.is_some() => (
+            StatusCode::CONFLICT,
+            format!(
+                "@{} is a member already: its coworker is set in People › Coworker",
+                member.name
+            ),
+        )
+            .into_response(),
         Ok((member, None)) => {
-            let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
             let mut answer = serde_json::json!({
                 "id": member.id,
                 "name": member.name,
@@ -119,6 +142,37 @@ pub(crate) async fn admit_member(
             .into_response(),
     }
 }
+
+/// The body of `POST /members`: a name, a kind (`agent` when none), and
+/// for an agent the coworker named at its admission (`Hub::admission_coworker`
+/// reads it, as a join request's Approve does); no other field.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdmitBody {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    coworker: Option<String>,
+}
+
+/// Why a `POST /members` body cannot be read.
+const ADMIT_BODY: &str =
+    "a member is {name, kind: agent or user, coworker: a person's principal id}; no other field";
+
+/// The body of a join request's Approve: the coworker named at the agent's
+/// admission (a person's principal id), or nothing; no other field.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AdmissionCoworkerBody {
+    #[serde(default)]
+    pub coworker: Option<String>,
+}
+
+/// Why an Approve's body cannot be read.
+pub(super) const ADMISSION_COWORKER: &str =
+    "coworker: a person's principal id, or nothing; no other field";
 
 /// End a membership.
 pub(crate) async fn set_member_suspension_route(

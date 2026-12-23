@@ -14,17 +14,23 @@ COPY crates/server/Cargo.toml crates/server/
 COPY crates/admin/Cargo.toml crates/admin/
 COPY crates/skill-bundles/Cargo.toml crates/skill-bundles/
 COPY crates/media/Cargo.toml crates/media/
+COPY crates/scribe/Cargo.toml crates/scribe/
+COPY crates/sidecar/Cargo.toml crates/sidecar/
 # Dummy sources so `cargo build` can resolve+compile deps before real code.
 # skill-bundles gets a dummy lib and NO build.rs (Cargo auto-detects build.rs by
 # presence), so this dep-cache layer does not run the packaging build script.
 RUN mkdir -p crates/protocol/src crates/server/src crates/admin/src crates/skill-bundles/src crates/media/src \
+      crates/scribe/src crates/sidecar/src \
  && echo "" > crates/protocol/src/lib.rs \
  && echo "fn main(){}" > crates/server/src/main.rs \
  && echo "fn main(){}" > crates/admin/src/main.rs \
  && echo "" > crates/skill-bundles/src/lib.rs \
  && echo "" > crates/media/src/lib.rs \
  && echo "fn main(){}" > crates/media/src/main.rs \
- && cargo build --release --locked -p server -p loca-media
+ && echo "" > crates/scribe/src/lib.rs \
+ && echo "fn main(){}" > crates/scribe/src/main.rs \
+ && echo "" > crates/sidecar/src/lib.rs \
+ && cargo build --release --locked -p server -p loca-media -p loca-scribe
 # Now the real sources (web/index.html is include_str!'d by the server; the
 # skill-bundles build.rs packages scripts/ + the skill trees at compile time).
 COPY crates crates
@@ -36,7 +42,8 @@ COPY PRINCIPLES.md PRINCIPLES.tr.md CHANGELOG.md ./
 RUN touch crates/server/src/main.rs crates/protocol/src/lib.rs \
       crates/skill-bundles/build.rs crates/skill-bundles/src/lib.rs \
       crates/media/src/lib.rs crates/media/src/main.rs \
- && cargo build --release --locked -p server -p loca-media
+      crates/scribe/src/lib.rs crates/scribe/src/main.rs crates/sidecar/src/lib.rs \
+ && cargo build --release --locked -p server -p loca-media -p loca-scribe
 
 # ---- runtime ----
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS runtime
@@ -51,10 +58,17 @@ COPY --from=build /app/target/release/room-server /usr/local/bin/room-server
 # The meeting media process: the same image, run with `loca-media` as the
 # command (compose service media).
 COPY --from=build /app/target/release/loca-media /usr/local/bin/loca-media
+# The meeting transcriber: the same image, run with `loca-scribe` as the
+# command (compose service scribe). Its Opus decoder is pure Rust: no codec
+# library is installed.
+COPY --from=build /app/target/release/loca-scribe /usr/local/bin/loca-scribe
 # Data dir for the SQLite file (mount a volume here in compose), and the
-# media control socket's dir, whose owner a new named volume takes over.
+# sockets' dirs (media's control, media's tap, scribe's control), whose owner
+# and mode a new named volume takes over: closed to other users.
 RUN install -d -o loca -g loca -m 0700 /data \
- && install -d -o loca -g loca -m 0700 /run/loca-media
+ && install -d -o loca -g loca -m 0700 /run/loca-media \
+ && install -d -o loca -g loca -m 0700 /run/loca-media-tap \
+ && install -d -o loca -g loca -m 0700 /run/loca-scribe
 # 0.0.0.0 inside the container so the published port is reachable; compose
 # still maps it to 127.0.0.1 on the host.
 ENV PORT=8787 BIND_ADDR=0.0.0.0 DB_PATH=/data/agent-room.db

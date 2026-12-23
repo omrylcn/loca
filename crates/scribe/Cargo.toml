@@ -1,0 +1,28 @@
+[package]
+name = "loca-scribe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loca's meeting transcriber: decodes a tapped call's seats and sends each utterance to a speech-to-text endpoint"
+
+[lib]
+name = "loca_scribe"
+path = "src/lib.rs"
+
+[[bin]]
+name = "loca-scribe"
+path = "src/main.rs"
+
+[dependencies]
+protocol = { path = "../protocol" }
+loca-sidecar = { path = "../sidecar" }
+# Pinned exactly: the Opus decoder (pure Rust, no C, BSD-3-Clause; SILK decode and concealment
+# bit-exact with libopus 1.6.1 by its own reference tests). Its encoder makes the tests' fixtures.
+opus-pure = "=0.2.6"
+# The HTTP client of the speech-to-text endpoint, blocking, in scribe's two worker threads; the same
+# crate and version loca-admin uses.
+ureq = "=3.5.2"
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "sync", "io-util", "signal"] }
+serde.workspace = true
+serde_json.workspace = true
+fastrand = "2"

@@ -20,6 +20,8 @@ async function signIn(browser, info, name, width) {
 // floors and limits, appoints one (its key shown once) and revokes it. A
 // Smaster never sees the card.
 test("Master Agent: the Master's switch, floors and limits; a key shown once; revoke; a Smaster sees none of it", async ({ browser, request }) => {
+  // Two whole passes (a wide page and a phone), some 290 steps.
+  test.setTimeout(60_000);
   const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
   const master = await (await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } })).json();
   const { token } = await (await request.post("/smasters", { headers: MASTER, data: { name: "ma-deputy" } })).json();

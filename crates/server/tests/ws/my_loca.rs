@@ -225,6 +225,18 @@ pub(super) fn has_text(v: &Value, text: &str) -> bool {
     v.to_string().contains(text)
 }
 
+/// Turn the coworker rules, and the Outbox with them, on or off.
+pub(super) async fn turn_rules(base: &str, on: bool) {
+    let (status, v) = send(
+        reqwest::Method::PUT,
+        format!("{base}/building/settings"),
+        &ADMIN,
+        Some(serde_json::json!({ "coworker_rules": on })),
+    )
+    .await;
+    assert!(status < 300, "coworker rules {on}: {status} {v}");
+}
+
 pub(super) async fn building(db: &std::path::Path) -> (u16, ServerGuard) {
     spawn_server_env(
         MASTER,

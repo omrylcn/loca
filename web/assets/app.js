@@ -219,7 +219,6 @@ $("liveSwitch").onclick = toggleLive;
 $("peopleList").onclick = async (e) => {
   const dm = e.target.closest("[data-dm]");
   if (dm) { openDm(dm.dataset.dm); return; }
-  const jrNote = (t) => { const n = $("jrNotice"); if (n) n.textContent = t; };
   // One admission action, transport-safe: a network failure surfaces a notice
   // and re-enables the button instead of an unhandled rejection + stuck button.
   const jrAction = async (btn, url, opts, failMsg, okMsg) => {
@@ -239,21 +238,25 @@ $("peopleList").onclick = async (e) => {
     // (server-error + list-refresh-error must never leave a stuck button). On
     // success the button stays disabled — the reload removes its row anyway.
     if (!ok) btn.disabled = false;
-    // Reload FIRST (re-renders the panel + a fresh #jrNotice), THEN write the
-    // note — otherwise the reload wipes it and the action feels like it did
-    // nothing (the operator pressed approve/mint and saw no confirmation). Guard
-    // the reload so the note is still shown if the refresh throws.
+    // Reload first, then say what came of it: the list on screen is then the
+    // one the note speaks of. Guard the reload so the note is still shown if
+    // the refresh throws.
     try { await fetchPeople(); } catch (_) {}
-    if (note && !buildingStale(gen)) jrNote(note);
+    if (note && !buildingStale(gen)) noteJoinRequest(note);
   };
   // Join-request admissions, handled right here in the main app (not the desk).
   const approve = e.target.closest("[data-jr-approve]");
   if (approve) {
     const who = approve.closest(".jrrow")?.querySelector(".jrwho b")?.textContent || "request";
+    // An agent's coworker, when the Master chose one in the row.
+    const { coworker, dropped } = jrCoworkerChosen(approve.dataset.jrApprove);
     await jrAction(approve,
       `${serverBase()}/join-requests/${encodeURIComponent(approve.dataset.jrApprove)}/approve`,
-      { method: "POST", headers: adminHeaders({}) }, "could not approve",
-      `${who} approved — now in the Lobby`);
+      coworker
+        ? { method: "POST", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify({ coworker }) }
+        : { method: "POST", headers: adminHeaders({}) }, "could not approve",
+      dropped ? `${who} approved — now in the Lobby, with no coworker: the one chosen can no longer be one`
+        : `${who} approved — now in the Lobby`);
     return;
   }
   const deny = e.target.closest("[data-jr-deny]");
@@ -596,9 +599,15 @@ async function toggleHistory(key) {
   if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
   box.innerHTML = `<div class="hmeta">loading…</div>`;
   box.classList.remove("hidden");
-  const gen = state.buildingGen;
+  const gen = state.buildingGen, room = state.room, context = state.locaContext, id = state.notes[key]?.id;
   try {
-    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(state.room)}/notes/${encodeURIComponent(key)}/history`, { headers: adminHeaders({}) });
+    const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/notes/${encodeURIComponent(key)}/history`, { headers: adminHeaders({}) });
+    // Deleted elsewhere, and this page missed it: the card goes and says so.
+    if (r.status === 404) {
+      if (state.room === room && state.locaContext === context && !buildingStale(gen)) noteGone(key, id, true);
+      return;
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const revs = await r.json();
     box.innerHTML = revs.length
       ? revs.map(v => `<div class="hrow"><div class="hmeta">rev ${v.rev} · ${esc(v.updated_by)} · ${fmtFull(v.updated_at)}</div><div class="hbody markdown">${renderMarkdown(v.body)}</div></div>`).join("")
@@ -707,6 +716,9 @@ async function bootstrapIdentity() {
     return;
   }
   if (!(await takeSession())) return;   // overtaken: someone signed in meanwhile
+  const gen = state.buildingGen;
+  await pageScriptsLoaded();
+  if (buildingStale(gen)) return;
   if (state.authStatus === "unknown") {
     showAuthUnavailable();
     return;

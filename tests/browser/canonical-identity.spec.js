@@ -708,11 +708,16 @@ test("goal command, focus, optional tasks, and reminders share one human surface
   await page.locator("#doorTakeSeat").click();
   await expect(page.locator("#msg")).toBeEnabled();
 
-  const lead = await request.post("/rooms/focus-e2e/lead", {
-    headers: { "x-admin-token": "MASTER" },
-    data: { lead: "operator" },
-  });
-  expect(lead.status()).toBe(200);
+  // Sitting down opens a new socket; a Lead set before it listens is not
+  // told to this page, so it is set until the page knows it.
+  await expect(async () => {
+    const lead = await request.post("/rooms/focus-e2e/lead", {
+      headers: { "x-admin-token": "MASTER" },
+      data: { lead: "operator" },
+    });
+    expect(lead.status()).toBe(200);
+    await expect.poll(() => page.evaluate(() => state.settings?.lead), { timeout: 1000 }).toBe("operator");
+  }).toPass({ timeout: 15_000 });
 
   await page.locator("#msg").fill('@goal "public release is ready"');
   await page.locator("#msg").press("Enter");

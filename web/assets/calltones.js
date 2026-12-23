@@ -33,6 +33,8 @@ const callTones = (() => {
     // A meeting started in a loca of the person's: the connected pair, once,
     // softer than a message sound. Nobody is rung (meeting.js decides when).
     meeting: { volume: 0.6, fade: 0.02, notes: [[0, 660, 0.12, 0.5], [0.14, 880, 0.16, 0.5]] },
+    // A meeting's transcript turned on (or resumed): three rising notes, unlike any other, for everyone seated (meetingtext.js).
+    transcript: { volume: 0.8, fade: 0.01, notes: [[0, 784, 0.1, 0.5], [0.13, 988, 0.1, 0.5], [0.26, 1319, 0.18, 0.5]] },
     unreachable: { volume: 1.5, fade: 0.02, notes: [0, 0.4, 0.8].flatMap(at => [[at, 480, 0.25, 0.5], [at, 960, 0.25, 0.2]]) },
   };
 

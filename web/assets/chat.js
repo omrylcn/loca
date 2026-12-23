@@ -454,7 +454,7 @@ function addMsg(m, { live = false } = {}) {
       <div class="line">
         <span class="glyph ${m.sender_type}">${glyph}</span>
         <span class="senderidentity" ${personRefAttrs(m.sender_principal, m.sender)}><span class="sendercard" data-writer="${esc(m.sender_principal || "")}">${senderCardHtml(m.sender_principal)}</span><span class="sender ${m.sender_type}">${esc(m.sender)}</span></span><span class="roletags" data-sender="${esc(m.sender)}" data-writer="${esc(m.sender_principal || "")}">${roleTagsFor(m.sender, m.sender_principal)}</span>
-        <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>${m.voice ? SPOKEN_MARK : ""}${outboxCheckedHtml(m)}
+        <span class="time" title="${esc(fmtFull(m.ts))}">${time}</span>${messageMarks(m)}${outboxCheckedHtml(m)}
       </div>${quote}
       <div class="body markdown chatmarkdown">${txt}</div>
       ${typeof speechNoteHtml === "function" ? speechNoteHtml(m) : ""}

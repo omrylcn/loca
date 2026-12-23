@@ -69,9 +69,10 @@ fn assert_continuous(receiver: u8, slot: usize, heard: &[Heard], breaks: &mut Br
     changes
 }
 
-/// Media dropped nothing itself (its counters say so), a change of sender left at most one hole over
-/// the whole test (a fault at the handover leaves one at every change), and the sockets lost at most
-/// one packet in fifty (a stall of a few hundred ms on a loaded machine).
+/// Media dropped nothing itself (its counters say so; a failed UDP receive is media's own, never the
+/// network's loss: its socket is unconnected, so Linux reports it no ICMP error), a change of sender
+/// left at most one hole over the whole test (a fault at the handover leaves one at every change), and
+/// the sockets lost at most one packet in fifty (a stall of a few hundred ms on a loaded machine).
 fn assert_only_the_network_lost(room: &Room, breaks: &Breaks) {
     let status = room.media.status();
     assert_eq!(
@@ -79,9 +80,10 @@ fn assert_only_the_network_lost(room: &Room, breaks: &Breaks) {
             status.slot_misses,
             status.ingress_drops,
             status.muted_drops,
-            status.panics
+            status.panics,
+            status.receive_errors
         ),
-        (0, 0, 0, 0),
+        (0, 0, 0, 0, 0),
         "media dropped packets itself: {status:?}"
     );
     assert!(

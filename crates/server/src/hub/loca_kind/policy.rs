@@ -288,10 +288,10 @@ const OWN: KindPolicy = KindPolicy {
 };
 
 impl KindPolicy {
-    /// Whether a loca of this kind may carry extension `id`: Meeting only
-    /// where a meeting may run (`extensions.rs`).
+    /// Whether a loca of this kind may carry extension `id`: Meeting and its
+    /// Transcript only where a meeting may run (`extensions.rs`).
     pub fn takes_extension(&self, id: &str) -> bool {
-        id != "meeting" || self.meeting
+        !matches!(id, "meeting" | "transcript") || self.meeting
     }
 }
 

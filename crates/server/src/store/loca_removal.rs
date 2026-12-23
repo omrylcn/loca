@@ -16,7 +16,8 @@ use super::notifications::MasterNotice;
 use copies::DeletedLocaCopy;
 
 /// Loca tables an archive leaves out: credentials and secrets (invites, the
-/// vault and the lessons proposed for it), and runtime bookkeeping that means nothing outside the server.
+/// vault and the lessons proposed for it), runtime bookkeeping that means nothing outside the server, and
+/// what is kept only for a retention period (a Meeting's transcript).
 /// Everything else in `ROOM_KEYED_TABLES` is archived as it is stored.
 pub(crate) const NOT_ARCHIVED: &[&str] = &[
     "invites",
@@ -36,6 +37,9 @@ pub(crate) const NOT_ARCHIVED: &[&str] = &[
     // words while waiting, the record after (`store/outbox.rs`).
     "outbox_holds",
     "outbox_pins",
+    // A Meeting's transcript is kept only for its retention period (30
+    // days, `store/meeting_text.rs`); an archive would keep it past that.
+    "meeting_lines",
 ];
 
 /// One cited attachment: its file id and the name it was sent under.
