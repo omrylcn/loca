@@ -359,13 +359,23 @@ fn a_forwarded_packet_keeps_its_audio_level_on_the_receivers_own_slot() {
     use str0m::rtp::ExtensionValues;
     let mut room = Room::open(3, 3, ORPHAN);
     room.silent.push(1);
+    // What seat 1 said while the room opened carries no level, and may still
+    // be on its way: only packets sent from here on are looked at.
+    let first = room.peer(1).sent_at.len() as u32;
+    let marked_heard = |room: &Room, listener: u8| {
+        room.peer(listener)
+            .heard
+            .iter()
+            .find(|h| h.from == 1 && h.number >= first)
+            .map(|h| h.audio_level)
+    };
     let exts = ExtensionValues {
         audio_level: Some(-42),
         voice_activity: Some(true),
         ..ExtensionValues::default()
     };
     let by = Instant::now() + Duration::from_secs(10);
-    while room.peer(2).heard_from(room.peer(1)) == 0 || room.peer(3).heard_from(room.peer(1)) == 0 {
+    while marked_heard(&room, 2).is_none() || marked_heard(&room, 3).is_none() {
         let number = room.peer(1).sent_at.len() as u32;
         let mut marked = b"LM".to_vec();
         marked.push(1);
@@ -379,13 +389,11 @@ fn a_forwarded_packet_keeps_its_audio_level_on_the_receivers_own_slot() {
         assert!(Instant::now() < by, "{}", room.summary());
     }
     for listener in [2, 3] {
-        let heard = room
-            .peer(listener)
-            .heard
-            .iter()
-            .find(|h| h.from == 1)
-            .expect("heard");
-        assert_eq!(heard.audio_level, Some(-42), "seat {listener}");
+        assert_eq!(
+            marked_heard(&room, listener),
+            Some(Some(-42)),
+            "seat {listener}"
+        );
         room.peer(listener).assert_slots_right();
     }
 }

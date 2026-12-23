@@ -34,6 +34,11 @@ test("Master suspends, resumes and revokes a real Building membership", async ({
 test("Building membership actions are Master-only and require confirmation", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
   await page.goto("/");
+  // The page's own start reads the loca list; refused (nobody is signed in),
+  // it clears the Building's data. Wait for that read to end, or on a loaded
+  // machine it lands after the fixture below and empties it.
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
+  await expect.poll(() => page.evaluate(() => roomsRefreshing)).toBe(false);
   await page.evaluate(() => {
     state.people = [{ name: "fixture-agent", membership_id: "mbid_fixture", kind: "agent", locas: [], online: false }];
     state.profile = { building_role: "smaster" };

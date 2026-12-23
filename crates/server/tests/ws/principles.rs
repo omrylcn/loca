@@ -297,6 +297,15 @@ const WORK_RECORDS: &[&str] = &[
     // An agent's review policy: written only by its approver's PUT
     // /people/:id/outbox-policy, never by speech.
     "outbox_policies",
+    // Its check step and rules, a person's default and the choice at
+    // Accept: written only by the approver's own acts, the Master's or an
+    // accept, never by speech.
+    "outbox_checks",
+    "outbox_rules",
+    "outbox_defaults",
+    "outbox_accept_choices",
+    // When the Master was last told of agents with no coworker: the sweep.
+    "coworker_weekly_notice",
     // The Building's own settings (its display name): written only by the
     // Master's PUT /building/settings, never by speech.
     "building_settings",
@@ -381,6 +390,13 @@ const NOT_WORK_RECORDS: &[&str] = &[
     // becoming a message: speech waiting, never a work record.
     "outbox_holds",
     "outbox_pins",
+    // The Building's Outbox model and its log: a held post's check counts
+    // toward the model's pause, so a post may touch them.
+    "outbox_model",
+    "outbox_model_log",
+    // A Meeting's transcript: what people said, turned into text; speech,
+    // never a work record (it creates no message, task or wait).
+    "meeting_lines",
     "attachment_blobs",
     "attachment_pending",
     "attachment_refs",
@@ -1471,6 +1487,8 @@ fn route_matrix() -> Vec<(&'static str, reqwest::Method, &'static str, Option<Va
             "/rooms/:id/wiki/maintenance/renew",
             any(),
         ),
+        ("transcript", Method::GET, "/rooms/:id/transcript", None),
+        ("transcript", Method::DELETE, "/rooms/:id/transcript", None),
         ("vault", Method::GET, "/rooms/:id/vault", None),
         ("vault", Method::GET, "/rooms/:id/vault/history", None),
         (

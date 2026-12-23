@@ -520,10 +520,9 @@ pub(crate) async fn note_history(
 ) -> impl IntoResponse {
     match hub.note_history(&access.room, &key) {
         Ok(history) => Json(history).into_response(),
-        Err(error) => {
-            tracing::error!(%error, "note history read failed");
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
+        Err(NoteError::NotFound) => (StatusCode::NOT_FOUND, "no such note").into_response(),
+        Err(NoteError::Storage) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(NoteError::Exists | NoteError::Replaced) => unexpected_answer("note history"),
     }
 }
 /// Search the room's memory: full message archive + current notes.

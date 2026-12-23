@@ -47,6 +47,17 @@ pub(super) const COWORKER_RULES_KEY: &str = "coworker_rules";
 /// (`LOCA_CAPACITY`).
 const NEW_LOCA_SEATS_KEY: &str = "new_loca_seats";
 
+/// The coworker rules switch as stored, read on `c` or inside the caller's
+/// transaction. The Outbox is off while it is off.
+pub(super) fn coworker_rules_in(c: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    // Cached: the coworker door reads it at every check it makes.
+    let value: Option<String> = c
+        .prepare_cached("SELECT value FROM building_settings WHERE key = ?1")?
+        .query_row(params![COWORKER_RULES_KEY], |row| row.get(0))
+        .optional()?;
+    Ok(value.as_deref() == Some("on"))
+}
+
 impl Store {
     /// The seats the Master set for a new loca, if any.
     pub fn new_loca_seats(&self) -> rusqlite::Result<Option<u32>> {
@@ -82,12 +93,7 @@ impl Store {
         let Some(c) = self.conn() else {
             return Ok(false);
         };
-        // Cached: the coworker door reads it at every check it makes.
-        let value: Option<String> = c
-            .prepare_cached("SELECT value FROM building_settings WHERE key = ?1")?
-            .query_row(params![COWORKER_RULES_KEY], |row| row.get(0))
-            .optional()?;
-        Ok(value.as_deref() == Some("on"))
+        coworker_rules_in(&c)
     }
 
     /// Write the name and the seats of a new loca (`Some(None)` clears

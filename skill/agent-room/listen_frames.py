@@ -45,6 +45,7 @@ LOCA_FRAMES = {
     "attention": _FILTERED,
     "wait": _FILTERED,
     "outbox": _FILTERED + "; an agent hears its held message's outcome as a notice",
+    "meeting_named": "handled",
 }
 
 

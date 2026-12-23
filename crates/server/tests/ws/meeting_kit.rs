@@ -321,6 +321,8 @@ fn take(held: &Arc<Mutex<Held>>, message: ToMedia) -> Vec<FromMedia> {
         ToMedia::Close { call } => {
             held.calls.remove(&call);
         }
+        // The transcript's tap (version 2): kept in `received`, answered with nothing.
+        ToMedia::Tap { .. } => {}
     }
     replies
 }

@@ -93,6 +93,7 @@ mod continuity_core;
 mod coworker_door_memo;
 mod coworker_entry;
 mod coworker_switch;
+mod coworker_weekly;
 mod deleted_copies;
 mod dm_extensions;
 mod invite_delivery;
@@ -197,6 +198,21 @@ fn suspension_and_concurrent_invite_creation_cannot_leave_a_revivable_seat() {
         assert!(hub.set_member_suspended(&reference, false, "").unwrap());
         assert!(hub.invite_for("race-room", Some(&token)).is_none());
     }
+}
+
+/// The Master (`root`'s key) turns the coworker rules on or off, as the
+/// Settings switch does: seats held before stay.
+pub(in crate::hub) fn turn_coworker_rules(hub: &Hub, root: &str, on: bool) {
+    let applied = hub
+        .apply_building_settings(
+            &hub.resolve_authority(Some(root), None),
+            super::SettingsChange {
+                rules: Some(on),
+                ..Default::default()
+            },
+        )
+        .map(|applied| applied.rules_changed);
+    assert!(matches!(applied, Ok(Some(true))), "coworker rules {on}");
 }
 
 pub(in crate::hub) fn critical_restart_hub(store: Arc<Store>, root: &str) -> Hub {
@@ -824,6 +840,7 @@ fn a_rename_carries_the_rank_s_past_messages_but_not_a_member_s() {
                     attachments: Vec::new(),
                     voice: false,
                     more: false,
+                    meeting: protocol::MeetingClaim::None,
                     server: Default::default(),
                 },
                 true,
@@ -1036,8 +1053,9 @@ fn critical_message_counter_includes_sealed_history() {
                 sender_principal: None,
                 voice: false,
                 more: false,
-                checked_by: None,
-                checked_edited: false,
+                meeting: None,
+                checked: Default::default(),
+                summarize: false,
                 ts: 1,
                 attachments: vec![],
             },
@@ -1193,8 +1211,9 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         sender_principal: None,
         voice: false,
         more: false,
-        checked_by: None,
-        checked_edited: false,
+        meeting: None,
+        checked: Default::default(),
+        summarize: false,
         ts: 1,
         attachments: Vec::new(),
     };
@@ -1224,8 +1243,8 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         sender_principal: None,
         voice: false,
         more: false,
-        checked_by: None,
-        checked_edited: false,
+        checked: Default::default(),
+        summarize: false,
         ..base.clone()
     };
     assert!(hub.addressed_caretakers(&non_caretaker).is_empty());
@@ -1588,6 +1607,7 @@ fn goal_care_ages_from_explicit_progress_not_unrelated_chat() {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         },
         true,
@@ -1975,6 +1995,7 @@ fn arm_silence(hub: &Hub, room: &str, sender: &str) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         },
         true,
@@ -3017,6 +3038,7 @@ fn reminder_is_recorded_and_published_before_a_healthy_owner_exists() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                meeting: protocol::MeetingClaim::None,
                 server: Default::default(),
             },
             true,
@@ -3135,6 +3157,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                meeting: protocol::MeetingClaim::None,
                 server: Default::default(),
             },
             true,
@@ -3171,6 +3194,7 @@ fn accepted_chat_retires_old_silence_attention_and_starts_a_new_generation() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                meeting: protocol::MeetingClaim::None,
                 server: Default::default(),
             },
             true,
@@ -3939,6 +3963,7 @@ fn an_agents_all_target_narrows_to_its_mentions_but_a_human_and_at_all_stay() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                meeting: protocol::MeetingClaim::None,
                 server: Default::default(),
             },
             true,
@@ -4300,6 +4325,7 @@ fn say_in(hub: &Hub, room: &str, principal: &str, text: &str) {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         },
         true,
@@ -4565,6 +4591,7 @@ fn rename_case_say(
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         },
         true,
@@ -5099,8 +5126,9 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                     sender_principal: writer.map(Into::into),
                     voice: false,
                     more: false,
-                    checked_by: None,
-                    checked_edited: false,
+                    meeting: None,
+                    checked: Default::default(),
+                    summarize: false,
                     ts: 1_767_225_600_000 + id,
                     attachments: vec![],
                 },
@@ -5125,6 +5153,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                meeting: protocol::MeetingClaim::None,
                 server: Default::default(),
             },
             false,
@@ -5160,6 +5189,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: Default::default(),
         },
         false,
@@ -5232,8 +5262,9 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 sender_principal: None,
                 voice: false,
                 more: false,
-                checked_by: None,
-                checked_edited: false,
+                meeting: None,
+                checked: Default::default(),
+                summarize: false,
                 ts: 1_767_225_660_000,
                 attachments: vec![],
             },
@@ -5255,6 +5286,7 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 attachments: Vec::new(),
                 voice: false,
                 more: false,
+                meeting: protocol::MeetingClaim::None,
                 server: Default::default(),
             },
             false,

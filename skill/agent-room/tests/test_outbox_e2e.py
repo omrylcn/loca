@@ -73,8 +73,9 @@ class OutboxEndToEndTests(unittest.TestCase):
             port = free_port()
             base = f"http://127.0.0.1:{port}"
             try:
-                # The Outbox works only where every writer is proven: no
-                # shared Building key, invitations and sessions required.
+                # The Outbox works while the coworker rules are on, and those
+                # only where every writer is proven: no shared Building key,
+                # invitations and sessions required.
                 server, server_log = harness.DurableBackfillEndToEndTests.start_server(
                     self, port, root / "server.db", root / "server.log",
                     extra_env={"ROOM_TOKEN": "", "REQUIRE_SESSIONS": "1", "REQUIRE_INVITE": "1"})
@@ -93,6 +94,8 @@ class OutboxEndToEndTests(unittest.TestCase):
                 # has no coworker, so the Master is its approver.
                 master, _master_id = signed_in(base, "x-admin-token", ROOT_KEY, "master", "user")
                 _agent_session, agent_id = signed_in(base, "x-room-token", member["token"], AGENT, "agent")
+                request_json(f"{base}/building/settings", method="PUT", admin_token=ROOT_KEY,
+                             body={"coworker_rules": True})
                 status, policy = call(base, f"/people/{agent_id}/outbox-policy", method="PUT",
                                       headers=master, body={"policy": "outside"})
                 self.assertEqual(status, 200, policy)
@@ -100,7 +103,11 @@ class OutboxEndToEndTests(unittest.TestCase):
                 self.assertTrue(policy["approver_is_master"])
 
                 stdout = root / "monitor.jsonl"
-                inbox = root / "turns.jsonl"
+                # The durable inbox where the Claude Code waiter reads it.
+                from claude_wake import WakePaths
+                paths = WakePaths(AGENT, home=root)
+                paths.inbox.parent.mkdir(parents=True)
+                inbox = paths.inbox
                 lines = lambda: [json.loads(line) for line in stdout.read_text().splitlines()] if stdout.exists() else []
                 records = lambda: [json.loads(line) for line in inbox.read_text().splitlines()] if inbox.exists() else []
 
@@ -170,8 +177,42 @@ class OutboxEndToEndTests(unittest.TestCase):
                     until(lambda: approved(lines()), lambda: "no Outbox notice on the Monitor:\n"
                           + (root / "listener.log").read_text(errors="replace"))
                     until(lambda: approved(records()), "no Outbox notice in the durable inbox")
-                    [notice] = approved(records())
+                    carried = approved(records())
+                    self.assertEqual(len({n["id"] for n in carried}), 1, carried)
+                    notice = carried[0]
                     self.assertIn("was sent", notice["body"])
+
+                    # Every durable delivery carries the recent notices as
+                    # context: a turn that lands after the notice carries it
+                    # too. The Master answers in the loca, so one certainly
+                    # does; the delivered message's own turn may as well.
+                    status, said = call(base, f"/rooms/{ROOM}/messages", method="POST", headers=master,
+                                        body={"sender": "master", "sender_type": "user",
+                                              "text": f"@{AGENT} thanks, seen"})
+                    self.assertLess(status, 300, said)
+                    carrier = lambda r: any(n["id"] == notice["id"] for n in notices([r]))
+                    until(lambda: any(r["event"].get("id") == said["id"] and carrier(r) for r in records()),
+                          "the Master's answer did not carry the notice into the inbox")
+                    carriers = [r for r in records() if carrier(r)]
+                    self.assertEqual([r["delivery_id"] for r in carriers if r["event"].get("t") == "notification"],
+                                     [f"notification:{notice['id']}"], carriers)
+                    self.assertLessEqual(
+                        {r["event"].get("id") for r in carriers if r["event"].get("t") != "notification"},
+                        {delivered["id"], said["id"]}, carriers)
+
+                    # What the Claude Code waiter gives a session that was
+                    # given nothing yet: the notice once, in one wake, riding
+                    # a turn; its own notification record is acknowledged
+                    # without waking anyone (wake_inbox.drop_given_notices).
+                    import orchestrator_queue
+                    from wake_inbox import drop_given_notices, scan
+                    pending, _offset = scan(paths, orchestrator_queue.load_state(paths.cursor))
+                    view = drop_given_notices(paths, "session-one", pending)
+                    shown = [n for n in notices(r["event"] for r in view) if n["id"] == notice["id"]]
+                    self.assertEqual(len(shown), 1, view)
+                    self.assertNotIn(f"notification:{notice['id']}", [r["delivery_id"] for r in view])
+                    self.assertIn(f"notification:{notice['id']}",
+                                  orchestrator_queue.load_state(paths.cursor)["acked_delivery_ids"])
 
                     import wake_output
                     from codex_adapter_v2 import attention_prompt

@@ -146,8 +146,10 @@ pub struct NotificationView {
     pub read: bool,
     /// What the notice's button does in the page, for a notice an account
     /// check sent (`profile-email`: open Profile at the e-mail), a
-    /// coworker request (`coworker-request`: Accept and Decline), or an
-    /// agent's first message waiting for its approver (`outbox`: open the Outbox).
+    /// coworker request (`coworker-request`: Accept and Decline), an
+    /// agent's first message waiting for its approver (`outbox`: open the
+    /// Outbox), or the Outbox model's pause (`outbox-model`: read People ›
+    /// Settings › Outbox again).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<&'static str>,
     /// The coworker request the notice asks about, as it stands now

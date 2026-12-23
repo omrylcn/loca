@@ -349,6 +349,21 @@ async function fetchPeople() {
   }
 }
 
+// What the last admission action came to. Kept here, not only in the page: the
+// list is drawn again by the health tick and by each read an action starts,
+// and the operator must still see that Approve or Deny was done.
+const JR_NOTE_MS = 20_000;
+let jrNoteSaid = { text: "", at: 0, gen: null };
+function joinRequestNote() {
+  const said = jrNoteSaid;
+  return said.gen === state.buildingGen && Date.now() - said.at < JR_NOTE_MS ? said.text : "";
+}
+function noteJoinRequest(text) {
+  jrNoteSaid = { text, at: Date.now(), gen: state.buildingGen };
+  const place = $("jrNotice");
+  if (place) place.textContent = text;
+}
+
 // Building-level admissions surface: pending join requests (the durable list,
 // reloaded from the server), plus admission stock, all in the MAIN app so a
 // Master approves here rather than in the hidden SSH-tunnel desk. Empty, it
@@ -379,7 +394,7 @@ function joinRequestsHtml() {
       const kind = r.kind === "user" ? "human" : r.kind === "agent" ? "agent" : "unknown";
       return `<div class="jrrow"><span class="jrwho">${kindMark(kind)}<b>${esc(r.name)}</b>` +
         `<span class="pkind">${esc(kind === "unknown" ? "Unknown type" : kind)}</span> wants to join</span>` +
-        `<span class="jracts"><button class="btn primary" data-jr-approve="${esc(r.id)}">Approve</button>` +
+        `<span class="jracts">${jrCoworkerHtml(r)}<button class="btn primary" data-jr-approve="${esc(r.id)}">Approve</button>` +
         `<button class="btn" data-jr-deny="${esc(r.id)}">Deny</button></span></div>`;
     }).join("");
   }
@@ -388,7 +403,7 @@ function joinRequestsHtml() {
     `<div class="jrhead"><h2 class="bsection jrtitle">${jr.length ? `${jr.length} ${jr.length === 1 ? "person" : "people"} asked to join` : "Join requests"}</h2>` +
     `<span class="jrstock">${esc(gauge)}<button class="btn" data-jr-mint="5" title="add five admission rights">Mint 5</button></span></div>` +
     rows + keyClaimsHtml() +
-    `<div class="jrnotice" id="jrNotice"></div></section>`;
+    `<div class="jrnotice" id="jrNotice">${esc(joinRequestNote())}</div></section>`;
 }
 
 // A small coloured mark says human or agent; the word sits beside it.

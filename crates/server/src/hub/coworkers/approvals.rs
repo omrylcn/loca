@@ -58,17 +58,20 @@ impl Hub {
     /// The switch went off while `approval` waited: the relation is recorded
     /// as its human accepted it, and the human is told why.
     fn approve_after_switch_off(&self, approval: &WaitingApproval) {
-        if self.exempt_request(approval.request, &approval.human) {
+        // A person's own ask waits for the Master whatever the switch says.
+        if self.person_ask(approval.request)
+            || self.exempt_request(approval.request, &approval.human)
+        {
             return;
         }
         let settled = self.settle_coworker_request(
             approval.request,
             (&approval.human, &approval.human_name),
             Answerer::Human,
-            true,
+            (true, None),
         );
-        if let Err(CoworkerError::OutboxOn { agent, approver }) = &settled {
-            self.end_approval_outbox_on(approval, agent, approver);
+        if let Err(refused @ CoworkerError::OutboxOn { agent, .. }) = &settled {
+            self.end_approval_outbox_on(approval, agent, &refused.message());
             return;
         }
         if settled.is_err() {
@@ -91,12 +94,13 @@ impl Hub {
         }
     }
 
-    /// The switch went off while `approval` waited, but the agent's Outbox
-    /// is on: the accept is not recorded, it ends, and both sides are told.
-    fn end_approval_outbox_on(&self, approval: &WaitingApproval, agent: &str, approver: &str) {
+    /// The switch went off while `approval` waited, but a message of the
+    /// agent still waits for its approver (`why`): the accept is not
+    /// recorded, it ends, and both sides are told.
+    fn end_approval_outbox_on(&self, approval: &WaitingApproval, agent: &str, why: &str) {
         let body = format!(
-            "@{agent}'s Outbox is on, so @{}'s accept was not recorded: @{approver} or the \
-             Master must set it to Send freely first. @{agent}'s coworker is unchanged.",
+            "@{}'s accept was not recorded. {why}. @{agent}'s coworker is unchanged; it may ask \
+             again after.",
             approval.human_name
         );
         let title = format!("The accept for @{agent} ended");
@@ -104,7 +108,7 @@ impl Hub {
         let ended = self.store.answer_coworker_request(
             approval.request,
             (&approval.human, "loca"),
-            false,
+            (false, None, self.outbox_available()),
             self.now(),
             |agent_principal, _, _| {
                 vec![
@@ -209,6 +213,9 @@ impl Hub {
                     "human": { "id": a.human, "name": a.human_name },
                     "accepted_at": a.at,
                     "expires_at": a.at.saturating_add(ENTRY_REQUEST_TTL_MS),
+                    // The person asked for the agent themselves (People ›
+                    // Coworker's Ask), rather than accepting its request.
+                    "asked": self.person_ask(a.request),
                 })
             })
             .collect()
@@ -218,8 +225,8 @@ impl Hub {
     pub(super) fn await_master(
         &self,
         request: i64,
-        me: &str,
-        human: &str,
+        (me, human): (&str, &str),
+        choice: Option<protocol::OutboxDefault>,
     ) -> Result<Value, CoworkerError> {
         let agent = self
             .store
@@ -236,7 +243,7 @@ impl Hub {
         });
         let told = self
             .store
-            .await_master_for_coworker(request, me, self.now(), to_master.as_ref())
+            .await_master_for_coworker((request, me), self.now(), to_master.as_ref(), choice)
             .map_err(storage)?
             .ok_or(CoworkerError::NoSuchRequest)?;
         if let (Some(row), Some(master)) = (told, self.master_principal_id()) {

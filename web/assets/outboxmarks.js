@@ -4,11 +4,13 @@
 // The lines come from outbox.js (the `outbox` frame, and GET
 // /rooms/{id}/outbox on every (re)connect): "@agent's reply waits for
 // @approver's approval", never the words. A message that was held and then
-// sent carries `checked_by` (and `checked_edited`): chat.js and threads.js
-// put `outboxCheckedHtml` beside its time. The card's Outbox section is
-// drawn on an agent's card for its approver alone, with the three policies
-// and one line saying what the chosen one does; anyone else sees no
-// section. A policy that could not be read is said, not hidden.
+// sent carries `checked_by` (and `checked_edited`, `checked_model`,
+// `checked_advised`): chat.js, threads.js and the Meeting's answer card put
+// `outboxCheckedHtml` beside its time. The card's Outbox section is drawn
+// on an agent's card for its approver alone, read only: its policy, how it
+// is checked, its rules, and the way to People › Coworker where they are
+// changed; anyone else sees no section. A policy that could not be read is
+// said, not hidden.
 
 (function outboxLines() {
   const box = document.createElement("div");
@@ -31,13 +33,12 @@
   document.addEventListener("loca-view", paint);
 })();
 
-// Beside a message's time: who let it out of the Outbox, and whether they
-// changed its words.
+// Beside a message's time: who let it out of the Outbox, and how (a
+// person, the Outbox model for its approver, a person after the model's
+// verdict; edited or not). outboxCore.mark says it.
 function outboxCheckedHtml(m) {
-  if (!m.checked_by) return "";
-  const by = esc(m.checked_by);
-  const title = m.checked_edited ? `Held for approval; @${by} edited and sent it` : `Held for approval; @${by} sent it as written`;
-  return `<span class="outboxchecked" title="${title}">checked by @${by}${m.checked_edited ? " · edited" : ""}</span>`;
+  const said = outboxCore.mark(m);
+  return said ? `<span class="outboxchecked" title="${esc(said.title)}">${esc(said.text)}</span>` : "";
 }
 
 // ---- The person card's Outbox section ----------------------------------
@@ -58,20 +59,15 @@ function outboxCheckedHtml(m) {
   }
 
   const head = `<div class="extsectionhead" id="personCardOutboxHead">Outbox</div>`;
-  function draw(view, said = "") {
+  function draw(view) {
     const el = slot();
-    if (!view?.mine) { el.replaceChildren(); return; }
-    const chosen = OUTBOX_POLICIES.find(p => p.value === view.policy) || OUTBOX_POLICIES[0];
-    // Where writers are not proven, the Outbox cannot hold anything: the
-    // choice is shown, not offered, with why.
-    const html = head +
-      `<div class="grpadd"><select id="personCardOutboxPolicy" aria-labelledby="personCardOutboxHead" aria-describedby="personCardOutboxSays"${view.available ? "" : " disabled"}>` +
-      OUTBOX_POLICIES.map(p => `<option value="${p.value}"${p.value === chosen.value ? " selected" : ""}>${esc(p.label)}</option>`).join("") +
-      `</select></div><p class="extnote outboxsays" id="personCardOutboxSays">${esc(view.available ? chosen.says : OUTBOX_UNAVAILABLE)}</p>` +
-      `<p class="extnote" id="personCardOutboxSaid" role="status">${esc(said)}</p>`;
-    const focused = el.contains(document.activeElement);
-    el.innerHTML = html;
-    if (focused) $("personCardOutboxPolicy").focus({ preventScroll: true });
+    if (!view?.mine || !view.available) { el.replaceChildren(); return; }
+    const line = outboxCore.cardLine(view, (cwView?.outbox?.building?.rules || []).length);
+    el.innerHTML = head +
+      `<p class="outboxcardline" id="personCardOutboxPolicy"><b>${esc(line.policy)}</b>${line.check ? ` · ${esc(line.check)}` : ""}</p>` +
+      `<p class="extnote" id="personCardOutboxSays">${esc(line.says)}</p>` +
+      `<p class="extnote">${line.rules ? `${esc(line.rules)} ` : ""}` +
+      `<button type="button" class="cwlink" data-open-coworker-desk>Change in People › Coworker</button></p>`;
   }
   function drawUnread() {
     slot().innerHTML = head + `<p class="extnote" role="status">Its Outbox policy could not be read. Open the card again to try again.</p>`;
@@ -79,10 +75,10 @@ function outboxCheckedHtml(m) {
 
   // A person's card does not ask (they have no Outbox policy); a card
   // whose kind is not known asks, and is answered 404 if it is no agent.
-  async function render(id, force = false) {
+  async function render(id) {
     const kind = id ? (personIdentityById(id)?.kind || personIdentityById(id)?.type) : null;
     const next = id && id !== state.principalId && (!kind || kind === "agent") ? `${state.buildingGen}|${state.principalId}|${id}` : "";
-    if (!force && next === key) return;
+    if (next === key) return;
     key = next;
     agent = next ? id : null;
     const mine = ++sequence;
@@ -90,37 +86,13 @@ function outboxCheckedHtml(m) {
     try {
       const read = await outbox.readPolicy(agent);
       if (mine !== sequence) return;
-      if (read.error) drawUnread(); else draw(read.view);
+      if (!read.error) draw(read.view); else if (outboxWorks(cwView)) drawUnread(); else slot().replaceChildren();
     } catch (error) {
       if (mine !== sequence) return;
       console.warn("outbox: an agent's policy could not be read", error);
-      drawUnread();
+      if (outboxWorks(cwView)) drawUnread(); else slot().replaceChildren();
     }
   }
-
-  document.addEventListener("change", async (e) => {
-    if (e.target.id !== "personCardOutboxPolicy" || !agent) return;
-    const select = e.target;
-    const id = agent;
-    const mine = ++sequence;
-    let result;
-    try {
-      result = await outbox.setPolicy(id, select.value);
-    } catch (error) {
-      result = { ok: false, said: "Could not reach the Building. Nothing was changed." };
-    }
-    if (mine !== sequence) return;
-    if (result.ok) { draw(result.view, "Saved."); return; }
-    let back = null;
-    try {
-      back = await outbox.readPolicy(id);
-    } catch (error) {
-      console.warn("outbox: the policy could not be read again", error);
-    }
-    if (mine !== sequence) return;
-    if (back?.view) draw(back.view, result.said || "Could not change it.");
-    else drawUnread();
-  });
 
   addPersonCardSection({
     name: "outbox",

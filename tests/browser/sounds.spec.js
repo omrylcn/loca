@@ -4,6 +4,7 @@
 // there) and the tests read that log: which kind played, and when nothing did.
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { refreshed } = require("./support/rooms");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const ROOM = "sounds-room";
@@ -229,10 +230,6 @@ test("a private message and a Building notification each play their own sound; a
   const sa = await openAs(browser, saInfo, saName);
   const sbInfo = await smasterSession(request, sbName);
   const sb = await openAs(browser, sbInfo, sbName);
-  const refreshed = () => sa.evaluate(async () => {
-    while (roomsRefreshing) await new Promise(r => setTimeout(r, 20));
-    await refreshRooms();
-  });
 
   // sa opens a conversation with sb, then goes back to a loca.
   await sa.evaluate(name => openDm(name), sbName);
@@ -240,26 +237,26 @@ test("a private message and a Building notification each play their own sound; a
   const dm = await sa.evaluate(() => state.room);
   await enter(sa, ROOM);
   await setHidden(sa, true);
-  await refreshed();
+  await refreshed(sa);
 
   // sb writes in it: sa hears (c) once its unread count sees the word.
   const said = await say(request, sbInfo.session_token, dm, sbName, "psst");
   expect(said.status(), await said.text()).toBeLessThan(300);
-  await refreshed();
+  await refreshed(sa);
   await expect.poll(() => played(sa)).toEqual(["dm"]);
 
   // A loca a Smaster may enter but has not sat in: a mention there is quiet.
-  await refreshed();
+  await refreshed(sa);
   const there = await say(request, sbInfo.session_token, OTHER_ROOM, sbName, `@${saName} over here`);
   expect(there.status(), await there.text()).toBeLessThan(300);
-  await refreshed();
-  await refreshed();
+  await refreshed(sa);
+  await refreshed(sa);
   expect(await played(sa)).toEqual(["dm"]);
   // Once sa has sat down there, the next mention in it plays.
   await sa.evaluate(room => setSeatedHere(room, true), OTHER_ROOM);
   const seated = await say(request, sbInfo.session_token, OTHER_ROOM, sbName, `@${saName} now you are here`);
   expect(seated.status(), await seated.text()).toBeLessThan(300);
-  await refreshed();
+  await refreshed(sa);
   await expect.poll(() => played(sa)).toEqual(["dm", "mention"]);
 
   // The Master's notification to everyone rings the bell (d). The bell's
@@ -302,10 +299,6 @@ test("Desktop notifications: once on, a private message, a mention and a Buildin
   const saInfo = await smasterSession(request, saName);
   const sa = await openAs(browser, saInfo, saName, stubNotifications("default"));
   const sbInfo = await smasterSession(request, sbName);
-  const refreshed = () => sa.evaluate(async () => {
-    while (roomsRefreshing) await new Promise(r => setTimeout(r, 20));
-    await refreshRooms();
-  });
   await sa.evaluate(name => openDm(name), sbName);
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const dm = await sa.evaluate(() => state.room);
@@ -323,18 +316,19 @@ test("Desktop notifications: once on, a private message, a mention and a Buildin
   await expect.poll(() => shown(sa)).toEqual(["Loca notifications are on"]);
   await sa.locator("#whoami .profilemenu > summary").click();
 
-  // With Loca in front nothing is shown: the page shows it.
+  // With Loca in front nothing is shown: the page shows it. Each wait below
+  // is for this run's own words: the loca keeps earlier runs' too.
   await placeLoca(sa, true);
   const inFront = await say(request, sbInfo.session_token, ROOM, sbName, `@${saName} in front`);
   expect(inFront.status(), await inFront.text()).toBeLessThan(300);
-  await expect.poll(() => sa.evaluate(() => state.msgs.some(m => m.text.endsWith("in front")))).toBe(true);
+  await expect.poll(() => sa.evaluate(text => state.msgs.some(m => m.text === text), `@${saName} in front`)).toBe(true);
   expect(await shown(sa)).toEqual(["Loca notifications are on"]);
 
   await placeLoca(sa, false);
   // A private message elsewhere: its unread tail tells.
   const secret = await say(request, sbInfo.session_token, dm, sbName, "psst the secret words");
   expect(secret.status(), await secret.text()).toBeLessThan(300);
-  await refreshed();
+  await refreshed(sa);
   await expect.poll(() => shown(sa)).toContain(`@${sbName} sent you a private message`);
   // A mention in the loca on screen; plain chatter shows nothing.
   await say(request, sbInfo.session_token, ROOM, sbName, "plain chatter");
@@ -359,7 +353,7 @@ test("Desktop notifications: once on, a private message, a mention and a Buildin
   // Another Loca tab in front: this one stays quiet.
   await sa.evaluate(() => localStorage.setItem("loca-front-tab", `another-tab ${Date.now()}`));
   await say(request, sbInfo.session_token, ROOM, sbName, `@${saName} seen elsewhere`);
-  await expect.poll(() => sa.evaluate(() => state.msgs.some(m => m.text.endsWith("seen elsewhere")))).toBe(true);
+  await expect.poll(() => sa.evaluate(text => state.msgs.some(m => m.text === text), `@${saName} seen elsewhere`)).toBe(true);
   await sa.evaluate(() => localStorage.removeItem("loca-front-tab"));
   const all = await sa.evaluate(() => window.__shown);
   expect(all).toHaveLength(5);
@@ -370,7 +364,7 @@ test("Desktop notifications: once on, a private message, a mention and a Buildin
   await toggleIt.click();
   await expect(toggleIt).not.toBeChecked();
   await say(request, sbInfo.session_token, ROOM, sbName, `@${saName} once more`);
-  await expect.poll(() => sa.evaluate(() => state.msgs.some(m => m.text.endsWith("once more")))).toBe(true);
+  await expect.poll(() => sa.evaluate(text => state.msgs.some(m => m.text === text), `@${saName} once more`)).toBe(true);
   expect(await sa.evaluate(() => window.__shown.length)).toBe(5);
   await sa.context().close();
 });

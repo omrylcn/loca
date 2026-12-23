@@ -42,6 +42,17 @@ struct Ask<'a> {
     n: Option<u32>,
 }
 
+impl Ask<'_> {
+    fn transcript_act(&self) -> super::transcript::TranscriptAct<'_> {
+        super::transcript::TranscriptAct {
+            socket: self.socket,
+            principal: self.principal,
+            room: self.room,
+            now: self.now,
+        }
+    }
+}
+
 /// What a `meeting_join` says of the page that sent it.
 struct Page<'a> {
     conn: &'a str,
@@ -50,6 +61,37 @@ struct Page<'a> {
     claim: Option<Claim>,
     /// Sent on its own, not pressed (contract item 18).
     rejoin: bool,
+}
+
+impl<'a> Page<'a> {
+    /// What a `meeting_join` says of its page; `None` for any other frame.
+    fn of(frame: &'a AudioClientFrame) -> Option<Self> {
+        let AudioClientFrame::MeetingJoin {
+            conn,
+            replace,
+            seat,
+            key,
+            muted,
+            hand,
+            rejoin,
+            ..
+        } = frame
+        else {
+            return None;
+        };
+        let claim = seat.zip(key.clone()).map(|(seat, key)| Claim {
+            seat,
+            key,
+            muted: *muted,
+            hand: *hand,
+        });
+        Some(Self {
+            conn,
+            replace: *replace,
+            claim,
+            rejoin: *rejoin,
+        })
+    }
 }
 
 /// Someone acting on others in a meeting, as their session shows them.
@@ -210,33 +252,10 @@ impl Hub {
         };
         let book = &mut audio.meeting.book;
         let result = match frame {
-            AudioClientFrame::MeetingJoin {
-                conn,
-                replace,
-                seat,
-                key,
-                muted,
-                hand,
-                rejoin,
-                ..
-            } => {
-                let claim = seat.zip(key).map(|(seat, key)| Claim {
-                    seat,
-                    key,
-                    muted,
-                    hand,
-                });
-                let page = Page {
-                    conn: &conn,
-                    replace,
-                    claim,
-                    rejoin,
-                };
-                match joiner {
-                    Some(joiner) => self.meeting_join(audio, &ask, joiner, page),
-                    None => return,
-                }
-            }
+            join @ AudioClientFrame::MeetingJoin { .. } => match (joiner, Page::of(&join)) {
+                (Some(joiner), Some(page)) => self.meeting_join(audio, &ask, joiner, page),
+                _ => return,
+            },
             AudioClientFrame::MeetingAnswer { n, sdp, .. } => {
                 if sdp.len() > MAX_MEETING_SDP || audio_sections(&sdp).is_none() {
                     Err(Refusal::BadAnswer)
@@ -256,6 +275,25 @@ impl Hub {
             AudioClientFrame::MeetingResync { .. } => book.resync(ask.now, socket, &room),
             AudioClientFrame::MeetingHand { raised, .. } => {
                 book.hand(ask.now, socket, &room, raised)
+            }
+            AudioClientFrame::MeetingAgent { agent, seated, .. } => self.meeting_agent(
+                audio,
+                super::agents::AgentAct {
+                    by: ask.principal,
+                    token: ask.token,
+                    room: ask.room,
+                    now: ask.now,
+                    agent: &agent,
+                    seated,
+                    read: asked.agent.take(),
+                    call: asked.call.as_ref(),
+                },
+            ),
+            AudioClientFrame::MeetingTranscript { on, .. } => {
+                self.meeting_transcript(audio, ask.transcript_act(), on)
+            }
+            AudioClientFrame::MeetingLeaveOut { out, .. } => {
+                self.meeting_leave_out(audio, ask.transcript_act(), out)
             }
             frame => {
                 let Some(read) = actor else {
@@ -616,7 +654,8 @@ impl Hub {
     /// Queue what the book answered, in its order; messages for media go to
     /// the link; the sockets whose queue is full are closed; ended meetings
     /// leave their line; the summaries follow a change.
-    pub(in crate::hub) fn meeting_deliver(&self, audio: &mut AudioBook, out: Outcome) {
+    pub(in crate::hub) fn meeting_deliver(&self, audio: &mut AudioBook, mut out: Outcome) {
+        self.follow_transcripts(audio, &mut out);
         let mut full = Vec::new();
         for effect in out.effects {
             match effect {
@@ -627,6 +666,7 @@ impl Hub {
                 }
                 Effect::Roster { room, frame } => self.offer_roster(audio, &room, frame),
                 Effect::Media(message) => audio.meeting.link.send(message),
+                Effect::Scribe(message) => audio.meeting.scribe.send(message),
             }
         }
         for call in &out.closed {
@@ -678,7 +718,8 @@ pub(in crate::hub) fn meeting_delivery(
 ) -> Option<bool> {
     let seated = |room: &str| audio.meeting.book.socket_room(socket) == Some(room);
     match frame {
-        AudioServerFrame::MeetingRoster { room, .. } => {
+        AudioServerFrame::MeetingRoster { room, .. }
+        | AudioServerFrame::MeetingText { room, .. } => {
             Some(seated(room) || audio.meeting.view.watches(room, socket))
         }
         AudioServerFrame::MeetingJoined { room, .. }

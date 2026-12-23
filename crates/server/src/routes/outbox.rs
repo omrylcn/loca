@@ -9,13 +9,50 @@ use crate::{
     RoomAccess, State, StatusCode,
 };
 
-fn refused(error: OutboxError) -> Response {
+/// The Outbox's routes, merged whole into the public router before its fences
+/// (`router.rs`); the route tests read them here (`MERGED_ROUTERS`).
+pub(crate) fn routes() -> axum::Router<Hub> {
+    use super::outbox_model::{
+        check_outbox_again, delete_outbox_key, get_building_outbox, get_outbox_default,
+        put_agent_outbox, put_building_outbox, put_my_agents_outbox, put_outbox_default,
+        put_outbox_key, test_outbox_model,
+    };
+    use axum::routing::{get, post, put};
+    axum::Router::new()
+        .route("/outbox", get(list_outbox))
+        .route("/outbox/{id}/approve", post(approve_outbox))
+        .route("/outbox/{id}/edit", post(edit_outbox))
+        .route("/outbox/{id}/discard", post(discard_outbox))
+        .route("/outbox/{id}/check", post(check_outbox_again))
+        .route("/outbox/{id}/attachments/{file}", get(held_file))
+        .route(
+            "/people/{principal_id}/outbox-policy",
+            get(get_outbox_policy).put(put_agent_outbox),
+        )
+        .route("/rooms/{id}/outbox", get(room_outbox))
+        .route("/coworker/outbox", put(put_my_agents_outbox))
+        .route(
+            "/coworker/outbox-default",
+            get(get_outbox_default).put(put_outbox_default),
+        )
+        .route(
+            "/building/outbox",
+            get(get_building_outbox).put(put_building_outbox),
+        )
+        .route(
+            "/building/outbox/key",
+            put(put_outbox_key).delete(delete_outbox_key),
+        )
+        .route("/building/outbox/test", post(test_outbox_model))
+}
+
+pub(super) fn refused(error: OutboxError) -> Response {
     let status = StatusCode::from_u16(error.status()).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
     (status, error.message()).into_response()
 }
 
 /// The person deciding, by their own session only.
-fn caller(hub: &Hub, headers: &HeaderMap) -> Result<OutboxCaller, OutboxError> {
+pub(super) fn caller(hub: &Hub, headers: &HeaderMap) -> Result<OutboxCaller, OutboxError> {
     let keyed = member_token_of(headers).is_some_and(|key| !key.is_empty());
     hub.outbox_caller(session_of(headers), keyed)
 }
@@ -57,13 +94,8 @@ pub(crate) async fn list_outbox(State(hub): State<Hub>, headers: HeaderMap) -> R
         Ok(caller) => caller,
         Err(error) => return refused(error),
     };
-    let answer = hub
-        .outbox_list(&caller)
-        .and_then(|holds| Ok((holds, hub.outbox_asking(&caller)?)));
-    match answer {
-        Ok((holds, asking)) => {
-            Json(serde_json::json!({ "holds": holds, "asking": asking })).into_response()
-        }
+    match hub.outbox_list(&caller) {
+        Ok(holds) => Json(serde_json::json!({ "holds": holds })).into_response(),
         Err(error) => refused(error),
     }
 }
@@ -155,40 +187,6 @@ pub(crate) async fn get_outbox_policy(
     let viewer = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
     let own = hub.outbox_caller(session_of(&headers), false).ok();
     match hub.outbox_policy_view(&viewer, own.as_ref(), &agent) {
-        Ok(view) => Json(view).into_response(),
-        Err(error) => refused(error),
-    }
-}
-
-#[derive(Deserialize)]
-pub(crate) struct PolicyBody {
-    policy: String,
-}
-
-/// `PUT /people/{principal_id}/outbox-policy {"policy"}`.
-pub(crate) async fn put_outbox_policy(
-    State(hub): State<Hub>,
-    Path(agent): Path<String>,
-    headers: HeaderMap,
-    Json(body): Json<PolicyBody>,
-) -> Response {
-    let policy = match body.policy.as_str() {
-        "free" => protocol::OutboxPolicy::Free,
-        "outside" => protocol::OutboxPolicy::Outside,
-        "always" => protocol::OutboxPolicy::Always,
-        _ => {
-            return (
-                StatusCode::BAD_REQUEST,
-                "unknown policy: free, outside or always",
-            )
-                .into_response()
-        }
-    };
-    let caller = match caller(&hub, &headers) {
-        Ok(caller) => caller,
-        Err(error) => return refused(error),
-    };
-    match hub.set_outbox_policy(&caller, &agent, policy) {
         Ok(view) => Json(view).into_response(),
         Err(error) => refused(error),
     }

@@ -319,12 +319,12 @@ class HangingHealth(BaseHTTPRequestHandler):
 class LeaseHolderTests(unittest.TestCase):
     """Finding 8: nothing slow or failing ends or stales the lease."""
 
-    def start(self, home):
+    def start(self, home, stderr=subprocess.PIPE):
         process = subprocess.Popen(
             [sys.executable, str(SKILL_DIR / "session_lease.py"), "--server", home.server,
              "--name", NAME, "--interval", "0.2", "--tick-seconds", "0.05"],
             env=home.env(), text=True, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stdout=subprocess.PIPE, stderr=stderr)
         home.processes.append(process)
         return process
 
@@ -352,15 +352,22 @@ class LeaseHolderTests(unittest.TestCase):
         home = WakeHome(self)
         home.service_up()
         home.paths.session_lease.mkdir(parents=True)  # a write that fails
-        holder = self.start(home)
-        stamp = time.monotonic()
-        wait_for(lambda: time.monotonic() - stamp > 0.6, what="several failed renewals")
-        self.assertIsNone(holder.poll())
-        home.paths.session_lease.rmdir()
-        wait_for(lambda: claude_wake.session_lease_fresh(home.paths), what="the lease")
-        holder.terminate()
-        _out, err = holder.communicate(timeout=10)
-        self.assertEqual(err.count("could not renew the lease file"), 1)
+        said = "could not renew the lease file"
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "holder.err"
+            with log.open("w", encoding="utf-8") as errors:
+                holder = self.start(home, stderr=errors)
+            # From its first failed write on, not from its start: a loaded
+            # machine may take longer to start it than to renew three times.
+            wait_for(lambda: said in log.read_text(encoding="utf-8"), what="a failed renewal")
+            stamp = time.monotonic()
+            wait_for(lambda: time.monotonic() - stamp > 0.6, what="several more")
+            self.assertIsNone(holder.poll())
+            home.paths.session_lease.rmdir()
+            wait_for(lambda: claude_wake.session_lease_fresh(home.paths), what="the lease")
+            holder.terminate()
+            holder.communicate(timeout=10)
+            self.assertEqual(log.read_text(encoding="utf-8").count(said), 1)
 
     def test_a_live_other_session_keeps_its_lease(self):
         home = WakeHome(self)

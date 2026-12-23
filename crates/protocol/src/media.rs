@@ -5,12 +5,20 @@
 //! names the newest version it speaks and both use the lower of the two; a side that does not speak that
 //! version closes the connection. Every frame is a 4-byte big-endian body length followed by one JSON object
 //! whose `t` names the message.
+//!
+//! Version 2 adds `tap`: room-server asks media to copy a call's packets to the transcriber's socket
+//! ([`tap`]). A room-server that negotiated version 1 never sends it.
 use serde::{Deserialize, Serialize};
 
+pub mod tap;
+
 /// The newest control version this build speaks.
-pub const MEDIA_PROTO: u32 = 1;
+pub const MEDIA_PROTO: u32 = 2;
 /// The oldest control version this build still speaks.
 pub const MEDIA_PROTO_MIN: u32 = 1;
+/// The first control version with `tap`. On a connection negotiated below it, room-server sends no `tap`
+/// and treats the transcriber as unavailable.
+pub const MEDIA_PROTO_TAP: u32 = 2;
 /// The most seats a call holds. A seat's offer has one send line (its microphone) and `cap - 1` fixed
 /// receive slots, one for every other seat.
 pub const MAX_CAP: u8 = 12;
@@ -81,6 +89,12 @@ pub enum ToMedia {
     Drop { call: CallId, seat: u8 },
     /// End the call and every seat in it now.
     Close { call: CallId },
+    /// Copy every packet of `call` that media forwards to the tap socket (`on`), or stop copying. Media
+    /// copies after its mute and ingress checks and never waits for the reader: a copy the reader cannot
+    /// take is dropped and counted. Idempotent; held with the call, so it ends when the call closes, and
+    /// a `tap` for a call media does not hold changes nothing. Room-server sends it after the call's
+    /// `open`, and again after every `hello`. Version 2 and later ([`MEDIA_PROTO_TAP`]).
+    Tap { call: CallId, on: bool },
 }
 
 /// What media tells room-server.
@@ -145,6 +159,11 @@ pub enum SeatLink {
 pub fn negotiate(theirs: u32) -> Option<u32> {
     let common = theirs.min(MEDIA_PROTO);
     (common >= MEDIA_PROTO_MIN).then_some(common)
+}
+
+/// Whether a connection negotiated at `version` may carry `tap`.
+pub fn speaks_tap(version: u32) -> bool {
+    version >= MEDIA_PROTO_TAP
 }
 
 /// The receive slot (0-based) on which seat `receiver` hears seat `sender`. Slots skip the receiver's own
@@ -252,6 +271,10 @@ mod tests {
                 seat: 3,
             },
             ToMedia::Close { call: call() },
+            ToMedia::Tap {
+                call: call(),
+                on: true,
+            },
         ];
         for msg in &to_media {
             assert_eq!(&round_trip(msg), msg);
@@ -318,12 +341,19 @@ mod tests {
     fn a_message_naming_a_loca_or_a_person_is_refused() {
         let admit = r#"{"t":"admit","call":"c","seat":1,"muted":false}"#;
         let open = r#"{"t":"open","call":"c","cap":3}"#;
+        let tap = r#"{"t":"tap","call":"c","on":true}"#;
         assert!(decode_body::<ToMedia>(admit.as_bytes()).is_ok());
         assert!(decode_body::<ToMedia>(open.as_bytes()).is_ok());
+        assert!(decode_body::<ToMedia>(tap.as_bytes()).is_ok());
         for body in [
             admit.replace('}', r#","loca":"room-a"}"#),
             open.replace('}', r#","person":"p-1"}"#),
             r#"{"t":"raise_hand","call":"c","seat":1}"#.to_string(),
+            // The tap is per call: it names no loca, no person and no seat to single out.
+            tap.replace('}', r#","loca":"room-a"}"#),
+            tap.replace('}', r#","person":"p-1"}"#),
+            tap.replace('}', r#","seat":2}"#),
+            r#"{"t":"tap","call":"c"}"#.to_string(),
         ] {
             assert!(decode_body::<ToMedia>(body.as_bytes()).is_err(), "{body}");
         }
@@ -334,6 +364,13 @@ mod tests {
         assert_eq!(negotiate(MEDIA_PROTO), Some(MEDIA_PROTO));
         assert_eq!(negotiate(MEDIA_PROTO + 5), Some(MEDIA_PROTO));
         assert_eq!(negotiate(MEDIA_PROTO_MIN - 1), None);
+    }
+
+    #[test]
+    fn a_version_1_peer_still_connects_and_never_carries_a_tap() {
+        assert_eq!(negotiate(1), Some(1));
+        assert!(!speaks_tap(negotiate(1).expect("v1 is spoken")));
+        assert!(speaks_tap(negotiate(MEDIA_PROTO).expect("ours")));
     }
 
     #[test]

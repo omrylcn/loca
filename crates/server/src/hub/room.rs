@@ -22,9 +22,10 @@ impl Hub {
             sender_principal: None,
             voice: false,
             more: false,
-            checked_by: None,
-            checked_edited: false,
+            checked: Default::default(),
+            summarize: false,
             kind: protocol::MessageKind::Announce,
+            meeting: None,
             ts: (self.now_ms)(),
         }
     }

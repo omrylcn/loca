@@ -10,6 +10,74 @@ use super::{
     JOIN_BOOTSTRAP_WINDOW_MS, PAST_JOIN_BOOTSTRAP_DEADLINE,
 };
 
+/// An approval's new member, and the coworker named for it, inside the
+/// approval's transaction; `None` when either cannot be written.
+#[allow(clippy::type_complexity)]
+fn insert_approved(
+    tx: &rusqlite::Transaction<'_>,
+    mb_token: &str,
+    (name, kind): (String, String),
+    (by, now): (&str, u64),
+    with: super::coworkers::manage::AdmittedWith<'_>,
+) -> Option<(
+    MemberRecord,
+    Vec<(String, super::notifications::NotificationRow)>,
+)> {
+    let ids = identity::MemberIds::minted(mb_token);
+    let mut member = MemberRecord {
+        id: ids.id.clone(),
+        secret_hash: ids.secret_hash.clone(),
+        principal_id: None,
+        name,
+        kind,
+        joined_at: now,
+        admitted_by: by.to_string(),
+    };
+    let principal_id =
+        identity::insert_member_record(tx, "members", &ids, &member, None, "Member access").ok()?;
+    member.principal_id = Some(principal_id);
+    let told = admitted_with_in(tx, &member, with, now).ok()??;
+    Some((member, told))
+}
+
+/// What `with` names for the member just written, inside the admission's
+/// transaction: the relation to its coworker, then its Outbox (the
+/// coworker's default, else the Building's policy for a new agent,
+/// `admitted_outbox_in`). `Some(notices)` (none without a coworker); `None`
+/// when the human is no longer active and nothing may be kept; an error
+/// when the Outbox cannot be written, which admits nobody.
+pub(super) fn admitted_with_in(
+    tx: &rusqlite::Transaction<'_>,
+    member: &MemberRecord,
+    with: super::coworkers::manage::AdmittedWith<'_>,
+    now: u64,
+) -> rusqlite::Result<Option<Vec<(String, super::notifications::NotificationRow)>>> {
+    let Some(agent) = member.principal_id.as_deref() else {
+        return Ok(Some(Vec::new()));
+    };
+    let human = with.coworker.as_ref().map(|c| c.human);
+    let told = match with.coworker {
+        Some(coworker) => {
+            let told = super::coworkers::manage::set_coworker_in(
+                tx,
+                (agent, Some(coworker.human)),
+                coworker.actor,
+                now,
+                |_| (coworker.notices)(agent),
+            )?;
+            let Some(told) = told else {
+                return Ok(None);
+            };
+            told
+        }
+        None => Vec::new(),
+    };
+    if let Some(available) = with.outbox {
+        super::outbox::arrival::admitted_outbox_in(tx, agent, human, (now, available))?;
+    }
+    Ok(Some(told))
+}
+
 impl Store {
     /// Insert one admission-stock row per pre-generated right id (a Master
     /// pre-minting a batch of single-use Lobby-admission rights). All-or-nothing
@@ -178,13 +246,16 @@ impl Store {
     /// unrecoverable). It never touches an existing member, so a foreign `mb_`
     /// can never be handed out. Returns the created membership's record so the
     /// caller can mirror it into the in-memory roster.
+    /// What `with` names (an agent's coworker the Master names at Approve,
+    /// and its Outbox) is written in the same transaction; a human no longer
+    /// active, or an Outbox that cannot be written, rolls the whole approval
+    /// back (`Failed`).
     pub fn approve_join_request_atomic(
         &self,
-        request_id: &str,
-        mb_token: &str,
-        by: &str,
-        minted_by: &str,
+        (request_id, mb_token): (&str, &str),
+        (by, minted_by): (&str, &str),
         now: u64,
+        with: super::coworkers::manage::AdmittedWith<'_>,
     ) -> ApproveTxn {
         let Some(mut c) = self.conn() else {
             return ApproveTxn::Failed;
@@ -258,23 +329,12 @@ impl Store {
         //    the next restart-time migration, so a freshly-approved agent got
         //    401 at the Lobby until a restart (review blocker). The member row
         //    keeps the key's hash and ids, never the key.
-        let ids = identity::MemberIds::minted(mb_token);
-        let mut member = MemberRecord {
-            id: ids.id.clone(),
-            secret_hash: ids.secret_hash.clone(),
-            principal_id: None,
-            name,
-            kind,
-            joined_at: now,
-            admitted_by: by.to_string(),
+        //    The agent's coworker the Master named goes in with it.
+        let Some((member, told)) = insert_approved(&tx, mb_token, (name, kind), (by, now), with)
+        else {
+            let _ = tx.rollback();
+            return ApproveTxn::Failed;
         };
-        match identity::insert_member_record(&tx, "members", &ids, &member, None, "Member access") {
-            Ok(principal_id) => member.principal_id = Some(principal_id),
-            Err(_) => {
-                let _ = tx.rollback();
-                return ApproveTxn::Failed;
-            }
-        }
 
         // 5) Mark the request approved, carrying the mb_ for one-time bootstrap.
         //    (Split from the commit so the guard never moves `tx`.)
@@ -291,7 +351,7 @@ impl Store {
             return ApproveTxn::Failed;
         }
         if tx.commit().is_ok() {
-            ApproveTxn::Committed(member)
+            ApproveTxn::Committed(member, told)
         } else {
             // commit failed — nothing is persisted; the request stays pending.
             ApproveTxn::Failed

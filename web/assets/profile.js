@@ -371,7 +371,7 @@ function restoreAccountMenu(box, kept) {
 let profileRedrawWaiting = false;
 function accountMenuInUse(box) {
   return box.dataset.gen === String(state.buildingGen)
-    && !!box.querySelector("details.profilemenu")?.open;
+    && !!box.querySelector("details.profilemenu")?.open && !(state.profile?.principal && box.querySelector(".profileempty")); // a placeholder gives way
 }
 function profileRedrawMustWait(box, now) {
   if (now || !accountMenuInUse(box)) {

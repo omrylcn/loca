@@ -115,8 +115,10 @@ function noteWriteError(error) {
 // Notes this page is deleting itself, so that nobody else is named for it.
 const ownNoteDeletes = new Set();
 // Drafts of `key` whose note is gone (none under the key now, or another):
-// their words leave every note, and typed ones are kept as a card.
-function retireDrafts(key) {
+// their words leave every note, and typed ones are kept as a card. The line
+// says so when an editor closed, words were kept, or `told` (the person
+// acted on the note and found it gone).
+function retireDrafts(key, told = false) {
   const note = state.notes[key];
   let open = false, kept = false;
   for (const [at, d] of noteDrafts) {
@@ -128,17 +130,18 @@ function retireDrafts(key) {
     kept = true;
   }
   const who = ownNoteDeletes.has(JSON.stringify([state.room, key])) ? "" : " by someone else";
-  if (open || kept) noteWriteError(`Note "${key}" was deleted${who}.${kept ? " What you wrote is kept above the notes." : ""}`);
+  if (open || kept || told) noteWriteError(`Note "${key}" was deleted${who}.${kept ? " What you wrote is kept above the notes." : ""}`);
 }
-// A note deleted: a live `note-deleted:` control, or the answer to this page's
-// own Delete or Save. An answer names the note it was asked about (`id`): one
-// made under the key since is not touched.
-function noteGone(key, id = state.notes[key]?.id) {
+// A note deleted: a live `note-deleted:` control, or a 404 answering this
+// page's own Delete, Save or History. An answer names the note it was asked
+// about (`id`): one made under the key since is not touched. `told`: the
+// line says so even with no editor open.
+function noteGone(key, id = state.notes[key]?.id, told = false) {
   if (state.notes[key]?.id !== id) return;
   noteHeard.set(key, ++noteNews);
   captureNoteDraft();
   delete state.notes[key];
-  retireDrafts(key);
+  retireDrafts(key, told);
   if (state.tab === "notes") renderNotes();
 }
 // The kept words of this loca, each set as a card that offers no Save: only

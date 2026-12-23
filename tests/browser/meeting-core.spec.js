@@ -182,15 +182,15 @@ test("the end line of a meeting is the server's text, from loca, with nobody beh
   const out = await page.evaluate(() => {
     const line = text => callSignals.meetingLine({ kind: "call", sender: "loca", text });
     return {
-      yes: ["Meeting · 4 people · 12 min", "Meeting · 2 people · 1 min", "Meeting · 12 people · 75 min"].map(line),
+      yes: ["Meeting · 4 people · 12 min", "Meeting · 2 people · 1 min", "Meeting · 12 people · 75 min", "Meeting · 1 person · 3 min"].map(line),
       no: ["Meeting · 4 people · 12", "Meeting · 04 people · 12 min", "meeting · 4 people · 12 min", "Meeting · 4 people · 12 min extra",
-        "Audio call · 3:12", "Meeting · 4 people · 0 min"].map(line),
+        "Audio call · 3:12", "Meeting · 4 people · 0 min", "Meeting · 1 people · 1 min", "Meeting · 2 person · 1 min"].map(line),
       person: callSignals.meetingLine({ kind: "call", sender_principal: "pr_a", text: "Meeting · 4 people · 12 min" }),
       said: callSignals.meetingLine({ kind: "say", text: "Meeting · 4 people · 12 min" }),
     };
   });
-  expect(out.yes).toEqual([true, true, true]);
-  expect(out.no).toEqual([false, false, false, false, false, false]);
+  expect(out.yes).toEqual([true, true, true, true]);
+  expect(out.no).toEqual([false, false, false, false, false, false, false, false]);
   expect(out.person).toBe(false);
   expect(out.said).toBe(false);
 });

@@ -280,6 +280,7 @@ fn a_seat_media_reports_muted_stays_muted_when_taken_back() {
             started_by_rank: 1,
             evicted: Default::default(),
             evictions_unread: false,
+            transcribed: false,
         },
     )]
     .into();
@@ -423,6 +424,7 @@ fn the_first_hello_takes_back_sealed_calls_as_seats_held_for_their_people() {
             started_by_rank: 3,
             evicted: Default::default(),
             evictions_unread: false,
+            transcribed: false,
         },
     )]
     .into();
@@ -495,6 +497,7 @@ fn a_call_is_taken_back_only_once_and_only_into_a_loca_without_one() {
             started_by_rank: 1,
             evicted: Default::default(),
             evictions_unread: false,
+            transcribed: false,
         },
     )]
     .into();
@@ -523,6 +526,7 @@ fn a_call_is_taken_back_only_once_and_only_into_a_loca_without_one() {
         started_by_rank: 1,
         evicted: Default::default(),
         evictions_unread: false,
+        transcribed: false,
     };
     let out = book.reconcile(
         at(T0),
@@ -609,6 +613,7 @@ fn adopted() -> Book {
             started_by_rank: 2,
             evicted: Default::default(),
             evictions_unread: false,
+            transcribed: false,
         },
     )]
     .into();
@@ -794,6 +799,7 @@ fn of_two_calls_taken_back_for_one_loca_the_newest_is_its_meeting() {
                 started_by_rank: 1,
                 evicted: Default::default(),
                 evictions_unread: false,
+                transcribed: false,
             },
         ),
         (
@@ -804,6 +810,7 @@ fn of_two_calls_taken_back_for_one_loca_the_newest_is_its_meeting() {
                 started_by_rank: 2,
                 evicted: Default::default(),
                 evictions_unread: false,
+                transcribed: false,
             },
         ),
     ]
@@ -865,6 +872,7 @@ fn a_refused_take_back_leaves_the_held_seat_and_the_meeting_ends_with_it() {
             started_by_rank: 1,
             evicted: Default::default(),
             evictions_unread: false,
+            transcribed: false,
         },
     )]
     .into();
@@ -917,6 +925,7 @@ fn a_meeting_with_unread_evictions_has_its_rows_deleted_when_it_goes() {
         started_by_rank: 1,
         evicted: Default::default(),
         evictions_unread: true,
+        transcribed: false,
     };
     let mut book = Book::default();
     let adopt: HashMap<CallId, Adopted> = [

@@ -160,6 +160,7 @@ async fn d14_an_accept_waiting_for_the_master_is_listed_and_recorded_when_the_sw
     assert_eq!(listed["id"], id.as_str(), "{view}");
     assert_eq!(listed["agent"]["name"], "tern-cu14");
     assert_eq!(listed["human"]["name"], "wren-cu14");
+    assert_eq!(listed["asked"], false, "an accept, not a person's ask");
     assert_eq!(
         listed["expires_at"].as_u64().unwrap() - listed["accepted_at"].as_u64().unwrap(),
         72 * 60 * 60 * 1000

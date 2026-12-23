@@ -142,6 +142,7 @@ impl Hub {
             attachments: Vec::new(),
             voice: false,
             more: false,
+            meeting: protocol::MeetingClaim::None,
             server: ServerPost {
                 checked: None,
                 care_summons: Some(signal_id.to_string()),

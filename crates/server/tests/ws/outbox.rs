@@ -3,7 +3,8 @@
 //! its approver (the coworker, the Master while it has none) lets one out,
 //! from their own person session. Names are invented per test.
 use super::my_loca::{
-    ask_and_accept, building, home, member, principal_id, send, sess, session, ADMIN, MASTER,
+    ask_and_accept, building, home, member, principal_id, send, sess, session, turn_rules, ADMIN,
+    MASTER,
 };
 use super::*;
 use serde_json::json;
@@ -23,6 +24,8 @@ struct Cast {
     heron_key: String,
     master: String,
     ground: String,
+    /// A second Ground loca where the same three sit.
+    annex: String,
     db: std::path::PathBuf,
     _guard: ServerGuard,
     _dir: tempfile::TempDir,
@@ -40,18 +43,21 @@ async fn cast(tag: &str) -> Cast {
     let tern_id = principal_id(&base, &tern).await;
     ask_and_accept(&base, &tern, &wren, &wren_name).await;
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
-    let ground = format!("ground-{tag}");
-    create_test_room(port, MASTER, &ground).await;
-    for name in [&wren_name, &tern_name, &format!("heron-{tag}")] {
-        let (status, v) = send(
-            reqwest::Method::POST,
-            format!("{base}/rooms/{ground}/invites"),
-            &ADMIN,
-            Some(json!({ "name": name })),
-        )
-        .await;
-        assert!(status < 300, "seat {name}: {status} {v}");
+    let (ground, annex) = (format!("ground-{tag}"), format!("annex-{tag}"));
+    for loca in [&ground, &annex] {
+        create_test_room(port, MASTER, loca).await;
+        for name in [&wren_name, &tern_name, &format!("heron-{tag}")] {
+            let (status, v) = send(
+                reqwest::Method::POST,
+                format!("{base}/rooms/{loca}/invites"),
+                &ADMIN,
+                Some(json!({ "name": name })),
+            )
+            .await;
+            assert!(status < 300, "seat {name}: {status} {v}");
+        }
     }
+    turn_rules(&base, true).await;
     Cast {
         base,
         port,
@@ -65,6 +71,7 @@ async fn cast(tag: &str) -> Cast {
         heron_key,
         master,
         ground,
+        annex,
         db: dir.path().join("outbox.db"),
         _guard: guard,
         _dir: dir,
@@ -138,6 +145,29 @@ impl Cast {
             .or_else(|| v["messages"].as_array())
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// `who`'s choice for agents that become theirs later.
+    async fn put_default(&self, who: &str, body: Value) -> (u16, Value) {
+        send(
+            reqwest::Method::PUT,
+            format!("{}/coworker/outbox-default", self.base),
+            &sess(who),
+            Some(body),
+        )
+        .await
+    }
+
+    /// The Outbox of `agent` as `who` reads it.
+    async fn outbox_of(&self, who: &str, agent: &str) -> Value {
+        send(
+            reqwest::Method::GET,
+            format!("{}/people/{agent}/outbox-policy", self.base),
+            &sess(who),
+            None,
+        )
+        .await
+        .1
     }
 
     /// The Birebir `opener` opens with `name`.
@@ -298,9 +328,8 @@ async fn outside_holds_an_agents_words_wherever_anyone_else_would_read_them() {
         .to_string();
     let (status, v) = c.post(&mine, &c.tern, "in wren's loca", json!({})).await;
     assert_eq!(status, 201, "{v}");
-    // A Birebir with another person is outside.
-    let theirs = c.birebir(&c.heron, &c.tern_name).await;
-    let (status, v) = c.post(&theirs, &c.tern, "to heron", json!({})).await;
+    // Another loca is outside too.
+    let (status, v) = c.post(&c.annex, &c.tern, "to heron", json!({})).await;
     assert_eq!(status, 202, "{v}");
 
     // No route edits a delivered message (there is none at its path); a
@@ -347,30 +376,22 @@ async fn only_the_approver_lets_a_message_out_in_the_order_written() {
     assert_eq!(holds[0]["room_kind"], "ordinary");
     assert_eq!(holds[0]["readers"]["people"], 2, "{}", holds[0]);
     assert!(c.holds(&c.heron).await.is_empty(), "nobody else sees them");
-    let outbox = |who: String| {
-        let base = c.base.clone();
-        async move {
-            let (status, v) = send(
-                reqwest::Method::GET,
-                format!("{base}/outbox"),
-                &sess(&who),
-                None,
-            )
-            .await;
-            assert_eq!(status, 200, "{v}");
-            v["asking"].clone()
-        }
+    // Who approves tern now, as each reads its policy.
+    let policy = |who: String| {
+        let url = format!("{}/people/{}/outbox-policy", c.base, c.tern_id);
+        async move { send(reqwest::Method::GET, url, &sess(&who), None).await }
     };
+    let (status, v) = policy(c.wren.clone()).await;
+    assert_eq!(status, 200, "{v}");
     assert_eq!(
-        outbox(c.wren.clone()).await,
-        json!([{ "agent": c.tern_name, "agent_principal": c.tern_id, "policy": "outside" }])
+        (&v["policy"], &v["you_approve"]),
+        (&json!("outside"), &json!(true))
     );
-    assert_eq!(outbox(c.heron.clone()).await, json!([]), "not its approver");
-    assert_eq!(
-        outbox(c.master.clone()).await,
-        json!([]),
-        "it has a coworker"
-    );
+    let (status, _) = policy(c.heron.clone()).await;
+    assert_eq!(status, 403, "not its approver");
+    let (status, v) = policy(c.master.clone()).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["you_approve"], false, "it has a coworker");
 
     // Nobody but wren, from wren's own session, decides.
     let id = &one["hold_id"];
@@ -569,6 +590,7 @@ async fn the_master_approves_for_an_agent_with_no_coworker() {
     let (_, kite) = member(&base, "kite-ob3", "user").await;
     let rover_id = principal_id(&base, &rover).await;
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
+    turn_rules(&base, true).await;
     let master_name = profile_name(&base, &master).await;
     let url = format!("{base}/people/{rover_id}/outbox-policy");
     let set = |who: String, policy: &'static str| {
@@ -605,16 +627,10 @@ async fn the_master_approves_for_an_agent_with_no_coworker() {
         v["you_approve"], false,
         "the root key alone approves nothing"
     );
-    let (status, v) = send(
-        reqwest::Method::GET,
-        format!("{base}/outbox"),
-        &sess(&master),
-        None,
-    )
-    .await;
+    let (status, v) = send(reqwest::Method::GET, url.clone(), &sess(&master), None).await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(
-        v["asking"][0]["agent"], "rover-ob3",
+        v["you_approve"], true,
         "an agent with no coworker asks the Master"
     );
     let (status, v) = send(reqwest::Method::GET, url.clone(), &sess(&rover), None).await;
@@ -734,27 +750,13 @@ async fn a_loca_that_refuses_it_now_keeps_it_waiting() {
         .any(|n| n["title"] == "Outbox: discarded"));
 }
 
+/// The Outbox goes off with the coworker rules: an accept that waited for the
+/// Master is recorded then, nothing is held, and the policy its coworker had
+/// set is neither lost nor lowered: on again, it holds for the new approver.
 #[tokio::test]
-async fn an_accept_recorded_when_the_rules_go_off_still_meets_the_outbox() {
+async fn an_accept_recorded_when_the_rules_go_off_keeps_the_agents_policy() {
     let c = cast("ob13").await;
-    let heron_name = "heron-ob13";
-    let switch = |on: bool| {
-        let base = c.base.clone();
-        async move {
-            send(
-                reqwest::Method::PUT,
-                format!("{base}/building/settings"),
-                &ADMIN,
-                Some(json!({ "coworker_rules": on })),
-            )
-            .await
-        }
-    };
-    let (status, v) = switch(true).await;
-    assert!(status < 300, "{v}");
-    // The agent asks another person while it sends freely; the person
-    // accepts, and the accept waits for the Master.
-    let (status, asked) = super::my_loca::ask(&c.base, &c.tern, heron_name).await;
+    let (status, asked) = super::my_loca::ask(&c.base, &c.tern, "heron-ob13").await;
     assert_eq!(status, 202);
     let (status, v) = send(
         reqwest::Method::POST,
@@ -768,39 +770,167 @@ async fn an_accept_recorded_when_the_rules_go_off_still_meets_the_outbox() {
         (200, &json!("awaiting_master")),
         "{v}"
     );
-    // Its coworker turns the Outbox on; the Master turns the rules off.
     assert_eq!(c.policy(&sess(&c.wren), "outside").await.0, 200);
-    let (status, v) = switch(false).await;
-    assert!(status < 300, "{v}");
-    // The sweep would record the accept: the store refuses it, and both
-    // sides are told. The approver stays wren.
-    let mut ended = false;
+    let (status, v) = send(
+        reqwest::Method::PUT,
+        format!("{}/people/{}/outbox-policy", c.base, c.tern_id),
+        &sess(&c.wren),
+        Some(json!({ "check": "advise" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    // The new coworker's own default is laxer: it lowers no policy unseen,
+    // and its more careful check step is theirs.
+    let (status, v) = c
+        .put_default(&c.heron, json!({ "policy": "free", "check": "me" }))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    turn_rules(&c.base, false).await;
+    let read = |who: String| {
+        let url = format!("{}/people/{}/outbox-policy", c.base, c.tern_id);
+        async move { send(reqwest::Method::GET, url, &sess(&who), None).await.1 }
+    };
     // The sweep runs every 15 seconds: up to 60 seconds for it.
+    let mut recorded = false;
     for _ in 0..120 {
-        ended = c
-            .notices(&c.heron)
-            .await
-            .iter()
-            .any(|n| n["title"] == "The accept for @tern-ob13 ended");
-        if ended {
+        recorded = read(c.heron.clone()).await["approver"] == "heron-ob13";
+        if recorded {
             break;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    assert!(ended, "the person is told the accept ended");
-    assert!(c
-        .notices(&c.tern)
-        .await
-        .iter()
-        .any(|n| n["title"] == "The accept for @tern-ob13 ended"));
+    assert!(recorded, "the accept is recorded");
+    let off = read(c.heron.clone()).await;
+    assert_eq!(
+        (&off["available"], &off["policy"]),
+        (&json!(false), &json!("free")),
+        "{off}"
+    );
+    let (status, v) = c.post(&c.ground, &c.tern, "freely", json!({})).await;
+    assert_eq!(status, 201, "{v}");
+    turn_rules(&c.base, true).await;
+    let on = read(c.heron.clone()).await;
+    assert_eq!(
+        (&on["available"], &on["policy"]),
+        (&json!(true), &json!("outside")),
+        "{on}"
+    );
+    assert_eq!(on["check"], "me", "{on}");
+}
+
+/// A choice made with an accept that waited for the Master is not lost when
+/// the coworker rules go off first: it holds once they are on again.
+#[tokio::test]
+async fn a_choice_that_waited_with_an_accept_outlives_the_rules_going_off() {
+    let c = cast("ob14").await;
+    let (status, asked) = super::my_loca::ask(&c.base, &c.tern, "heron-ob14").await;
+    assert_eq!(status, 202);
     let (status, v) = send(
+        reqwest::Method::POST,
+        format!("{}/coworker-requests/{}/accept", c.base, asked.unwrap()),
+        &sess(&c.heron),
+        Some(json!({ "outbox": { "policy": "always", "check": "advise" } })),
+    )
+    .await;
+    assert_eq!(
+        (status, &v["state"]),
+        (200, &json!("awaiting_master")),
+        "{v}"
+    );
+    turn_rules(&c.base, false).await;
+    // The sweep runs every 15 seconds: up to 60 seconds for it.
+    let mut recorded = false;
+    for _ in 0..120 {
+        recorded = c.outbox_of(&c.heron, &c.tern_id).await["approver"] == "heron-ob14";
+        if recorded {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(recorded, "the accept is recorded");
+    let (status, v) = c.post(&c.ground, &c.tern, "off", json!({})).await;
+    assert_eq!(status, 201, "off, it holds nobody: {v}");
+    turn_rules(&c.base, true).await;
+    let on = c.outbox_of(&c.heron, &c.tern_id).await;
+    assert_eq!(
+        (&on["policy"], &on["check"]),
+        (&json!("always"), &json!("advise")),
+        "{on}"
+    );
+}
+
+/// An agent admitted while the coworker rules are off gets its coworker's
+/// choice for later agents all the same, and it holds once they are on.
+#[tokio::test]
+async fn an_agent_admitted_while_the_rules_are_off_is_given_its_default() {
+    let c = cast("ob15").await;
+    let wren_id = principal_id(&c.base, &c.wren).await;
+    let (status, v) = c
+        .put_default(&c.wren, json!({ "policy": "always", "check": "me" }))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    turn_rules(&c.base, false).await;
+    let (status, v) = send(
+        reqwest::Method::POST,
+        format!("{}/members", c.base),
+        &ADMIN,
+        Some(json!({ "name": "lark-ob15", "kind": "agent", "coworker": wren_id })),
+    )
+    .await;
+    assert_eq!(status, 201, "{v}");
+    let (_, tab) = send(
         reqwest::Method::GET,
-        format!("{}/people/{}/outbox-policy", c.base, c.tern_id),
+        format!("{}/coworker/agents", c.base),
         &sess(&c.wren),
         None,
     )
     .await;
-    assert_eq!((status, &v["approver"]), (200, &json!("wren-ob13")), "{v}");
+    let lark = tab["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "lark-ob15")
+        .unwrap_or_else(|| panic!("{tab}"));
+    assert_eq!(lark["outbox"]["policy"], "free", "off: {lark}");
+    let id = lark["id"].as_str().unwrap().to_string();
+    turn_rules(&c.base, true).await;
+    let on = c.outbox_of(&c.wren, &id).await;
+    assert_eq!(on["policy"], "always", "{on}");
+}
+
+/// With the coworker rules off, an agent whose message still waits keeps
+/// the approver it waits for: it asks for another coworker only once the
+/// message is decided.
+#[tokio::test]
+async fn an_agent_with_a_waiting_message_keeps_its_approver_while_the_rules_are_off() {
+    let c = cast("ob16").await;
+    assert_eq!(c.policy(&sess(&c.wren), "outside").await.0, 200);
+    let (status, held) = c.post(&c.ground, &c.tern, "for wren", json!({})).await;
+    assert_eq!(status, 202, "{held}");
+    turn_rules(&c.base, false).await;
+    let ask = || async {
+        send(
+            reqwest::Method::PUT,
+            format!("{}/profile/coworker", c.base),
+            &sess(&c.tern),
+            Some(json!({ "name": "heron-ob16" })),
+        )
+        .await
+    };
+    let (status, v) = ask().await;
+    assert_eq!(status, 409, "{v}");
+    assert!(
+        v.as_str()
+            .unwrap()
+            .contains("message waiting for approval: @wren-ob16"),
+        "{v}"
+    );
+    let (status, v) = c
+        .decide(&sess(&c.wren), &held["hold_id"], "approve", None)
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = ask().await;
+    assert_eq!(status, 202, "{v}");
 }
 
 #[tokio::test]
@@ -835,6 +965,7 @@ async fn a_caretakers_answer_waits_for_its_approver() {
     let (care_key, care) = member(&base, "loca-care", "agent").await;
     let care_id = principal_id(&base, &care).await;
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
+    turn_rules(&base, true).await;
     let (status, v) = send(
         reqwest::Method::PUT,
         format!("{base}/people/{care_id}/outbox-policy"),
@@ -956,6 +1087,7 @@ async fn where_a_writer_can_choose_who_it_is_no_policy_is_set_and_proof_decides(
     let (other_key, _) = member(&base, "moth-ob7", "agent").await;
     let rover_id = principal_id(&base, &rover).await;
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
+    turn_rules(&base, true).await;
     let url = format!("{base}/people/{rover_id}/outbox-policy");
     let (status, v) = send(
         reqwest::Method::PUT,
@@ -976,6 +1108,16 @@ async fn where_a_writer_can_choose_who_it_is_no_policy_is_set_and_proof_decides(
     let (status, v) = send(reqwest::Method::GET, url.clone(), &ADMIN, None).await;
     assert_eq!((status, &v["available"]), (200, &json!(false)), "{v}");
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
+    // People › Coworker reads the same, so it offers the policies it can set.
+    let (status, tab) = send(
+        reqwest::Method::GET,
+        format!("{base}/coworker/agents"),
+        &sess(&master),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{tab}");
+    assert_eq!(tab["outbox"]["building"]["available"], false, "{tab}");
     let (status, v) = send(
         reqwest::Method::PUT,
         url.clone(),
@@ -1127,12 +1269,10 @@ async fn while_its_outbox_is_on_an_agent_cannot_change_who_approves() {
         None,
     )
     .await;
-    assert_eq!(status, 409, "{v}");
-    assert!(
-        v.as_str()
-            .unwrap()
-            .contains("Outbox is on: @wren-ob8 or the Master"),
-        "{v}"
+    assert_eq!(
+        (status, &v["state"]),
+        (200, &json!("awaiting_master")),
+        "an accept changes nothing before the Master's word: {v}"
     );
 
     // The Master may change it; what waits then has the new approver.
@@ -1171,7 +1311,7 @@ async fn an_agent_that_may_no_longer_write_there_is_not_let_out() {
     let ground = c.ground.as_str();
     assert_eq!(c.policy(&sess(&c.wren), "outside").await.0, 200);
     let (_, first) = c.post(ground, &c.tern, "one", json!({})).await;
-    let theirs = c.birebir(&c.heron, &c.tern_name).await;
+    let theirs = c.annex.clone();
     let (status, second) = c.post(&theirs, &c.tern, "two", json!({})).await;
     assert_eq!(status, 202, "{second}");
     // Its seat in the loca taken back.
@@ -1240,6 +1380,7 @@ async fn an_agent_waits_in_another_persons_loca_it_was_added_to() {
     let (_, wren) = member(&base, "wren-ob12", "user").await;
     let rover_id = principal_id(&base, &rover).await;
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
+    turn_rules(&base, true).await;
     let (status, v) = send(
         reqwest::Method::PUT,
         format!("{base}/people/{rover_id}/outbox-policy"),
@@ -1417,4 +1558,73 @@ async fn a_database_from_before_gains_the_outbox_and_keeps_its_messages() {
     .await;
     drop(server);
     assert_eq!(count("SELECT COUNT(*) FROM messages"), messages);
+}
+
+/// A held answer (a Meeting's Ask, or any reply) is shown wordless with the
+/// id it answers, and the released message keeps that `reply_to`.
+#[tokio::test]
+async fn a_held_answer_shows_what_it_answers_and_keeps_its_reply_when_released() {
+    let c = cast("ob14").await;
+    let ground = c.ground.as_str();
+    assert_eq!(c.policy(&sess(&c.wren), "always").await.0, 200);
+    let url = format!("ws://127.0.0.1:{}/ws?room={ground}", c.port);
+    let mut page = connect_ws_protocols(
+        url,
+        &["loca.v1".into(), format!("loca.session.{}", c.heron)],
+    )
+    .await;
+    wait_for(&mut page, |v| v["t"] == "history").await;
+    let (status, ask) = c
+        .post(
+            ground,
+            &c.heron,
+            "is 412 merged?",
+            json!({ "sender_type": "user", "target": c.tern_name }),
+        )
+        .await;
+    assert_eq!(status, 201, "{ask}");
+    let (status, receipt) = c
+        .post(
+            ground,
+            &c.tern,
+            "yes, merged",
+            json!({ "reply_to": ask["id"] }),
+        )
+        .await;
+    assert_eq!(status, 202, "{receipt}");
+    let line = wait_for(&mut page, |v| {
+        v["t"] == "outbox" && v["line"]["state"] == "waiting"
+    })
+    .await;
+    assert_eq!(line["line"]["reply_to"], ask["id"], "{line}");
+    assert_eq!(line["line"]["agent"], c.tern_name.as_str());
+    assert!(!line.to_string().contains("yes, merged"), "{line}");
+    let (status, lines) = send(
+        reqwest::Method::GET,
+        format!("{}/rooms/{ground}/outbox", c.base),
+        &sess(&c.heron),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{lines}");
+    assert_eq!(lines["lines"][0]["reply_to"], ask["id"], "{lines}");
+    // A line that answers nothing says so by leaving it out.
+    let (status, plain) = c.post(ground, &c.tern, "unprompted", json!({})).await;
+    assert_eq!(status, 202, "{plain}");
+    let other = wait_for(&mut page, |v| {
+        v["t"] == "outbox" && v["line"]["id"] == plain["hold_id"]
+    })
+    .await;
+    assert!(other["line"].get("reply_to").is_none(), "{other}");
+
+    let (status, v) = c
+        .decide(&sess(&c.wren), &receipt["hold_id"], "approve", None)
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let sent = wait_for(&mut page, |v| {
+        v["t"] == "msg" && v["message"]["text"] == "yes, merged"
+    })
+    .await;
+    assert_eq!(sent["message"]["reply_to"], ask["id"], "{sent}");
+    assert_eq!(sent["message"]["checked_by"], c.wren_name.as_str());
 }

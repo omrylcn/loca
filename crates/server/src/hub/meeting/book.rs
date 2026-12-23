@@ -14,7 +14,7 @@
 //! [`GRACE_RESTART_MS`]) counted from the moment both were gone.
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use protocol::audio::{AudioServerFrame, MeetingPerson, MeetingSeatState, MeetingSummary};
+use protocol::audio::{AudioServerFrame, MeetingSeatState};
 use protocol::media::{CallId, ToMedia};
 
 use super::types::{
@@ -22,9 +22,12 @@ use super::types::{
 };
 
 mod actions;
+pub(crate) mod agents;
 mod claim;
 pub(crate) mod media;
 mod rate;
+mod roster;
+pub(crate) mod transcript;
 use rate::{count_join, note_join, recent_joins};
 pub(crate) use rate::{JOINS_PER_MINUTE, JOIN_WINDOW_MS};
 
@@ -128,6 +131,9 @@ pub(super) struct Seat {
     /// The server's own admits of this seat since its connection was last
     /// up (`media.rs`, bounded by `READMIT_TRIES`).
     pub(super) failures: u8,
+    /// Media's numbers of this occupant's offers, newest last: a transcript
+    /// line names the seat and one of them (`book/transcript.rs`).
+    pub(super) offers: Vec<u32>,
 }
 
 impl Seat {
@@ -190,6 +196,10 @@ pub(super) struct Meeting {
     /// Taken back while its eviction rows could not be read: no one not
     /// seated comes in until the sweep has read them.
     pub(super) evictions_unread: bool,
+    /// The agents brought in (MEET-8): no seat, no sound, memory only.
+    pub(super) agents: agents::Agents,
+    /// Its transcript, memory only: `off` until a person turns it on.
+    pub(super) transcript: transcript::Transcript,
 }
 
 impl Meeting {
@@ -268,6 +278,8 @@ pub(crate) struct Book {
     lost: HashMap<(String, String, String), u64>,
     /// What call ids are sealed and seat keys made with (`callid.rs`).
     pub(crate) key: super::callid::CallKey,
+    /// Whether a transcriber can be reached, as the links last said.
+    pub(super) reach: transcript::Reach,
 }
 
 impl Book {
@@ -416,6 +428,8 @@ impl Book {
                 ghosts: BTreeMap::new(),
                 evicted: BTreeSet::new(),
                 evictions_unread: false,
+                agents: Default::default(),
+                transcript: Default::default(),
             }
         });
         meeting.note_presence(now);
@@ -432,6 +446,7 @@ impl Book {
             rank: request.rank,
             readmitted: None,
             failures: 0,
+            offers: Vec::new(),
         });
         out.media(ToMedia::Admit {
             call: meeting.call.clone(),
@@ -706,61 +721,15 @@ impl Book {
         if meeting.evictions_unread || !meeting.evicted.is_empty() {
             out.closed.push(meeting.call.clone());
         }
+        let ask = self.reach.next_ask();
+        meeting.transcript.close(&meeting.call, ask, out);
         out.ended.push(Ended {
             room: room.to_string(),
             started_at: meeting.started_at,
             ended_at: meeting.last_here,
             peak: meeting.peak,
+            transcribed: meeting.transcript.exists(),
         });
-    }
-
-    /// The meeting's whole list with the next `rev`, to everyone who sees it.
-    pub(super) fn roster(&mut self, room: &str, out: &mut Outcome) {
-        if let Some(frame) = self.roster_frame(room) {
-            out.effects.push(Effect::Roster {
-                room: room.to_string(),
-                frame,
-            });
-        }
-    }
-
-    /// The roster as one frame, with the next `rev`.
-    pub(crate) fn roster_frame(&mut self, room: &str) -> Option<AudioServerFrame> {
-        let meeting = self.meetings.get(room)?;
-        self.rev += 1;
-        Some(AudioServerFrame::MeetingRoster {
-            room: room.to_string(),
-            rev: self.rev,
-            started_at: meeting.started_at,
-            started_by_rank: meeting.started_by_rank,
-            people: meeting
-                .seats
-                .iter()
-                .map(|seat| MeetingPerson {
-                    principal_id: seat.principal.clone(),
-                    name: seat.name.clone(),
-                    seat: seat.seat,
-                    rank: seat.rank,
-                    state: seat.state(),
-                    muted: seat.muted,
-                    muted_by: seat.muted_by.clone(),
-                    hand_at: seat.hand_at,
-                })
-                .collect(),
-        })
-    }
-
-    /// Every meeting, as `meetings` lists it.
-    pub(crate) fn summaries(&self) -> Vec<MeetingSummary> {
-        self.meetings
-            .iter()
-            .map(|(room, meeting)| MeetingSummary {
-                room: room.clone(),
-                count: meeting.held() as u32,
-                started_at: meeting.started_at,
-                full: meeting.held() >= usize::from(CAP),
-            })
-            .collect()
     }
 
     /// The loca whose meeting this socket holds a seat in.

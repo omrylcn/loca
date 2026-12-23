@@ -481,7 +481,7 @@ fn a_hidden_seat_is_taken_out_by_its_handle() {
         .unwrap();
     force_rules_on(&f.path);
     let human = human_of(&f);
-    let view = hub.coworker_agents(&human).unwrap();
+    let view = hub.coworker_agents(&human, false).unwrap();
     assert!(!view.to_string().contains("strongroom"), "{view}");
     let seat = &view["agents"][0]["seats"][0];
     assert_eq!(seat["hidden"], true, "{view}");
@@ -537,13 +537,13 @@ fn d14_an_accept_waiting_for_the_master_ends_after_72_hours() {
     TEST_NOW.fetch_add(72 * HOUR_MS - 1, Ordering::Relaxed);
     hub.expire_coworker_entry_requests();
     assert_eq!(
-        hub.coworker_agents(&master).unwrap()["approvals"][0]["id"],
+        hub.coworker_agents(&master, false).unwrap()["approvals"][0]["id"],
         id.as_str()
     );
     TEST_NOW.fetch_add(1, Ordering::Relaxed);
     hub.expire_coworker_entry_requests();
     assert_eq!(
-        hub.coworker_agents(&master).unwrap()["approvals"],
+        hub.coworker_agents(&master, false).unwrap()["approvals"],
         serde_json::json!([])
     );
     let record = hub.store.coworker_record(&f.agent).unwrap();

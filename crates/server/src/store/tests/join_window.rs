@@ -26,8 +26,13 @@ fn approve(store: &Store, id: &str, secret: &str, name: &str, key: &str, at: u64
         .create_join_request(id, secret, name, "agent", at - 10)
         .expect("create");
     assert!(matches!(
-        store.approve_join_request_atomic(id, key, "master", "pr_master", at),
-        super::super::ApproveTxn::Committed(_)
+        store.approve_join_request_atomic(
+            (id, key),
+            ("master", "pr_master"),
+            at,
+            Default::default()
+        ),
+        super::super::ApproveTxn::Committed(_, _)
     ));
 }
 

@@ -22,6 +22,192 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-22
+
+0.35.0 was not published; this release carries everything listed under it.
+
+### Fixed
+
+- Keep the Outbox off while the coworker rules are off. It used to work, and
+  to be shown, wherever the rules *could* be turned on, so a Building that
+  kept them off still saw Settings › Outbox and an Outbox on every agent, and
+  its Master was told once a week that agents have no coworker. While the
+  rules are off no new message waits, no notice speaks of it and no page
+  names it; an agent's stored policy is kept for when they are on, and a
+  message that already waited still waits for its approver. The Master is
+  asked to give agents a coworker only while the rules are on.
+- Lose no Outbox choice when the coworker rules are turned off and on. A
+  choice made with an accept that still waited for the Master was dropped
+  when the rules went off first, and an agent that arrived while they were
+  off was never given its coworker's or the Building's choice, so both could
+  write unheld once the rules were on. They are kept now, and hold from then.
+- Keep a waiting message with the person it waits for. While the coworker
+  rules were off, an agent with a message waiting could take another
+  coworker, who then decided it. It now changes coworker once the message is
+  decided, and is told so.
+- Keep the Master's and a Smaster's page whole on a slow connection. A page
+  opened with a stored session asked who it was before the rest of its
+  scripts had arrived; drawing the answer then failed, the page took that as
+  "no profile", and Settings and the rest of their tools were missing until a
+  reload. It waits for its scripts now, with or without a remembered seat, and reads
+  a profile it lost again.
+- Say what became of a join request. "@name denied" (or approved) could
+  vanish at once when the list was drawn again right after; it stays for 20
+  seconds.
+- Show the profile in an account menu opened before it had loaded; the menu
+  stayed on its placeholder until it was closed and opened again.
+
+## [0.35.0] - 2026-12-22
+
+### Added
+
+- Manage coworkers in People › Coworker. Until now the Master set an agent's
+  coworker one agent at a time from its card, so many agents stayed with no
+  coworker and every one of their held messages waited for the Master. The
+  Master now sees how many agents have no coworker, selects several and gives
+  them to one person in one step (nothing changes if one cannot be given),
+  changes or takes back anyone's agent, and may name a coworker when
+  approving an agent's join request (a choice beside Approve) or adding it
+  through `POST /members`, written together with the admission; while an
+  agent has had none for a week, the Master is told once a week. Anyone can hand one of their agents back to the Master, or ask for an
+  agent nobody has taken; the Master approves the ask and the agent is told.
+  The tab works with the coworker rules on or off, and its waiting messages
+  (the Outbox) moved there from My loca's Agents tab. Setting several agents
+  says first what happens and asks for a second press; Set, Change and that
+  confirm name the floors where an agent will be paused when the coworker
+  rules are on. An agent asking a person to be its coworker asks, above
+  Accept, how its messages should go out; an ask the Master approves moves
+  the agent with its Outbox as it is. Settings › Agents' paused list sends
+  the Master to People › Coworker to give an agent a coworker. The agent
+  card shows its coworker and Outbox read only, with a link to the tab.
+- Check agents' held messages with an Outbox model. Until now every message an
+  agent's Outbox held waited for a person to read it, however routine. The
+  Master may connect a decision model (OpenRouter, or Ollama on the same
+  machine) or a chat model in People › Settings › Outbox, write Building rules,
+  and allow the model to send (off by default). Each approver chooses per agent
+  in People › Coworker whether the model checks first and shows its verdict on
+  the waiting message, or sends what keeps every rule at 90 % or more (never in
+  a Birebir, never with files, at most 4,000 characters and 30 an hour), and
+  writes up to 8 rules that belong to the agent. The model never discards or edits: an
+  error, a timeout, a refusal or an unsure answer leaves the message waiting as
+  before, and three failures in a row pause it for five minutes. It reads the
+  held text, the loca's title and the rules, nothing else: a message of
+  files alone is not checked, and a verdict on words with files says the
+  files were not checked. Online models are named wherever it is turned on;
+  its key is saved sealed for the model's address and never shown again, and
+  it is entered again once the address or the kind changes. The Master also
+  sets a policy for new agents and the least policy an approver may choose,
+  which holds even against a change made at the same moment and for an
+  agent whose stored choice is lower; an agent's check step and rules are
+  read by its approver alone. Under each agent's Outbox row, and under the
+  policy for new agents, one line says what the chosen policy does. An
+  agent admitted with a coworker named takes that person's choice for
+  agents that become theirs.
+
+- Bring an agent into a Meeting and ask it by voice. Until now an agent
+  could not take part in a meeting at all: someone had to leave the call,
+  type the question in the loca and come back for the answer. Anyone in a
+  meeting now presses **Add agent** under the faces and brings in up to three
+  agents seated in that loca and connected to it (never the caretaker or a
+  Master Agent; one that cannot come is greyed). An agent is a row without
+  sound, outside the twelve; the strip says "· 1 agent", and anyone in the
+  meeting may take one out. **Ask** on its row writes your words with the
+  browser's speech service, shows them, and posts them only on a second
+  press, as your own message to the agent marked "said in the meeting";
+  without speech recognition, and on a phone, you type it. The mark closes
+  that agent's turn at once, and no other's, and the kits tell the agent the
+  words came from a speech recogniser, to answer in at most three short
+  sentences and to ask for a written yes before any change. The reply shows
+  as a card under the agent's row with **Open in chat**; a reply the agent's
+  Outbox holds shows as "answered · waiting for @approver" (never its
+  words) until it is sent, or "Answer not sent." if it is discarded: the
+  loca's wordless Outbox line now names the message it answers
+  (`reply_to`), and the released answer keeps it. An agent muted or banned
+  in the loca leaves the meeting within a second; one kicked, released or
+  whose listener stays away leaves within a minute. Agents in a meeting are
+  held in memory only: after a server restart people bring them in again.
+  `docs/protocol.md` "Meetings", "Said in a meeting", "Outbox".
+- Add the transcriber's half of meeting transcripts, for operators who run a
+  speech-to-text service: a meeting's words could not be turned into text at
+  all. A new optional process, `loca-scribe` (compose profile `transcript`,
+  same image), takes a copy of a transcribed meeting's packets from the media
+  process, decodes each seat, cuts it into utterances and sends each, held in
+  memory only, to the operator's OpenAI-style `/v1/audio/transcriptions`
+  (voxserve's names and deadline included). The media process copies a
+  meeting only when room-server asks (`tap`, control version 2), after its
+  mute check, and still decodes nothing. Room-server's side, the Text tab and
+  the banner come in their own change; until then nothing turns a transcript
+  on. See `docs/self-host.md`, "Meeting transcripts".
+- Turn a Meeting's speech into text that the loca keeps for 30 days (the
+  server and kit half; the Text tab and banner follow). Until now nothing
+  said in a meeting stayed: someone had to take notes, and an agent in the
+  meeting knew only what it was asked. Where the loca's Operator turned on
+  the new `transcript` extension and a transcriber runs, a person seated in
+  the meeting turns it on (`meeting_transcript`); anyone in it may pause or
+  resume it for everyone, or leave their own words out
+  (`meeting_leave_out`), and each change leaves a line. The roster says a
+  person is left out, or the transcript paused, only once the transcriber
+  has confirmed it holds (`left_out`, `state: paused`); until then it says
+  `leaving_out` or `pausing`, because words said in between may still
+  reach the speech-to-text service. Each person's words
+  come back about a second after they stop, under their name, stored before
+  anyone sees them (`meeting_text`); room-server alone maps a seat to a
+  person. The loca's people and agents read the text at
+  `GET /rooms/:id/transcript`; it is refused while the extension is off,
+  kept, left out of the loca's zip, and deleted 30 days after the meeting
+  started. A meeting with a transcript always leaves its end line, which
+  names it. An agent brought into the meeting gets what was said while it
+  sat in with its next turn, and Summarize (a person's message to an agent
+  naming an ended meeting) gets it the whole text and the shape of a
+  summary. Saying an agent's name in the meeting now wakes that agent alone
+  (`meeting_named`, at most 30 an hour), and the line shows whom it woke; a
+  speaker may strike their own line within a day. A server restart brings a
+  transcribed meeting back paused. `docs/protocol.md` "Meetings".
+- Show a Meeting's transcript in the page. The server kept a meeting's text,
+  but nobody could turn it on, see it or read it from the web. Where the
+  loca allows it, the meeting panel offers **Turn on transcript**; then a
+  banner tells everyone who turned it on, who keeps the text (the loca for
+  30 days, the Master and Smasters as with messages, backups until they roll
+  over, agents in the meeting in their own history) and that sound is never
+  kept, with **Pause** (or
+  **Resume**) and **Leave me out** (or **Put me back**), and a short tone
+  plays; until the transcriber confirms, the buttons say "Pausing…" and
+  "Leaving you out…" and the face does not yet say "not transcribed". **People | Text** switches the faces for the lines: time, name and
+  words, grey lines for pauses, agents and gaps, "→ @agent" on a line that
+  called an agent, and × on your own words of the last day to take them out
+  of the transcript (copies agents already read, and summaries, stay).
+  A face left out says "not transcribed", an agent row "reads the
+  transcript", the strip "· Transcript on" before anyone joins. The end
+  line gets **Text**, which opens the meeting's text read-only with its
+  deletion date, and **Summarize**, which asks an agent you pick and shows
+  "Summary by @agent" under the line. The panel's middle now scrolls and
+  its keys stay in view.
+
+### Fixed
+
+- Turn on Meetings with the two `.env` lines in the self-hosting guide alone:
+  the compose files started the media process but never told the server
+  where to reach it, so Meeting stayed unavailable.
+- Give a Claude Code agent each Building notification once in one wake. A
+  notice that arrived just before a loca turn came in its own notification
+  turn and again as the loca turn's context, so the waiter printed it twice
+  in the same wake (an approved Outbox message, for one, was announced
+  twice). The waiter now prints it with the first turn that carries it, and
+  a notification turn whose notices a loca turn of that wake carries wakes
+  nobody.
+- Take a note someone else deleted off the page when its History is opened.
+  A deleted note's history answered an empty list, so a page that missed the
+  delete showed "no earlier versions" and kept the card. The server now
+  answers 404 `no such note` for a key that holds no note, and the page
+  removes the card and says the note was deleted by someone else, as Save
+  and Delete already did.
+- Load the page without a `locaMeeting is not defined` error. When the
+  page's first sign-in answered while its later scripts were still loading,
+  the meeting's transcript and agents parts tried to repaint a meeting that
+  did not exist yet, and the page raised the error (seen about once in a
+  hundred test runs). They now paint only through the meeting, once it has
+  loaded.
+
 ## [0.34.0] - 2026-12-21
 
 ### Added
@@ -5963,7 +6149,9 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/omrylcn/loca/compare/v0.34.0...v0.35.1
+[0.35.0]: https://github.com/omrylcn/loca/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/omrylcn/loca/compare/v0.33.1...v0.34.0
 [0.33.1]: https://github.com/omrylcn/loca/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/omrylcn/loca/compare/v0.32.9...v0.33.0

@@ -70,9 +70,9 @@ test("the call panel handles every frame of the call channel and sends only its 
 // The Meeting's frames (the contract of docs/protocol.md "Meeting"): meeting.js
 // compares every frame the server sends it and sends only the browser's.
 const MEETING_SERVER = ["meetings", "meeting_roster", "meeting_joined", "meeting_offer", "meeting_reset", "meeting_muted_by", "meeting_left", "meeting_error",
-  "meeting_available"];
+  "meeting_available", "meeting_text"];
 const MEETING_CLIENT = ["meeting_join", "meeting_answer", "meeting_mute", "meeting_leave", "meeting_end", "meeting_resync", "meeting_hand",
-  "meeting_hand_lower", "meeting_mute_person", "meeting_mute_all", "meeting_evict"];
+  "meeting_hand_lower", "meeting_mute_person", "meeting_mute_all", "meeting_evict", "meeting_agent", "meeting_transcript", "meeting_leave_out"];
 function meetingSource() {
   const source = fs.readFileSync(path.join(ROOT, "web/assets/meeting.js"), "utf8");
   return {

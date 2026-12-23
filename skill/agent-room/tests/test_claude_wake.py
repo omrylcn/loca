@@ -345,6 +345,49 @@ class AwaitCallTests(unittest.TestCase):
         other = home.run_waiter(session="session-two")
         self.assertIn("notification:7c", other.stdout)
 
+    def test_a_notice_carried_twice_in_one_batch_is_printed_once(self):
+        home = self.ready_home()
+
+        def notices(*ids):
+            return {"recipient": NAME, "items": [{"id": n, "title": f"notice-{n}"} for n in ids]}
+
+        def turn(last_id, *ids):
+            record = envelope("sb-dev", last_id)
+            record["event"] = {**record["event"], "notification_context": notices(*ids)}
+            return record
+
+        def notification(*ids):
+            return {**envelope("", 0, priority="notification"),
+                    "delivery_id": f"notification:{max(ids)}", "last_id": None,
+                    "event": {"t": "notification", "notification_context": notices(*ids)}}
+
+        # A new session (nothing given yet): the notice's own record, then
+        # turns that landed after it and carry it as context too.
+        home.append(notification(9), turn(92, 9), turn(93, 9, 10), notification(9, 11))
+        _head, printed = turn_lines(home.run_waiter().stdout)
+        shown = [item["id"] for record in printed
+                 for item in (record["event"].get("notification_context") or {}).get("items", [])]
+        self.assertEqual(sorted(shown), [9, 10, 11], printed)
+        # The notification-only record whose notice a turn carries wakes
+        # nobody and is acknowledged; the one with a notice of its own stays.
+        self.assertEqual([r["delivery_id"] for r in printed],
+                         ["sb-dev:92", "sb-dev:93", "notification:11"])
+        self.assertIn("notification:9", home.cursor()["acked_delivery_ids"])
+
+        # A waiter stopped after it acknowledged the notice's own record and
+        # before it printed: the turn that carries the notice is still owed,
+        # and the next waiter gives the notice with it.
+        home = self.ready_home()
+        home.append(notification(12), turn(94, 12))
+        import orchestrator_queue
+        import wake_inbox
+        pending, _offset = wake_inbox.scan(home.paths, orchestrator_queue.load_state(home.paths.cursor))
+        wake_inbox.drop_given_notices(home.paths, "stopped-waiter", pending)
+        self.assertIn("notification:12", home.cursor()["acked_delivery_ids"])
+        _head, printed = turn_lines(home.run_waiter().stdout)
+        self.assertEqual([r["delivery_id"] for r in printed], ["sb-dev:94"])
+        self.assertEqual(printed[0]["event"]["notification_context"]["items"][0]["id"], 12)
+
     def test_refuses_a_second_waiter_in_the_same_session(self):
         home = self.ready_home()
         first = home.start_waiter()

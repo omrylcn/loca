@@ -1,6 +1,13 @@
 const { test, expect } = require("@playwright/test");
+const { refreshed } = require("./support/rooms");
 
 const MASTER = { "x-admin-token": "MASTER" };
+
+// Every Smaster a test makes is its run's own: the spec runs again on the
+// same server (--repeat-each) without meeting the last run's.
+let run = "";
+test.beforeEach(() => { run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`; });
+const n = name => name.replace(/^([a-z]+)-/, `$1-${run}-`);
 
 async function rankSession(request, name) {
   if (name === "MASTER") {
@@ -23,19 +30,19 @@ async function openAs(browser, info, name) {
 }
 
 test("a direct message is seen by its two only; the Master sees that it exists and reads only when called in", async ({ browser, request }) => {
-  const sa = await openAs(browser, await rankSession(request, "bb-sa"), "bb-sa");
-  const sb = await openAs(browser, await rankSession(request, "bb-sb"), "bb-sb");
-  const other = await openAs(browser, await rankSession(request, "bb-other"), "bb-other");
+  const sa = await openAs(browser, await rankSession(request, n("bb-sa")), n("bb-sa"));
+  const sb = await openAs(browser, await rankSession(request, n("bb-sb")), n("bb-sb"));
+  const other = await openAs(browser, await rankSession(request, n("bb-other")), n("bb-other"));
   const master = await openAs(browser, await rankSession(request, "MASTER"), "Master");
 
   // sa opens a direct message with sb: it lands under Messages, named by the peer.
-  await sa.evaluate(() => openDm("bb-sb"));
+  await sa.evaluate(name => openDm(name), n("bb-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
-  await expect(sa.locator("#curRoom")).toHaveText("bb-sb");
+  await expect(sa.locator("#curRoom")).toHaveText(n("bb-sb"));
   // Who reads it is under the name; the bar says it is not encrypted, and
   // what that means opens on a press and stays open when the bar redraws.
-  await expect(sa.locator("#roomNote")).toHaveText("Private · only you and bb-sb read this");
+  await expect(sa.locator("#roomNote")).toHaveText(`Private · only you and ${n("bb-sb")} read this`);
   await expect(sa.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(sa.locator("#dmBar")).toContainText("The Master sees only that it exists.");
   await expect(sa.locator("#dmBar")).not.toContainText("Only you and");
@@ -52,23 +59,23 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await expect.poll(() => sa.locator(".tabs [role=tab]:visible").allTextContents()).toEqual(["Chat", "Files", "Notes"]);
   await expect(sa.locator("#seatToggle")).toBeHidden();
   await expect(sa.locator("#roomList")).not.toContainText(room);
-  await expect(sa.locator("#msg")).toHaveAttribute("placeholder", /say it to bb-sb/);
+  await expect(sa.locator("#msg")).toHaveAttribute("placeholder", new RegExp(`say it to ${n("bb-sb")}`));
   await expect.poll(() => sa.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await sa.fill("#msg", "before the call");
   await sa.keyboard.press("Enter");
   await expect(sa.locator("#feed")).toContainText("before the call");
   // Every word is to the other side, so no "@peer" prefix clutters the line.
-  await expect(sa.locator("#feed .row", { hasText: "before the call" })).not.toContainText("@bb-sb");
+  await expect(sa.locator("#feed .row", { hasText: "before the call" })).not.toContainText(`@${n("bb-sb")}`);
 
   // sb finds it under Messages and reads it.
   await sb.evaluate(() => refreshRooms());
-  await expect(sb.locator("#dmList")).toContainText("bb-sa");
-  await sb.locator("#dmList .room.dm", { hasText: "bb-sa" }).click();
+  await expect(sb.locator("#dmList")).toContainText(n("bb-sa"));
+  await sb.locator("#dmList .room.dm", { hasText: n("bb-sa") }).click();
   await expect(sb.locator("#feed")).toContainText("before the call");
 
   // Another rank sees nothing — no Messages entry, no loca, no door.
   await other.evaluate(() => refreshRooms());
-  await expect(other.locator("#dmList")).not.toContainText("bb-s");
+  await expect(other.locator("#dmList")).not.toContainText(n("bb-s"));
   expect(await other.evaluate(() => state.rooms.map(r => r.room))).not.toContain(room);
   const peek = await other.evaluate(async (room) => (await fetch(`/rooms/${room}/messages`, { headers: adminHeaders({}) })).status, room);
   expect(peek).toBe(404);
@@ -77,8 +84,8 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await master.evaluate(() => switchTab("people"));
   await master.locator("#btabPrivate").click();
   const overview = master.locator("#dmOverview");
-  await expect(overview).toContainText("bb-sa");
-  await expect(overview).toContainText("bb-sb");
+  await expect(overview).toContainText(n("bb-sa"));
+  await expect(overview).toContainText(n("bb-sb"));
   await expect(overview).not.toContainText("before the call");
   await expect(overview.locator("[data-bbread]")).toHaveCount(0);
 
@@ -87,7 +94,7 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await expect(sb.locator("#dmBar")).toContainText("The Master is reading");
   await expect(sa.locator("#dmBar")).toContainText("The Master is reading");
   // The line that says who reads it says the Master too.
-  await expect(sa.locator("#roomNote")).toHaveText("Private · you, bb-sb and the Master read this");
+  await expect(sa.locator("#roomNote")).toHaveText(`Private · you, ${n("bb-sb")} and the Master read this`);
   await expect(sa.locator("#dmBar [data-bb=dismiss]")).toHaveCount(0);
   await sa.fill("#msg", "after the call");
   await sa.keyboard.press("Enter");
@@ -113,7 +120,7 @@ test("a direct message is seen by its two only; the Master sees that it exists a
 
   // The Master's own birebir: the Master is a side, so nobody can be called
   // in; neither side is offered the call.
-  await master.evaluate(() => openDm("bb-other"));
+  await master.evaluate(name => openDm(name), n("bb-other"));
   await expect.poll(() => master.evaluate(() => isDm(state.room))).toBe(true);
   await expect(master.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(master.locator("#dmBar")).not.toContainText("The Master sees only");
@@ -125,33 +132,33 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   // Left open in one conversation, it is closed in the next.
   await meaning.locator("summary").click();
   await expect(meaning).toHaveJSProperty("open", true);
-  await sa.evaluate(() => openDm("bb-other"));
-  await expect(sa.locator("#curRoom")).toHaveText("bb-other");
+  await sa.evaluate(name => openDm(name), n("bb-other"));
+  await expect(sa.locator("#curRoom")).toHaveText(n("bb-other"));
   await expect(meaning).toHaveJSProperty("open", false);
   for (const p of [sa, sb, other, master]) await p.close();
 });
 
 test("New message: a Smaster writes to another Smaster without sharing a loca", async ({ browser, request }) => {
-  const sa = await openAs(browser, await rankSession(request, "nm-sa"), "nm-sa");
-  await rankSession(request, "nm-sb");
+  const sa = await openAs(browser, await rankSession(request, n("nm-sa")), n("nm-sa"));
+  await rankSession(request, n("nm-sb"));
   await sa.locator("#dmNew").click();
   await expect(sa.locator("#dmPicker")).toBeVisible();
-  await sa.locator("#dmSearch").fill("nm-s");
-  await expect(sa.locator("#dmCandidates")).toContainText("nm-sb");
-  await expect(sa.locator("#dmCandidates")).not.toContainText("nm-sa");
+  await sa.locator("#dmSearch").fill(n("nm-s"));
+  await expect(sa.locator("#dmCandidates")).toContainText(n("nm-sb"));
+  await expect(sa.locator("#dmCandidates")).not.toContainText(n("nm-sa"));
   await sa.screenshot({ path: test.info().outputPath("dm-picker-1280.png") });
-  await sa.locator("#dmCandidates [data-dm-pick='nm-sb']").click();
+  await sa.locator(`#dmCandidates [data-dm-pick='${n("nm-sb")}']`).click();
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
-  await expect(sa.locator("#curRoom")).toHaveText("nm-sb");
+  await expect(sa.locator("#curRoom")).toHaveText(n("nm-sb"));
   await expect(sa.locator("#dmPicker")).toBeHidden();
   await sa.close();
 });
 
 test("a Messages row menu is visible and Close asks yes/no, then removes it from my list", async ({ browser, request }) => {
-  const sa = await openAs(browser, await rankSession(request, "cl-sa"), "cl-sa");
-  await rankSession(request, "cl-sb");
-  await sa.evaluate(() => openDm("cl-sb"));
-  await expect(sa.locator("#dmList")).toContainText("cl-sb");
+  const sa = await openAs(browser, await rankSession(request, n("cl-sa")), n("cl-sa"));
+  await rankSession(request, n("cl-sb"));
+  await sa.evaluate(name => openDm(name), n("cl-sb"));
+  await expect(sa.locator("#dmList")).toContainText(n("cl-sb"));
   const openMenu = async () => {
     const trigger = sa.locator("#dmList .roompreftrigger").first();
     await expect(trigger).toBeVisible();
@@ -171,19 +178,19 @@ test("a Messages row menu is visible and Close asks yes/no, then removes it from
   // "No" keeps it.
   sa.once("dialog", d => d.dismiss());
   await close.click();
-  await expect(sa.locator("#dmList")).toContainText("cl-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("cl-sb"));
   // "Yes" closes it from my Messages and leaves the conversation.
   await openMenu();
   sa.once("dialog", d => d.accept());
   await sa.locator("#dmList [data-dm-delete]").click();
-  await expect(sa.locator("#dmList")).not.toContainText("cl-sb");
+  await expect(sa.locator("#dmList")).not.toContainText(n("cl-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(false);
   await sa.close();
 });
 
 test("a closed conversation returns with a new word and stays after it is read", async ({ browser, request }) => {
-  const sa = await openAs(browser, await rankSession(request, "rt-sa"), "rt-sa");
-  const sb = await openAs(browser, await rankSession(request, "rt-sb"), "rt-sb");
+  const sa = await openAs(browser, await rankSession(request, n("rt-sa")), n("rt-sa"));
+  const sb = await openAs(browser, await rankSession(request, n("rt-sb")), n("rt-sb"));
   const say = async (page, text) => {
     await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
     await page.fill("#msg", text);
@@ -194,13 +201,13 @@ test("a closed conversation returns with a new word and stays after it is read",
     await sa.locator("#dmList .roompreftrigger").first().click();
     sa.once("dialog", d => d.accept());
     await sa.locator("#dmList [data-dm-delete]").click();
-    await expect(sa.locator("#dmList")).not.toContainText("rt-sb");
+    await expect(sa.locator("#dmList")).not.toContainText(n("rt-sb"));
   };
-  await sa.evaluate(() => openDm("rt-sb"));
+  await sa.evaluate(name => openDm(name), n("rt-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
   await say(sa, "first word");
-  await sb.evaluate(() => openDm("rt-sa"));
+  await sb.evaluate(name => openDm(name), n("rt-sa"));
   await expect.poll(() => sb.evaluate(() => state.room)).toBe(room);
 
   // Close it: gone from my Messages, and I am back in a loca.
@@ -212,20 +219,20 @@ test("a closed conversation returns with a new word and stays after it is read",
   await say(sb, "are you there");
   await sa.evaluate(() => refreshRooms());
   await expect(sa.locator("#dmList .unreadbadge")).toHaveText("1");
-  await expect(sa.locator("#dmList")).toContainText("rt-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("rt-sb"));
 
   // Reading it does not take it away again; it was un-hidden for good.
   await sa.locator("#dmList button.dm").first().click();
   await expect.poll(() => sa.evaluate(() => state.room)).toBe(room);
   await expect(sa.locator("#feed")).toContainText("are you there");
   await expect(sa.locator("#dmList .unreadbadge")).toHaveCount(0);
-  await expect(sa.locator("#dmList")).toContainText("rt-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("rt-sb"));
   expect(await sa.evaluate(room => loadRoomPreferences().hidden.includes(room), room)).toBe(false);
   await sa.evaluate(() => refreshRooms());
-  await expect(sa.locator("#dmList")).toContainText("rt-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("rt-sb"));
   await sa.reload();
   await expect.poll(() => sa.evaluate(() => state.authStatus)).toBe("authenticated");
-  await expect(sa.locator("#dmList")).toContainText("rt-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("rt-sb"));
 
   // Closing answers for what was already waiting: a word that arrived before
   // the close does not bring it back, only one that comes after.
@@ -236,41 +243,36 @@ test("a closed conversation returns with a new word and stays after it is read",
   await expect(sa.locator("#dmList .unreadbadge")).toHaveText("1");
   await closeFromList();
   await sa.evaluate(() => refreshRooms());
-  await expect(sa.locator("#dmList")).not.toContainText("rt-sb");
+  await expect(sa.locator("#dmList")).not.toContainText(n("rt-sb"));
   await say(sb, "and another");
   await sa.evaluate(() => refreshRooms());
-  await expect(sa.locator("#dmList")).toContainText("rt-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("rt-sb"));
   await sa.close();
   await sb.close();
 });
 
 test("an unread count read before the close does not bring a closed conversation back", async ({ browser, request }) => {
-  const sa = await openAs(browser, await rankSession(request, "hr-sa"), "hr-sa");
-  const sb = await openAs(browser, await rankSession(request, "hr-sb"), "hr-sb");
+  const sa = await openAs(browser, await rankSession(request, n("hr-sa")), n("hr-sa"));
+  const sb = await openAs(browser, await rankSession(request, n("hr-sb")), n("hr-sb"));
   const say = async (page, text) => {
     await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
     await page.fill("#msg", text);
     await page.keyboard.press("Enter");
     await expect(page.locator("#feed")).toContainText(text);
   };
-  // A refresh that is certainly this one, not a health tick already running.
-  const refreshed = () => sa.evaluate(async () => {
-    while (roomsRefreshing) await new Promise(r => setTimeout(r, 20));
-    await refreshRooms();
-  });
   const hidden = () => sa.evaluate(room => loadRoomPreferences().hidden.includes(room), room);
-  await sa.evaluate(() => openDm("hr-sb"));
+  await sa.evaluate(name => openDm(name), n("hr-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
   await say(sa, "first word");
-  await sb.evaluate(() => openDm("hr-sa"));
+  await sb.evaluate(name => openDm(name), n("hr-sa"));
   await expect.poll(() => sb.evaluate(() => state.room)).toBe(room);
 
   // sa is in a loca, with everything in the conversation counted: no unread
   // count for it is asked again until something new is said there.
   await sa.evaluate(() => joinRoom(state.homeRoom));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(false);
-  await refreshed();
+  await refreshed(sa);
   expect(await sa.evaluate(room => Number(state.unread[room] || 0), room)).toBe(0);
 
   // Barrier: the first unread count for the conversation is held, with its
@@ -297,17 +299,17 @@ test("an unread count read before the close does not bring a closed conversation
   await sa.locator("#dmList .roompreftrigger").first().click();
   sa.once("dialog", d => d.accept());
   await sa.locator("#dmList [data-dm-delete]").click();
-  await expect(sa.locator("#dmList")).not.toContainText("hr-sb");
+  await expect(sa.locator("#dmList")).not.toContainText(n("hr-sb"));
   expect(await hidden()).toBe(true);
 
   // The old count lands; the refresh that asked for it finishes.
   release();
   await expect.poll(() => sa.evaluate(() => roomsRefreshing)).toBe(false);
   await sa.unroute(tailRead);
-  await expect(sa.locator("#dmList")).not.toContainText("hr-sb");
+  await expect(sa.locator("#dmList")).not.toContainText(n("hr-sb"));
   expect(await hidden()).toBe(true);
-  await refreshed();
-  await expect(sa.locator("#dmList")).not.toContainText("hr-sb");
+  await refreshed(sa);
+  await expect(sa.locator("#dmList")).not.toContainText(n("hr-sb"));
   expect(await hidden()).toBe(true);
   // Across a reload: the stored preference still hides it...
   const principal = await sa.evaluate(() => state.principalId);
@@ -322,24 +324,24 @@ test("an unread count read before the close does not bring a closed conversation
   // entered; until then it shows every conversation. Not this change's.)
   await sa.evaluate(() => joinRoom(state.homeRoom));
   await expect.poll(() => sa.evaluate(() => state.principalId)).toBe(principal);
-  await refreshed();
+  await refreshed(sa);
   expect(await sa.evaluate(room => state.dms.some(b => b.room === room), room)).toBe(true);
-  await expect(sa.locator("#dmList")).not.toContainText("hr-sb");
+  await expect(sa.locator("#dmList")).not.toContainText(n("hr-sb"));
   expect(await hidden()).toBe(true);
 
   // A word said after the close brings it back, and it stays once read.
   await say(sb, "a new word");
-  await refreshed();
+  await refreshed(sa);
   await expect(sa.locator("#dmList .unreadbadge")).toHaveText("1");
-  await expect(sa.locator("#dmList")).toContainText("hr-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("hr-sb"));
   await sa.locator("#dmList button.dm").first().click();
   await expect.poll(() => sa.evaluate(() => state.room)).toBe(room);
   await expect(sa.locator("#feed")).toContainText("a new word");
   await expect(sa.locator("#dmList .unreadbadge")).toHaveCount(0);
-  await expect(sa.locator("#dmList")).toContainText("hr-sb");
+  await expect(sa.locator("#dmList")).toContainText(n("hr-sb"));
   expect(await hidden()).toBe(false);
-  await refreshed();
-  await expect(sa.locator("#dmList")).toContainText("hr-sb");
+  await refreshed(sa);
+  await expect(sa.locator("#dmList")).toContainText(n("hr-sb"));
   await sa.close();
   await sb.close();
 });
@@ -348,11 +350,11 @@ test("an unread count read before the close does not bring a closed conversation
 // the People view. The header follows the view, also after the page
 // refreshes its locas and Birebirs behind it.
 test("People opened from a Birebir names the Building in the header, not the Birebir", async ({ browser, request }) => {
-  const sa = await openAs(browser, await rankSession(request, "hv-sa"), "hv-sa");
-  await rankSession(request, "hv-sb");
-  await sa.evaluate(() => openDm("hv-sb"));
+  const sa = await openAs(browser, await rankSession(request, n("hv-sa")), n("hv-sa"));
+  await rankSession(request, n("hv-sb"));
+  await sa.evaluate(name => openDm(name), n("hv-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
-  await expect(sa.locator("#curRoom")).toHaveText("hv-sb");
+  await expect(sa.locator("#curRoom")).toHaveText(n("hv-sb"));
   await sa.locator("#tabPeople").click();
   await expect(sa.locator("#peoplePanel")).toBeVisible();
   await expect(sa.locator("#curRoom")).toHaveText("Building");

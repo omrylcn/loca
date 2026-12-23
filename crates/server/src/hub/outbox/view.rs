@@ -77,6 +77,7 @@ impl Hub {
             decided_at: row.decided_at,
             message_id: row.message_id,
             head,
+            judge: self.outbox_judge_view(row),
         }
     }
 

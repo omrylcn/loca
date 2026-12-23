@@ -130,8 +130,9 @@ impl Hub {
             sender_principal: Some(caller.principal_id.clone()),
             voice: false,
             more: false,
-            checked_by: None,
-            checked_edited: false,
+            meeting: None,
+            checked: Default::default(),
+            summarize: false,
         };
         // Durable before it is shown, as every message is.
         match self.store.insert_server_record_among(&msg, &people) {

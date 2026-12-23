@@ -14,10 +14,12 @@ mod key_core;
 mod key_scopes;
 mod loca_files;
 mod master_agent_roles;
+mod meeting_mark;
 mod member_keys;
 mod notification_limit;
 mod operator_founder;
 mod operator_seats;
+mod outbox_bound;
 mod preferences;
 mod profile_card;
 mod profile_picture;
@@ -788,8 +790,13 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
         .create_join_request("jr_a", "sa", "agentA", "agent", 100)
         .expect("a");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_a", "mb_a", "master", "pr_master", 100),
-        super::ApproveTxn::Committed(_)
+        store.approve_join_request_atomic(
+            ("jr_a", "mb_a"),
+            ("master", "pr_master"),
+            100,
+            Default::default()
+        ),
+        super::ApproveTxn::Committed(_, _)
     ));
     assert_eq!(store.admission_stock_counts(100), (2, 1));
 
@@ -797,8 +804,13 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
         .create_join_request("jr_b", "sb", "agentB", "agent", 100)
         .expect("b");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_b", "mb_b", "master", "pr_master", 100),
-        super::ApproveTxn::Committed(_)
+        store.approve_join_request_atomic(
+            ("jr_b", "mb_b"),
+            ("master", "pr_master"),
+            100,
+            Default::default()
+        ),
+        super::ApproveTxn::Committed(_, _)
     ));
     assert_eq!(store.admission_stock_counts(100), (2, 0));
 
@@ -808,8 +820,13 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
         .create_join_request("jr_c", "sc", "agentC", "agent", 100)
         .expect("c");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_c", "mb_c", "master", "pr_deputy", 100),
-        super::ApproveTxn::Committed(_)
+        store.approve_join_request_atomic(
+            ("jr_c", "mb_c"),
+            ("master", "pr_deputy"),
+            100,
+            Default::default()
+        ),
+        super::ApproveTxn::Committed(_, _)
     ));
     assert_eq!(store.admission_stock_counts(100), (3, 0));
     let minted_by: String = store
@@ -835,8 +852,13 @@ fn admission_stock_mints_consumes_once_and_ignores_expired() {
         .create_join_request("jr_e", "se", "agentE", "agent", 100)
         .expect("e");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_e", "mb_e", "master", "pr_master", 100),
-        super::ApproveTxn::Committed(_)
+        store.approve_join_request_atomic(
+            ("jr_e", "mb_e"),
+            ("master", "pr_master"),
+            100,
+            Default::default()
+        ),
+        super::ApproveTxn::Committed(_, _)
     ));
     assert_eq!(
         store.admission_stock_counts(100),
@@ -873,8 +895,13 @@ fn join_request_approve_is_exactly_once_and_bootstrap_is_crash_safe() {
     // Approve is exactly-once and ATOMIC: the first commits (consumes one right,
     // inserts member `bot`, marks approved, returns the fresh membership); a
     // second approve of the same id is AlreadyDecided and consumes no more stock.
-    let out = store.approve_join_request_atomic("jr_1", "mb_bot", "master", "pr_master", 200);
-    let super::ApproveTxn::Committed(m) = out else {
+    let out = store.approve_join_request_atomic(
+        ("jr_1", "mb_bot"),
+        ("master", "pr_master"),
+        200,
+        Default::default(),
+    );
+    let super::ApproveTxn::Committed(m, _) = out else {
         panic!("expected Committed, got {out:?}");
     };
     assert_eq!(
@@ -896,7 +923,12 @@ fn join_request_approve_is_exactly_once_and_bootstrap_is_crash_safe() {
         .expect("approve-issued mb_ must resolve as a live credential on a persistent store");
     assert_eq!(cred.role, super::BuildingRole::Member);
     assert!(matches!(
-        store.approve_join_request_atomic("jr_1", "mb_again", "master", "pr_master", 201),
+        store.approve_join_request_atomic(
+            ("jr_1", "mb_again"),
+            ("master", "pr_master"),
+            201,
+            Default::default()
+        ),
         super::ApproveTxn::AlreadyDecided { approved: true }
     ));
     assert_eq!(store.admission_stock_counts(200), (2, 1)); // no extra consume
@@ -958,7 +990,12 @@ fn join_request_approve_is_exactly_once_and_bootstrap_is_crash_safe() {
         .create_join_request("jr_3", "s3", "bot", "agent", 100)
         .expect("create3");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_3", "mb_impostor", "master", "pr_master", 200),
+        store.approve_join_request_atomic(
+            ("jr_3", "mb_impostor"),
+            ("master", "pr_master"),
+            200,
+            Default::default()
+        ),
         super::ApproveTxn::NameTaken
     ));
     assert_eq!(store.admission_stock_counts(200), (2, 1)); // unchanged
@@ -987,9 +1024,12 @@ fn join_request_bootstrap_ack_survives_restart_and_reopen_migration() {
         store
             .create_join_request("jr_r", "sr", "rbot", "agent", 100)
             .expect("create");
-        let super::ApproveTxn::Committed(_) =
-            store.approve_join_request_atomic("jr_r", "mb_r", "master", "pr_master", 200)
-        else {
+        let super::ApproveTxn::Committed(_, _) = store.approve_join_request_atomic(
+            ("jr_r", "mb_r"),
+            ("master", "pr_master"),
+            200,
+            Default::default(),
+        ) else {
             panic!("approve");
         };
         assert_eq!(claimed(&store, "jr_r", "sr", 300).as_deref(), Some("mb_r"));
@@ -1021,9 +1061,12 @@ fn join_request_bootstrap_ack_is_atomic_under_concurrency() {
     store
         .create_join_request("jr_c", "sc", "cbot", "agent", 100)
         .expect("create");
-    let super::ApproveTxn::Committed(_) =
-        store.approve_join_request_atomic("jr_c", "mb_c", "master", "pr_master", 200)
-    else {
+    let super::ApproveTxn::Committed(_, _) = store.approve_join_request_atomic(
+        ("jr_c", "mb_c"),
+        ("master", "pr_master"),
+        200,
+        Default::default(),
+    ) else {
         panic!("approve");
     };
 
@@ -1071,8 +1114,13 @@ fn approve_records_the_deciding_authority_for_audit() {
         .create_join_request("jr_a", "sa", "guest", "agent", 100)
         .expect("create");
     assert!(matches!(
-        store.approve_join_request_atomic("jr_a", "mb_g", "smaster:deputy", "pr_master", 200),
-        super::ApproveTxn::Committed(_)
+        store.approve_join_request_atomic(
+            ("jr_a", "mb_g"),
+            ("smaster:deputy", "pr_master"),
+            200,
+            Default::default()
+        ),
+        super::ApproveTxn::Committed(_, _)
     ));
     let decided_by: String = store
         .conn()

@@ -2,7 +2,7 @@
 //! seat hears it on.
 //!
 //! Seats are admitted and removed here. A muted seat's packets go nowhere, nor do packets over its
-//! ingress budget.
+//! ingress budget. A tapped call also hands a copy of each packet it forwards back to the media loop.
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use str0m::Input;
 use crate::net::Net;
 use crate::seat::{Seat, SeatFault, OPUS_PT};
 use crate::slot::Source;
+use crate::tap::Copy;
 
 /// What one step of a call changed that room-server must hear of.
 #[derive(Default)]
@@ -20,6 +21,8 @@ pub(crate) struct Outcome {
     /// Seats whose connection ended on media's side; they are already gone from the call.
     pub lost: Vec<(u8, SeatFault)>,
     pub connected: Vec<u8>,
+    /// Copies for the tap of what this step forwarded, when the call is tapped.
+    pub copies: Vec<Copy>,
 }
 
 pub(crate) struct Answer<'a> {
@@ -45,6 +48,8 @@ pub(crate) struct Counts {
 
 pub(crate) struct Call {
     pub cap: u8,
+    /// Whether room-server tapped the call: its forwarded packets are copied for the transcriber.
+    pub tapped: bool,
     seats: BTreeMap<u8, Seat>,
     /// When the call last became empty (or was opened empty), while it holds no seat.
     emptied_at: Option<Instant>,
@@ -54,6 +59,7 @@ impl Call {
     pub(crate) fn new(cap: u8, now: Instant) -> Self {
         Call {
             cap,
+            tapped: false,
             seats: BTreeMap::new(),
             emptied_at: Some(now),
         }
@@ -260,6 +266,15 @@ impl Call {
             });
             counts.ingress_drops += (arrived - packets.len()) as u64;
             let (n, epoch) = (sender.n, sender.epoch());
+            if self.tapped {
+                out.copies.extend(packets.iter().map(|p| Copy {
+                    seat: from,
+                    n,
+                    seq: *p.seq_no,
+                    ts: p.header.timestamp,
+                    payload: p.payload.to_vec(),
+                }));
+            }
             for packet in &packets {
                 self.forward(
                     Source {

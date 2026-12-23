@@ -20,10 +20,15 @@ impl Hub {
             }
         };
         for row in rows {
-            let _one = DECIDING.lock_or_recover();
-            if let Err(error) = self.outbox_drop(&row, "expired", "loca") {
-                tracing::warn!(?error, hold = row.id, "outbox hold not expired");
+            {
+                let _one = DECIDING.lock_or_recover();
+                if let Err(error) = self.outbox_drop(&row, "expired", "loca") {
+                    tracing::warn!(?error, hold = row.id, "outbox hold not expired");
+                    continue;
+                }
             }
+            // The passes the model judged behind it follow, as after a release.
+            self.outbox_follow_line(&row.agent_principal, &row.room);
         }
         self.outbox_drop_unwriting();
         self.store.settle_outbox_checkpoint();

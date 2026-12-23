@@ -23,6 +23,7 @@ skill/agent-room/cards/manifest.json
 skill/agent-room/cards/mentat-room.md
 skill/agent-room/cards/mentat.md
 skill/agent-room/cards/notes.md
+skill/agent-room/cards/transcript.md
 skill/agent-room/cards/vault.md
 skill/agent-room/cards/wiki.md
 skill/agent-room/claude_migrate.py
@@ -34,6 +35,7 @@ skill/agent-room/connect.d/card_io.sh
 skill/agent-room/connect.d/care.sh
 skill/agent-room/connect.d/content.sh
 skill/agent-room/connect.d/doctor.sh
+skill/agent-room/connect.d/meeting.sh
 skill/agent-room/connect.d/members.sh
 skill/agent-room/connect.d/mentat.sh
 skill/agent-room/connect.d/onboarding.sh
@@ -51,6 +53,7 @@ skill/agent-room/kit_version.py
 skill/agent-room/listen.py
 skill/agent-room/listen_addressing.py
 skill/agent-room/listen_frames.py
+skill/agent-room/listen_meeting.py
 skill/agent-room/listen_replying.py
 skill/agent-room/listen_state.py
 skill/agent-room/listen_ws.py
@@ -80,7 +83,8 @@ skill/agent-room/runtime_consumer.py
 skill/agent-room/session_lease.py
 skill/agent-room/setup.ps1
 skill/agent-room/stop_listener.py
-skill/agent-room/voice_turn.py
+skill/agent-room/turn_context.py
+skill/agent-room/turn_marks.py
 skill/agent-room/wake_inbox.py
 skill/agent-room/wake_output.py
 skill/agent-room/wiki_context.py

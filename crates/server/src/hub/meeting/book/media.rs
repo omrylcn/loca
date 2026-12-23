@@ -93,6 +93,7 @@ impl Book {
             lines,
             since: now.mono,
         };
+        super::transcript::note_offer(&mut target.offers, n);
         if let Some(socket) = target.socket() {
             out.send(socket, AudioServerFrame::MeetingOffer { room, n, sdp });
         }
@@ -318,6 +319,14 @@ impl Book {
                     ghosts,
                     evicted: adopted.evicted.clone(),
                     evictions_unread: adopted.evictions_unread,
+                    agents: Default::default(),
+                    transcript: super::transcript::Transcript::restarted(
+                        &adopted.room,
+                        adopted.started_at,
+                        now,
+                        adopted.transcribed,
+                        &mut out,
+                    ),
                 },
             );
         }

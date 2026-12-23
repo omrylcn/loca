@@ -59,7 +59,10 @@ class NotificationWakeEndToEndTests(unittest.TestCase):
                             (base, key)).fetchone()
                     return row is not None and row[0] == message_id
 
-                lines = lambda: [json.loads(line) for line in stdout.read_text().splitlines()]
+                # The call into wake-room is a line of its own, before the
+                # room's message: counted, it would stand in for the message.
+                lines = lambda: [line for line in map(json.loads, stdout.read_text().splitlines())
+                                 if line.get("t") != "called"]
                 records = lambda: [json.loads(line) for line in inbox.read_text().splitlines()] if inbox.exists() else []
                 shown = lambda: [n["id"] for line in lines() for n in (line.get("notification_context") or {}).get("items", [])]
 
@@ -95,6 +98,7 @@ class NotificationWakeEndToEndTests(unittest.TestCase):
                     request_json(f"{base}/rooms/wake-room/messages", method="POST", admin_token="e2e-admin",
                         body={"sender": "operator", "sender_type": "user", "target": "wake-agent", "text": "hello"})
                     until(lambda: len(lines()) == 3, "the room turn did not reach Monitor stdout")
+                    self.assertEqual(lines()[2].get("text"), "hello")
                     self.assertNotIn("notification_context", lines()[2])
                     self.assertEqual(shown(), [first, second], "each notice is shown exactly once")
 

@@ -25,7 +25,11 @@ test("unresolved or failed identity never sees or mutates another principal's lo
   await page.evaluate(() => window.doConnect("preference-security"));
   await expect(page.locator("#whoami")).toContainText("MASTER");
   await page.evaluate(() => setSidebarView("building"));
-  await page.evaluate(() => {
+  // The locas below are the test's own: the health tick's read of the real
+  // list would replace them, so none starts and the one under way ends first.
+  await page.evaluate(async () => {
+    window.refreshRooms = async () => {};
+    while (roomsRefreshing !== false) await new Promise(r => setTimeout(r, 20));
     state.rooms = [{ room: "private-a" }, { room: "private-b" }];
     renderRooms();
   });

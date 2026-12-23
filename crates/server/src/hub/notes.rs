@@ -170,9 +170,20 @@ impl Hub {
         Ok(updated)
     }
 
-    /// A note's archived past versions (newest first).
-    pub fn note_history(&self, room: &str, key: &str) -> rusqlite::Result<Vec<Note>> {
-        self.store.note_history(room, key)
+    /// A note's archived past versions (newest first). A key that holds no
+    /// note has no history to read (`NotFound`): its note was deleted, and
+    /// what an older server kept of it is nobody's past. Read under the
+    /// rooms lock, as a delete is made, so the answer is one or the other.
+    pub fn note_history(&self, room: &str, key: &str) -> Result<Vec<Note>, NoteError> {
+        let rooms = self.rooms.lock_or_recover();
+        let r = rooms.get(room).ok_or(NoteError::NotFound)?;
+        if !r.notes.contains_key(key) {
+            return Err(NoteError::NotFound);
+        }
+        self.store.note_history(room, key).map_err(|error| {
+            tracing::error!(%error, "note history read failed");
+            NoteError::Storage
+        })
     }
 
     /// Delete a note by key, as `by`; with an `id`, only that note. Deleting

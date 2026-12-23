@@ -216,16 +216,9 @@ test("a member's own card lists a request waiting for them; the Master sees it f
   await expect(master.locator("#personCardHero")).toContainText(`@${name}`);
   await expect(section.locator(".extsectionhead")).toHaveText("Coworker");
   await expect(section.locator(".grpmember")).toHaveText(["None (the Master)no other coworker has accepted", `@${human}asked, not answered yet`]);
-  // The Set list chooses the human its request names (offered from the
-  // card's own names, whether or not the People list was read), so Set left
-  // as it opened records them; None changes nothing and the request waits.
-  const pick = master.locator("#personCardCoworkerPick");
-  await expect(pick).toHaveValue(humanId);
-  await expect(pick.locator("option:checked")).toHaveText(`@${human}`);
-  await pick.selectOption("");
-  await master.locator("#personCardCoworkerSet").click();
-  await expect(pick).toHaveValue(humanId);
-  await expect(section.locator(".grpmember")).toHaveText(["None (the Master)no other coworker has accepted", `@${human}asked, not answered yet`]);
+  // The card changes nothing: no Set row, a way to People › Coworker.
+  await expect(master.locator("#personCardCoworkerPick")).toHaveCount(0);
+  await expect(section.locator("[data-open-coworker-desk]")).toHaveText("Change in People › Coworker");
   await master.context().close();
 });
 
@@ -253,7 +246,7 @@ test("a signed-in page reloads into its seat without a page error, and the card 
   await master.context().close();
 });
 
-test("the Set coworker list starts with None, the People list names each agent's coworker, and with the rules off the card shows none", async ({ browser, request }, testInfo) => {
+test("the Master's card points to People › Coworker, the People list names each agent's coworker, and with the rules off the card shows none", async ({ browser, request }, testInfo) => {
   const t = tag();
   const human = `cw-coot-${t}`, paired = `cw-rail-${t}`, lone = `cw-smew-${t}`;
   const admitted = await request.post("/members", { headers: MASTER, data: { name: human, kind: "user" } });
@@ -267,26 +260,18 @@ test("the Set coworker list starts with None, the People list names each agent's
   await setRules(request, true);
 
   const master = await masterPage(browser, request);
-  // The Set list offers the Building's people: read them first.
   await master.evaluate(async () => { await fetchBuildingSettings(); await fetchPeople(); });
-  // An agent with no human: None is chosen, and first.
+  // An agent with no human: None (the Master), and the way to change it.
   let section = await openCard(master, await principalOf(request, lone));
   await expect(section.locator(".grpmember")).toHaveText("None (the Master)no other coworker has accepted");
-  const pick = master.locator("#personCardCoworkerPick");
-  await expect(pick.locator("option").first()).toHaveText("None (the Master)");
-  await expect(pick).toHaveValue("");
+  await expect(master.locator("#personCardCoworkerPick")).toHaveCount(0);
+  await expect(section.locator("[data-open-coworker-desk]")).toBeVisible();
   await master.locator("#personCardClose").click();
-  // An agent with a human: that human is chosen, None still first.
+  // An agent with a human: that human.
   section = await openCard(master, pairedId);
-  await expect(pick.locator("option").first()).toHaveText("None (the Master)");
-  await expect(pick).toHaveValue(humanId);
-  // None clears it: the Master is its coworker again.
-  await pick.selectOption("");
-  await master.locator("#personCardCoworkerSet").click();
-  await expect(section.locator(".grpmember")).toHaveText("None (the Master)no other coworker has accepted");
+  await expect(section.locator(".grpmember")).toHaveText(`@${human}`);
+  await expect(master.locator("#personCardCoworkerPick")).toHaveCount(0);
   await master.locator("#personCardClose").click();
-  const again = await request.put(`/people/${pairedId}/coworker`, { headers: MASTER, data: { principal_id: humanId } });
-  expect(again.ok()).toBeTruthy();
 
   // The People list: each agent row says its coworker.
   await master.evaluate(async () => { await fetchBuildingSettings(); await fetchPeople(); });

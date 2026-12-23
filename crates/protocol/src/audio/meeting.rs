@@ -21,6 +21,25 @@ pub struct MeetingSummary {
     /// When the meeting started, Unix time in milliseconds.
     pub started_at: u64,
     pub full: bool,
+    /// How many agents sit in it (a count, no names); not among the twelve.
+    pub agents: u32,
+    /// Its transcript is on, or a pause of it not confirmed yet: a newcomer
+    /// is told before joining.
+    pub transcript: bool,
+}
+
+/// The most agents one meeting holds, outside the twelve seats.
+pub const MEETING_AGENT_CAP: usize = 3;
+
+/// An agent brought into a meeting (`meeting_roster.agents`): a seat with no
+/// sound, no seat number and no media connection. It is written to and
+/// answers in writing, in the loca.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MeetingAgent {
+    pub principal_id: String,
+    pub name: String,
+    /// The display name of the person who brought it in.
+    pub added_by: String,
 }
 
 /// A seat's state on the roster.
@@ -56,10 +75,12 @@ pub struct MeetingPerson {
 }
 
 /// The line a meeting leaves in its loca when its last seat goes:
-/// `Meeting · 4 people · 12 min`. `peak` is the most seats it ever held and
-/// `minutes` its whole minutes, at least one.
+/// `Meeting · 4 people · 12 min`, `Meeting · 1 person · 3 min` (a meeting of
+/// one person leaves a line only when it had a transcript). `peak` is the
+/// most seats it ever held and `minutes` its whole minutes, at least one.
 pub fn meeting_line_text(peak: u32, minutes: u64) -> String {
-    format!("Meeting · {peak} people · {} min", minutes.max(1))
+    let people = if peak == 1 { "person" } else { "people" };
+    format!("Meeting · {peak} {people} · {} min", minutes.max(1))
 }
 
 /// Whether a `call` line's text is [`meeting_line_text`]'s.
@@ -67,7 +88,11 @@ pub fn is_meeting_line_text(text: &str) -> bool {
     let Some(rest) = text.strip_prefix("Meeting · ") else {
         return false;
     };
-    let Some((people, minutes)) = rest.split_once(" people · ") else {
+    let Some((people, minutes)) = rest
+        .split_once(" people · ")
+        .filter(|(people, _)| *people != "1")
+        .or_else(|| rest.split_once(" person · ").filter(|(one, _)| *one == "1"))
+    else {
         return false;
     };
     let Some(minutes) = minutes.strip_suffix(" min") else {
@@ -95,10 +120,12 @@ mod tests {
     fn the_line_says_people_then_minutes_and_is_told_apart() {
         assert_eq!(meeting_line_text(4, 12), "Meeting · 4 people · 12 min");
         assert_eq!(meeting_line_text(2, 0), "Meeting · 2 people · 1 min");
+        assert_eq!(meeting_line_text(1, 3), "Meeting · 1 person · 3 min");
         for text in [
             "Meeting · 4 people · 12 min",
             "Meeting · 12 people · 1 min",
             "Meeting · 2 people · 600 min",
+            "Meeting · 1 person · 1 min",
         ] {
             assert!(is_meeting_line_text(text), "{text}");
         }
@@ -110,6 +137,8 @@ mod tests {
             "Meeting · 4 people · 12 min extra",
             "Meeting · 4 people · 0 min",
             "Audio call · 3:12",
+            "Meeting · 1 people · 1 min",
+            "Meeting · 2 person · 1 min",
         ] {
             assert!(!is_meeting_line_text(text), "{text}");
         }

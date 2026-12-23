@@ -52,11 +52,13 @@ impl Hub {
         // Unproven (no writer, or one no longer active) where any agent's
         // words are reviewed: a writer that left fails closed, and where the
         // Building cannot prove writers at all, nobody unproven speaks.
+        let available = self.outbox_available();
         if proven_writer.is_none()
-            && (writer.is_some() || !self.outbox_available())
+            && !self.outbox_switched_off()
+            && (writer.is_some() || !available)
             && self
                 .store
-                .any_outbox_policy()
+                .any_outbox_policy(available)
                 .map_err(|_| PostReject::Storage)?
         {
             return Err(PostReject::SessionRequired);
@@ -76,6 +78,11 @@ impl Hub {
             if let Some(row) = same {
                 return Err(self.outbox_replay(&row, &body.sender)?);
             }
+        }
+        // Off with the coworker rules: nothing new waits, not even behind a
+        // message that waited before (its approver still decides that one).
+        if self.outbox_switched_off() {
+            return Ok(());
         }
         let behind = self
             .store
@@ -206,6 +213,8 @@ impl Hub {
             new.room,
             self.outbox_line(&row, approver, OutboxLineState::Waiting),
         );
+        // Queued only: the model is asked after this answer, never before it.
+        self.outbox_judge_soon(&row);
         if let (true, Some(approver)) = (first, approver) {
             self.outbox_tell(
                 &approver.principal,

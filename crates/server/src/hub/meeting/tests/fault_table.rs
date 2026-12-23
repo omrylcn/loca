@@ -159,6 +159,7 @@ fn media_described(message: &ToMedia) -> String {
         ToMedia::Muted { seat, muted, .. } => format!("muted {seat} {muted}"),
         ToMedia::Drop { seat, .. } => format!("drop {seat}"),
         ToMedia::Close { .. } => "close".into(),
+        ToMedia::Tap { on, .. } => format!("tap {on}"),
     }
 }
 
@@ -175,7 +176,7 @@ impl Table {
             .unwrap();
         let (tx, media) = mpsc::channel(4096);
         let adopt = hub.adoptable(&[]);
-        hub.media_link_up(7, Vec::new(), tx, adopt);
+        hub.media_link_up((7, protocol::media::MEDIA_PROTO), Vec::new(), tx, adopt);
         let mut people = BTreeMap::new();
         let boss = session(&hub, "boss", Some(ROOT));
         let mut names: Vec<&'static str> = SEATED.to_vec();
@@ -381,7 +382,8 @@ impl Table {
         let adopt = self.hub.adoptable(&calls);
         let (tx, media) = mpsc::channel(4096);
         self.media = media;
-        self.hub.media_link_up(8, calls, tx, adopt);
+        self.hub
+            .media_link_up((8, protocol::media::MEDIA_PROTO), calls, tx, adopt);
     }
 
     /// The `hello` `BeforeHello` left for the path.
@@ -1159,13 +1161,15 @@ fn a_slow_read_puts_nobody_out_and_no_seat_is_lost() {
 
 /// The store methods that may run under the `audio` lock (DATA-10): writes
 /// that read nothing first, durable before what they record is shown.
-const WRITES_UNDER_THE_LOCK: [&str; 6] = [
+const WRITES_UNDER_THE_LOCK: [&str; 7] = [
     "store::messages::meeting::<impl room_server::store::Store>::add_meeting_eviction",
     "store::messages::meeting::<impl room_server::store::Store>::forget_meeting_eviction",
     "store::messages::meeting::<impl room_server::store::Store>::forget_meeting_evictions",
     "store::messages::meeting::<impl room_server::store::Store>::keep_meeting_evictions_of",
     "store::messages::<impl room_server::store::Store>::insert_server_record",
     "store::messages::<impl room_server::store::Store>::insert_server_record_among",
+    // A transcript's event line (MEET-9): one INSERT that reads nothing.
+    "store::messages::meeting_text::<impl room_server::store::Store>::insert_meeting_line",
 ];
 
 /// Review 5, S3 (MEET-5 and DATA-10 for the whole audio channel): on every

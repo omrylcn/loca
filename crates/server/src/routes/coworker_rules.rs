@@ -31,12 +31,6 @@ pub(crate) fn pending(hub: &Hub, id: i64) -> Response {
     (StatusCode::ACCEPTED, Json(pending_answer(id, &waits_for))).into_response()
 }
 
-/// `GET /coworker/agents`: the signed-in person's agents, where they sit,
-/// and the entry requests that concern them.
-pub(crate) async fn coworker_agents(State(hub): State<Hub>, headers: HeaderMap) -> Response {
-    answer(hub.coworker_agents(&viewer(&hub, &headers)))
-}
-
 /// `POST /coworker/entry-requests/:id/accept`.
 pub(crate) async fn accept_entry_request(
     State(hub): State<Hub>,

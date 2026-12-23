@@ -18,6 +18,7 @@ use crate::lag::LagMeter;
 use crate::net::Net;
 use crate::seat::SeatFault;
 use crate::status::Status;
+use crate::tap::TapOut;
 use crate::tcp::TcpEvent;
 use crate::wakes::Wakes;
 use crate::DATAGRAM_BYTES;
@@ -36,6 +37,8 @@ pub(crate) enum Event {
         why: String,
     },
     Status(oneshot::Sender<Status>),
+    /// A tap reader connected; its queue.
+    TapReader(mpsc::Sender<Vec<u8>>),
 }
 
 /// What the media port brought: a UDP datagram, or an event of an ICE-TCP connection.
@@ -63,6 +66,7 @@ pub(crate) struct Engine {
     pub(crate) net: Net,
     pub(crate) control: Controller,
     pub(crate) counts: Counts,
+    pub(crate) tap: TapOut,
     pub(crate) media_boot: u64,
     discarded: u64,
     tcp_refused: u64,
@@ -73,6 +77,7 @@ pub(crate) struct Engine {
 
 impl Engine {
     pub(crate) fn new(net: Net, settings: &crate::Settings) -> Self {
+        let media_boot = fastrand::u64(..);
         Engine {
             calls: HashMap::new(),
             wakes: Wakes::default(),
@@ -86,7 +91,8 @@ impl Engine {
             net,
             control: Controller::new(settings.orphan_after),
             counts: Counts::default(),
-            media_boot: fastrand::u64(..),
+            tap: TapOut::new(media_boot),
+            media_boot,
             discarded: 0,
             tcp_refused: 0,
             panics: 0,
@@ -173,6 +179,7 @@ impl Engine {
                 // The status reader may have hung up; it asked for nothing else.
                 let _gone = reply.send(self.status());
             }
+            Event::TapReader(reader) => self.tap.attach(reader),
         }
     }
 
@@ -300,8 +307,11 @@ impl Engine {
         }
     }
 
-    /// Tells room-server what a step of `call` changed.
+    /// Tells room-server what a step of `call` changed, and hands the tap what it forwarded.
     pub(crate) fn report(&mut self, call: &CallId, out: Outcome, now: Instant) {
+        if !out.copies.is_empty() {
+            self.tap.copy(call, out.copies, crate::tap::now_ms());
+        }
         for seat in out.connected {
             let msg = FromMedia::SeatState {
                 call: call.clone(),
@@ -332,9 +342,14 @@ impl Engine {
         );
     }
 
-    /// Forgets the addresses of every occupant `call`'s `seat` has had, closing their TCP connections.
+    /// Forgets the addresses of every occupant `call`'s `seat` has had, closing their TCP connections; a
+    /// tapped call's reader hears that the occupant left.
     pub(crate) fn forget_seat(&mut self, call: &CallId, seat: u8) {
-        let current = self.calls.get(call).and_then(|c| c.seat(seat)).map(|s| s.n);
+        let held = self.calls.get(call);
+        if held.is_some_and(|c| c.tapped) {
+            self.tap.gone(call, seat);
+        }
+        let current = held.and_then(|c| c.seat(seat)).map(|s| s.n);
         let peers = self
             .demux
             .forget(|k| &k.call == call && k.seat == seat && Some(k.n) != current);
@@ -342,7 +357,9 @@ impl Engine {
     }
 
     pub(crate) fn close_call(&mut self, call: &CallId) {
-        self.calls.remove(call);
+        if self.calls.remove(call).is_some_and(|c| c.tapped) {
+            self.tap.closed(call);
+        }
         self.wakes.set(call, None);
         let peers = self.demux.forget(|k| &k.call == call);
         self.close_peers(peers);
@@ -377,6 +394,11 @@ impl Engine {
             send_failures: self.net.send_failures,
             receive_errors: self.receive_errors,
             slot_misses: self.counts.slot_misses,
+            tapped_calls: self.calls.values().filter(|c| c.tapped).count(),
+            tap_clients: usize::from(self.tap.connected()),
+            tap_copies: self.tap.copies,
+            tap_drops: self.tap.drops,
+            tap_refused: self.tap.refused,
         }
     }
 }

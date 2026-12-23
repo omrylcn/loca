@@ -76,7 +76,7 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --workspace --all-targets -- -D warnings
-          cargo build -p loca-media --locked
+          cargo build -p loca-media -p loca-scribe --locked
           cargo test --workspace --locked
           python3 -m unittest discover -s skill/agent-room/tests -v
           ./scripts/smoke.sh
@@ -103,6 +103,25 @@ jobs:
             loca-"$version"-linux-amd64
           mv dist/loca-remote-agent.zip \
             dist/release/loca-remote-agent-"$version".zip
+
+      # The meeting transcriber ships in the image only; this proves the
+      # release build starts, serves its status socket and stops on SIGTERM.
+      - name: Smoke-test loca-scribe
+        run: |
+          dir="$(mktemp -d)"
+          chmod 700 "$dir"
+          export LOCA_SCRIBE_SOCKET_DIR="$dir"
+          LOCA_SCRIBE_STT_URL=http://127.0.0.1:9 LOCA_SCRIBE_STT_MODEL=smoke \
+            LOCA_MEDIA_TAP="$dir/tap.sock" target/release/loca-scribe &
+          pid=$!
+          for _ in $(seq 50); do
+            target/release/loca-scribe --health && break
+            sleep 0.1
+          done
+          target/release/loca-scribe --health
+          target/release/loca-scribe --status
+          kill -TERM "$pid"
+          wait "$pid"
 
       - name: Gate exact release ZIP against the release server
         run: |

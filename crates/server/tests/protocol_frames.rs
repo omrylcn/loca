@@ -42,7 +42,8 @@ fn message() -> Value {
         "target": "proto-bot", "text": "hello", "kind": "announce", "reply_to": 6,
         "reply_to_sender": "proto-bot", "ts": NOW_MS,
         "attachments": [{"id": "a", "sha256": "a", "name": "n.txt", "mime": "text/plain", "size": 1}],
-        "voice": true, "more": true, "checked_by": "proto-ayse", "checked_edited": true
+        "voice": true, "more": true, "meeting": NOW_MS, "summarize": true, "checked_by": "proto-ayse", "checked_edited": true,
+        "checked_model": "proto/model", "checked_advised": true
     })
 }
 
@@ -160,8 +161,85 @@ server_frames! {
     },
     Outbox => ServerFrame::Outbox {
         line: de(json!({"id": 1, "agent": "proto-bot", "approver": "proto-ayse",
-            "approver_is_master": false, "since": NOW_MS, "state": "waiting"})),
+            "approver_is_master": false, "since": NOW_MS, "state": "waiting", "reply_to": 9})),
     },
+    MeetingNamed => ServerFrame::MeetingNamed {
+        room: "proto-room".into(),
+        started_at: NOW_MS,
+        agent: "pr_bot".into(),
+        line: meeting_line(),
+        before: vec![meeting_line()],
+    },
+}
+
+/// A transcript line with every optional field filled.
+fn meeting_line() -> protocol::audio::MeetingLine {
+    de(
+        json!({"id": 7, "started_at": NOW_MS, "kind": "said", "principal_id": "pr_ayse",
+        "name": "ayse", "from": NOW_MS + 1, "to": NOW_MS + 2, "text": "proto-bot bakar mısın",
+        "named": ["proto-bot"], "struck": true}),
+    )
+}
+
+/// `OutboxLine` and the transcript's types (`MeetingLine`,
+/// `MeetingTranscript`) carry exactly the fields `types` lists, the
+/// optional ones absent when empty.
+#[test]
+fn outbox_and_transcript_types_match_the_list() {
+    let list = frame_list();
+    let types = &list["types"];
+    let full_outbox: protocol::OutboxLine = de(json!({"id": 1, "agent": "a", "approver": "b",
+        "approver_is_master": true, "since": 1, "state": "sent", "reply_to": 3}));
+    let least_outbox: protocol::OutboxLine = de(json!({"id": 1, "agent": "a", "approver": "b",
+        "approver_is_master": false, "since": 1, "state": "dropped"}));
+    let least_line: protocol::audio::MeetingLine = de(json!({"id": 1, "started_at": 2,
+        "kind": "gap", "from": 3, "to": 4, "text": "busy"}));
+    let transcript = protocol::audio::MeetingTranscript {
+        state: protocol::audio::transcript::TranscriptState::On,
+        by: Some("ayse".into()),
+        left_out: vec!["pr_can".into()],
+        leaving_out: vec!["pr_ece".into()],
+        pausing: true,
+        transcriber: protocol::audio::transcript::TranscriberState::Busy,
+    };
+    let least_transcript = protocol::audio::MeetingTranscript {
+        by: None,
+        leaving_out: Vec::new(),
+        pausing: false,
+        ..transcript.clone()
+    };
+    for (name, full, least) in [
+        (
+            "OutboxLine",
+            serde_json::to_value(&full_outbox).unwrap(),
+            serde_json::to_value(&least_outbox).unwrap(),
+        ),
+        (
+            "MeetingLine",
+            serde_json::to_value(meeting_line()).unwrap(),
+            serde_json::to_value(&least_line).unwrap(),
+        ),
+        (
+            "MeetingTranscript",
+            serde_json::to_value(&transcript).unwrap(),
+            serde_json::to_value(&least_transcript).unwrap(),
+        ),
+    ] {
+        let listed = listed_fields(&types[name]);
+        assert_eq!(names(&full), listed, "fields of {name}");
+        let optional: BTreeSet<String> = types[name]["optional"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field.as_str().map(str::to_string))
+            .collect();
+        let left_out: BTreeSet<String> = listed.difference(&names(&least)).cloned().collect();
+        assert_eq!(left_out, optional, "fields of {name} that may be absent");
+    }
+    assert_eq!(
+        list["server_frames"]["outbox"]["fields"]["line"], "OutboxLine",
+        "the outbox frame names its type"
+    );
 }
 
 fn names(object: &Value) -> BTreeSet<String> {
@@ -376,7 +454,7 @@ macro_rules! every_field {
 }
 
 fn message_fields(message: &protocol::Message) -> BTreeSet<String> {
-    every_field!(
+    let mut fields = every_field!(
         message,
         Message {
             id,
@@ -393,10 +471,15 @@ fn message_fields(message: &protocol::Message) -> BTreeSet<String> {
             sender_principal,
             voice,
             more,
-            checked_by,
-            checked_edited,
+            meeting,
+            summarize,
+            checked,
         }
-    )
+    );
+    // The Outbox marks are sent flat, each a field of the message.
+    fields.remove("checked");
+    fields.extend(protocol::CheckedMarks::FIELDS.iter().map(|f| f.to_string()));
+    fields
 }
 
 fn member_fields(member: &protocol::Member) -> BTreeSet<String> {
@@ -844,7 +927,12 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
             | F::MeetingHandLower { .. }
             | F::MeetingMutePerson { .. }
             | F::MeetingMuteAll { .. }
-            | F::MeetingEvict { .. } => unreachable!("a Meeting frame among the Birebir samples"),
+            | F::MeetingEvict { .. }
+            | F::MeetingAgent { .. }
+            | F::MeetingTranscript { .. }
+            | F::MeetingLeaveOut { .. } => {
+                unreachable!("a Meeting frame among the Birebir samples")
+            }
         };
         assert!(
             populated,
@@ -926,12 +1014,15 @@ fn audio_server_section(frame: &protocol::audio::AudioServerFrame) -> &'static s
         | F::MeetingMutedBy { .. }
         | F::MeetingLeft { .. }
         | F::MeetingAvailable { .. }
+        | F::MeetingText { .. }
         | F::MeetingError { .. } => "meeting_server_frames",
     }
 }
 
 fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFrame)> {
-    use protocol::audio::{AudioServerFrame as F, MeetingPerson, MeetingSeatState, MeetingSummary};
+    use protocol::audio::{
+        AudioServerFrame as F, MeetingAgent, MeetingPerson, MeetingSeatState, MeetingSummary,
+    };
     let room = || "proto-room".to_string();
     vec![
         (
@@ -942,6 +1033,8 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
                     count: 3,
                     started_at: NOW_MS,
                     full: false,
+                    agents: 1,
+                    transcript: true,
                 }],
             },
         ),
@@ -962,6 +1055,27 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
                     muted_by: Some("can".into()),
                     hand_at: Some(NOW_MS),
                 }],
+                agents: vec![MeetingAgent {
+                    principal_id: "pr_bot".into(),
+                    name: "proto-bot".into(),
+                    added_by: "ayse".into(),
+                }],
+                transcript: protocol::audio::MeetingTranscript {
+                    state: protocol::audio::transcript::TranscriptState::On,
+                    by: Some("ayse".into()),
+                    left_out: vec!["pr_can".into()],
+                    leaving_out: vec!["pr_ece".into()],
+                    pausing: true,
+                    transcriber: protocol::audio::transcript::TranscriberState::Up,
+                },
+            },
+        ),
+        (
+            "MeetingText",
+            F::MeetingText {
+                room: room(),
+                started_at: NOW_MS,
+                lines: vec![meeting_line()],
             },
         ),
         (
@@ -1048,10 +1162,27 @@ fn every_meeting_server_frame_is_listed_with_its_fields() {
                 listed_fields(&types["MeetingSummary"]),
                 "fields of MeetingSummary"
             ),
-            "meeting_roster" => assert_eq!(
-                names(&wire["people"][0]),
-                listed_fields(&types["MeetingPerson"]),
-                "fields of MeetingPerson"
+            "meeting_roster" => {
+                assert_eq!(
+                    names(&wire["people"][0]),
+                    listed_fields(&types["MeetingPerson"]),
+                    "fields of MeetingPerson"
+                );
+                assert_eq!(
+                    names(&wire["agents"][0]),
+                    listed_fields(&types["MeetingAgent"]),
+                    "fields of MeetingAgent"
+                );
+                assert_eq!(
+                    names(&wire["transcript"]),
+                    listed_fields(&types["MeetingTranscript"]),
+                    "fields of MeetingTranscript"
+                );
+            }
+            "meeting_text" => assert_eq!(
+                names(&wire["lines"][0]),
+                listed_fields(&types["MeetingLine"]),
+                "fields of MeetingLine"
             ),
             _ => {}
         }
@@ -1100,6 +1231,9 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
         json!({"t": "meeting_mute_person", "room": "r", "principal": "pr_a"}),
         json!({"t": "meeting_mute_all", "room": "r"}),
         json!({"t": "meeting_evict", "room": "r", "principal": "pr_a"}),
+        json!({"t": "meeting_agent", "room": "r", "agent": "pr_bot", "seated": true}),
+        json!({"t": "meeting_transcript", "room": "r", "on": true}),
+        json!({"t": "meeting_leave_out", "room": "r", "out": true}),
     ];
     let mut sampled = BTreeSet::new();
     for sample in samples {
@@ -1149,6 +1283,16 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
             F::MeetingEvict { room, principal } => {
                 ("MeetingEvict", !room.is_empty() && !principal.is_empty())
             }
+            F::MeetingAgent {
+                room,
+                agent,
+                seated,
+            } => (
+                "MeetingAgent",
+                !room.is_empty() && !agent.is_empty() && seated,
+            ),
+            F::MeetingTranscript { room, on } => ("MeetingTranscript", !room.is_empty() && on),
+            F::MeetingLeaveOut { room, out } => ("MeetingLeaveOut", !room.is_empty() && out),
             F::Invite { .. }
             | F::Accept { .. }
             | F::Decline { .. }

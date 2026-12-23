@@ -33,7 +33,7 @@ test("Building settings: the Master names the Building, the rest is the environm
     const pane = page.locator("#buildingSettings");
     await expect(pane).toBeVisible();
     await expect(page.locator("#peopleList")).toBeHidden();
-    await expect(pane.locator(".stnav button")).toHaveText(["General", "Agents", "Data", "Server"]);
+    await expect(pane.locator(".stnav button")).toHaveText(["General", "Agents", "Outbox", "Data", "Server"]);
     await expect(pane.locator("#stTitle")).toHaveText("General");
     await expect(pane.locator(".bbtag")).toHaveCount(0);
     await expect(pane.locator("#bsAddressH")).toBeVisible();

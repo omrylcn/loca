@@ -1,0 +1,16 @@
+[package]
+name = "loca-sidecar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The process plumbing loca-media and loca-scribe share"
+
+[lib]
+name = "loca_sidecar"
+path = "src/lib.rs"
+
+[dependencies]
+protocol = { path = "../protocol" }
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "sync", "io-util", "signal"] }
+serde.workspace = true
+serde_json.workspace = true

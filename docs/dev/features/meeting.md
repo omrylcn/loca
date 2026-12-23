@@ -12,6 +12,7 @@ where in memory, relays one offer and its answer per seat on `/audio/ws`, and wr
   seat with the `meeting_joined` key and keeps its connection; a media restart resets every seat (`meeting_reset`) and ends nothing.
 - The 1 s sweep: a ban, kick or moderation mute takes the seat within about 2 s; `meeting_available` as media comes and goes.
 - The end line `Meeting · N people · M min`; the `meetings` summary (sidebar mark, Join strip); the `meeting` extension; at most 16 meetings.
+- Agents (MEET-8, PROTO-12): a seated person brings in up to 3 (`meeting_agent`), no seat or sound, memory only; a post marked `meeting` asks one.
 - Web: Start in the loca header, the strip under the tabs, one soft start tone; the panel (seat order, who speaks, muted, away, hands,
   Mute with the microphone's choice, Raise hand, Their sound, Leave, rank controls); the pill elsewhere; Still there?
 
@@ -19,17 +20,17 @@ where in memory, relays one offer and its answer per seat on `/audio/ws`, and wr
 - `crates/protocol/src/audio/meeting.rs` (parts, limits, the line), `crates/protocol/src/media.rs` (the control channel, `slot_of`).
 - `crates/server/src/store/meeting.rs`: `meeting_evictions` (call id, principal), the one table; declared from `crates/server/src/store/messages.rs`.
 - `crates/server/src/hub/meeting/`: `book.rs` and `book/` (the seats, pure; `crates/server/src/hub/meeting/book/claim.rs` takes a seat back),
-  `channel.rs` (frames, who may act), `eligibility.rs`, `sweep.rs`, `link.rs` (control client), `callid.rs`, `line.rs`.
-- `web/assets/meeting.js` (the model; `meetingCore` its pure parts), `web/assets/meetingpanel.js` (the only painter).
-- also uses: `crates/server/src/hub/audio.rs`, `crates/server/src/audio_ws.rs`, `crates/protocol/src/audio.rs` (see `docs/dev/features/calls.md`)
-- also uses: `web/assets/audiocall.js` (see `docs/dev/features/calls.md`): it hands every audio-channel frame to `locaMeeting.heard`
-- also uses: `web/assets/audiocall.css`, `web/assets/calltones.js` (see `docs/dev/features/calls.md`): the Meeting styles, the `meeting` tone
+  `channel.rs` (frames, who may act), `eligibility.rs`, `sweep.rs`, `link.rs` (control client), `callid.rs`, `line.rs`; agents: `agents.rs`, `crates/server/src/hub/meeting/book/agents.rs`, `mark.rs`.
+- `web/assets/meeting.js` (the model; `meetingCore` its pure parts), `web/assets/meetingpanel.js` (the only painter), `web/assets/meetingtable.js` (agents, Ask).
+- also uses: `crates/server/src/hub/audio.rs`, `crates/server/src/audio_ws.rs`, `crates/protocol/src/audio.rs`, `web/assets/audiocall.js`, `web/assets/audiocall.css`, `web/assets/calltones.js` (see `docs/dev/features/calls.md`): `audiocall.js` hands every audio-channel frame to `locaMeeting.heard`; the Meeting styles, the `meeting` tone
+- also uses: `skill/agent-room/turn_marks.py` (see `docs/dev/features/talk.md`): the paragraph of a turn asked in a meeting
 - also uses: `crates/server/src/hub/loca_kind/policy.rs` (`meeting`, `takes_extension`), `crates/server/src/hub/extensions.rs` (no page)
 
 ## Wire
 - `GET /audio/ws`; `ready.features` holds `meeting` while media is connected (then `meeting_available`). Frames listed under
   `meeting_*_frames` in `docs/protocol-frames.json`; behaviour in `docs/protocol.md` "Meetings". `LOCA_MEDIA_SOCKET` names
-  the control socket; unset, Meeting is unavailable. Receiver in seat `r` hears seat `s` on slot `s - 1` if `s < r`, else `s - 2`.
+  the control socket (`docker-compose.yml` sets it to media's `LOCA_MEDIA_SOCKET_DIR`/ctl.sock, checked by `test_self_host.py`); unset, or
+  nothing listening there, Meeting is unavailable. Receiver in seat `r` hears seat `s` on slot `s - 1` if `s < r`, else `s - 2`.
 
 ## How a user reaches it
 - The loca's Operator, the Master or a Smaster turns on the Meeting extension (off everywhere). Start meeting in the loca header;
@@ -37,14 +38,14 @@ where in memory, relays one offer and its answer per seat on `/audio/ws`, and wr
 
 ## How to drive it in a test
 - Rust: `cargo test -p server --bin room-server meeting` (the book and a Hub with an in-process media end; `LOCA_MEETING_SEED=<n>`);
-  `cargo test -p server --test ws_roundtrip meeting` (`crates/server/tests/ws/meeting_kit.rs`: `FakeMedia`); the real stack:
+  `cargo test -p server --test ws_roundtrip meeting` (`crates/server/tests/ws/meeting_kit.rs`: `FakeMedia`; agents: `meeting_agents.rs`, `meeting_mark.rs`); the real stack:
   `cargo test -p server --test meeting_e2e` (`crates/server/tests/meeting_e2e/`: room-server, `loca-media`, str0m clients).
-- Browser, fake frames and media: `tests/browser/meeting.spec.js` (`tests/browser/support/meeting.js`), pure parts `tests/browser/meeting-core.spec.js`;
+- Browser, fake frames and media: `tests/browser/meeting.spec.js` (`tests/browser/support/meeting.js`), pure parts `tests/browser/meeting-core.spec.js`, agents `tests/browser/meeting-agents.spec.js` (Outbox: `meeting-agents-outbox.spec.js`);
   real WebRTC with an in-page forwarder: `tests/browser/meeting-loop.spec.js`; the real server and media in Chromium:
   `tests/browser/meeting-real.spec.js` (runs with `LOCA_MEDIA_BIN`, skipped without it).
 
 ## Invariants
-- MEET-1 to MEET-7, CALL-1 (humans only on the audio channel), CALL-3 (the line), PROTO-1, WEB-2, WEB-4 (model and one painter), WEB-6.
+- MEET-1 to MEET-8, PROTO-12 (the meeting mark), CALL-1 (humans only on the audio channel), CALL-3 (the line), PROTO-1, WEB-2, WEB-4 (model and one painter), WEB-6.
 
 ## Traps
 - A Meeting frame's `t` starts with `meeting`: `audiocall.js` never sees one, and the browser list test reads two lists.
