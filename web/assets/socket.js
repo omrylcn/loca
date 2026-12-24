@@ -193,7 +193,8 @@ function joinRoom(room) {
   renderTasks();
   renderMembers();
   renderMode();
-  markRoomRead(room, state.roomLatest[room]);
+  // Not while the Loca Overview is about to open over it (overview.js).
+  if (!overviewPendingAtStart()) markRoomRead(room, state.roomLatest[room]);
   $("curRoom").textContent = roomLabel(room);
   $("roomAvatar").textContent = (roomLabel(room)[0] || "#").toUpperCase();
   // Another loca on screen (talk.js ends a talk left behind; switchTab says it
@@ -452,7 +453,7 @@ const WEB_FRAME_HANDLING = {
   vault: "handled",
   lesson: "handled",
   mentat: "handled",
-  outbox: "handled",
+  outbox: "handled", poll: "handled",
   memoryversion: "ignored: a freshness checkpoint for runtimes that inject memory into a model",
   turn: "ignored: sent only on filter=mentions; the browser opens filter=all",
   caretaker: "ignored: never on the wire; the server delivers it as msg",
@@ -479,7 +480,7 @@ function liveExpiredText(cmd) {
 // Frames a module owns whole: onFrame hands each to it as it comes.
 const OWNED_FRAMES = {
   vault: f => onVaultFrame(f), lesson: f => onLessonFrame(f), mentat: f => onMentatFrame(f),
-  outbox: f => outbox.onFrame(f),
+  outbox: f => outbox.onFrame(f), poll: f => polls.onFrame(f),
 };
 // One more unread message in `room`: the count, and whether it names you or
 // is a call you missed (the sidebar says those apart).
@@ -494,7 +495,9 @@ function onHistory(f) {
   for (const m of f.messages) addMsg(m);
   rebuildReminderChatProjection();
   renderReminderHistory();
-  markRoomRead(state.room, state.lastId);
+  // Read only where it is on screen: a (re)connect behind the Overview or
+  // another tab reads nothing for the person (switchTab reads it on return).
+  if (state.tab === "chat" && !overviewPendingAtStart()) markRoomRead(state.room, state.lastId);
   // Not under a reminder the projection above already put in the feed.
   if (!f.messages.length && !$("feed").querySelector(".row")) addSys(isDm(state.room)
     ? "nothing said yet — only the two of you will see what is said here."

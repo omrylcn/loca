@@ -27,7 +27,7 @@ state.buildingSettingsGen = null;
 const SETTINGS_SECTIONS = [
   ["general", "General", ""],
   ["agents", "Agents", ""],
-  ["outbox", "Outbox", "How agents' held messages are checked in this Building. Each person sets the Outbox of the agents they approve in People › Coworker."],
+  ["outbox", "Outbox", "How agents' held messages are checked in this Building. Each person sets the Outbox of the agents they approve in Building › Coworker."],
   ["data", "Data", "Everything in this Building lives on your own server."],
   ["server", "Server", "For whoever runs the server. These are set in its environment and change when it restarts."],
 ];

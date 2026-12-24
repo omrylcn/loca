@@ -1,5 +1,5 @@
-/* ── Home, as the Home and HomeLoca boards draw it (home.js) ─────────────
-   The sidebar's Home entry and the Home view in the main area. Loaded after
+/* ── The Loca Overview, the Home entry and the brand, as the Home boards draw them (home.js, overview.js).
+   The sidebar's Home entry, the brand that opens the Overview, and the Overview in the main area. Loaded after
    page-chrome.css. Plain selectors (no nesting: the desktop's WebKitGTK may
    not read it) and theme tokens only, so every theme draws it in its own
    colours. Rules are scoped under #homePanel, #agentsPanel and the sidebar entry. */
@@ -20,7 +20,14 @@
   background: var(--txt); color: var(--panel); font-size: 12px; font-weight: 600; line-height: 20px; }
 .side .homelink.has-unread .homelinkname { font-weight: 600; }
 
-/* ---- the header while Home is open: no loca's status line or goal ------ */
+/* ---- the brand: the Loca Overview's entry (overview.js) ----------------- */
+.side h1 button.brandlink { margin: 0; padding: 0 4px 0 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+body.locked .side h1 button.brandlink { cursor: default; }
+.side h1 button.brandlink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.side h1 button.brandlink.active { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px;
+  text-decoration-color: var(--brand, var(--accent)); }
+
+/* ---- the header while the Overview is open: no loca's status line or goal ------ */
 .main.homeview .top .substatus,
 .main.homeview .top .goalbar,
 .main.homeview .top .roomnote,
@@ -35,6 +42,38 @@
 #homePanel .homesectiontitle { margin: 0 0 12px; font-size: 16px; font-weight: 600; line-height: 1.3; color: var(--txt); }
 #homePanel .homeempty { margin: 0; color: var(--muted); font-size: 14px; }
 #homePanel .homelead { margin: 0 0 10px; font-size: 14px; color: var(--txt); }
+
+/* ---- the two columns: the day, and Learn beside it ---------------------- */
+#homePanel .homegrid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 36px; align-items: start; }
+#homePanel .homemain { min-width: 0; }
+#homePanel .homeside { display: flex; flex-direction: column; gap: 24px; padding: 0 0 0 28px; border-left: 1px solid var(--line); }
+#homePanel .homeside .homesectiontitle { margin-bottom: 8px; }
+
+/* ---- Continue and Start ------------------------------------------------- */
+#homePanel .overviewcontinue { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: stretch; }
+#homePanel .overviewcontinue > .homecard:only-child { grid-column: 1 / -1; }
+#homePanel .homecard.big { gap: 10px; padding: 22px 24px; min-height: 150px; }
+#homePanel .homecard.big .homename { font-size: 22px; }
+#homePanel .overviewrecent { min-width: 0; padding: 14px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+#homePanel .overviewsub { margin: 0 0 4px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+#homePanel .overviewstart { display: flex; flex-wrap: wrap; gap: 10px; }
+#homePanel .overviewact { height: 38px; gap: 8px; padding: 0 16px; font-family: inherit; font-size: 14px; cursor: pointer; }
+#homePanel .overviewact svg { flex: 0 0 auto; color: var(--muted); }
+#homePanel .homecols { margin: 0 0 28px; }
+
+/* ---- Learn ---------------------------------------------------------------- */
+#homePanel .overviewlinks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+#homePanel .overviewlink { display: flex; align-items: center; gap: 10px; width: calc(100% + 16px); margin: 0 -8px; padding: 7px 8px;
+  border: 0; border-radius: 8px; background: none; color: var(--txt); font-family: inherit; font-size: 14px; line-height: 1.35;
+  text-align: left; text-decoration: none; cursor: pointer; }
+#homePanel .overviewlink svg { flex: 0 0 auto; color: var(--muted); }
+#homePanel .overviewlink:hover { background: var(--panel); color: var(--accent); }
+#homePanel .overviewlink:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#homePanel .overviewabout { margin: 10px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
+#homePanel .overviewabout b { color: var(--txt); font-weight: 600; }
+#homePanel .overviewatstart { display: flex; align-items: center; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line);
+  font-size: 13px; color: var(--muted); cursor: pointer; }
+#homePanel .overviewatstart input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 
 /* ---- the loca cards ---------------------------------------------------- */
 #homePanel .homecards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
@@ -85,8 +124,15 @@
   text-decoration: underline; cursor: pointer; }
 #homePanel .homemore:hover { color: var(--accent2); }
 
+@media (max-width: 1100px) {
+  #homePanel .homegrid { grid-template-columns: 1fr; gap: 8px; }
+  #homePanel .homeside { padding: 22px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+}
 @media (max-width: 760px) {
   #homePanel { padding: 22px 16px; }
+  #homePanel .overviewcontinue { grid-template-columns: 1fr; }
+  #homePanel .homecard.big { min-height: 0; padding: 18px; }
+  #homePanel .homecard.big .homename { font-size: 19px; }
   #homePanel .hometitle { font-size: 24px; }
   #homePanel .homecards, #homePanel .homecols { grid-template-columns: 1fr; }
 }

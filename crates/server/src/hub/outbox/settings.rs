@@ -1,4 +1,4 @@
-//! The Building's Outbox in People › Settings › Outbox: the model connection, its key and Test, the Building rules, and the two least policies.
+//! The Outbox in Building › Settings › Outbox: the model connection, its key and Test, the Building rules, and the two least policies.
 //!
 //! The Master changes it; a Smaster reads it; nobody else does. The key is
 //! write-only (SEC-12): sealed as it arrives, never returned, logged or put
@@ -140,7 +140,7 @@ impl Hub {
             }
     }
 
-    /// The Building's Outbox beside an approver's agents (People › Coworker).
+    /// The Building's Outbox beside an approver's agents (Building › Coworker).
     pub fn building_outbox_brief(&self) -> Result<BuildingOutboxBrief, OutboxError> {
         let settings = self.outbox_settings().map_err(storage)?;
         let (rules, _) = self.store.outbox_rules_of("building").map_err(storage)?;

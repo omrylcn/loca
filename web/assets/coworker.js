@@ -9,7 +9,7 @@
 // Coworker one: it reads `GET /people/:id/coworker` when the card shows
 // someone new and draws the section above the floors. Every name is put in
 // as text. Recording the relation restricts nothing in the page. The
-// Master changes an agent's coworker in People › Coworker
+// Master changes an agent's coworker in Building › Coworker
 // (coworkermanage.js), where the card's link goes. The named person is
 // asked once, above Accept, how the agent's messages go out
 // (`cwFirstTimeHtml`); Accept sends that choice.
@@ -194,7 +194,7 @@ function coworkerCardParts(view) {
   return parts;
 }
 
-// The way from a card to People › Coworker, where the relation and the
+// The way from a card to Building › Coworker, where the relation and the
 // Outbox are changed.
 function coworkerDeskLink() {
   const line = document.createElement("p");
@@ -203,7 +203,7 @@ function coworkerDeskLink() {
   link.type = "button";
   link.className = "cwlink";
   link.dataset.openCoworkerDesk = "";
-  link.textContent = "Change in People › Coworker";
+  link.textContent = "Change in Building › Coworker";
   line.append(link);
   return line;
 }

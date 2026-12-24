@@ -1,5 +1,5 @@
 "use strict";
-// People › Coworker's management: the Master's filters, Set for several after a confirm, Set, Change, Hand back; a person's Hand back and Ask.
+// Building › Coworker's management: the Master's filters, Set for several once confirmed, Set, Change, Hand back; a person's Hand back, Ask.
 //
 // coworkerrules.js reads GET /coworker/agents and draws the tab's list
 // through `cwDeskHtml` here; coworkerCore decides what it says, this file
@@ -103,8 +103,8 @@ function cwFirstTimeHtml(id, name, place, view = cwView) {
     .map(c => `<option value="${c.value}"${c.value === chosen.check ? " selected" : ""}>${esc(c.label)}</option>`).join("");
   const online = chosen.check === "me" ? "" : outboxCore.onlineLine(building);
   const preselected = out.default.set
-    ? "Preselected: your choice for agents that become yours. Change it any time in People › Coworker."
-    : "Preselected: the Building's policy for a new agent. Change it any time in People › Coworker.";
+    ? "Preselected: your choice for agents that become yours. Change it any time in Building › Coworker."
+    : "Preselected: the Building's policy for a new agent. Change it any time in Building › Coworker.";
   return `<div class="cwfirst" role="group" aria-labelledby="cwFirstQ${key}">` +
     `<p id="cwFirstQ${key}"><b>If you accept, how should @${esc(name)}'s messages go out?</b></p>` +
     `<select id="cwFirstPolicy${key}" data-cw-first="${esc(String(id))}" data-cw-first-part="policy" aria-label="Policy for @${esc(name)}">${policies}</select>` +
@@ -279,7 +279,7 @@ document.addEventListener("change", (event) => {
 
 // ---- The way in ------------------------------------------------------------
 
-// People › Coworker, from a card's link or the Outbox's notice: its list is
+// Building › Coworker, from a card's link or the Outbox's notice: its list is
 // read first when the page has none, so the tab is there to open.
 async function openCoworkerDesk() {
   switchTab("people");
@@ -287,7 +287,7 @@ async function openCoworkerDesk() {
   setBuildingTab("coworker");
 }
 
-// Signed in (the locas are listed): the tab, and the People button of a
+// Signed in (the locas are listed): the tab, and the Building button of a
 // person who is no rank, are known from the start.
 let cwmReadFor = null;
 document.addEventListener("loca-rooms", () => {

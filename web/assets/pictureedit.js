@@ -34,14 +34,21 @@ const PICTURE_EDIT_STAGE = 300;
 const PICTURE_EDIT_STAGE_ASPECT = 3;
 const PICTURE_EDIT_FRAME_LEAST = 24;
 // Each export is tried in turn. A browser that cannot write WebP answers a
-// PNG instead (Safari may): the WebP steps are skipped then.
+// PNG instead (Safari may): the WebP steps are skipped then. A `side` of
+// "crop" is the frame's own span in source pixels, between 256 and the
+// server's 512 (PICTURE_MAX_SIDE), so a picture opened large (pictureview.js)
+// keeps the detail it was chosen with, and a small crop is not blown up.
 const PICTURE_EDIT_EXPORTS = [
-  { type: "image/webp", quality: 0.9, side: 256 },
+  { type: "image/webp", quality: 0.9, side: "crop" },
+  { type: "image/webp", quality: 0.8, side: "crop" },
+  { type: "image/jpeg", quality: 0.85, side: "crop" },
   { type: "image/webp", quality: 0.8, side: 256 },
   { type: "image/webp", quality: 0.7, side: 256 },
   { type: "image/jpeg", quality: 0.85, side: 256 },
   { type: "image/png", quality: undefined, side: 192 },
 ];
+const PICTURE_EDIT_SIDE_LEAST = 256;
+const PICTURE_EDIT_SIDE_MOST = 512;
 // What the client itself says beside the row; the server's sentences are
 // shown as they come.
 const PICTURE_EDIT_SAID = {
@@ -491,7 +498,9 @@ async function exportPictureCrop(crop) {
   let webp = true;
   for (const step of PICTURE_EDIT_EXPORTS) {
     if (step.type === "image/webp" && !webp) continue;
-    const blob = await toBlobOf(pictureCanvas(crop, step.side, step.type === "image/jpeg"), step.type, step.quality);
+    const side = step.side === "crop"
+      ? Math.min(PICTURE_EDIT_SIDE_MOST, Math.max(PICTURE_EDIT_SIDE_LEAST, Math.round(crop.frame.side))) : step.side;
+    const blob = await toBlobOf(pictureCanvas(crop, side, step.type === "image/jpeg"), step.type, step.quality);
     if (blob && blob.type !== step.type && step.type === "image/webp") webp = false;
     if (blob && blob.type === step.type && blob.size <= PICTURE_EDIT_MAX_BYTES) return blob;
   }

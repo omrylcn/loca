@@ -1,5 +1,5 @@
 "use strict";
-// The Outbox section at the top of People › Coworker, its count on the tab, and the way in from its notice: draws what outbox.describe() says.
+// The Outbox section atop Building › Coworker, its count on the tab, and the way in from its notice: draws what outbox.describe() says.
 //
 // Only the person who approves an agent's messages has a list (outbox.js
 // reads it). The section shows while something waits; hidden, it holds
@@ -229,7 +229,7 @@
     await openAttachment(state.room, a, outbox.fileNotOpened(a), (_, id, mime) => outbox.fileBlob(holdId, id, mime));
   }
 
-  // People › Coworker is on screen.
+  // Building › Coworker is on screen.
   function outboxDeskOpen() {
     return state.tab === "people" && state.buildingTab === "coworker";
   }

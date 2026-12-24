@@ -1222,8 +1222,8 @@ test("the call follows the person: the pill stays at the top right on every scre
   await page.evaluate(() => joinRoom("lobby"));
   await expect(page.locator("#audioCallPanel")).toHaveClass(/minimized/);
   await atTopRight();
-  // Home and People.
-  await page.evaluate(() => openHome());
+  // The Loca Overview and People.
+  await page.evaluate(() => openOverview());
   await expect(page.locator("#homePanel")).toBeVisible();
   await atTopRight();
   await page.evaluate(() => switchTab("people"));

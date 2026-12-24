@@ -483,7 +483,7 @@ impl Hub {
         let body = format!(
             "The Building was not backed up this night. Loca tried {TRIES} times, an hour apart, the first at {first} UTC. The last one ended with:\n\n\
              {reason}\n\n\
-             The newest backups taken before are still there. The next one is tomorrow at the usual time, or now with Back up now: People → Settings → Data.",
+             The newest backups taken before are still there. The next one is tomorrow at the usual time, or now with Back up now: Building → Settings → Data.",
             first = kept_zips::utc(row.night.unwrap_or(row.started_at)),
         );
         self.master_notice(

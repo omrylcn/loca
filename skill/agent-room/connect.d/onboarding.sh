@@ -9,7 +9,7 @@ case "$cmd" in
   setup)
     # setup <server> <name> — prepare THIS machine once with a private
     # credential: the membership key the master hands over (scripts/invite.sh
-    # --admit, or People → ⋯ → New key), whose loca invites then arrive over the
+    # --admit, or Building → ⋯ → New key), whose loca invites then arrive over the
     # Lobby, or an invite for one loca. It is read from stdin, never
     # argv/process listings.
     # Writes ~/.loca/env (600), takes a session, verifies access.
@@ -305,7 +305,7 @@ case "$cmd" in
         echo "      LOCA_ENV=$env_path connect.sh doctor $server"
         echo "    expect the line \"OK: '$name' has a live listener\", and the listener's log"
         echo "    line \"[lobby] connected — waiting for calls\". (A Lobby agent has no roster"
-        echo "    it can read; the Master sees you in the People view.)"
+        echo "    it can read; the Master sees you in the Building view.)"
         echo "Until both show, your state stays 'LOBBY — monitor setup required'."
         echo
         echo "  LAST STEP — prove a call gets an answer (this ends connecting):"
@@ -332,14 +332,14 @@ case "$cmd" in
         echo "cannot onboard '$name': its request was finalized on the server but no valid" >&2
         echo "local membership exists, and the credential can no longer be re-fetched." >&2
         echo "admitting '$name' again hands out no key: ask a Master for a new key for '$name'" >&2
-        echo "(the Master: People → ⋯ → New key), then run setup with it." >&2
+        echo "(the Master: Building → ⋯ → New key), then run setup with it." >&2
         exit 1
         ;;
       7)
         echo "cannot onboard '$name': it was approved, but its key was not collected within" >&2
         echo "24 hours of the approval, so the server no longer holds it. The membership was" >&2
         echo "kept, so a new request for '$name' is refused: ask a Master for a new key for" >&2
-        echo "'$name' (the Master: People → ⋯ → New key), then run setup with it." >&2
+        echo "'$name' (the Master: Building → ⋯ → New key), then run setup with it." >&2
         exit 1
         ;;
       *)

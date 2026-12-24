@@ -30,7 +30,7 @@ body.in-lobbyroom #onlineList .omem .seatacts .release, body.in-lobbyroom #callB
 .locainforesize:hover, .locainforesize:focus-visible, .locainforesize.dragging {
   background: color-mix(in srgb, var(--accent) 35%, transparent); outline: none; }
 
-/* Brand: the mark, "loca", People and the bell on one line. */
+/* Brand: the mark, "loca", Building and the bell on one line. */
 body:not(.locked) .side > h1 { height: auto; padding: 18px 18px 18px; gap: 10px; border-bottom: 0;
   font-size: 19px; letter-spacing: 0; font-weight: 600; }
 body:not(.locked) .side .brandlink { gap: 10px; font: 600 19px/1 var(--font-mono); color: var(--txt); }
@@ -283,11 +283,11 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
 .profilepanel .plabel, .profilepanel .profilerename label { font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--txt); }
 .profilepanel .profileserver small, .profilepanel .placecard > small, .profilepanel .profilegroups > small, .profilepanel .sessioncard > small {
   font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); }
-/* You: the face at 64px, the name large, the rank in its colour. */
+/* You: the face at 96px, the name large, the rank in its colour. */
 .profilepanel .profilehero { gap: 16px; }
-.profilepanel .profilehero .av-xl { width: 64px; height: 64px; }
-.profilepanel .profilehero .av-xl .avinitials { font-size: 22px; }
-.profilepanel .profilehero .av-xl .picon { width: 34px; height: 34px; }
+.profilepanel .profilehero .av-xl { width: 96px; height: 96px; }
+.profilepanel .profilehero .av-xl .avinitials { font-size: 32px; }
+.profilepanel .profilehero .av-xl .picon { width: 50px; height: 50px; }
 .profilepanel .phfull { font-size: 24px; font-weight: 600; }
 .profilepanel .phfull:empty + .phat { font-size: 22px; }
 .profilepanel .phat { font-size: 14px; }

@@ -251,7 +251,7 @@ impl Hub {
 
     /// What a removal the store committed ends in memory: the registry entry,
     /// the sessions, the Lobby sockets of every ended key, the Operator seats;
-    /// floors the Smaster founded pass to the Master.
+    /// the floors the Smaster owned (`pass_groups_to_master`).
     pub(in crate::hub) fn forget_removed_smaster(
         &self,
         principal_id: &str,
@@ -268,7 +268,7 @@ impl Hub {
             });
         }
         self.forget_operator_seats_of(principal_id);
-        // A group whose founder this was now belongs to the Master.
+        // It owns no floor now; one left with no owner is the Master's.
         self.pass_groups_to_master(principal_id);
         // An entry request this Smaster asked for no longer stands: it ends
         // now, both sides told (PRINCIPLES "Coworker").

@@ -1,4 +1,4 @@
-//! People › Coworker's management over HTTP: the Master's bulk assign (all
+//! Building › Coworker's management over HTTP: the Master's bulk assign (all
 //! or nothing), a coworker's hand-back, a person's ask for an agent with no
 //! coworker that the Master approves, the tab's lists whatever the coworker
 //! rules say, and a coworker named at admission. Names are invented per test.

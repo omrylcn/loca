@@ -10,14 +10,14 @@
 // the Master also sees the agents paused on a floor without their coworker
 // (`coworker_paused`: agent, floor, why) and may let one stay (POST
 // /coworker/agents/:id/stay), never entering the floor; a coworker is given
-// in People › Coworker, which the row opens. The agent then works there
+// in Building › Coworker, which the row opens. The agent then works there
 // again by itself. Nothing here takes an agent off a floor.
 //
 // The tab reads GET /coworker/agents (the Master's with `?all=1`): the
 // viewer's agents, where each sits (a seat outside the coworker's reach is
 // marked), and the entry requests waiting; coworkermanage.js draws the rest
 // of it (coworkerCore.tabShown says when it exists, whatever the switch
-// says). A human who is no rank gets the People button for this tab alone.
+// says). A human who is no rank gets the Building button for this tab alone.
 // The Outbox's held messages sit in their own place under the head
 // (outboxpanel.js), which a redraw of the list never touches. The page opens no Lobby socket, so
 // the `coworker_changed` frame is not heard as such: the list is read again
@@ -77,7 +77,7 @@ function renderCoworkerRulesCard() {
 
 // The paused agents (the server's holds on floors), each with why; Let it
 // stay where only the Master's hand is missing. A coworker is given in
-// People › Coworker, where the relation is made (design §13), and the row
+// Building › Coworker, where the relation is made (design §13), and the row
 // opens it.
 const CW_PAUSED_WHY = {
   not_placed_by_master: p => p.stands_in_for
@@ -99,7 +99,7 @@ function cwPausedHtml(paused) {
     const data = `data-cw-paused="${esc(key)}"`;
     const stay = p.reason === "not_placed_by_master"
       ? `<button type="button" class="btn" ${data} data-cw-paused-act="stay">Let it stay</button>` : "";
-    const give = `<button type="button" class="btn" ${data} data-cw-paused-act="coworker">Give it a coworker in People › Coworker</button>`;
+    const give = `<button type="button" class="btn" ${data} data-cw-paused-act="coworker">Give it a coworker in Building › Coworker</button>`;
     return `<li class="cwpausedrow"><span class="bsnote">@${esc(name)} on the floor ${esc(p.floor?.name || "")}: ${esc(why)}</span>` +
       `<div class="grpadd">${give}${stay}</div></li>`;
   }).join("");
@@ -107,7 +107,7 @@ function cwPausedHtml(paused) {
     `<ul class="bslist cwpaused" id="cwPaused">${rows}</ul>`;
 }
 
-// Let it stay, or People › Coworker to give the agent a coworker. The list
+// Let it stay, or Building › Coworker to give the agent a coworker. The list
 // is then read again from the server.
 async function cwPausedAct(button) {
   if (cwSetting) return;
@@ -182,7 +182,7 @@ function coworkerTabShown() {
   return cwGen === state.buildingGen && coworkerCore.tabShown(cwView, cwIsMaster());
 }
 
-// The People button: a rank's always; anyone else's while their Coworker
+// The Building button: a rank's always; anyone else's while their Coworker
 // tab is there. Taken away from under them, the page goes back to Chat.
 function syncPeopleButton() {
   const shown = isAdmin() || coworkerTabShown();

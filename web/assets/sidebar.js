@@ -78,6 +78,10 @@ function openFloorNewLoca(key) {
   openCreateLoca("", group);
 }
 
+// The row of the loca on screen is the sidebar's current one; while the
+// Loca Overview is open over it, none is (the brand is, overview.js).
+function isSidebarCurrent(room) { return room === state.room && state.tab !== "home"; }
+
 function orderedSidebarRooms(rooms, includeHidden = false) {
   const prefs = loadRoomPreferences();
   const hidden = new Set(prefs.hidden);

@@ -1,5 +1,5 @@
 "use strict";
-// An agent's Outbox in People › Coworker: its row on each card, Apply to all, later agents, a held message's verdict and Check again.
+// An agent's Outbox in Building › Coworker: its row on each card, Apply to all, later agents, a held message's verdict and Check again.
 //
 // coworkermanage.js puts `outboxRowHtml` under each agent's card and
 // `outboxBarsHtml` over a person's agents; outboxpanel.js puts

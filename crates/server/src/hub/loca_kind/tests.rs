@@ -151,6 +151,8 @@ impl Old {
             // New with Meeting (frames-0.34): ordinary, Floor and Care locas;
             // never the Lobby, a pair or its id space.
             meeting: !(lobby || pair),
+            // New with polls: where a Meeting may run, the same locas.
+            polls: !(lobby || pair),
         }
     }
 }

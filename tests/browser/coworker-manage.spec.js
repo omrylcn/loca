@@ -1,4 +1,4 @@
-// People › Coworker's management (coworkermanage.js): the Master gives the
+// Building › Coworker's management (coworkermanage.js): the Master gives the
 // agents with no coworker to people, several at once after a confirm that
 // says what happens, or one by one; changes a person's agent and takes it
 // back; a person hands an agent back and asks for one with no coworker,
@@ -95,7 +95,7 @@ async function coworkerOf(request, agentId) {
   return (await (await request.get(`/people/${agentId}/coworker`, { headers: MASTER })).json()).coworker;
 }
 
-// The Master's People › Coworker, read again now.
+// The Master's Building › Coworker, read again now.
 async function masterDesk(page) {
   await page.evaluate(() => switchTab("people"));
   await page.evaluate(() => fetchPeople());
@@ -365,7 +365,7 @@ test("the person an agent asks is asked once how its messages go out, in the tab
 });
 
 // The card shows the relation only while the coworker rules are on.
-test("an agent's card shows its coworker and Outbox read only, and its link opens People › Coworker", async ({ browser, request }) => {
+test("an agent's card shows its coworker and Outbox read only, and its link opens Building › Coworker", async ({ browser, request }) => {
   const t = tag();
   await setRules(request, true);
   const ada = `ada-${t}`, atlas = `atlas-${t}`;

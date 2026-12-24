@@ -5,10 +5,10 @@
 // the Master for an agent with none) asked for it (docs/protocol.md
 // "Outbox"); this file reads and changes what it holds and says so with a
 // `loca-outbox` event. It draws nothing: outboxpanel.js draws the list in
-// People › Coworker and its count, outboxmarks.js the loca's waiting
+// Building › Coworker and its count, outboxmarks.js the loca's waiting
 // lines, the "checked by" mark and the policy on an agent's card.
 //
-// The list is read at sign-in, when an Outbox notice arrives, when People ›
+// The list is read at sign-in, when an Outbox notice arrives, when Building ›
 // Coworker opens, on an `outbox` frame naming this person as approver,
 // after each decision, and by one loop while the list is on screen or its
 // last read failed: every 2 s while the model's verdict on a message is

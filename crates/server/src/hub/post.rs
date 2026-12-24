@@ -1,5 +1,10 @@
 //! Posting a message and reacting to one.
 
+// Polls in a loca's chat; declared here because `hub.rs` is at its size ceiling.
+#[path = "poll/mod.rs"]
+mod poll;
+pub use poll::{PollCaller, PollReject, PollStanding};
+
 use super::{
     names_people_but_not_all, Attention, AttentionAudience, AttentionStatus, CareReason,
     CareSignal, ChatMode, Hub, LegacyOwner, LocaKind, Message, OperationScope, Ordering,
@@ -22,6 +27,41 @@ pub enum PostRank {
     /// but the socket keeps the mode gate and the rate limit for every
     /// sender (`ws::handle_client_frame`).
     MasterBySocket,
+}
+
+impl super::Room {
+    /// The loca's sliding rate window for `sender` at `now`: refused while
+    /// it is full. One copy, asked by a post and by a poll's opening.
+    pub(in crate::hub) fn rate_refusal(
+        &mut self,
+        sender: &str,
+        now: u64,
+    ) -> Result<(), PostReject> {
+        let window_ms = self.settings.rate_window_secs as u64 * 1000;
+        let cutoff = now.saturating_sub(window_ms);
+        let times = self.post_times.entry(sender.to_string()).or_default();
+        while times.front().is_some_and(|&t| t <= cutoff) {
+            times.pop_front();
+        }
+        if times.len() as u32 >= self.settings.rate_limit {
+            let retry_ms = times
+                .front()
+                .map(|&t| (t + window_ms).saturating_sub(now))
+                .unwrap_or(window_ms);
+            return Err(PostReject::RateLimited {
+                retry_after_secs: retry_ms.div_ceil(1000),
+            });
+        }
+        Ok(())
+    }
+
+    /// An accepted message of `sender` counts in the window.
+    pub(in crate::hub) fn rate_note(&mut self, sender: &str, now: u64) {
+        self.post_times
+            .entry(sender.to_string())
+            .or_default()
+            .push_back(now);
+    }
 }
 
 impl Hub {
@@ -156,9 +196,9 @@ impl Hub {
             return Err(PostReject::Deleted);
         }
         self.post_check(room, sender_principal)?;
-        // An unanswered call's line is the server's record
-        // (`hub::audio::missed`), never something a client says.
-        if body.kind == protocol::MessageKind::Call {
+        // A call's line and a poll are written by the server (`hub::audio`,
+        // `hub/poll`), never something a client says.
+        if body.kind.is_server_only() {
             return Err(PostReject::ServerKind);
         }
         let mut body = body;
@@ -236,21 +276,7 @@ impl Hub {
         // ---- rate limit (sliding window; admin bypasses; 0 = disabled) ----
         let record_rate = !is_admin && r.settings.rate_limit > 0;
         if record_rate {
-            let window_ms = r.settings.rate_window_secs as u64 * 1000;
-            let cutoff = now.saturating_sub(window_ms);
-            let times = r.post_times.entry(body.sender.clone()).or_default();
-            while times.front().is_some_and(|&t| t <= cutoff) {
-                times.pop_front();
-            }
-            if times.len() as u32 >= r.settings.rate_limit {
-                let retry_ms = times
-                    .front()
-                    .map(|&t| (t + window_ms).saturating_sub(now))
-                    .unwrap_or(window_ms);
-                return Err(PostReject::RateLimited {
-                    retry_after_secs: retry_ms.div_ceil(1000),
-                });
-            }
+            r.rate_refusal(&body.sender, now)?;
         }
 
         // A reply addresses the author of what it answers too (`reply_author`).
@@ -438,10 +464,7 @@ impl Hub {
         // The cited blobs' pending→referenced flip committed INSIDE the insert
         // above (Store::write_attachment_refs): message and refs are durable together.
         if record_rate {
-            r.post_times
-                .entry(msg.sender.clone())
-                .or_default()
-                .push_back(now);
+            r.rate_note(&msg.sender, now);
         }
         if let Some(id) = op_id.as_deref() {
             let key = (scope.key.clone(), id.to_string());

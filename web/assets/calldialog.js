@@ -252,16 +252,6 @@ async function callPicked() {
 }
 
 // Keep Tab and Shift+Tab inside the dialog.
-function trapCallDialogFocus(event) {
-  const focusable = [...$("callDialog").querySelectorAll("button, input, select, textarea, [href], [tabindex]:not([tabindex='-1'])")]
-    .filter(el => !el.disabled && el.tabIndex !== -1 && el.getClientRects().length && !el.closest("[hidden], .hidden"));
-  if (!focusable.length) return;
-  const first = focusable[0], last = focusable[focusable.length - 1];
-  const inside = $("callDialog").contains(document.activeElement);
-  if (event.shiftKey && (document.activeElement === first || !inside)) { event.preventDefault(); last.focus(); }
-  else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first.focus(); }
-}
-
 $("callSearch").addEventListener("input", filterCallCandidates);
 $("callCands").addEventListener("change", (event) => {
   const box = event.target.closest("input[type='checkbox']");
@@ -298,5 +288,5 @@ $("callDialogBackdrop").onclick = closeCallDialog;
 $("callDialogClose").onclick = closeCallDialog;
 $("callDialog").addEventListener("keydown", (event) => {
   if (event.key === "Escape") { event.preventDefault(); closeCallDialog(); }
-  else if (event.key === "Tab") trapCallDialogFocus(event);
+  else if (event.key === "Tab") trapExtDialogFocus("callDialog", event);
 });

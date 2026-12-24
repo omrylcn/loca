@@ -22,6 +22,10 @@ use super::{
 use crate::store::{GroupLogEntry, GroupRecord};
 use crate::sync::RecoverMutex;
 
+mod owners;
+pub use owners::GroupOwnerView;
+use owners::{manages, may_open_loca};
+
 /// The in-memory mirror of the group tables.
 #[derive(Default)]
 pub(super) struct GroupBook {
@@ -30,9 +34,31 @@ pub(super) struct GroupBook {
     pub(super) members: HashMap<String, HashSet<String>>,
     /// room → group id. A room absent here is a default-group loca.
     pub(super) rooms: HashMap<String, String>,
+    /// group id → its owners, in the order they were made owners.
+    owners: HashMap<String, Vec<String>>,
+}
+
+/// One group as read under the lock, for a view built after it.
+struct GroupSnapshot {
+    g: GroupRecord,
+    members: Vec<String>,
+    locas: Vec<String>,
+    owners: Vec<String>,
 }
 
 impl GroupBook {
+    fn snapshot(&self, g: &GroupRecord) -> GroupSnapshot {
+        GroupSnapshot {
+            g: g.clone(),
+            members: self
+                .members
+                .get(&g.id)
+                .map(|m| m.iter().cloned().collect())
+                .unwrap_or_default(),
+            locas: self.rooms_of(&g.id),
+            owners: self.owners_of(&g.id).to_vec(),
+        }
+    }
     pub(super) fn live(&self, id: &str) -> Option<&GroupRecord> {
         self.groups.get(id).filter(|g| g.deleted_at.is_none())
     }
@@ -63,24 +89,18 @@ impl GroupBook {
         viewer
             .principal_id
             .as_deref()
-            .is_some_and(|me| g.owner.as_deref() == Some(me) || self.has_member(&g.id, me))
+            .is_some_and(|me| self.is_owner(&g.id, me) || self.has_member(&g.id, me))
     }
-}
-
-/// Only the Master, or the Smaster who owns the group, manages it.
-fn manages(g: &GroupRecord, viewer: &RequestAuthority) -> bool {
-    viewer.is_master()
-        || (viewer.building_role == Some(BuildingRole::Smaster)
-            && g.owner.is_some()
-            && viewer.principal_id.as_deref() == g.owner.as_deref())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupError {
     /// No such group — or one this caller may not see; the answer is the same.
     NotFound,
-    /// Only the founder or the Master may do this.
+    /// Only one of the group's owners or the Master may do this.
     NotOwner,
+    /// Only a Smaster owns a group.
+    NotSmaster,
     /// Only the Master or a Smaster creates a group.
     RankRequired,
     InvalidName,
@@ -90,8 +110,8 @@ pub enum GroupError {
     NoSuchPerson,
     /// The Master is never a member; it sees every group already.
     MasterNeverMember,
-    /// The founder stays in its own group while it owns it.
-    FounderStays,
+    /// An owner stays in its group while it owns it: remove it as owner first.
+    OwnerStays,
     /// An archived group takes no new loca.
     Archived,
     /// The coworker rules: an agent joins a floor only with its coworker on it.
@@ -114,13 +134,14 @@ impl GroupError {
     pub fn message(self) -> &'static str {
         match self {
             Self::NotFound => "no such group",
-            Self::NotOwner => "only the group's founder or the Master manages it",
+            Self::NotOwner => "only the group's owners or the Master manage it",
+            Self::NotSmaster => "only a Smaster can own a group",
             Self::RankRequired => "only the Master or a Smaster creates a group",
             Self::InvalidName => "a group name is 1-64 characters, no control characters",
             Self::SelfAdd => "nobody adds themselves to a group",
             Self::NoSuchPerson => "nobody active has that id",
             Self::MasterNeverMember => "the Master sees every group and is never a member",
-            Self::FounderStays => "the founder stays in its own group",
+            Self::OwnerStays => "an owner stays in its group: remove them as owner first",
             Self::Archived => "this group is archived",
             Self::CoworkerNotOnFloor => "this agent's coworker is not on that floor",
             Self::OpenLocas => "close the group's locas first (archive the group)",
@@ -174,9 +195,13 @@ pub struct GroupMemberView {
 pub struct GroupView {
     pub id: String,
     pub name: String,
-    /// The owner's current name; `None` when the Master owns it.
+    /// Its owners, in the order they were made owners; empty when the
+    /// Master owns it.
+    pub owners: Vec<GroupOwnerView>,
+    /// The first owner's name and id, for a client that reads one owner.
     pub owner: Option<String>,
     pub owner_id: Option<String>,
+    /// No owner is left: the Master manages it alone.
     pub owned_by_master: bool,
     pub created_at: u64,
     pub archived: bool,
@@ -217,9 +242,9 @@ fn valid_group_name(name: &str) -> Option<String> {
 }
 
 impl Hub {
-    /// Restore the group mirror at boot, then pass any group whose owning
-    /// Smaster is gone to the Master (a revocation that happened while the
-    /// server was down, or before groups existed, is still honoured).
+    /// Restore the group mirror at boot, then end the ownerships of anyone
+    /// no longer a Smaster (a revocation that happened while the server was
+    /// down, or before groups existed, is still honoured).
     pub(super) fn load_groups(&self) {
         let groups = self
             .store
@@ -233,6 +258,10 @@ impl Hub {
             .store
             .load_group_rooms()
             .expect("persistent group locas are unreadable; refusing to start");
+        let owners = self
+            .store
+            .load_group_owners()
+            .expect("persistent group owners are unreadable; refusing to start");
         let orphaned: Vec<String> = {
             let mut book = self.groups.lock_or_recover();
             for g in groups {
@@ -242,11 +271,13 @@ impl Hub {
                 book.members.entry(group).or_default().insert(principal);
             }
             book.rooms = rooms.into_iter().collect();
-            book.groups
-                .values()
-                .filter(|g| g.deleted_at.is_none())
-                .filter_map(|g| g.owner.clone())
-                .collect()
+            for (group, principal) in owners {
+                book.owners.entry(group).or_default().push(principal);
+            }
+            let mut all: Vec<String> = book.owners.values().flatten().cloned().collect();
+            all.sort();
+            all.dedup();
+            all
         };
         for owner in orphaned {
             let still_smaster = self
@@ -293,7 +324,7 @@ impl Hub {
             .groups
             .values()
             .filter(|g| g.deleted_at.is_none())
-            .filter(|g| book.has_member(&g.id, principal) || g.owner.as_deref() == Some(principal))
+            .filter(|g| book.has_member(&g.id, principal) || book.is_owner(&g.id, principal))
             .map(|g| GroupBadge {
                 id: g.id.clone(),
                 name: g.name.clone(),
@@ -303,13 +334,13 @@ impl Hub {
         list
     }
 
-    fn group_view_from(
-        &self,
-        g: GroupRecord,
-        members: Vec<String>,
-        locas: Vec<String>,
-        viewer: &RequestAuthority,
-    ) -> GroupView {
+    fn group_view_from(&self, snap: GroupSnapshot, viewer: &RequestAuthority) -> GroupView {
+        let GroupSnapshot {
+            g,
+            members,
+            locas,
+            owners,
+        } = snap;
         let mut members: Vec<GroupMemberView> = members
             .iter()
             .filter_map(|id| self.store.active_principal(id))
@@ -321,23 +352,20 @@ impl Hub {
             })
             .collect();
         members.sort_by(|a, b| a.name.cmp(&b.name));
-        let owner_name = g
-            .owner
-            .as_deref()
-            .and_then(|id| self.store.active_principal(id))
-            .map(|p| p.display_name);
-        let me = viewer.principal_id.as_deref();
-        let member_smaster = viewer.building_role == Some(BuildingRole::Smaster)
-            && me.is_some_and(|me| members.iter().any(|m| m.principal_id == me));
+        let member = |me: &str| members.iter().any(|m| m.principal_id == me);
         let open = g.archived_at.is_none();
+        let can_create_loca = open && may_open_loca(viewer, member);
+        let can_manage = manages(&owners, viewer);
+        let owners = self.owner_views(&owners);
         GroupView {
-            can_manage: manages(&g, viewer),
-            can_create_loca: open && (viewer.is_master() || member_smaster),
+            can_manage,
+            can_create_loca,
             id: g.id,
             name: g.name,
-            owner: owner_name,
-            owned_by_master: g.owner.is_none(),
-            owner_id: g.owner,
+            owner: owners.first().map(|o| o.name.clone()),
+            owner_id: owners.first().map(|o| o.id.clone()),
+            owned_by_master: owners.is_empty(),
+            owners,
             created_at: g.created_at,
             archived: g.archived_at.is_some(),
             members,
@@ -348,57 +376,43 @@ impl Hub {
         }
     }
 
-    /// Snapshot one group the viewer may see: record, members, locas.
+    /// Snapshot one group the viewer may see: record, members, locas, owners.
     fn visible_group(
         &self,
         id: &str,
         viewer: &RequestAuthority,
-    ) -> Result<(GroupRecord, Vec<String>, Vec<String>), GroupError> {
+    ) -> Result<GroupSnapshot, GroupError> {
         let held = self.floors_held_from(viewer); // a held agent's floor: `floor_view.rs`
         let book = self.groups.lock_or_recover();
         let g = book.groups.get(id).ok_or(GroupError::NotFound)?;
         if !book.visible_to(g, viewer) || held.contains(id) {
             return Err(GroupError::NotFound);
         }
-        let members = book
-            .members
-            .get(id)
-            .map(|m| m.iter().cloned().collect())
-            .unwrap_or_default();
-        Ok((g.clone(), members, book.rooms_of(id)))
+        Ok(book.snapshot(g))
     }
 
     /// `GET /groups`: every group the viewer may see.
     pub fn groups_for(&self, viewer: &RequestAuthority) -> Vec<GroupView> {
         let held = self.floors_held_from(viewer); // a held agent's floors: `floor_view.rs`
-        let snapshots: Vec<(GroupRecord, Vec<String>, Vec<String>)> = {
+        let snapshots: Vec<GroupSnapshot> = {
             let book = self.groups.lock_or_recover();
             book.groups
                 .values()
                 .filter(|g| book.visible_to(g, viewer) && !held.contains(&g.id))
-                .map(|g| {
-                    (
-                        g.clone(),
-                        book.members
-                            .get(&g.id)
-                            .map(|m| m.iter().cloned().collect())
-                            .unwrap_or_default(),
-                        book.rooms_of(&g.id),
-                    )
-                })
+                .map(|g| book.snapshot(g))
                 .collect()
         };
         let mut list: Vec<GroupView> = snapshots
             .into_iter()
-            .map(|(g, members, locas)| self.group_view_from(g, members, locas, viewer))
+            .map(|snap| self.group_view_from(snap, viewer))
             .collect();
         list.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         list
     }
 
     pub fn group_view(&self, id: &str, viewer: &RequestAuthority) -> Result<GroupView, GroupError> {
-        let (g, members, locas) = self.visible_group(id, viewer)?;
-        Ok(self.group_view_from(g, members, locas, viewer))
+        let snap = self.visible_group(id, viewer)?;
+        Ok(self.group_view_from(snap, viewer))
     }
 
     /// The group's record — who changed what, and when — for those who
@@ -408,8 +422,8 @@ impl Hub {
         id: &str,
         viewer: &RequestAuthority,
     ) -> Result<Vec<GroupLogView>, GroupError> {
-        let (g, _, _) = self.visible_group(id, viewer)?;
-        if !manages(&g, viewer) {
+        let snap = self.visible_group(id, viewer)?;
+        if !manages(&snap.owners, viewer) {
             return Err(GroupError::NotOwner);
         }
         let entries: Vec<GroupLogEntry> =
@@ -424,9 +438,8 @@ impl Hub {
             .into_iter()
             .map(|e| {
                 let subject = match e.action.as_str() {
-                    "member_added" | "member_removed" | "owner_passed" => {
-                        e.subject.as_deref().map(name)
-                    }
+                    "member_added" | "member_removed" | "owner_added" | "owner_removed"
+                    | "owner_passed" => e.subject.as_deref().map(name),
                     _ => e.subject,
                 };
                 let on_behalf_of = e.by.as_deref().and_then(|by| self.on_behalf_of(by));
@@ -457,8 +470,9 @@ impl Hub {
             .collect())
     }
 
-    /// The Master or a Smaster founds a group. A Smaster owns it and is its
-    /// first member; the Master owns it without ever being a member.
+    /// The Master or a Smaster founds a group. A Smaster is its first owner
+    /// and first member; one the Master founds has no owner (the Master
+    /// manages it without ever being a member).
     pub fn create_group(
         &self,
         name: &str,
@@ -477,23 +491,23 @@ impl Hub {
         let g = GroupRecord {
             id: Self::secure_token("grp_", 8),
             name,
-            owner: (!master).then(|| founder.clone()),
             founder: founder.clone(),
             created_at: self.now(),
             archived_at: None,
             deleted_at: None,
         };
-        let first_member = (!master).then_some(founder.as_str());
+        let first_owner = (!master).then_some(founder.as_str());
         {
             let mut book = self.groups.lock_or_recover();
             self.store
-                .create_group(&g, first_member, viewer.principal_id.as_deref())
+                .create_group(&g, first_owner, viewer.principal_id.as_deref())
                 .map_err(|_| GroupError::Storage)?;
-            if let Some(member) = first_member {
+            if let Some(owner) = first_owner {
                 book.members
                     .entry(g.id.clone())
                     .or_default()
-                    .insert(member.to_string());
+                    .insert(owner.to_string());
+                book.owners.insert(g.id.clone(), vec![owner.to_string()]);
             }
             book.groups.insert(g.id.clone(), g.clone());
         }
@@ -520,7 +534,7 @@ impl Hub {
         if !book.visible_to(current, viewer) {
             return Err(GroupError::NotFound);
         }
-        if !manages(current, viewer) {
+        if !manages(book.owners_of(id), viewer) {
             return Err(GroupError::NotOwner);
         }
         let mut next = current.clone();
@@ -537,6 +551,7 @@ impl Hub {
             .map_err(|_| GroupError::Storage)?;
         if next.deleted_at.is_some() {
             book.members.remove(id);
+            book.owners.remove(id);
         }
         book.groups.insert(id.to_string(), next.clone());
         Ok(next)
@@ -643,7 +658,7 @@ impl Hub {
         Ok(())
     }
 
-    /// The founder (or the Master) adds a person, never themselves nor the Master. Its own
+    /// An owner (or the Master) adds a person, never themselves nor the Master. Its own
     /// refusals, then the coworker rules: an agent's add may wait, a human's lift a pause.
     pub fn add_group_member(
         &self,
@@ -675,7 +690,7 @@ impl Hub {
             if !book.visible_to(g, viewer) {
                 return Err(GroupError::NotFound);
             }
-            if !manages(g, viewer) {
+            if !manages(book.owners_of(id), viewer) {
                 return Err(GroupError::NotOwner);
             }
             if !book.has_member(id, principal) {
@@ -692,8 +707,9 @@ impl Hub {
         self.group_view(id, viewer).map(FloorAdd::Added)
     }
 
-    /// The founder (or the Master) removes a person. Access to the group's
-    /// locas ends at once: invites, invite sessions, live sockets.
+    /// An owner (or the Master) removes a person who owns nothing there.
+    /// Access to the group's locas ends at once: invites, invite sessions,
+    /// live sockets.
     pub fn remove_group_member(
         &self,
         id: &str,
@@ -711,11 +727,11 @@ impl Hub {
             if !book.visible_to(g, viewer) {
                 return Err(GroupError::NotFound);
             }
-            if !manages(g, viewer) {
+            if !manages(book.owners_of(id), viewer) {
                 return Err(GroupError::NotOwner);
             }
-            if g.owner.as_deref() == Some(principal) {
-                return Err(GroupError::FounderStays);
+            if book.is_owner(id, principal) {
+                return Err(GroupError::OwnerStays);
             }
             if book.has_member(id, principal) {
                 self.store
@@ -1225,12 +1241,7 @@ impl Hub {
         if g.archived_at.is_some() {
             return Err(GroupError::Archived);
         }
-        let member_smaster = viewer.building_role == Some(BuildingRole::Smaster)
-            && viewer
-                .principal_id
-                .as_deref()
-                .is_some_and(|me| book.has_member(group, me));
-        if viewer.is_master() || member_smaster {
+        if may_open_loca(viewer, |me| book.has_member(group, me)) {
             Ok(())
         } else {
             Err(GroupError::NotOwner)
@@ -1282,52 +1293,6 @@ impl Hub {
     /// A deleted loca leaves its group (its `group_rooms` row is gone).
     pub(super) fn unbind_group_loca(&self, room: &str) {
         self.groups.lock_or_recover().rooms.remove(room);
-    }
-
-    /// A founding Smaster was revoked: every group it owned passes to the
-    /// Master, recorded, and it leaves those groups.
-    pub(super) fn pass_groups_to_master(&self, principal: &str) {
-        let owned: Vec<String> = {
-            let mut book = self.groups.lock_or_recover();
-            let ids: Vec<String> = book
-                .groups
-                .values()
-                .filter(|g| g.owner.as_deref() == Some(principal))
-                .map(|g| g.id.clone())
-                .collect();
-            let now = self.now();
-            for id in &ids {
-                let Some(mut g) = book.groups.get(id).cloned() else {
-                    continue;
-                };
-                g.owner = None;
-                if let Err(error) =
-                    self.store
-                        .save_group(&g, "owner_passed", Some(principal), None, now)
-                {
-                    tracing::error!(group = %id, %error, "could not pass a group to the Master");
-                    continue;
-                }
-                book.groups.insert(id.clone(), g);
-            }
-            ids
-        };
-        for id in owned {
-            let member = self.groups.lock_or_recover().has_member(&id, principal);
-            if member {
-                if let Err(error) = self
-                    .store
-                    .remove_group_member(&id, principal, None, self.now())
-                {
-                    tracing::error!(group = %id, %error, "could not drop a revoked founder");
-                    continue;
-                }
-                if let Some(members) = self.groups.lock_or_recover().members.get_mut(&id) {
-                    members.remove(principal);
-                }
-                self.cut_group_access(&id, principal);
-            }
-        }
     }
 
     /// The stable principal behind a live membership (by its id), as its

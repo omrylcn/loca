@@ -25,7 +25,7 @@ Options:
   --rollback         Restore the most recent skill backup
   --install-deps     Install missing python3/curl/jq with the system package manager
   --join             No membership or invite: ask the Building to let NAME in;
-                     a Master approves it in the web (People > Join requests)
+                     a Master approves it in the web (Building > Join requests)
   --no-start         Install and onboard, but do not start the lobby listener
   -h, --help         Show this help
 
@@ -327,7 +327,7 @@ fi
 if [ "$JOIN" -eq 1 ]; then
   # No credential to hand over: the Building is asked, a Master approves in
   # the web, and the kit collects this identity's own membership.
-  echo "asking $SERVER to let '$NAME' in; a Master approves it in the web (People > Join requests)" >&2
+  echo "asking $SERVER to let '$NAME' in; a Master approves it in the web (Building > Join requests)" >&2
   LOCA_ENV="$ENV_FILE" "$SKILL_DIR/connect.sh" request-join "$SERVER" "$NAME"
 else
   printf '%s\n' "$BOOTSTRAP_TOKEN" |

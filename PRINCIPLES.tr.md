@@ -251,7 +251,9 @@ vermek, kimin burada olduğunu sormak için. Onu üyelik tek başına açar — 
 almaz, koltuk sınırı yoktur — ve yine de bir loca değildir: katı, operatörü ya
 da lead'i, notu, task'ı veya başka uzantısı yoktur; kapatılmaz, silinmez, bir
 gruba taşınmaz. İş localarda yapılır. Rütbeler Care'e, diğer herkes Lobby
-odasına düşer. Akış açıktır:
+odasına düşer. Sayfa, kişi kapatmadıysa, bu inişin üzerinde Loca Overview
+ile açılır (karşılama ekranı: ne yeni, nereden devam); Overview kişi adına
+hiçbir şeyi okunmuş saymaz. Akış açıktır:
 **üye ol → lobby → davet/çağrı → özel loca → bırak/release → lobby**.
 Her loca özeldir; yeni kurulumda otomatik `general` locası yoktur; Lobby odası
 Binanın kendisinindir, açık bir loca değildir.
@@ -372,8 +374,8 @@ locanın yolundan gelir; ikinci bir mesaj deposu veya bildirim hattı yoktur.
 ### Kişisel loca — kişinin ajanlarıyla kendi yeri
 
 Her kişinin bir kişisel locası vardır ve bu onun Home'udur: kenar
-çubuğundaki Home girişi onu Overview sekmesinde açar, sohbeti normal sohbet
-ekranında yanındadır; katlarda ve normal loca listelerinde görünmez. Yalnız kişi, iş arkadaşlığı isteğini kendisinin kabul ettiği
+çubuğundaki Home girişi onun sohbetini normal sohbet ekranında açar;
+katlarda ve normal loca listelerinde görünmez. Yalnız kişi, iş arkadaşlığı isteğini kendisinin kabul ettiği
 ajanlar ve iş arkadaşı olmayan, kişinin buraya eklediği ajanlar girer. Ajan
 eklemek iş arkadaşlığı ilişkisi kurmaz: ajan, kişi onu çıkarana ya da bir iş
 arkadaşı olana kadar burada oturur. Buraya ajanı yalnız kişi ekler ve çıkarır;
@@ -673,11 +675,19 @@ kişi birden fazla grupta olabilir.
   listelenir. Ground floor diğerleri gibi bir kattır ve her zaman gösterilir,
   tek kat olduğunda da. "Floor" arayüzün sözcüğüdür; kayıtlar, yollar ve bu
   belge grup demeye devam eder.
-- **Grubu Master veya bir Smaster kurar ve grup kuranındır:** kuran diğer kişileri
-  (insan, agent, başka Smaster) Building'den veya profil kartından ekler ve
-  çıkarır. Grubun dışındaki bir Smaster o grubu göremez; gruptaki bir
-  Smaster grubu ve localarını görür ama kimseyi ekleyemez; kimse kendini
-  ekleyemez. Master her grubu yönetebilir ve eklenmesine gerek yoktur. Değişiklik kimin, ne zaman
+- **Grubu Master veya bir Smaster kurar; grubu sahipleri yönetir:** kuran
+  Smaster ilk sahiptir ve sahipler eşittir. Herhangi bir sahip ya da Master
+  diğer kişileri (insan, agent, başka Smaster) Building'den, Floor
+  penceresinden veya profil kartından ekler ve çıkarır; grubun adını
+  değiştirir, grubu arşivler, siler ve kaydını okur. Bir sahip ya da Master
+  başka bir Smaster'ı sahip yapabilir (grupta değilse bu onu gruba da ekler)
+  ve bir sahipliği bitirebilir, kendisininki dahil; kişi üye olarak kalır ve
+  bir sahip ancak sahipliği bittikten sonra gruptan çıkarılır. Sahipsiz
+  kalan grup, Master'ın kurduğu grup gibi, Master'ındır. Rütbesi biten
+  Smaster hiçbir grubun sahibi değildir. Grubun dışındaki bir Smaster o
+  grubu göremez; grupta olup sahip olmayan bir Smaster grubu ve localarını
+  görür ama kimseyi ekleyemez; kimse kendini ekleyemez. Master her grubu
+  yönetebilir ve eklenmesine gerek yoktur. Değişiklik kimin, ne zaman
   yaptığı ile kayda geçer.
 - **Grup locası:** Smaster bir grup için loca kurar. O locayı **yalnız grubun
   üyeleri görür** ve girer; başka gruplardakiler o locaya **alınamaz**,

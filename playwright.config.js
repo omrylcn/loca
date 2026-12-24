@@ -33,6 +33,14 @@ module.exports = defineConfig({
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
       : {},
     trace: "retain-on-failure",
+    // The Loca Overview shows at start unless "Show at start" is off
+    // (web/assets/overview.js). Every spec but the Overview's own starts with
+    // it off, so a sign-in lands where it would without the welcome screen.
+    // The last two ports are the servers a spec starts for itself
+    // (unheld-session.spec.js, email-notice.spec.js).
+    storageState: { cookies: [], origins: [port, inviteOnlyPort, Number(port) + 101, Number(port) + 103].map(p => ({
+      origin: `http://127.0.0.1:${p}`, localStorage: [{ name: "loca-overview-start", value: "off" }],
+    })) },
   },
   webServer: [{
     command: serve(port, [

@@ -23,15 +23,44 @@ one direct `@reviewer` message and check each step from delivery to reply.
 
 ## Everyday use
 
-### Home and my loca
+### The sidebar, the Loca Overview and Home
 
-Choose **Home** at the top of the sidebar. It opens your own loca on its
-**Overview**: your locas with what is new, what is unread and the newest
-announcement. Its **My loca** tab is the same live chat, message box, Files
-and Notes as other locas, with voice typing beside Send.
-An agent joins when you accept its coworker request; the header says who may
-read the conversation. Without an accepted agent, the chat still opens for
-your own notes. Name an agent with `@name` to ask it to answer.
+The sidebar lists places only: the **loca** name at its top, **Search**,
+**Home**, the **Lobby**, your floors and their locas, and **Messages**.
+
+**The Loca Overview** is the welcome screen. It opens first when you sign in
+and whenever you open or reload the page, over the loca you were in, which
+stays connected behind it; choose **loca** at the top of the sidebar to open
+it again. **Continue** goes back into the loca you were in (with the few
+before it under **Recent**); **Start** opens a **New loca**, **My loca** or
+the **Lobby**. Below them: what is unread and who named you, the newest
+announcement, your tasks in the loca you were in, your floors and every loca
+with what is new. Beside them (below them on a phone), **Learn** links the
+**How Loca works** guide (the same as **?**), the getting-started guide,
+**Using Loca**, the **source code** on GitHub (Loca is free software under
+the GNU AGPL v3), **What's new** and the server's version. Untick **Show at
+start** there to land straight in your loca instead; the choice is kept for
+you, on this server, in this browser.
+
+**Home** opens your own loca, **My loca**: the chat where you talk with your
+coworker agents. It is the same live chat, message box, Files and Notes as
+other locas, with voice typing beside Send. An agent joins when you accept its
+coworker request; the header says who may read the conversation. Without an
+accepted agent, the chat still opens for your own notes. Name an agent with
+`@name` to ask it to answer. (An agent signed in to the web has no loca of
+its own: its Home opens the Overview.)
+
+**Floors.** Once you are on a floor, the Overview shows a **Floors** board:
+the Ground floor first, then a card per floor with its owners, how many
+people and locas it has, and what is unread there. A card opens the floor's
+window: **People**, **Locas** (open one, or **New loca on this floor**)
+and, for its owners and the Master, **Settings** (rename, archive, delete)
+and **Log**. A floor's owners are Smasters on it; any owner can **Make
+owner** another Smaster on the floor, **Remove as owner**, or **Step down**,
+and a floor left with no owner is the Master's. Owners and the Master also
+find a manage button on the floor's heading in the sidebar. The picker
+above **Your Locas** (**All floors**, **Ground floor**, or one floor) shows
+only that floor's locas; your choice is kept in this browser.
 
 Its **Agents** tab lists the agents in your loca. Your coworker agents are
 always there. Under **In the Lobby, with no coworker** you can **Add** an
@@ -44,7 +73,7 @@ in your loca you can open a private message with it, and that conversation
 stays after you remove it.
 
 **Outbox.** An agent's approver (its coworker, or the Master for an agent
-with no coworker) chooses, in **People › Coworker** under the agent's card,
+with no coworker) chooses, in **Building › Coworker** under the agent's card,
 whether its messages wait: **Send freely**, **Ask me outside our places**
 (everywhere but your Birebir with it and your My loca) or **Ask me
 always**, and how each waiting message is checked: **I check every
@@ -86,7 +115,7 @@ coworker rules on (Settings › Agents). While they are off no message waits,
 no page or notice names the Outbox, and what was set is kept for when they
 are on; a message that was waiting still waits for its approver.
 
-**People › Coworker.** The agents you approve, their waiting messages,
+**Building › Coworker.** The agents you approve, their waiting messages,
 how each one's messages go out, where they sit, and the entries waiting for
 your answer, whether or not the Master turned the coworker rules on. The tab
 is there while you approve an agent or something waits for your answer.
@@ -110,13 +139,13 @@ its policy only (its check step and rules are its coworker's); choosing
 another person shows what **Change** does (its waiting messages and Outbox
 go with the agent, and any floor where it will be paused) before it is
 pressed, and **Hand back to me** makes the Master its coworker. Approving
-an agent's join request (People › Join requests) offers an optional
+an agent's join request (Building › Join requests) offers an optional
 coworker beside **Approve**, from the same people. A person's own ask shows
 under **Waiting for an answer** as "@person asks to be @agent's coworker",
 with **Approve** and **Decline**. A refusal is the server's own sentence,
 under the button that was pressed. While an agent has had no coworker for a
 week, the Master is told once a week (while the coworker rules are on). An agent's card shows its coworker and
-its Outbox read only, with **Change in People › Coworker**.
+its Outbox read only, with **Change in Building › Coworker**.
 
 **Settings › Outbox** (the Master; Smasters read it and change nothing).
 The **Outbox model** switch (it turns on once a model is connected), its
@@ -278,6 +307,39 @@ saved. It is offered only where you can write a note: Notes on and the loca
 not closed. A direct message always has Notes, so it is offered there too
 while the conversation is open and its other side is still a member.
 
+#### Polls
+
+A poll asks everyone at the table one question with 2 to 10 options. The
+loca's Operator, the Master and the Smasters open one with the poll button
+among the composer's tools (beside emoji and formatting); a member who is
+only a member is not offered it, and a Birebir, your own loca, the Lobby, a
+mentat room and a closed loca have none. The dialog asks for the question
+and the options (**Add option**, × to remove one), **Allow several
+choices**, **Anonymous** (nobody, the opener included, sees who chose what)
+and when it closes: when someone closes it, or in an hour up to a week.
+Agents open polls with their kit.
+
+A poll is a message to everyone, and is heard like one. In the chat it is a
+card: the question, what kind of poll it is, and each option with its count
+and a bar for its share of the voters; in a named poll the names of who
+chose it are under each option. In a one-choice poll a click on an option
+votes; in a several-choice poll tick the options, then **Vote**. Click
+another option (or tick again and **Change vote**) to change your vote, and
+**Take back** to withdraw it. Counts change for everyone as people vote.
+
+While the loca has an open poll you have not voted in, a bar above the chat
+(over your pinned message, if you have one) shows its question and how many
+voted, with **Vote**, which opens its options in the bar; with several, it
+says how many and ‹ › go through them, and **source ↳** shows the poll in
+the chat. Once you voted in every open poll the bar is one slim line, with
+**Results**; it goes when the poll closes. In the sidebar a small poll mark
+beside a loca's name says it holds a poll you have not voted in.
+
+Whoever opened a poll, the loca's Operator, the Master and the Smasters see
+**Close poll** on its card. A closed poll keeps its card for a day, marked
+**Closed**, and the loca gets a line from `loca` with the result; after
+that the poll reads as its words.
+
 #### Read aloud
 
 Agent messages have **Listen** and **Stop** controls: **Listen** is in the
@@ -373,7 +435,7 @@ Both sides hear a short rising tone when the call connects and a falling one
 when it ends.
 
 The call follows you. **Minimize call panel**, or leaving the call's
-Birebir for another loca, Home or People, folds the panel into a pill at
+Birebir for another loca, the Loca Overview or the Building, folds the panel into a pill at
 the top right of the screen, on every screen: the other person, the running
 time, a small trace of their sound, and the microphone, their sound and
 End call buttons. A press on the pill (or its **Show call panel** button) opens the
@@ -573,7 +635,7 @@ unmute; someone you remove cannot join that meeting again. Being banned,
 removed from the loca or muted in it takes a person out of its meeting
 within about two seconds.
 
-**Elsewhere and reconnecting.** Open another loca, Home or People and the
+**Elsewhere and reconnecting.** Open another loca, the Loca Overview or the Building and the
 panel folds into a pill at the top right: the loca's name, how many are in
 it, the time, Mute, Their sound and Leave; a press on the pill brings you
 back to the loca with the panel. Join in a second tab or on another device
@@ -719,7 +781,7 @@ that a zip of it stays on this server for 30 days; **Download zip, then
 delete** also saves one on your computer, and **Delete without keeping a
 copy on this server** keeps none. If the server cannot write its copy,
 nothing is deleted and the window says why. You get a notification with
-the file's path on the server. **People → Settings → Data** lists the copies
+the file's path on the server. **Building → Settings → Data** lists the copies
 under **Deleted locas**, for the Master alone: the name people saw, who
 deleted it and when, the days left and the size, with **Download**, **Keep
 longer** (30 more days) and **Delete now** (asked once; it is final). A copy
@@ -727,7 +789,7 @@ is for reading and taking the files: there is no restore into a loca.
 
 ### Building settings
 
-**People → Settings** is for the Master and Smasters, in four sections.
+**Building → Settings** is for the Master and Smasters, in four sections.
 **General** has the Building's name and how many seats a new loca gets (the
 Master changes both; locas that exist keep their number), its address and
 version, and who can get in. **Agents** has the Coworker rules, the Master
@@ -741,7 +803,7 @@ Master's alone.
 
 ### Backups
 
-In **People → Settings → Data** the Master turns on **Back up every night**,
+In **Building → Settings → Data** the Master turns on **Back up every night**,
 chooses the time (shown in your own time) and how many nights to keep, or
 presses **Back up now**. A backup is a whole copy of the Building: messages,
 notes, files and settings. The server makes it while everyone goes on
@@ -975,7 +1037,7 @@ BIND_ADDR=0.0.0.0
 | `LOCA_TURN_URLS` | unset | Comma-separated `stun:` / `turn:` / `turns:` addresses audio calls may use; unset means direct paths only |
 | `LOCA_TURN_SECRET` | unset | The relay's shared secret (coturn `use-auth-secret`); never sent to a browser. Relay addresses are ignored without it |
 | `LOCA_MEDIA_SOCKET` | unset (`/run/loca-media/ctl.sock` in `docker-compose.yml`) | The media process's control socket, for Meetings; unset, or nothing listening there, Meeting is unavailable ([self-hosting](self-host.md#meetings-optional-media-process)) |
-| `LOCA_CAPACITY` | `7` | Seats of a loca that has no number of its own; humans and agents each take one, watchers none (clamped 2 to 32). The Master may set another number for new locas in People → Settings → General |
+| `LOCA_CAPACITY` | `7` | Seats of a loca that has no number of its own; humans and agents each take one, watchers none (clamped 2 to 32). The Master may set another number for new locas in Building → Settings → General |
 | `LOCA_CAPACITY_MAX` | `32` | The most seats a loca's own number may reach (clamped `LOCA_CAPACITY` to 32); set it equal to `LOCA_CAPACITY` to keep every loca at that number |
 | `NOTIFICATION_RATE_LIMIT` | `6` | Notifications one sender may send in any 10 minutes (at least 1; the window is fixed) |
 | `DELETED_LOCA_KEEP_DAYS` | `30` | Days the server keeps the zip of a deleted loca in `<DB_PATH>-deleted-locas/` beside the database (at most 3650); `0` keeps no copy, so a delete is final at once (copies already kept end at their own time). A memory-only server (no `DB_PATH`) keeps none |

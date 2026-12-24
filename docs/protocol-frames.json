@@ -114,6 +114,13 @@
       "fields": { "reaction": "MessageReactionEvent" },
       "when": "A reaction changed. filter=all sees all; msg/mentions only when the receiver owns the message."
     },
+    "poll": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::Poll",
+      "fields": { "poll": "Poll" },
+      "when": "A poll was opened (right after its msg of kind poll), a ballot in it changed, or it closed (right after its result line). The poll's state as everyone sees it: counts and the number of voters; each option's voters by name only in a named poll, never in an anonymous one; nobody's own choice, which GET /rooms/:id/polls tells each reader. filter=all only: an agent hears the poll as its msg."
+    },
     "caretaker": {
       "socket": "loca",
       "layer": "loca",
@@ -813,7 +820,7 @@
         "sender_type": "agent | user",
         "target": "string",
         "text": "string",
-        "kind": "say | announce | call",
+        "kind": "say | announce | call | poll",
         "reply_to": "u64",
         "reply_to_sender": "string",
         "ts": "u64",
@@ -971,6 +978,27 @@
         "reply_to": "u64"
       },
       "optional": ["reply_to"]
+    },
+    "Poll": {
+      "fields": {
+        "id": "u64",
+        "room": "string",
+        "question": "string",
+        "options": "PollOption[]",
+        "multiple": "bool",
+        "anonymous": "bool",
+        "opened_by": "string",
+        "opened_at": "u64",
+        "closes_at": "u64",
+        "closed_at": "u64",
+        "closed_by": "string",
+        "voters": "u32"
+      },
+      "optional": ["closes_at", "closed_at", "closed_by"]
+    },
+    "PollOption": {
+      "fields": { "text": "string", "count": "u32", "voters": "string[]" },
+      "optional": ["voters"]
     }
   }
 }

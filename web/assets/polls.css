@@ -1,0 +1,98 @@
+/* ── Polls (pollview.js): the bar above the chat, the card in the feed, the sidebar mark and the open dialog ──
+   Loaded after the page styles. The bar is the pinned bar's shape
+   (feed.css .pinnedbar) in the accent colour, above it. The card replaces
+   a poll message's words: each option a button with its count and a fill
+   for its share. The dialog is drawn like Call into (calldialog.css), whose
+   head, body, foot and buttons it shares. Theme tokens only. */
+
+/* ── the bar ── */
+.pinnedbar.pollbar { border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); border-left-color: var(--accent);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 10%, transparent), var(--panel2)); align-items: center; }
+.pinnedbar.pollbar + .pinnedbar { margin-top: 6px; }
+.pollbar .pinmark, .pollbar .pinmeta { color: var(--accent); }
+.pollbar .pinmark { display: inline-flex; }
+.pollbar .pincontent { cursor: default; }
+.pollbar .pintext { -webkit-line-clamp: 2; font-size: 12px; }
+.pollbar.slim { padding: 5px 11px; }
+.pollbar.slim .pincontent { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pollbar.slim .pinmeta { flex: 0 0 auto; }
+.pollbar.slim .pintext { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pollbar .pinactions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.pollbar .pollat { color: var(--muted); font: 10px var(--mono); }
+.pinnedbar.pollbar button:hover { color: var(--accent2); }
+.pollbar .pollbarcard { grid-column: 1 / -1; min-width: 0; }
+.pollbar .pollcard .pollhead { display: none; }
+
+/* ── one button look for the bar, the card and the dialog ── */
+.pinnedbar.pollbar .btn, .pollcard .btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--txt); font: 500 12px var(--font-sans, inherit); cursor: pointer; }
+.pinnedbar.pollbar .btn:hover, .pinnedbar.pollbar .btn:focus-visible,
+.pollcard .btn:hover, .pollcard .btn:focus-visible { border-color: var(--muted); color: var(--txt); }
+.pinnedbar.pollbar .btn.primary, .pollcard .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.pinnedbar.pollbar .btn.primary:hover, .pollcard .btn.primary:hover { background: var(--accent2); border-color: var(--accent2); color: var(--on-accent); }
+.pollcard .btn:disabled { opacity: .5; cursor: default; }
+.pollcard .btn.pollclose { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+
+/* ── the card ── */
+.body.pollbody { white-space: normal; }
+.pollcard { display: flex; flex-direction: column; gap: 8px; min-width: min(300px, 62vw); padding: 2px 0; }
+.pollhead { display: flex; align-items: flex-start; gap: 8px; }
+.pollicon { flex: 0 0 auto; display: inline-flex; margin-top: 1px; color: var(--accent); }
+.pollq { font-weight: 600; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.polltags { display: flex; flex-wrap: wrap; gap: 5px; }
+.polltag { padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font: 10px var(--mono); }
+.polltag.closed { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
+.pollopts { display: flex; flex-direction: column; gap: 5px; }
+.pollcard .pollopt { position: relative; overflow: hidden; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 9px;
+  width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  color: var(--txt); font: 13px var(--font-sans, inherit); text-align: left; cursor: pointer; }
+.pollcard .pollopt:hover:not(:disabled), .pollcard .pollopt:focus-visible { border-color: var(--accent); outline: none; }
+.pollcard .pollopt:disabled { cursor: default; }
+.pollcard .pollopt.mine { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.pollopt > :not(.pollfill) { position: relative; }
+.pollfill { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none; transition: width .25s ease; }
+.pollbox { width: 14px; height: 14px; box-sizing: border-box; border: 1.5px solid var(--muted); }
+.pollbox.radio { border-radius: 50%; }
+.pollbox.checkbox { border-radius: 3px; }
+.pollopt.chosen .pollbox { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--panel); }
+.polltext { min-width: 0; overflow-wrap: anywhere; }
+.pollcount { font: 600 12px var(--mono); color: var(--muted); }
+.pollopt.mine .pollcount { color: var(--accent); }
+.pollvoters { margin: -2px 0 2px; padding: 0 10px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.pollfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.polltotal { flex: 1 1 auto; color: var(--muted); font-size: 12px; }
+.pollnote { color: var(--bad); font-size: 12px; }
+
+/* ── the sidebar's mark: an open poll to vote in, apart from the unread count ── */
+.pollmark { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  border-radius: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* ── the composer's button and the dialog ── */
+#pollOpenBtn svg { display: block; }
+#pollDialog .extcard.polldialog { display: flex; flex-direction: column; width: min(520px, 100%);
+  max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; border-radius: 16px; background: var(--panel);
+  box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent); font-family: var(--font-sans, inherit);
+  font-size: 14px; color: var(--txt); }
+#pollDialog .cdbody { overflow-y: auto; padding-bottom: 16px; }
+.pollform .pollfield { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.pollform .pollfieldname { padding: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.pollform input[type="text"], .pollform select { box-sizing: border-box; width: 100%; height: 38px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--txt); font: inherit; }
+.pollform input[type="text"]:focus, .pollform select:focus { outline: none; border-color: var(--accent); }
+#pollOptions { display: flex; flex-direction: column; gap: 6px; }
+.polloptrow { display: flex; gap: 6px; align-items: center; }
+.polloptremove { flex: 0 0 auto; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none;
+  color: var(--muted); font-size: 18px; cursor: pointer; }
+.polloptremove:hover, .polloptremove:focus-visible { background: var(--panel2); color: var(--bad); }
+.polloptremove.hidden, #pollAddOption.hidden { display: none; }
+#pollAddOption { align-self: flex-start; margin-top: 2px; }
+.pollform .pollcheck { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.pollerror { flex: 1 1 auto; min-width: 0; color: var(--bad); font-size: 13px; }
+@media (max-width: 520px) {
+  #pollDialog { padding: 0; }
+  #pollDialog .extcard.polldialog { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; }
+  #pollDialog .cdbody { flex: 1 1 auto; }
+  .pollerror { flex-basis: 100%; }
+  .pollbar .pinactions .pollgoto { display: none; }
+}

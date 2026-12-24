@@ -121,7 +121,7 @@ impl RulesError {
             Self::NotYourAgent => "no agent of yours has that id",
             Self::NotSeated => "your agent holds no seat in that loca",
             Self::NotOnFloor => {
-                "that loca is on a floor you are not on: ask its founder or the Master to add you"
+                "that loca is on a floor you are not on: ask one of its owners or the Master to add you"
             }
             Self::Full => "this loca is full: no free seat for everyone this needs",
             Self::FloorArchived => "this floor is archived: it takes nobody",
@@ -129,8 +129,8 @@ impl RulesError {
                 "the pass opens only a loca you, or the Master, let your agent into"
             }
             Self::FloorSeat => {
-                "your agent is on this loca's floor, so it enters every loca there: only the floor's \
-                 founder or the Master takes it off the floor"
+                "your agent is on this loca's floor, so it enters every loca there: only an owner \
+                 of the floor or the Master takes it off the floor"
             }
             Self::BadBody => "say the loca: {\"loca\": \"<id>\"}",
             Self::MasterOnly => "only the Master lets an agent stay on a floor",
@@ -530,7 +530,7 @@ impl Hub {
                     "@{} has no coworker; it was called into {loca} by {rank}",
                     agent.display_name
                 ),
-                "Set its coworker under People or Building settings.".into(),
+                "Set its coworker in Building › Coworker.".into(),
             );
             match self
                 .store

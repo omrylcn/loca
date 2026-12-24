@@ -20,7 +20,7 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
 - A human's accept to be an agent's coworker waits for the Master's Approve while the switch is on (72 hours). A decline names who declined (`Answerer`), to the agent and, when it was the Master, to the human. Ask the Master: the asker or the coworker lets the Master answer in the coworker's place; never a request the Master asked.
   The pass: join (a seat in the coworker's own name, recorded) and leave (the agent's seat ends; by loca or by a seat handle).
 - Off: waiting requests drop (both sides told), pass seats end; seats from a call, invite or floor stay.
-- People › Coworker, whatever the switch says: bulk assign (one transaction; `candidates`, `paused_with`), hand-back and a person's ask (checked in their write; `person_asked`,
+- Building › Coworker, whatever the switch says: bulk assign (one transaction; `candidates`, `paused_with`), hand-back and a person's ask (checked in their write; `person_asked`,
   limited apart), an approved ask keeps the Outbox, a coworker at admission (its transaction), the weekly notice (only while the rules are on): `crates/server/src/hub/coworkers/manage.rs`, `crates/server/src/store/coworkers/manage.rs`, `crates/server/tests/ws/coworker_manage.rs`.
 
 ## Where it lives
@@ -42,8 +42,8 @@ The coworker pass seats the coworker beside its agent in a Ground loca the agent
   has no Lobby socket, so whatever a person must act on is also a notification, and the page reads `GET /coworker/agents` again.
 
 ## How a user reaches it
-- The Master: Settings › Agents, the switch, paused agents (Let it stay; the row opens People › Coworker); People › Coworker: Approve, Decline, No coworker, Everyone's; Join requests: an optional coworker.
-- A coworker: a notification "… asks to bring @agent into …"; People › Coworker: Accept, Decline, Ask the Master, Join, Take out, Hand back, Ask.
+- The Master: Settings › Agents, the switch, paused agents (Let it stay; the row opens Building › Coworker); Building › Coworker: Approve, Decline, No coworker, Everyone's; Join requests: an optional coworker.
+- A coworker: a notification "… asks to bring @agent into …"; Building › Coworker: Accept, Decline, Ask the Master, Join, Take out, Hand back, Ask.
 
 ## How to drive it in a test
 - Server: `crates/server/tests/ws/coworker_*.rs` (`coworker_rules.rs` holds the helpers the others import: `building`, `member`,

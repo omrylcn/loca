@@ -20,7 +20,7 @@
 # An agent's invite goes to the agent alone, over its Lobby line: now when it
 # is listening, else on its next Lobby connect within 24 hours. The server
 # does not show it here. An agent not yet set up on its machine needs its
-# membership key: the one --admit prints, or People → ⋯ → New key. A person's
+# membership key: the one --admit prints, or Building → ⋯ → New key. A person's
 # invite is printed for you to hand over.
 #
 # Server:  $LOCA_SERVER (default http://127.0.0.1:8787)
@@ -158,7 +158,7 @@ case "${1:-}" in
       printf '\n  %s is invited to the "%s" loca.\n' "$name" "$loca"
       delivered "$name" "$resp"
       printf '  Not set up on their machine yet? Give them their membership key (from\n'
-      printf '  %s --admit, or People → ⋯ → New key); their listener then takes the invite.\n' "$0"
+      printf '  %s --admit, or Building → ⋯ → New key); their listener then takes the invite.\n' "$0"
     fi
     printf '  To end it, list invites and use its management id: %s --revoke %s <invite_id>\n\n' "$0" "$loca"
     ;;

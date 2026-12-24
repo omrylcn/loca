@@ -228,13 +228,13 @@ def finalize(server, state_file):
 # `already`), and an agent's invites reach only its own Lobby line: the
 # Master's new key for the same person leads back.
 ASK_FOR_INVITE = ("Ask a Master for a new key for this same name (the Master: "
-                 "People → ⋯ → New key), then run setup with it.")
+                 "Building → ⋯ → New key), then run setup with it.")
 
 
 def say_expired():
     say("the request was approved, but its key was not collected within 24 hours of the "
         "approval, so the server no longer holds it. The membership was kept: ask a Master "
-        "for a new key for this same name (the Master: People → ⋯ → New key), then run "
+        "for a new key for this same name (the Master: Building → ⋯ → New key), then run "
         "setup with it.")
 
 
@@ -311,7 +311,7 @@ def do_onboard(server, name, state_file, env_path):
         write_state(state_file, rid, secret)  # secret lands ONLY in the 600 file
 
     say("requested to join — waiting for a Master to approve…")
-    say("the Master approves you in the main app: People / BUILDING -> Join requests -> Approve.")
+    say("the Master approves you in the main app: Building -> Join requests -> Approve.")
 
     started = time.monotonic()
     while True:
@@ -459,10 +459,10 @@ def ack_claim(server, invite, claim_id):
 CLAIM_REFUSALS = {
     409: (8, "already delivered: this set-up received its key and confirmed it earlier, but "
              "this identity file does not hold a working one. Run setup again to start a new "
-             "set-up with this invite, or ask the Master for a new key (People → ⋯ → New key)."),
+             "set-up with this invite, or ask the Master for a new key (Building → ⋯ → New key)."),
     410: (7, "delivery ended: the key was not confirmed within 24 hours of the claim, so the "
              "server no longer holds it. Run setup again to start a new set-up with this "
-             "invite; if that is refused, ask the Master for a new key (People → ⋯ → New key)."),
+             "invite; if that is refused, ask the Master for a new key (Building → ⋯ → New key)."),
     429: (9, "this davet has already set up five keys. Ask the Master to re-issue the davet "
              "(a new invite can set up keys of its own), then run setup with it."),
     400: (3, "the invite was not accepted: it may have been revoked, mistyped, or be a "
@@ -471,7 +471,7 @@ CLAIM_REFUSALS = {
              "membership key. Ask the Master."),
     # A person's invite claims no key (a claim is an agent's set-up).
     403: (3, "this invite is a person's: it claims no key; sign in with your own membership "
-             "key, or ask the Master for one (People → ⋯ → New key)."),
+             "key, or ask the Master for one (Building → ⋯ → New key)."),
 }
 
 

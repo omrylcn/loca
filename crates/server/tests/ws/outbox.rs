@@ -1108,7 +1108,7 @@ async fn where_a_writer_can_choose_who_it_is_no_policy_is_set_and_proof_decides(
     let (status, v) = send(reqwest::Method::GET, url.clone(), &ADMIN, None).await;
     assert_eq!((status, &v["available"]), (200, &json!(false)), "{v}");
     let master = session(&base, ("x-admin-token", MASTER), "whoever", "user").await;
-    // People › Coworker reads the same, so it offers the policies it can set.
+    // Building › Coworker reads the same, so it offers the policies it can set.
     let (status, tab) = send(
         reqwest::Method::GET,
         format!("{base}/coworker/agents"),

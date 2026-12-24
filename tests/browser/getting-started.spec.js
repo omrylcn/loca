@@ -1,24 +1,29 @@
 const { test, expect } = require("@playwright/test");
 
-test("Loca icon opens the public repository; Help keeps the embedded guide", async ({ page, context }) => {
+test("the source code link opens the public repository; Help keeps the embedded guide", async ({ page, context }) => {
   // Check real click/navigation without contacting GitHub or requiring login.
   const repository = "https://github.com/omrylcn/loca";
   await context.route(repository, route => route.fulfill({
     status: 200, contentType: "text/html", body: "<title>Loca repository</title>",
   }));
   await page.goto("/");
-  const brand = page.locator(".brandlink");
-  await expect(brand).toHaveAttribute("href", repository);
-  await expect(brand).toHaveAttribute("target", "_blank");
-  await expect(brand).toHaveAttribute("rel", /noopener/);
-  await expect(brand).toHaveAttribute("rel", /noreferrer/);
+  // The brand is the Loca Overview's entry (signed in), not a link.
+  await expect(page.locator(".brandlink")).not.toHaveAttribute("href", /./);
+  await expect(page.locator(".brandlink")).toHaveAttribute("aria-label", "Loca Overview");
+  const source = page.locator(".herosource a");
+  await expect(source).toHaveAttribute("href", repository);
+  await expect(source).toHaveAttribute("target", "_blank");
+  await expect(source).toHaveAttribute("rel", /noopener/);
+  await expect(source).toHaveAttribute("rel", /noreferrer/);
   const opened = page.waitForEvent("popup");
-  await brand.locator(".mark").click();
+  await source.click();
   const popup = await opened;
   await expect(popup).toHaveURL(repository);
   await popup.close();
   await page.locator("#helpBtn").click();
   await expect(page.locator("#gsOverlay")).toBeVisible();
+  // Help names the licence and the source too.
+  await expect(page.locator("#gsOverlay a.gssource")).toHaveAttribute("href", repository);
   await expect(page.locator("#gsOverlay a[href='/docs/getting-started.md']:visible")).toHaveCount(1);
   // The guide says which Loca this is: the server's own version, linking to
   // what that release changed.
@@ -192,7 +197,7 @@ test("Host: a Skill Library failure shows a visible unavailable status and the d
     "href",
     "/docs/getting-started.md",
   );
-  await expect(page.locator(".brandlink")).toHaveAttribute("href", "https://github.com/omrylcn/loca");
+  await expect(page.locator("#gsOverlay a.gssource")).toHaveAttribute("href", "https://github.com/omrylcn/loca");
 });
 
 test("Host: provisioning failure remains visible after the connection panel closes", async ({ page }) => {

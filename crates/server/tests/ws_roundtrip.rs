@@ -2041,6 +2041,8 @@ mod outbox_model;
 mod person_keys;
 #[path = "ws/picture_bytes.rs"]
 mod picture_bytes;
+#[path = "ws/polls.rs"]
+mod polls;
 #[path = "ws/principles.rs"]
 mod principles;
 #[path = "ws/profile_card.rs"]

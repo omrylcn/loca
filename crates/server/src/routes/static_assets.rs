@@ -57,6 +57,9 @@ pub(crate) const WEB_SPEECH_TEXT: &str = include_str!("../../../../web/assets/sp
 pub(crate) const WEB_SPEECH_STYLES: &str = include_str!("../../../../web/assets/speech.css");
 pub(crate) const WEB_PERSON_REF: &str = include_str!("../../../../web/assets/personref.js");
 pub(crate) const WEB_PERSON_REF_STYLES: &str = include_str!("../../../../web/assets/personref.css");
+pub(crate) const WEB_POLLS: &str = include_str!("../../../../web/assets/polls.js");
+pub(crate) const WEB_POLL_VIEW: &str = include_str!("../../../../web/assets/pollview.js");
+pub(crate) const WEB_POLLS_STYLES: &str = include_str!("../../../../web/assets/polls.css");
 pub(crate) const WEB_OUTBOX: &str = include_str!("../../../../web/assets/outbox.js");
 pub(crate) const WEB_OUTBOX_PANEL: &str = include_str!("../../../../web/assets/outboxpanel.js");
 pub(crate) const WEB_OUTBOX_MARKS: &str = include_str!("../../../../web/assets/outboxmarks.js");
@@ -75,6 +78,7 @@ pub(crate) const WEB_CALL_DIALOG_STYLES: &str =
     include_str!("../../../../web/assets/calldialog.css");
 pub(crate) const WEB_AVATAR: &str = include_str!("../../../../web/assets/avatar.js");
 pub(crate) const WEB_PICTURE: &str = include_str!("../../../../web/assets/picture.js");
+pub(crate) const WEB_PICTURE_VIEW: &str = include_str!("../../../../web/assets/pictureview.js");
 pub(crate) const WEB_PICTURE_EDIT: &str = include_str!("../../../../web/assets/pictureedit.js");
 pub(crate) const WEB_CARD_STUDIO: &str = include_str!("../../../../web/assets/cardstudio.js");
 pub(crate) const WEB_CARD_EDIT: &str = include_str!("../../../../web/assets/cardedit.js");
@@ -121,6 +125,8 @@ pub(crate) const WEB_BACKUPS: &str = include_str!("../../../../web/assets/backup
 pub(crate) const WEB_EXTENSIONS: &str = include_str!("../../../../web/assets/extensions.js");
 pub(crate) const WEB_IDENTITY: &str = include_str!("../../../../web/assets/identity.js");
 pub(crate) const WEB_GROUPS: &str = include_str!("../../../../web/assets/groups.js");
+pub(crate) const WEB_FLOOR_WINDOW: &str = include_str!("../../../../web/assets/floorwindow.js");
+pub(crate) const WEB_FLOOR_BOARD: &str = include_str!("../../../../web/assets/floorboard.js");
 pub(crate) const WEB_KIT_VERSION: &str = include_str!("../../../../web/assets/kitversion.js");
 pub(crate) const WEB_ROSTER: &str = include_str!("../../../../web/assets/roster.js");
 pub(crate) const WEB_CALL_DIALOG: &str = include_str!("../../../../web/assets/calldialog.js");
@@ -129,6 +135,7 @@ pub(crate) const WEB_LOCAINFO: &str = include_str!("../../../../web/assets/locai
 pub(crate) const WEB_THREADS: &str = include_str!("../../../../web/assets/threads.js");
 pub(crate) const WEB_THREADS_STYLES: &str = include_str!("../../../../web/assets/threads.css");
 pub(crate) const WEB_HOME: &str = include_str!("../../../../web/assets/home.js");
+pub(crate) const WEB_OVERVIEW: &str = include_str!("../../../../web/assets/overview.js");
 pub(crate) const WEB_MY_LOCA: &str = include_str!("../../../../web/assets/myloca.js");
 pub(crate) const WEB_MY_LOCA_AGENTS: &str = include_str!("../../../../web/assets/mylocaagents.js");
 pub(crate) const WEB_ADDRESSING_STYLES: &str =
@@ -264,6 +271,8 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "speech.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH)),
         "speech-text.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH_TEXT)),
         "personref.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_REF)),
+        "polls.js" => Some(("text/javascript; charset=utf-8", WEB_POLLS)),
+        "pollview.js" => Some(("text/javascript; charset=utf-8", WEB_POLL_VIEW)),
         "outbox.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX)),
         "outboxpanel.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_PANEL)),
         "outboxmarks.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_MARKS)),
@@ -275,6 +284,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "msgactions.js" => Some(("text/javascript; charset=utf-8", WEB_MSG_ACTIONS)),
         "avatar.js" => Some(("text/javascript; charset=utf-8", WEB_AVATAR)),
         "picture.js" => Some(("text/javascript; charset=utf-8", WEB_PICTURE)),
+        "pictureview.js" => Some(("text/javascript; charset=utf-8", WEB_PICTURE_VIEW)),
         "pictureedit.js" => Some(("text/javascript; charset=utf-8", WEB_PICTURE_EDIT)),
         "cardstudio.js" => Some(("text/javascript; charset=utf-8", WEB_CARD_STUDIO)),
         "cardedit.js" => Some(("text/javascript; charset=utf-8", WEB_CARD_EDIT)),
@@ -319,6 +329,8 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "extensions.js" => Some(("text/javascript; charset=utf-8", WEB_EXTENSIONS)),
         "identity.js" => Some(("text/javascript; charset=utf-8", WEB_IDENTITY)),
         "groups.js" => Some(("text/javascript; charset=utf-8", WEB_GROUPS)),
+        "floorwindow.js" => Some(("text/javascript; charset=utf-8", WEB_FLOOR_WINDOW)),
+        "floorboard.js" => Some(("text/javascript; charset=utf-8", WEB_FLOOR_BOARD)),
         "kitversion.js" => Some(("text/javascript; charset=utf-8", WEB_KIT_VERSION)),
         "roster.js" => Some(("text/javascript; charset=utf-8", WEB_ROSTER)),
         "calldialog.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_DIALOG)),
@@ -326,6 +338,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "locainfo.js" => Some(("text/javascript; charset=utf-8", WEB_LOCAINFO)),
         "threads.js" => Some(("text/javascript; charset=utf-8", WEB_THREADS)),
         "home.js" => Some(("text/javascript; charset=utf-8", WEB_HOME)),
+        "overview.js" => Some(("text/javascript; charset=utf-8", WEB_OVERVIEW)),
         "myloca.js" => Some(("text/javascript; charset=utf-8", WEB_MY_LOCA)),
         "mylocaagents.js" => Some(("text/javascript; charset=utf-8", WEB_MY_LOCA_AGENTS)),
         "notifications.js" => Some(("text/javascript; charset=utf-8", WEB_NOTIFICATIONS)),
@@ -358,6 +371,7 @@ fn stylesheet(name: &str) -> Option<(&'static str, &'static str)> {
         "audiocall.css" => Some(("text/css; charset=utf-8", WEB_AUDIO_CALL_STYLES)),
         "speech.css" => Some(("text/css; charset=utf-8", WEB_SPEECH_STYLES)),
         "personref.css" => Some(("text/css; charset=utf-8", WEB_PERSON_REF_STYLES)),
+        "polls.css" => Some(("text/css; charset=utf-8", WEB_POLLS_STYLES)),
         "floors.css" => Some(("text/css; charset=utf-8", WEB_FLOORS_STYLES)),
         "boardlist.css" => Some(("text/css; charset=utf-8", WEB_BOARD_LIST_STYLES)),
         "boardmove.css" => Some(("text/css; charset=utf-8", WEB_BOARD_MOVE_STYLES)),

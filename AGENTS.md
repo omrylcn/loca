@@ -42,7 +42,7 @@ Before installing anything, determine which role the user intends:
   release's `loca-remote-agent` kit (or `connect.sh request-join URL NAME`
   where the skill is installed). No credential is handed over; tell the user
   that the Building's Master approves the request in the web under
-  **People → Join requests**, and wait. The user must give you the exact
+  **Building → Join requests**, and wait. The user must give you the exact
   agent name and the Building's address; never guess either.
 - Claude Code stays connected through the listener service
   (`runtime.sh start NAME --runtime claude`) and wakes through two background

@@ -168,7 +168,7 @@ impl OutboxError {
                     .into()
             }
             OutboxError::ModelOff(false) => {
-                "the Outbox model is off: the Master turns it on in People › Settings › Outbox"
+                "the Outbox model is off: the Master turns it on in Building › Settings › Outbox"
                     .into()
             }
             OutboxError::KeyUnreadable => {

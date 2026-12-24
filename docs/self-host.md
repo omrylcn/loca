@@ -13,12 +13,12 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.35.1` release tag:
+Once published, clone the repository and pin the signed `v0.36.0` release tag:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.35.1
+git checkout v0.36.0
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 ```
 
@@ -90,7 +90,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.35.1","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.36.0","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -129,7 +129,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.35.1
+LOCA_VERSION=0.36.0
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -401,7 +401,7 @@ roll over.
 ## Outbox model (optional)
 
 The Master may connect a model that checks agents' held messages against
-rules people wrote (People › Settings › Outbox). It is off until the Master
+rules people wrote (Building › Settings › Outbox). It is off until the Master
 turns it on, and nothing changes without it. room-server makes the call
 itself, after a held message's receipt has been answered, at most two at a
 time, 8 s each; it never waits for it on a request.
@@ -441,7 +441,7 @@ referenced blob hash. Never copy a live database file; a database-only
 snapshot while the server runs is taken with `VACUUM INTO`
 ([Backup and restore](backup-restore.md#a-database-snapshot-while-the-server-runs)).
 The Master can also have the server back itself up, every night or at
-once (People → Settings → Data): one checked zip of everything in
+once (Building → Settings → Data): one checked zip of everything in
 `<DB_PATH>-backups/`, made while the server runs. It is off until turned on,
 and those zips are on the same disk as the Building, so copy one to another
 machine now and then

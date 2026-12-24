@@ -1,4 +1,4 @@
-// People › Settings › Outbox (buildingoutbox.js): the Master connects the
+// Building › Settings › Outbox (buildingoutbox.js): the Master connects the
 // Building's Outbox model, tests it, saves its key (never shown again, never
 // kept by the page), writes the Building rules and the policies; a refusal
 // is the server's sentence; a Smaster reads the same rows and changes

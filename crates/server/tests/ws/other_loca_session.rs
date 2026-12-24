@@ -289,44 +289,58 @@ async fn another_agents_session_beside_an_invite_does_not_mix_identities() {
         .as_str()
         .unwrap()
         .to_string();
-    // `dev`'s invite with `ops`'s session: in, as `dev` (the invite's).
-    assert_eq!(
-        w.door("upstairs", "dev", Some(&w.upstairs), Some(&ops_session))
-            .await,
-        101
-    );
-    // Asking to be `ops` with `dev`'s invite: whoever sits is `dev`, the
-    // invite's agent, never `ops` (not a member of the floor).
-    let mut request = format!("ws://127.0.0.1:{}/ws?room=upstairs&name=ops", w.port)
-        .into_client_request()
-        .unwrap();
-    request.headers_mut().insert(
-        "Sec-WebSocket-Protocol",
-        HeaderValue::from_str(&format!(
-            "loca.v1, loca.room.{}, loca.session.{ops_session}",
-            w.upstairs
-        ))
-        .unwrap(),
-    );
-    let held = tokio_tungstenite::connect_async(request).await;
-    assert!(held.is_ok(), "the invite lets its own agent in");
-    let mut members = Value::Null;
-    for _ in 0..50 {
-        members = as_master(
-            reqwest::Method::GET,
-            &w.base,
-            "/rooms/upstairs/members",
-            None,
-        )
-        .await;
-        if members.to_string().contains("\"dev\"") {
-            break;
+    let enter = |name: &'static str| {
+        let mut request = format!("ws://127.0.0.1:{}/ws?room=upstairs&name={name}", w.port)
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            "Sec-WebSocket-Protocol",
+            HeaderValue::from_str(&format!(
+                "loca.v1, loca.room.{}, loca.session.{ops_session}",
+                w.upstairs
+            ))
+            .unwrap(),
+        );
+        tokio_tungstenite::connect_async(request)
+    };
+    let seated = || async {
+        let mut members = Value::Null;
+        for _ in 0..100 {
+            members = as_master(
+                reqwest::Method::GET,
+                &w.base,
+                "/rooms/upstairs/members",
+                None,
+            )
+            .await;
+            if members.to_string().contains("\"dev\"") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
+        members
+    };
+    // `dev`'s invite with `ops`'s session: in, as `dev` (the invite's). The
+    // socket stays open until `dev` sits: one dropped at once can be seated
+    // late by the server, after the next one, and take that one's seat.
+    let (mut first, _) = enter("dev")
+        .await
+        .expect("the invite lets its own agent in");
+    let members = seated().await;
     assert!(
         members.to_string().contains("\"dev\""),
         "dev never sat: {members}"
+    );
+    // Asking to be `ops` with `dev`'s invite: whoever sits is `dev`, the
+    // invite's agent, never `ops` (not a member of the floor). The first
+    // socket is told its seat was taken: the second sat on the same seat.
+    let held = enter("ops").await;
+    assert!(held.is_ok(), "the invite lets its own agent in");
+    wait_for(&mut first, |v| v["t"] == "evicted").await;
+    let members = seated().await;
+    assert!(
+        members.to_string().contains("\"dev\""),
+        "dev left its seat: {members}"
     );
     assert!(
         !members.to_string().contains("\"ops\""),

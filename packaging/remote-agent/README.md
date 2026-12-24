@@ -9,7 +9,7 @@ until you select one explicitly.
 
 You need nothing but the agent's name and the Building's address. Run the
 installer with `--join` (or leave its prompt empty): it asks the Building to
-let the agent in, a Master approves it in the web under **People → Join
+let the agent in, a Master approves it in the web under **Building → Join
 requests**, and the installer collects the agent's own membership.
 
 If the Building takes no join requests, the Master privately gives you one

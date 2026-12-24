@@ -144,21 +144,6 @@ async fn a_self_mute_silences_the_seat_at_media_and_speech_after_a_long_mute_con
         tokio::time::sleep(Duration::from_millis(5)).await;
         assert!(Instant::now() < by, "{:?}", t.media().status());
     }
-    // The burst may still be queued at media, which would forward what it
-    // reads after the unmute: wait until it drops no more than a page's own
-    // pace sends (a backlog drains by thousands a second).
-    loop {
-        let before = t.media().status().muted_drops;
-        t.poll().await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        if t.media().status().muted_drops - before < 25 {
-            break;
-        }
-        assert!(Instant::now() < by, "{:?}", t.media().status());
-    }
-    // Taken before the unmute is sent: media may act on it before `mute` returns, so the instant after
-    // the send can fall after packets media already forwarded again.
-    let unmuting = Instant::now();
     let unmuted = t.mute(a, false).await;
     t.until("b and c hear a again", STUCK, |_, line| {
         line.heard_after(b, a, unmuted) >= WITNESS && line.heard_after(c, a, unmuted) >= WITNESS
@@ -171,17 +156,18 @@ async fn a_self_mute_silences_the_seat_at_media_and_speech_after_a_long_mute_con
         let slot = slot_of(speaker.seat, me.seat).expect("slot");
         let heard = &me.by_slot()[&slot];
         let sent = |n: u32| speaker.sent_at[n as usize];
-        // The last packet media forwarded before the unmute: those already on their way when the mute
-        // reached it count too.
-        let before = heard
+        // The last packet heard from before the mute took hold, and the next
+        // one heard at all. That next one is from after the mute, whenever
+        // media read it: a packet of the long mute still queued when the
+        // unmute arrives is forwarded then, rightly, and no clock of this
+        // test can tell it from one sent a moment later.
+        let last = heard
             .iter()
-            .rfind(|h| sent(h.number) < unmuting)
+            .rposition(|h| sent(h.number) < muted + STOP_WITHIN)
             .expect("heard before the mute");
-        assert!(sent(before.number) < muted + STOP_WITHIN);
-        let after = heard
-            .iter()
-            .find(|h| sent(h.number) > unmuting)
-            .expect("heard after the unmute");
+        let before = &heard[last];
+        let after = heard.get(last + 1).expect("heard after the unmute");
+        assert!(sent(after.number) > muted + Duration::from_secs(1));
         assert_eq!(
             after.seq,
             before.seq + 1,

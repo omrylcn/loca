@@ -175,8 +175,8 @@ pub struct Member {
 /// Body of `POST /rooms/{id}/messages`. The server fills in `id`/`ts`/`room`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PostMessage {
-    /// `say` (default) or `announce`. `call` is the server's own and is
-    /// refused here.
+    /// `say` (default) or `announce`. `call` and `poll` are the server's
+    /// own and are refused here.
     #[serde(default)]
     pub kind: MessageKind,
     pub sender: String,
@@ -291,11 +291,40 @@ pub enum MessageKind {
     /// `audio::talked_call_text` (its length) for a call that was connected.
     /// Only the server writes it; a client that posts it is refused.
     Call,
+    /// A poll (`Poll`): its text is the question and numbered options, so a
+    /// client that knows no polls reads it as words. Only the server writes
+    /// it, from `POST /rooms/:id/polls`; a client that posts it is refused.
+    Poll,
 }
 
 impl MessageKind {
     pub fn is_default(&self) -> bool {
         matches!(self, MessageKind::Say)
+    }
+
+    /// Only the server writes a message of this kind; a post naming it is refused.
+    pub fn is_server_only(self) -> bool {
+        matches!(self, MessageKind::Call | MessageKind::Poll)
+    }
+
+    /// Its name on the wire and in the store.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MessageKind::Say => "say",
+            MessageKind::Announce => "announce",
+            MessageKind::Call => "call",
+            MessageKind::Poll => "poll",
+        }
+    }
+
+    /// The kind a stored name names; an unknown name is `say`.
+    pub fn parse(name: &str) -> MessageKind {
+        match name {
+            "announce" => MessageKind::Announce,
+            "call" => MessageKind::Call,
+            "poll" => MessageKind::Poll,
+            _ => MessageKind::Say,
+        }
     }
 }
 

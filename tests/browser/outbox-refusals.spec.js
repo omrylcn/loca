@@ -1,4 +1,4 @@
-// Every write People › Settings › Outbox and People › Coworker send, refused: answered 401, 409
+// Every write Building › Settings › Outbox and Building › Coworker send, refused: answered 401, 409
 // and 503 by a stand-in route, or lost (offline). Each sends exactly one request, shows the
 // server's own sentence (or that the Building could not be reached) where it was made, and leaves
 // the page usable: what a redraw puts back never sends it again. Runs on the suite's invite-only
@@ -129,7 +129,7 @@ test("Settings › Outbox: each write refused sends one request and says why", a
   }
 });
 
-test("People › Coworker: each Outbox write refused sends one request and says why where it was made", async ({ browser, request }) => {
+test("Building › Coworker: each Outbox write refused sends one request and says why where it was made", async ({ browser, request }) => {
   test.setTimeout(240_000);
   const t = tag();
   const ada = `rf-ada-${t}`, atlas = `rf-atlas-${t}`, room = `rf-room-${t}`;
@@ -194,7 +194,7 @@ test("People › Coworker: each Outbox write refused sends one request and says 
   }
 });
 
-test("People › Coworker: each relation write refused sends one request and says why", async ({ browser, request }) => {
+test("Building › Coworker: each relation write refused sends one request and says why", async ({ browser, request }) => {
   test.setTimeout(240_000);
   const t = tag();
   const ada = `rf-ada-${t}`;

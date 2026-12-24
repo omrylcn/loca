@@ -2272,3 +2272,86 @@ async fn an_old_named_group_loca_is_fenced_on_its_decoded_id() {
     assert!(!ws_can(port, room, &format!("session={other}")).await);
     assert!(ws_can(port, room, &format!("session={lead}")).await);
 }
+
+#[tokio::test]
+async fn several_owners_share_a_floor_over_http() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("groups-owners.db");
+    let (port, _guard) = closed_building(&db).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let master = master_session(&base).await;
+    let (_, kaan) = smaster(&base, "kaan").await;
+    let (_, mira) = smaster(&base, "mira").await;
+    let (_, other) = smaster(&base, "other").await;
+    member(&base, "ali", "user").await;
+    let kaan_id = principal_of(&base, "kaan").await;
+    let mira_id = principal_of(&base, "mira").await;
+    let other_id = principal_of(&base, "other").await;
+    let ali_id = principal_of(&base, "ali").await;
+
+    let (_, group) = post(
+        format!("{base}/groups"),
+        &kaan,
+        serde_json::json!({"name": "dock"}),
+    )
+    .await;
+    let gid = group["id"].as_str().unwrap().to_string();
+    assert_eq!(group["owners"][0]["id"], kaan_id.as_str(), "{group}");
+    let owners = |view: &Value| -> Vec<String> {
+        view["owners"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // An owner makes a Smaster off the floor an owner: it is put on it too.
+    let (status, view) = put(format!("{base}/groups/{gid}/owners/{mira_id}"), &kaan, None).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(owners(&view), vec!["kaan", "mira"]);
+    assert!(view["members"].to_string().contains("\"mira\""));
+    assert_eq!(
+        view["owner"], "kaan",
+        "the first owner, for an older client"
+    );
+
+    // The second owner adds a person; a Smaster who only belongs adds nobody.
+    let (status, _) = put(format!("{base}/groups/{gid}/members/{ali_id}"), &mira, None).await;
+    assert_eq!(status, 200);
+    let (status, _) = put(
+        format!("{base}/groups/{gid}/members/{other_id}"),
+        &mira,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, _) = put(
+        format!("{base}/groups/{gid}/owners/{other_id}"),
+        &other,
+        None,
+    )
+    .await;
+    assert_eq!(status, 403, "a member Smaster names no owner");
+    // A plain member is never an owner.
+    let (status, _) = put(format!("{base}/groups/{gid}/owners/{ali_id}"), &kaan, None).await;
+    assert_eq!(status, 422, "only a Smaster owns a floor");
+    // An owner leaves the floor only once it is no longer an owner.
+    let (status, _) = delete(format!("{base}/groups/{gid}/members/{kaan_id}"), &mira).await;
+    assert_eq!(status, 403);
+
+    // Owners step down; with none left the floor is the Master's.
+    let (status, view) = delete(format!("{base}/groups/{gid}/owners/{kaan_id}"), &mira).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(owners(&view), vec!["mira"]);
+    let (_, view) = delete(format!("{base}/groups/{gid}/owners/{mira_id}"), &mira).await;
+    assert_eq!(view["owned_by_master"], true, "{view}");
+    assert_eq!(view["can_manage"], false);
+    let (status, log) = get(format!("{base}/groups/{gid}/log"), &master).await;
+    assert_eq!(status, 200);
+    let log = log.to_string();
+    assert!(
+        log.contains("owner_added") && log.contains("owner_removed"),
+        "{log}"
+    );
+}

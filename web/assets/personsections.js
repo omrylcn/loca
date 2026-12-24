@@ -47,11 +47,11 @@ function renderPersonCardFloors(id, name, role) {
     ? (state.groups || []).filter(g => (g.members || []).some(m => m.principal_id === id))
     : groupsOfPerson(name);
   const chips = theirs.length ? theirs.map(g => {
-    const founder = !g.owned_by_master && id && g.owner_id === id;
-    const remove = g.can_manage && !founder && id
+    const owner = groupOwns(g, id);
+    const remove = g.can_manage && !owner && id
       ? `<button type="button" class="btn danger grpremove" data-card-remove="${esc(g.id)}" aria-label="Remove ${esc(name)} from ${esc(g.name)}" title="Remove from ${esc(g.name)}">${GROUP_REMOVE_ICON}<span>Remove</span></button>`
       : "";
-    return `<div class="grpmember"><span class="pname">${GROUP_ICON}<b>${esc(g.name)}</b>${founder ? `<span class="pkind">founder</span>` : ""}</span><span class="pacts">${remove}</span></div>`;
+    return `<div class="grpmember"><span class="pname">${GROUP_ICON}<b>${esc(g.name)}</b>${owner ? `<span class="pkind">owner</span>` : ""}</span><span class="pacts">${remove}</span></div>`;
   }).join("") : `<div class="bbempty">No shared floors to show.</div>`;
   let add = "";
   if (role === "master") {

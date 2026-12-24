@@ -75,6 +75,9 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     "outbox_pins",
     // A Meeting's transcript stays the loca's under its new name.
     "meeting_lines",
+    // A poll and its ballots stay the loca's under its new name.
+    "polls",
+    "poll_ballots",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id

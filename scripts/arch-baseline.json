@@ -11,7 +11,7 @@
     "crates/server/src/hub/door.rs::Hub::ground_door": 15,
     "crates/server/src/hub/door.rs::Hub::ordinary_enter_decision": 7,
     "crates/server/src/hub/door.rs::Hub::private_door": 7,
-    "crates/server/src/hub/post.rs::Hub::post_ranked": 39,
+    "crates/server/src/hub/post.rs::Hub::post_ranked": 38,
     "crates/server/src/ws.rs::ws_handler": 30,
     "crates/server/src/ws.rs::ws_session": 56
   },
@@ -67,7 +67,7 @@
   "files_over_900_lines": {
     "crates/admin/src/main.rs": 1023,
     "crates/server/src/hub.rs": 1242,
-    "crates/server/src/hub/groups.rs": 1345,
+    "crates/server/src/hub/groups.rs": 1310,
     "crates/server/src/hub/mentat.rs": 1295,
     "crates/server/src/store/identity.rs": 1070,
     "skill/agent-room/attention_store.py": 1899,
@@ -75,7 +75,7 @@
     "skill/agent-room/connect.sh": 1006,
     "skill/agent-room/listen.py": 1933,
     "web/assets/profile.js": 1165,
-    "web/index.html": 1236
+    "web/index.html": 1227
   },
   "functions_8plus_params": {
     "crates/server/src/hub/room.rs::set_settings": 19,
@@ -98,12 +98,12 @@
     "crates/server/src/hub/locas.rs::open_loca": 143,
     "crates/server/src/hub/moderation.rs::moderate": 132,
     "crates/server/src/hub/notifications.rs::send_notification": 143,
-    "crates/server/src/hub/post.rs::post_ranked": 426,
+    "crates/server/src/hub/post.rs::post_ranked": 409,
     "crates/server/src/hub/ranks.rs::rename_profile": 169,
     "crates/server/src/hub/sessions.rs::create_session_scoped": 194,
     "crates/server/src/hub/work/task.rs::update_task_as": 171,
     "crates/server/src/main.rs::main": 300,
-    "crates/server/src/router.rs::router": 372,
+    "crates/server/src/router.rs::router": 367,
     "crates/server/src/routes/lobby.rs::lobby_ws_session": 168,
     "crates/server/src/store.rs::open_at": 339,
     "crates/server/src/store/keys.rs::key_ledger": 259,

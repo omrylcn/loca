@@ -1,9 +1,9 @@
-/* ── People › Coworker's management and the Outbox model's parts ──────────
+/* ── Building › Coworker's management and the Outbox model's parts ──────────
    coworkermanage.js, outboxpolicy.js and buildingoutbox.js: the Master's
    nudge, filters, bar over the ticked agents and its confirm; a card's
    Coworker and Outbox rows and its rules; the bars over a person's agents;
    the first-time question; a held message's verdict; the Meeting card's
-   mark; People › Settings › Outbox; the Outbox list over the agents
+   mark; Building › Settings › Outbox; the Outbox list over the agents
    (outboxpanel.js). Loaded after page-people.css and buildingsettings.css,
    whose cards, rows and switches it reuses. Plain selectors and theme
    tokens only. */
@@ -74,7 +74,7 @@
 .meeting-answerchecked { margin: 2px 0 0; }
 .meeting-answerchecked .outboxchecked { margin-left: 0; }
 
-/* People › Settings › Outbox. */
+/* Building › Settings › Outbox. */
 #buildingSettings .bogrid { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 4px 0 12px; }
 #buildingSettings .bogrid > label, #buildingSettings .bogrid > .bolabel { color: var(--muted); font-size: 13px; }
 #buildingSettings .bogrid input, #buildingSettings .bogrid select, #buildingSettings .borules input {
@@ -105,7 +105,7 @@
   #buildingSettings .bogrid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* The Outbox (outboxpanel.js) at the top of People › Coworker: its count on the tab and beside its title, as Join requests shows its own. */
+/* The Outbox (outboxpanel.js) at the top of Building › Coworker: its count on the tab and beside its title, as Join requests shows its own. */
 .btab .tabcount, #cwOutboxSlot .obxcount { display: inline-block; min-width: 8px; margin-left: 6px; padding: 0 7px; border-radius: 9px;
   background: var(--bad); color: var(--on-bad, #fff); font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center; vertical-align: 1px; }
 .btab .tabcount.hidden, #cwOutboxSlot .obxcount.hidden { display: none; }

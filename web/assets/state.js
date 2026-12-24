@@ -262,7 +262,7 @@ function renderLobbyRoomLink() {
   if (!lobby) return;
   const here = Number(lobby.humans || 0) + Number(lobby.agents || 0);
   $("lobbyRoomCount").textContent = here ? `${here} here` : "";
-  const active = isLobbyRoom(state.room);
+  const active = isLobbyRoom(state.room) && isSidebarCurrent(state.room);
   link.classList.toggle("active", active);
   link.setAttribute("aria-current", active ? "page" : "false");
   const unread = Number(state.unread[LOBBY_ROOM] || 0);
@@ -384,10 +384,10 @@ function renderRooms() {
     const rm = state.rooms.find(r => r.room === floorRevealFor);
     if (rm) { floorRevealFor = null; setFloorCollapsed(roomFloorKey(rm), false); }
   }
-  // The sidebar's search (sidebar.js) narrows the list to the locas whose
-  // name holds what is typed; a floor with none of them is left out.
+  // The sidebar's search (sidebar.js) and floor picker (floorboard.js) narrow
+  // the list to the locas they match; a floor with none of them is left out.
   const searching = sidebarFilterActive();
-  const ordered = orderedSidebarRooms(state.rooms).filter(rm => sidebarMatches(locaName(rm.room), rm.room));
+  const ordered = orderedSidebarRooms(state.rooms).filter(rm => sidebarMatches(locaName(rm.room), rm.room) && floorPicked(rm));
   const floors = new Map([[GROUND_FLOOR, { key: GROUND_FLOOR, name: "Ground floor", rooms: [] }]]);
   for (const rm of ordered) {
     const key = roomFloorKey(rm);
@@ -401,9 +401,9 @@ function renderRooms() {
     el.className = "room" + (rm.special ? " special" : "") +
       (rm.archived ? " archived" : "") +
       (unread ? " has-unread" : "") +
-      (rm.room === state.room ? " active" : "");
+      (isSidebarCurrent(rm.room) ? " active" : "");
     el.title = locaRowTitle(rm);
-    el.setAttribute("aria-current", rm.room === state.room ? "page" : "false");
+    el.setAttribute("aria-current", isSidebarCurrent(rm.room) ? "page" : "false");
     const people = Number(rm.humans || 0);
     const agents = Number(rm.agents || 0);
     const presenceLabel = [
@@ -422,7 +422,7 @@ function renderRooms() {
     const care = isRankHome(rm.room)
       ? `<span class="caretag" title="The Building's care loca: the Master, Smasters and caretakers only">care</span>`
       : "";
-    el.innerHTML = `<div class="rrow">${locaMarkHtml(rm)}<span class="rname" title="${esc(locaRowTitle(rm))}">${esc(locaName(rm.room))}</span>${care}${pres}</div>` +
+    el.innerHTML = `<div class="rrow">${locaMarkHtml(rm)}<span class="rname" title="${esc(locaRowTitle(rm))}">${esc(locaName(rm.room))}</span>${pollView.markHtml(rm.room)}${care}${pres}</div>` +
       (rm.last || badge ? `<div class="rlastrow"><div class="rlast">${esc(rm.last || "")}</div>${badge}</div>` : "");
     // The room list is only visible after identity resolution. Moving
     // between locas is navigation, not a new login: re-reading an autofilled
@@ -463,8 +463,8 @@ function renderRooms() {
       head.innerHTML = `${typeof GROUP_ICON === "string" ? GROUP_ICON : ""}` + foldHeadingHtml({
         name: floor.name, count, countLabel: `${count} locas`, unread, folded: collapsed, unreadWhere: "on this floor",
       });
-      // A + at the heading's end: a new loca on this floor (sidebar.js).
-      if (floorAcceptsNewLoca(floor.key)) head.append(floorNewLocaButton(floor));
+      // At the heading's end: manage this floor, and + a new loca on it (floorboard.js).
+      head.append(...floorHeadButtons(floor));
       // A closed floor is closed: its heading, its count and its unread
       // badge, and no loca of it (the owner's rule: no row left standing).
       details.append(head, ...floor.rooms.map(roomItem));

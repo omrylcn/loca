@@ -80,9 +80,9 @@ test("the dot KEEPS ITS PLACE while hidden, so lighting it does not make the tab
     els.map((el) => { const d = el.querySelector(".dot");
       return d ? Math.round(d.getBoundingClientRect().width) : null; })
   );
-  // Only Overview (Home's first tab) and Chat carry no dot; every other tab does.
+  // Only Chat carries no dot; every other tab does.
   const dotless = await t.evaluateAll((els) => els.filter((el) => !el.querySelector(".dot")).map((el) => el.id));
-  expect(dotless.sort()).toEqual(["tabChat", "tabOverview"]);
+  expect(dotless.sort()).toEqual(["tabChat"]);
   for (const w of dotWidths) if (w !== null) expect(w, "the hidden dot keeps no place").toBeGreaterThan(0);
 
   const unlit = await measure();

@@ -1,5 +1,5 @@
 "use strict";
-// People › Settings › Outbox: the Building's model (kind, address, model, key, Test), whether it may send, Building rules, the policies.
+// Building › Settings › Outbox: the Building's model (kind, address, model, key, Test), whether it may send, Building rules, the policies.
 //
 // buildingsettings.js gives it its section and calls `fetchBuildingOutbox`
 // and `renderBuildingOutbox`. GET /building/outbox is the Master's and the

@@ -1,5 +1,5 @@
-/* ── Floor colours (groups.js floorColour) ─────────────────────────────────
-   Loaded after styles.css and appearance.css. Each named floor takes one of
+/* ── Floors: their colours, Home's floor board, the floor window and the sidebar's floor picker ──
+   Floor colours (groups.js floorColour). Loaded after styles.css and appearance.css. Each named floor takes one of
    six colours by its id; it shows on the sidebar floor heading, the floor's
    card in Building › Floors and people's floor chips. The Ground floor has
    none and stays neutral. Each colour keeps at least 4.5:1 against --bg,
@@ -20,3 +20,98 @@
 .grpchip.floorc { color: var(--floor); border-color: color-mix(in srgb, var(--floor) 55%, var(--line));
   background: color-mix(in srgb, var(--floor) 8%, transparent); }
 .grpchip.floorc .grpicon { color: inherit; }
+
+/* ── Home's floor board (floorboard.js): a card per floor, Ground floor first.
+   Plain selectors and theme tokens only, like page-home.css. */
+#homePanel .floorboard { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+#homePanel .floorcard { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--txt);
+  font-family: inherit; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer; }
+#homePanel .floorcard.floorc { box-shadow: inset 4px 0 0 var(--floor); padding-left: 18px; }
+#homePanel .floorcard:hover { border-color: var(--muted); }
+#homePanel .floorcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#homePanel .floorcard.archived { opacity: .75; }
+#homePanel .fchead { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; font-weight: 600; }
+#homePanel .fchead .grpicon { flex: 0 0 auto; color: var(--muted); }
+#homePanel .floorcard.floorc .fchead .grpicon, #homePanel .floorcard.floorc .fcname { color: var(--floor); }
+#homePanel .fcname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#homePanel .fcwho { font-size: 13px; color: var(--txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#homePanel .fcfacts { font-size: 13px; color: var(--muted); }
+
+/* ── The floor window (floorwindow.js): a dialog like the others, a head
+   with the floor's name and owners, a row of sections, the section. */
+#floorWindow .extbackdrop { background: color-mix(in srgb, var(--txt) 34%, transparent); }
+#floorWindow .extcard.floorwin { display: flex; flex-direction: column; width: min(620px, 100%);
+  height: min(640px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden; border: 0; border-radius: 16px;
+  background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px;
+  box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent); }
+#floorWindow .floorwin.floorc { border-top: 4px solid var(--floor); }
+#floorWindow .fwhead { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 12px 24px; }
+#floorWindow .fwtitle { flex: 1 1 auto; min-width: 0; }
+#floorWindow .fwtitle h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 19px; font-weight: 600; }
+#floorWindow .fwtitle h2 .grpicon { flex: 0 0 auto; width: 16px; height: 16px; color: var(--muted); }
+#floorWindow .floorwin.floorc .fwtitle h2 .grpicon, #floorWindow .floorwin.floorc .fwname { color: var(--floor); }
+#floorWindow .fwname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#floorWindow .fwsub { margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+#floorWindow .fwclose { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
+  border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+#floorWindow .fwclose:hover, #floorWindow .fwclose:focus-visible { background: var(--panel2); color: var(--txt); outline: none; }
+#floorWindow .fwtabs { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+#floorWindow .fwtab { flex: 0 0 auto; height: 38px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent;
+  background: transparent; color: var(--muted); font-family: inherit; font-size: 14px; cursor: pointer; }
+#floorWindow .fwtab[aria-selected="true"] { color: var(--txt); border-bottom-color: var(--accent); font-weight: 600; }
+#floorWindow .fwtab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#floorWindow .fwbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 24px 16px; }
+#floorWindow .fwnotice { margin: 0; padding: 10px 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+#floorWindow .fwnotice:empty { display: none; }
+#floorWindow .fwlist .grpmember { padding: 9px 0; border-top: 1px solid var(--panel2); font-size: 14px; }
+#floorWindow .fwlist .grpmember:first-child { border-top: 0; }
+#floorWindow .grpmember .pname { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+#floorWindow .pnametext { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#floorWindow .pkind { color: var(--dim); font-size: 12px; }
+#floorWindow .fwowner { padding: 0 7px; border-radius: 9px; font-size: 12px; line-height: 18px; color: var(--txt);
+  background: color-mix(in srgb, var(--floor, var(--accent)) 16%, transparent); }
+#floorWindow .pacts .btn { height: 30px; padding: 0 10px; font-size: 13px; }
+#floorWindow .homeclosed { padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 11px; }
+#floorWindow .unreadbadge { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--txt); color: var(--panel);
+  font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
+#floorWindow .grpaddsearch { box-sizing: border-box; width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px; color-scheme: var(--scheme); }
+#floorWindow .grpaddopt { font-size: 14px; }
+#floorWindow .fwnote { margin: 10px 0 0; color: var(--dim); font-size: 13px; line-height: 1.5; }
+#floorWindow .fwactions { display: flex; justify-content: flex-end; margin-top: 12px; }
+#floorWindow .fwactions .btn, #floorWindow .fwrename .btn, #floorWindow .fwsetting .btn { height: 34px; padding: 0 14px; font-size: 14px; }
+#floorWindow .fwrename { display: flex; align-items: flex-end; gap: 10px; padding: 12px 0; }
+#floorWindow .fwfield { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-width: 0; }
+#floorWindow .fwfield span { color: var(--muted); font-size: 13px; }
+#floorWindow .fwfield input { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px; color-scheme: var(--scheme); }
+#floorWindow .fwfield input:focus { outline: none; border-color: var(--accent); }
+#floorWindow .fwsetting { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0;
+  border-top: 1px solid var(--panel2); }
+#floorWindow .fwsetting .fwnote { margin: 4px 0 0; }
+#floorWindow .fwlog { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#floorWindow .fwlog li { display: grid; grid-template-columns: 72px 1fr; gap: 10px; font-size: 13px; }
+#floorWindow .fwlog li.fwday { display: block; margin-top: 6px; color: var(--muted); font-weight: 600; }
+#floorWindow .fwlog time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 760px) {
+  #floorWindow { padding: 0; }
+  #floorWindow .extcard.floorwin { width: 100%; height: 100%; border-radius: 0; }
+  #floorWindow .fwhead { padding: 14px 10px 10px 16px; }
+  #floorWindow .fwtabs, #floorWindow .fwbody, #floorWindow .fwnotice { padding-left: 16px; padding-right: 16px; }
+  #floorWindow .grpmember { flex-wrap: wrap; }
+  #floorWindow .grpmember .pacts { justify-content: flex-start; }
+  #floorWindow .fwsetting { flex-direction: column; align-items: stretch; }
+}
+
+/* ── The sidebar's floor picker (floorboard.js), above Your Locas, and a
+   floor heading's manage button beside its +. */
+body:not(.locked) .side .floorpick { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 8px;
+  height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); }
+body:not(.locked) .side .floorpick.hidden { display: none; }
+body:not(.locked) .side .floorpick.floorc { color: var(--floor); border-color: color-mix(in srgb, var(--floor) 45%, var(--line)); }
+body:not(.locked) .side .floorpick select { flex: 1 1 auto; min-width: 0; height: 32px; border: 0; background: transparent;
+  color: var(--txt); font-family: inherit; font-size: 14px; color-scheme: var(--scheme); cursor: pointer; }
+body:not(.locked) .side .floorpick select:focus { outline: none; }
+body:not(.locked) .side .floorpick:focus-within { border-color: var(--accent); }
+body:not(.locked) .side .floor > summary.rgrouphead .floornew.floormanage { order: 9; margin-right: 0; }

@@ -749,6 +749,8 @@ async function bootstrapIdentity() {
     loadRankSeats();
   }
   await refreshRooms();
+  // The page's start, as a door sign-in's (overview.js).
+  if (state.authStatus === "authenticated") showOverviewAtStart(gen);
 }
 // A Loca Host whose own server did not start has nothing to sign in to: the
 // page says so and talks to nobody (state.js hostWithoutServer); the Host's

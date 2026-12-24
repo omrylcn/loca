@@ -105,7 +105,9 @@ impl PostReject {
                 "an attachment id is not an available upload in this loca".into()
             }
             PostReject::ServerKind => {
-                "kind `call` is written by the server only; post `say` or `announce`".into()
+                "kinds `call` and `poll` are written by the server only; post `say` or `announce` \
+                 (a poll is opened with POST /rooms/:id/polls)"
+                    .into()
             }
             PostReject::ReplyToCallLine => {
                 "a call line takes no replies; write a new message instead".into()

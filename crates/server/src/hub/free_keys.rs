@@ -468,7 +468,7 @@ impl Hub {
             ""
         };
         format!(
-            "{}: a free key asks to be this account, by the username @{at} and the e-mail {email}; {made}. The same person?\nApprove (People → Join requests) binds this key to @{at}; they stay {}{recorded}; their other keys keep working (end them in Keys if this key replaces a lost one).{suspended}",
+            "{}: a free key asks to be this account, by the username @{at} and the e-mail {email}; {made}. The same person?\nApprove (Building → Join requests) binds this key to @{at}; they stay {}{recorded}; their other keys keep working (end them in Keys if this key replaces a lost one).{suspended}",
             self.account_words(account),
             role_words(account.role)
         )
@@ -486,13 +486,13 @@ impl Hub {
         let at = holder.display_name.as_str();
         match holder.state {
             AccountState::Removed => format!(
-                "@{at} (removed): a free key comes with the e-mail {email}, which was theirs; {made}.\nApprove (People → Join requests) makes a new account, @{}, and moves the e-mail to it; @{at} is not restored.",
+                "@{at} (removed): a free key comes with the e-mail {email}, which was theirs; {made}.\nApprove (Building → Join requests) makes a new account, @{}, and moves the e-mail to it; @{at} is not restored.",
                 username.unwrap_or_default()
             ),
             state => {
                 let suspended = if state == AccountState::Suspended { " Resume them first." } else { "" };
                 format!(
-                    "{}: a free key asks to be this account, with their own e-mail {email}; {made}. The same person?\nApprove (People → Join requests) binds this key to @{at}; they stay {}; their other keys keep working (end them in Keys if this key replaces a lost one).{suspended}",
+                    "{}: a free key asks to be this account, with their own e-mail {email}; {made}. The same person?\nApprove (Building → Join requests) binds this key to @{at}; they stay {}; their other keys keep working (end them in Keys if this key replaces a lost one).{suspended}",
                     self.account_words(holder),
                     role_words(holder.role)
                 )

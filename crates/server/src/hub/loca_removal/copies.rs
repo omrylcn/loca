@@ -45,7 +45,7 @@ pub const KEEP_DAYS_DEFAULT: u64 = 30;
 const KEEP_DAYS_MAX: u64 = 3650;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// Where the Master finds the list in the app.
-pub const WHERE_IN_THE_APP: &str = "People → Settings → Data → Deleted locas";
+pub const WHERE_IN_THE_APP: &str = "Building → Settings → Data → Deleted locas";
 
 /// Days a copy is kept: `DELETED_LOCA_KEEP_DAYS`, read on use. 0 keeps no
 /// copy at all (every delete is final at once); a value that is not a whole

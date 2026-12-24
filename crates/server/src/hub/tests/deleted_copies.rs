@@ -301,7 +301,7 @@ fn the_master_alone_is_told_which_loca_by_whom_until_when_and_where() {
         "the full path: {body}"
     );
     assert!(
-        body.contains("People → Settings → Data → Deleted locas"),
+        body.contains("Building → Settings → Data → Deleted locas"),
         "{body}"
     );
     assert!(body.contains("cannot be restored"), "{body}");

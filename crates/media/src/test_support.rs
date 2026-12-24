@@ -75,10 +75,12 @@ struct Pipe {
 }
 
 impl Pipe {
-    fn new(impair: Impair) -> Self {
+    /// A path whose losses follow `seed`: the same seat loses by the same draws in every run, so a
+    /// failure can be met again.
+    fn new(impair: Impair, seed: u64) -> Self {
         Pipe {
             impair,
-            rng: fastrand::Rng::new(),
+            rng: fastrand::Rng::with_seed(seed),
             held: None,
             dropped: 0,
         }
@@ -238,8 +240,8 @@ impl Peer {
             path,
             mic: *mic,
             slots: slots.to_vec(),
-            up: Pipe::new(opts.impair),
-            down: Pipe::new(opts.impair),
+            up: Pipe::new(opts.impair, u64::from(seat) * 2),
+            down: Pipe::new(opts.impair, u64::from(seat) * 2 + 1),
             connected: false,
             ice_connected_at: None,
             connected_at: None,
@@ -486,6 +488,12 @@ impl Peer {
         let mut api = self.rtc.direct_api();
         api.reset_stream_tx(self.mic, None, ssrc.into(), None)
             .expect("a microphone stream");
+    }
+
+    /// From now on this peer's path, both ways, is `impair`: a path that turns bad during a call.
+    pub fn impair(&mut self, impair: Impair) {
+        self.up.impair = impair;
+        self.down.impair = impair;
     }
 
     /// The packets this peer's path dropped, sending and receiving.

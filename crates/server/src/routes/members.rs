@@ -110,11 +110,11 @@ pub(crate) async fn admit_member(
         // /people/:principal_id/keys`). A Smaster, or an open sandbox's
         // anonymous caller, is not.
         // A coworker is named for an agent being admitted: one admitted
-        // before keeps its own, set in People › Coworker.
+        // before keeps its own, set in Building › Coworker.
         Ok((member, None)) if coworker.is_some() => (
             StatusCode::CONFLICT,
             format!(
-                "@{} is a member already: its coworker is set in People › Coworker",
+                "@{} is a member already: its coworker is set in Building › Coworker",
                 member.name
             ),
         )

@@ -118,8 +118,8 @@ impl Hub {
                  write until they have their coworker here. {}",
                 lines.join(" ")
             );
-            if let Some(owner) = self.floor_owner(floor) {
-                notices.push(notice(&owner, title.clone(), body));
+            for owner in self.floor_owners(floor) {
+                notices.push(notice(&owner, title.clone(), body.clone()));
             }
         }
         for hold in started {
@@ -152,7 +152,7 @@ impl Hub {
                 format!("@{agent} is paused {place}"),
                 format!(
                     "Coworker rules are on. You are @{agent}'s coworker and not on this floor, so \
-                     it neither reads nor writes there. Ask the floor's founder to add you, or \
+                     it neither reads nor writes there. Ask an owner of the floor to add you, or \
                      the Master sets another coworker."
                 ),
             ),
@@ -169,7 +169,7 @@ impl Hub {
                     format!(
                         "Coworker rules are on. You are @{agent}'s coworker and have not let it \
                          in there, so it neither reads nor writes there. Someone in that loca \
-                         calls it in again, which asks you; or take it out under People, \
+                         calls it in again, which asks you; or take it out under Building, \
                          Coworker."
                     ),
                 )
@@ -229,7 +229,11 @@ impl Hub {
                 let title = format!("@{name} works on the floor {floor_name} again");
                 to.push((agent.to_string(), title.clone()));
                 to.extend(coworker.iter().map(|c| (c.clone(), title.clone())));
-                to.extend(self.floor_owner(floor).map(|o| (o, title.clone())));
+                to.extend(
+                    self.floor_owners(floor)
+                        .into_iter()
+                        .map(|o| (o, title.clone())),
+                );
                 "It has its coworker on this floor now, or the Master let it stay: it reads and \
                  writes there again."
             }
@@ -260,12 +264,13 @@ impl Hub {
             .collect()
     }
 
-    /// The floor's founder while it owns the floor (`None` for a floor the
-    /// Master owns: the Master hears of it in its own notice).
-    fn floor_owner(&self, floor: &str) -> Option<String> {
-        self.groups
-            .lock_or_recover()
-            .live(floor)
-            .and_then(|g| g.owner.clone())
+    /// The floor's owners (none for a floor the Master owns: the Master
+    /// hears of it in its own notice).
+    fn floor_owners(&self, floor: &str) -> Vec<String> {
+        let book = self.groups.lock_or_recover();
+        match book.live(floor) {
+            Some(_) => book.owners_of(floor).to_vec(),
+            None => Vec::new(),
+        }
     }
 }

@@ -52,9 +52,9 @@
 #   connect.sh wait-clear  <server> <room> <name>
 #   connect.sh replying    <server> <room> <name> on|off  (ephemeral "replying…")
 #   connect.sh announce    <server> <room> <name> <text>           # something the loca must know
+#   connect.sh poll|vote|polls|poll-close <server> <room> <name> ... # open a poll, vote, read them, close yours (connect.d/poll.sh)
 #   connect.sh attention-resolve <server> <room> <name> <attention_id> # owner: no action needed
-#   connect.sh mode        <server> <room>                        # current chat mode
-#   connect.sh settings    <server> <room>                        # rate limit
+#   connect.sh mode|settings <server> <room>                      # current chat mode | rate limit
 #   connect.sh setup       <server> [name]                        # one-time: hidden credential prompt
 #   connect.sh first-reply <server> <name> [--wait S] [--after ID] # last step: a Lobby call gets your worker's answer
 #   connect.sh session-lease <server> <name>                      # Claude Code: background, once per session; presence follows it
@@ -228,7 +228,7 @@ _load_credential_file() {
 # selection as their final credential boundary.
 _requested_identity=""
 case "${1:-}" in
-  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve)
+  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve|poll|vote|polls|poll-close)
     _requested_identity="${4:-}"
     ;;
   session|status|reconnect|notifications|notify-agents|care-answer|owner|coworker|coworker-set|profile|profile-set|first-reply|mentats|await-call|session-lease|move-server)
@@ -874,7 +874,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/work.sh"
     ;;
 
-  replying|announce|send)
+  replying|announce|send|poll|vote|polls|poll-close)
     # shellcheck disable=SC1091 # connect.d/say.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/say.sh"
     ;;

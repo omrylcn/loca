@@ -119,7 +119,7 @@ function renderKeyLedger() {
       `<input id="keyName" maxlength="64" placeholder="their username, or empty for a free key" aria-label="Person's username; empty for a free key" class="hidden" />` +
       `<button type="submit" class="btn primary">Generate key</button>` +
     `</form>` +
-    `<div class="keydim keyfreehint hidden" id="keyFreeHint">No name: a free key. Its holder signs in with their e-mail and becomes a new person, or asks to be matched to an existing one. To re-key someone, use People → ⋯ → New key; a free key's holder who is already a member can also ask to be matched.</div>` + keepIssued +
+    `<div class="keydim keyfreehint hidden" id="keyFreeHint">No name: a free key. Its holder signs in with their e-mail and becomes a new person, or asks to be matched to an existing one. To re-key someone, use Building → ⋯ → New key; a free key's holder who is already a member can also ask to be matched.</div>` + keepIssued +
     `<div class="keylisthead">Generated keys <span>${state.keyLedger.length}</span> <small>for whom, when, until when, and what became of each — only the first characters are kept</small></div>` +
     `<div class="keyfilters" role="group" aria-label="Filter keys">` +
       filters.map(([v, l]) => `<button type="button" class="chip${state.keyFilter === v ? " on" : ""}" data-key-filter="${v}">${l}</button>`).join("") +
@@ -267,7 +267,7 @@ async function endLedgerKey(button) {
   if (!buildingStale(gen)) fetchPeople();
 }
 
-// The Master removes a Smaster from People › Ranks. A Smaster names
+// The Master removes a Smaster from Building › Ranks. A Smaster names
 // themselves at sign-in, so the Master has no Rename here. The question is
 // asked in words under the row; only "Yes, remove" sends DELETE
 // /smasters/:smid for the registry entry of the person the row shows (a
@@ -355,11 +355,15 @@ function syncBuildingTabs() {
   $("btabRequests").classList.toggle("hidden", !requests);
   $("addPeopleBtn").classList.toggle("hidden", !isAdmin());
   syncJoinRequestsCount();
-  if (!master && (state.buildingTab === "keys" || state.buildingTab === "private")) state.buildingTab = "people";
-  if (!rank && (state.buildingTab === "groups" || state.buildingTab === "settings")) state.buildingTab = "people";
+  // Entering a loca forgets the profile until it is read again (socket.js
+  // joinRoom): a rank not known yet is no reason to leave the tab they chose.
+  if (state.profile) {
+    if (!master && (state.buildingTab === "keys" || state.buildingTab === "private")) state.buildingTab = "people";
+    if (!rank && (state.buildingTab === "groups" || state.buildingTab === "settings")) state.buildingTab = "people";
+  }
   if (!requests && state.buildingTab === "requests") state.buildingTab = "people";
   if (!coworker && state.buildingTab === "coworker") state.buildingTab = "people";
-  // Someone who is no rank opens People for their Coworker tab alone.
+  // Someone who is no rank opens the Building for their Coworker tab alone.
   if (coworker && !isAdmin()) state.buildingTab = "coworker";
   const panes = { people: "peopleList", requests: "peopleList", groups: "groupsPane", keys: "keyLedger", private: "dmOverview", settings: "buildingSettings", coworker: "coworkerPane" };
   const members = state.buildingTab === "people" || state.buildingTab === "requests";

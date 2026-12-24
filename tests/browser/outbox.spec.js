@@ -1,7 +1,7 @@
 // The Outbox in the page: an agent whose coworker asks to see its messages
 // outside their places writes in a Ground loca; everyone there sees one
 // wordless line that it waits; the coworker finds the message at the top of
-// People › Coworker (from the notice too), and approves it, edits it or
+// Building › Coworker (from the notice too), and approves it, edits it or
 // discards it. A sent one arrives once with "checked by @coworker" (and
 // "edited"); a discarded one never arrives. Only the approver sees the list
 // and sets the policy (on the agent's row there), and the policy is kept. Every name is
@@ -130,14 +130,14 @@ async function agentSays(request, s, text) {
   return r;
 }
 
-// The approver's People › Coworker, the list read again.
+// The approver's Building › Coworker, the list read again.
 async function openDesk(page) {
   await page.evaluate(() => fetchCoworkerDesk());
   await page.locator("#tabPeople").click();
   await page.locator("#btabCoworker").click();
   await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
 }
-// The approver's Outbox: at the top of People › Coworker.
+// The approver's Outbox: at the top of Building › Coworker.
 async function openOutbox(page) {
   await openDesk(page);
   await expect(page.locator("#obxPanel")).toBeVisible();

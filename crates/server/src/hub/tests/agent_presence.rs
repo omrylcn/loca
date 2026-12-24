@@ -34,7 +34,7 @@ fn idle() -> RuntimeHealthUpdate {
 }
 
 /// Each place that says whether the agent is online, read now: the Master's
-/// People › Coworker (the agent has no other coworker), its `/residents` row,
+/// Building › Coworker (the agent has no other coworker), its `/residents` row,
 /// a person's My loca Agents tab (where it may be added) and the mentat
 /// directory; the residents row's socket bit beside them.
 struct Said {
@@ -80,7 +80,7 @@ fn said(hub: &Hub, person: &str) -> Said {
 }
 
 /// Release 0.32.6 drew an agent away at its table once its runtime went
-/// quiet, while People › Coworker, My loca's Agents tab and the mentat
+/// quiet, while Building › Coworker, My loca's Agents tab and the mentat
 /// directory still said online from the open socket alone.
 #[test]
 fn an_agent_whose_runtime_went_quiet_is_online_nowhere_until_it_reports() {
@@ -140,7 +140,7 @@ fn an_agent_whose_runtime_went_quiet_is_online_nowhere_until_it_reports() {
     let quiet = said(&hub, &person);
     assert_eq!(
         quiet.coworker_tab, false,
-        "People › Coworker says what the table says"
+        "Building › Coworker says what the table says"
     );
     assert_eq!(
         quiet.my_loca, false,

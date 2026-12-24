@@ -1,4 +1,4 @@
-//! Managing the relation from People › Coworker: the Master's bulk assign, a person's hand-back and ask, the weekly notice, the tab's lists.
+//! Managing the relation from Building › Coworker: the Master's bulk assign, a person's hand-back and ask, the weekly notice, the tab's lists.
 //!
 //! Every path writes the one relation row through the store's
 //! `set_coworker_in` or a request the Master answers on the existing
@@ -244,7 +244,7 @@ impl Hub {
                     told.push(notice(
                         master,
                         format!("@{person} handed @{name} back to you"),
-                        format!("{answers}Give it to someone in People › Coworker."),
+                        format!("{answers}Give it to someone in Building › Coworker."),
                     ));
                 }
                 told
@@ -402,7 +402,7 @@ impl Hub {
             format!("{} agents have had no coworker for a week", waiting.len()),
             format!(
                 "{listed}: until each has one, you approve its Outbox and answer for it. Give \
-                 each to the person it works with in People › Coworker."
+                 each to the person it works with in Building › Coworker."
             ),
         );
         match self

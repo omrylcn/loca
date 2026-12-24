@@ -213,7 +213,7 @@ impl Hub {
                     "human": { "id": a.human, "name": a.human_name },
                     "accepted_at": a.at,
                     "expires_at": a.at.saturating_add(ENTRY_REQUEST_TTL_MS),
-                    // The person asked for the agent themselves (People ›
+                    // The person asked for the agent themselves (Building ›
                     // Coworker's Ask), rather than accepting its request.
                     "asked": self.person_ask(a.request),
                 })

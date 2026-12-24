@@ -314,18 +314,36 @@ test("choose, crop and save: the cropped part is stored at 256 px and worn at on
   await context.close();
 });
 
+test("a crop of more than 512 source pixels is stored at 512 px, the most the server takes, so it can be opened large", async ({ browser, request }) => {
+  test.setTimeout(60_000);
+  const { context, page } = await newPage(browser);
+  const headers = await signInAsMember(page, request);
+  await openPanel(page);
+  const big = rgbPng(800, 800, (x, y) => [x % 256, y % 256, (x + y) % 256]);
+  await page.locator("#profilePictureFile").setInputFiles(file("big.png", big));
+  await expect.poll(() => cropFrame(page)).toEqual({ x: 0, y: 0, side: 800 });
+  await page.locator("#profilePictureSave").click();
+  await expect(page.locator("#profilePictureNote")).toHaveText("Saved.");
+  const stored = await storedPicture(page, request, headers);
+  expect([stored.width, stored.height]).toEqual([512, 512]);
+  expect(stored.size).toBeLessThanOrEqual(CAP);
+  await context.close();
+});
+
 test("every export Chromium's canvas makes is taken by the server's allowlist", async ({ browser, request }) => {
   const { context, page } = await newPage(browser);
   await signInAsMember(page, request);
   const results = await page.evaluate(async () => {
     const out = [];
     for (const step of PICTURE_EDIT_EXPORTS) {
+      // A crop-sized step is tried at its largest, the server's most.
+      const side = step.side === "crop" ? PICTURE_EDIT_SIDE_MOST : step.side;
       const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = step.side;
+      canvas.width = canvas.height = side;
       const context = canvas.getContext("2d");
       // A gradient with fine noise: an export that is not trivially small.
-      for (let y = 0; y < step.side; y += 4) {
-        for (let x = 0; x < step.side; x += 4) {
+      for (let y = 0; y < side; y += 4) {
+        for (let x = 0; x < side; x += 4) {
           context.fillStyle = `rgb(${x % 256},${(y * 3) % 256},${((x * y) >> 3) % 256})`;
           context.fillRect(x, y, 4, 4);
         }
@@ -335,7 +353,7 @@ test("every export Chromium's canvas makes is taken by the server's allowlist", 
       const text = String.fromCharCode(...bytes.subarray(0, Math.min(bytes.length, 4096)));
       const response = await sendBytes("PUT", "/profile/picture", blob);
       out.push({
-        asked: `${step.type} ${step.quality ?? ""} ${step.side}px`, type: blob.type, size: blob.size,
+        asked: `${step.type} ${step.quality ?? ""} ${side}px`, type: blob.type, size: blob.size,
         profile: text.includes("ICCP") || text.includes("ICC_PROFILE"), status: response.status, said: await response.text(),
       });
     }

@@ -43,6 +43,7 @@
 <link rel="stylesheet" href="/assets/page-home.css" />
 <link rel="stylesheet" href="/assets/calldialog.css" />
 <link rel="stylesheet" href="/assets/personref.css" />
+<link rel="stylesheet" href="/assets/polls.css" />
 <script src="/assets/theme.js"></script>
 </head>
 <body>
@@ -70,9 +71,8 @@
     <p class="herosource">Free software under the GNU AGPL v3 · <a href="https://github.com/omrylcn/loca" target="_blank" rel="noopener noreferrer">source code</a></p>
   </section>
   <aside class="side" id="sidebar" aria-label="Loca navigation">
-    <h1><a class="brandlink" href="https://github.com/omrylcn/loca" target="_blank" rel="noopener noreferrer"
-        title="Open the Loca GitHub repository" aria-label="Loca — GitHub repository"><span class="mark"></span>loca</a>
-      <button class="hidden" id="tabPeople" title="all building members and global status">People</button>
+    <h1><button type="button" class="brandlink" id="brandOverview" aria-current="false" aria-controls="homePanel" title="Loca Overview" aria-label="Loca Overview"><span class="mark"></span>loca</button>
+      <button class="hidden" id="tabPeople" title="the Building">Building</button>
       <button class="notifbell hidden" id="notifBell" type="button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" data-tip="Notifications" data-tip-detail="Announcements from the Master and your floors' Smasters."><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="notifbadge hidden" id="notifBadge" aria-hidden="true"></span></button>
       <button id="helpBtn" title="Getting Started guide" aria-label="Open the Getting Started guide">?</button>
     </h1>
@@ -123,15 +123,15 @@
     <div class="devnote jrerr hidden" id="hostProvisionError" role="alert"></div>
     <!-- Your Locas, or This Loca where the header's Info puts it (sidebar.js). -->
     <section class="sideview buildingview" id="sideBuildingView" aria-label="Your locas">
-      <!-- Home: the person's own loca, on its Overview tab (home.js, myloca.js); an agent's is the Overview alone. -->
-      <button type="button" class="homelink" id="homeLink" aria-current="false" aria-controls="homePanel"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span class="homelinkname">Home</span></button>
-      <!-- Filters the locas and Messages below by name as one types (sidebar.js). -->
+      <!-- Search, above Home: filters the locas and Messages below by name as one types (sidebar.js). -->
       <div class="sidesearch" role="search">
         <input id="sideSearch" type="search" placeholder="Search locas and messages" aria-label="Search locas and messages"
           aria-controls="roomList dmList" autocomplete="off" spellcheck="false" />
         <!-- Enter, or this, searches the words of every loca one may enter (search.js). -->
         <button type="button" class="sidesearchall hidden" id="sideSearchAll" aria-controls="searchView"></button>
       </div>
+      <!-- Home: the person's own loca, its chat (home.js, myloca.js); without one, the Loca Overview. -->
+      <button type="button" class="homelink" id="homeLink" aria-current="false"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.3-4.6A7.5 7.5 0 1 1 20 11.5z"/></svg><span class="homelinkname">Home</span></button>
       <button type="button" class="lobbyroomlink hidden" id="lobbyRoomLink"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 10l9-6 9 6v10H3z"/><path d="M9 20v-6h6v6"/></svg><span class="lobbyroomname">Lobby</span><span class="lobbyroomcount" id="lobbyRoomCount"></span></button>
       <div class="rooms">
         <div id="roomList"></div>
@@ -405,30 +405,19 @@
       <button class="ctl stop" id="stopBtn" data-tip="Stop agents" data-tip-detail="Every agent at this table stops what it is doing now.">Stop agents</button>
     </div>
     <div class="hint" id="hint">Target <b>@all</b> invites every agent to reply; a name is a direct address; <b>—</b> is a plain wall post. Operators set the room purpose with <b>@goal &lt;outcome&gt;</b>.</div>
-    <!-- HOME (home.js): this person's locas, what is unread, the newest announcement and their tasks in the open loca. -->
+    <!-- THE LOCA OVERVIEW (home.js, overview.js): the welcome screen; Continue, Start, what is new and the floors; Learn beside them. -->
     <div class="notes hidden" id="homePanel" role="region" aria-labelledby="homeGreeting">
-      <div class="homehead">
-        <h2 class="hometitle" id="homeGreeting">Hello</h2>
-        <p class="homesub" id="homeSub"></p>
-      </div>
-      <section class="homesection" aria-labelledby="homeLocasTitle">
-        <h3 class="homesectiontitle" id="homeLocasTitle">Your locas</h3>
-        <div class="homecards" id="homeLocas"></div>
-      </section>
+      <div class="homehead"><h2 class="hometitle" id="homeGreeting">Hello</h2><p class="homesub" id="homeSub"></p></div>
+      <div class="homegrid"><div class="homemain">
+      <section class="homesection hidden" id="overviewContinue" aria-labelledby="overviewContinueTitle"><h3 class="homesectiontitle" id="overviewContinueTitle">Continue</h3><div id="overviewContinueBody"></div></section>
+      <section class="homesection" id="overviewStart" aria-labelledby="overviewStartTitle"><h3 class="homesectiontitle" id="overviewStartTitle">Start</h3><div class="overviewstart" id="overviewStartList"></div></section>
       <div class="homecols">
-        <section class="homebox" id="homeUnread" aria-labelledby="homeUnreadTitle">
-          <h3 class="homesectiontitle" id="homeUnreadTitle">Unread</h3>
-          <div id="homeUnreadList"></div>
-        </section>
-        <section class="homebox hidden" id="homeNotifs" aria-labelledby="homeNotifsTitle">
-          <h3 class="homesectiontitle" id="homeNotifsTitle">Notifications</h3>
-          <div id="homeNotifBody"></div>
-        </section>
-        <section class="homebox hidden" id="homeTasks" aria-labelledby="homeTasksTitle">
-          <h3 class="homesectiontitle" id="homeTasksTitle">Your tasks</h3>
-          <div id="homeTaskList"></div>
-        </section>
+        <section class="homebox" id="homeUnread" aria-labelledby="homeUnreadTitle"><h3 class="homesectiontitle" id="homeUnreadTitle">Unread</h3><div id="homeUnreadList"></div></section>
+        <section class="homebox hidden" id="homeNotifs" aria-labelledby="homeNotifsTitle"><h3 class="homesectiontitle" id="homeNotifsTitle">Notifications</h3><div id="homeNotifBody"></div></section>
+        <section class="homebox hidden" id="homeTasks" aria-labelledby="homeTasksTitle"><h3 class="homesectiontitle" id="homeTasksTitle">Your tasks</h3><div id="homeTaskList"></div></section>
       </div>
+      <section class="homesection" aria-labelledby="homeLocasTitle"><h3 class="homesectiontitle" id="homeLocasTitle">Your locas</h3><div class="homecards" id="homeLocas"></div></section>
+      </div><aside class="homeside" id="overviewLearn" aria-label="Learn about Loca"></aside></div>
     </div>
     <!-- PEOPLE (the building, from above: who belongs, where they sit, who is barred) -->
     <div class="notes hidden" id="peoplePanel">
@@ -706,8 +695,7 @@
   </main>
   <aside class="locainfo hidden" id="locaInfo" aria-label="Loca info"></aside>
 
-  <!-- A message and its replies (threads.js): in This Loca's place on a wide
-       screen, over the chat on a narrower one. -->
+  <!-- A message and its replies (threads.js): in This Loca's place on a wide screen, over the chat on a narrower one. -->
   <button class="threadbackdrop hidden" id="threadBackdrop" type="button" aria-label="Close the thread" tabindex="-1"></button>
   <section class="threadpanel hidden" id="threadPanel" aria-labelledby="threadTitle">
     <header class="threadhead">
@@ -834,8 +822,7 @@
     </div>
   </div>
 
-  <!-- One task: its facts, its actions for this viewer, its address
-       (taskview.js). -->
+  <!-- One task: its facts, its actions for this viewer, its address (taskview.js). -->
   <div class="extoverlay hidden" id="taskView" role="dialog" aria-modal="true" aria-labelledby="taskViewTitle">
     <button class="extbackdrop" id="taskViewBackdrop" type="button" aria-label="Close" tabindex="-1"></button>
     <div class="extcard">
@@ -846,8 +833,7 @@
     </div>
   </div>
 
-  <!-- "+ call" in This Loca: call Building members into this loca, one or
-       several at once (calldialog.js). -->
+  <!-- "+ call" in This Loca: call Building members into this loca, one or several at once (calldialog.js). -->
   <div class="extoverlay hidden" id="callDialog" role="dialog" aria-modal="true" aria-labelledby="callDialogTitle">
     <button class="extbackdrop" id="callDialogBackdrop" type="button" aria-label="Close" tabindex="-1"></button>
     <div class="extcard calldialog">
@@ -1132,19 +1118,19 @@
         <p class="gsdoclink">New to loca? The full guide → <a href="/docs/getting-started.md" target="_blank" rel="noopener">getting-started</a></p>
       </div>
       <div class="gsfoot">
-        <span class="gshint">Reopen this anytime from <b>?</b> in the top left.</span>
+        <span class="gshint">Reopen this anytime from <b>?</b> in the top left. Free software under the GNU AGPL v3 · <a class="gssource" href="https://github.com/omrylcn/loca" target="_blank" rel="noopener noreferrer">source code</a></span>
         <button class="gsgot" id="gsGot">Got it</button>
       </div>
       </div>
     </div>
   </div>
-
 <script src="/assets/state.js"></script>
 <script src="/assets/session.js"></script>
 <script src="/assets/seats.js"></script>
 <script src="/assets/clipboard.js"></script>
 <script src="/assets/avatar.js"></script>
 <script src="/assets/picture.js"></script>
+<script src="/assets/pictureview.js"></script>
 <script src="/assets/personref.js"></script>
 <script src="/assets/dm.js"></script>
 <script src="/assets/myloca.js"></script>
@@ -1156,6 +1142,8 @@
 <script src="/assets/calldialog.js"></script>
 <script src="/assets/msgactions.js"></script>
 <script src="/assets/chat.js"></script>
+<script src="/assets/polls.js"></script>
+<script src="/assets/pollview.js"></script>
 <script src="/assets/admin.js"></script>
 <script src="/assets/focus.js"></script>
 <script src="/assets/board.js"></script>
@@ -1225,6 +1213,8 @@
 <script src="/assets/space.js"></script>
 <script src="/assets/backups.js"></script>
 <script src="/assets/groups.js"></script>
+<script src="/assets/floorwindow.js"></script>
+<script src="/assets/floorboard.js"></script>
 <script src="/assets/notifications.js"></script>
 <script src="/assets/outbox.js"></script>
 <script src="/assets/outboxcore.js"></script>
@@ -1232,5 +1222,6 @@
 <script src="/assets/outboxpanel.js"></script>
 <script src="/assets/outboxmarks.js"></script>
 <script src="/assets/home.js"></script>
+<script src="/assets/overview.js"></script>
 </body>
 </html>

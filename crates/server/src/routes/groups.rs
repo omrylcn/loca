@@ -8,6 +8,22 @@ use crate::{
 };
 use hub::coworkers::rules::FloorAdd;
 
+/// Who is on a group and who owns it, merged whole into the public router
+/// before its fences (`router.rs`); the route tests read them here
+/// (`MERGED_ROUTERS`).
+pub(crate) fn person_routes() -> axum::Router<Hub> {
+    use axum::routing::put;
+    axum::Router::new()
+        .route(
+            "/groups/{id}/members/{principal_id}",
+            put(add_group_member_route).delete(remove_group_member_route),
+        )
+        .route(
+            "/groups/{id}/owners/{principal_id}",
+            put(add_group_owner_route).delete(remove_group_owner_route),
+        )
+}
+
 fn viewer(hub: &Hub, headers: &HeaderMap) -> hub::RequestAuthority {
     hub.resolve_authority(admin_token_of(headers), session_of(headers))
 }
@@ -16,9 +32,11 @@ pub(crate) fn group_error(error: hub::GroupError) -> axum::response::Response {
     use hub::GroupError::*;
     let status = match error {
         NotFound | NoSuchPerson | NoSuchLoca => StatusCode::NOT_FOUND,
-        NotOwner | RankRequired | SelfAdd | MasterNeverMember | FounderStays | Excluded
+        NotOwner | RankRequired | SelfAdd | MasterNeverMember | OwnerStays | Excluded
         | MasterOnly => StatusCode::FORBIDDEN,
         InvalidName => StatusCode::BAD_REQUEST,
+        // The caller may name owners; the person named cannot be one.
+        NotSmaster => StatusCode::UNPROCESSABLE_ENTITY,
         Archived | OpenLocas | CarryOverCapacity | CoworkerNotOnFloor => StatusCode::CONFLICT,
         Storage => StatusCode::SERVICE_UNAVAILABLE,
     };
@@ -33,7 +51,7 @@ fn answer(result: Result<hub::GroupView, hub::GroupError>) -> axum::response::Re
 }
 
 /// `GET /groups` — the groups the caller may see: the Master every group, a
-/// Smaster the ones it founded or belongs to, a member its own.
+/// Smaster the ones it owns or belongs to, a member its own.
 pub(crate) async fn list_groups(State(hub): State<Hub>, headers: HeaderMap) -> impl IntoResponse {
     Json(hub.groups_for(&viewer(&hub, &headers)))
 }
@@ -60,7 +78,7 @@ pub(crate) async fn get_group(
     answer(hub.group_view(&id, &viewer(&hub, &headers)))
 }
 
-/// `PATCH /groups/:id {"name"?: …, "archived"?: bool}` — founder or Master.
+/// `PATCH /groups/:id {"name"?: …, "archived"?: bool}` — an owner or the Master.
 pub(crate) async fn update_group_route(
     State(hub): State<Hub>,
     Path(id): Path<String>,
@@ -102,7 +120,7 @@ pub(crate) async fn delete_group_route(
     }
 }
 
-/// `GET /groups/:id/log` — every change, by whom and when (founder/Master).
+/// `GET /groups/:id/log` — every change, by whom and when (owners, Master).
 pub(crate) async fn group_log_route(
     State(hub): State<Hub>,
     Path(id): Path<String>,
@@ -114,11 +132,11 @@ pub(crate) async fn group_log_route(
     }
 }
 
-/// `PUT /groups/:id/members/:principal_id` — the founder or the Master adds
+/// `PUT /groups/:id/members/:principal_id` — an owner or the Master adds
 /// a person. Nobody adds themselves. While the coworker rules are on, an
 /// agent whose coworker is not on the floor waits for its coworker (`202`),
 /// once the add's own refusals have passed (`Hub::add_group_member`).
-pub(crate) async fn add_group_member_route(
+async fn add_group_member_route(
     State(hub): State<Hub>,
     Path((id, principal)): Path<(String, String)>,
     headers: HeaderMap,
@@ -132,12 +150,32 @@ pub(crate) async fn add_group_member_route(
 
 /// `DELETE /groups/:id/members/:principal_id` — access to the group's locas
 /// ends at once.
-pub(crate) async fn remove_group_member_route(
+async fn remove_group_member_route(
     State(hub): State<Hub>,
     Path((id, principal)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
     answer(hub.remove_group_member(&id, &principal, &viewer(&hub, &headers)))
+}
+
+/// `PUT /groups/:id/owners/:principal_id` — an owner or the Master makes a
+/// Smaster an owner (adding it to the group first when it is not on it).
+async fn add_group_owner_route(
+    State(hub): State<Hub>,
+    Path((id, principal)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    answer(hub.add_group_owner(&id, &principal, &viewer(&hub, &headers)))
+}
+
+/// `DELETE /groups/:id/owners/:principal_id` — an owner or the Master ends
+/// an ownership (one's own included); the person stays a member.
+async fn remove_group_owner_route(
+    State(hub): State<Hub>,
+    Path((id, principal)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    answer(hub.remove_group_owner(&id, &principal, &viewer(&hub, &headers)))
 }
 
 /// `PUT /rooms/:id/group {"group": "<id>" | null}` — the Master moves a loca

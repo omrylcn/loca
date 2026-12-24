@@ -40,6 +40,9 @@ pub(crate) const NOT_ARCHIVED: &[&str] = &[
     // A Meeting's transcript is kept only for its retention period (30
     // days, `store/meeting_text.rs`); an archive would keep it past that.
     "meeting_lines",
+    // Who voted for what: an anonymous poll tells nobody, an archive
+    // included (`store/polls.rs`); a closed poll's result is its line.
+    "poll_ballots",
 ];
 
 /// One cited attachment: its file id and the name it was sent under.

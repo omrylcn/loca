@@ -1,4 +1,4 @@
-// People › a row's ⋯ › New key: the Master gives a person a new key. The
+// Building › a row's ⋯ › New key: the Master gives a person a new key. The
 // same person (name, seats, conversations), a new key shown once, the other
 // keys ended only when the Master leaves that choice on; the person reads
 // "Your key was renewed" in their own profile.

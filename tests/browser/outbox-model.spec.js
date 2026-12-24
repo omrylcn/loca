@@ -1,4 +1,4 @@
-// An agent's Outbox in People › Coworker (outboxpolicy.js) and the Outbox
+// An agent's Outbox in Building › Coworker (outboxpolicy.js) and the Outbox
 // model's verdicts: each agent's row offers what the Building allows, saves
 // as it is changed and keeps its rules; Apply to all and the choice for
 // later agents; with a model on this machine (a fake the test serves on

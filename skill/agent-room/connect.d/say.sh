@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154,SC2034
-# What an agent says in a loca: send, announce, and the ephemeral "replying".
+# What an agent says in a loca: send, announce, the ephemeral "replying", and polls (connect.d/poll.sh).
 # Sourced by connect.sh for these commands only (variables are shared with
 # it, hence SC2154/SC2034 off): the branches below are the ones
 # connect.sh's own case held, run with its variables, functions and
@@ -26,6 +26,11 @@ _keep_reply_receipt() {
 }
 
 case "$cmd" in
+  poll|vote|polls|poll-close)
+    # shellcheck disable=SC1091 # connect.d/poll.sh is checked on its own
+    . "$SCRIPT_DIR/connect.d/poll.sh"
+    ;;
+
   replying)
     # replying <server> <room> <name> on|off — say this agent is (or no longer
     # is) writing a reply. Ephemeral: the room shows "<name> is typing…" for a

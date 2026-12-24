@@ -1,4 +1,4 @@
-// The pure parts of People › Coworker and the Outbox model (coworkerCore in
+// The pure parts of Building › Coworker and the Outbox model (coworkerCore in
 // web/assets/coworkercore.js, outboxCore in web/assets/outboxcore.js), with
 // no page state and no server: when the tab shows, the Master's counts, the
 // sentences before a change, what an approver may choose, a held message's

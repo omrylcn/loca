@@ -10,7 +10,7 @@ takes no reply, and freezes its audience at send time; limits and errors: `docs/
 - Bell in the sidebar header with an unread badge (`99+` cap); it shakes until opened. On a phone, Notifications in the bottom bar.
 - Panel: Inbox (Today, Earlier, Show older), Mark read, Mark all read, an 8 s toast. Composer (New notification): Everyone, floors, the ranks or every agent, by rank; six per sender in ten minutes, then 429.
 - Sent view: "N of M read" among people, agents apart, and whom each reached. Release announcements: title or toast opens that version in a native dialog; notes come from the embedded changelog.
-- Home card with the latest notification; the e-mail notice's Add your e-mail in Profile button (`personemail.js`).
+- The Loca Overview's card with the latest notification; the e-mail notice's Add your e-mail in Profile button (`personemail.js`).
 - Desktop notifications in a browser (Profile → Desktop notifications): who, never the words; a ringing call too (`showDesktop`, the one way to show one). Loca Desktop shows none of these.
 - Agents: the Lobby `notification` frame as a hint, one wake with the recovered ones.
 
@@ -22,8 +22,8 @@ takes no reply, and freezes its audience at send time; limits and errors: `docs/
 - `web/assets/sounds.js`: `arrivedNotices` (chime) and `notifyDesktop` (system notification; `DESKTOP_HOST_KINDS` for Loca Desktop).
 - `desktop/src-tauri/src/shims/notify.js`: Loca Desktop's bridge to OS notifications (mention, attention, reminder only).
 - `skill/agent-room/notification_state.py`: the kit's bounded cache and once-only wake.
-- also uses: `web/assets/api.js` (the 5 s health tick that calls the poll), `web/assets/home.js`, `web/assets/page-home.css` (the Home card),
-  `web/assets/page-chrome.css` (the bell's place), `web/assets/personal.css` (the bell and its shake), `web/assets/session.js`,
+- also uses: `web/assets/home.js`, `web/assets/page-home.css` (the Overview's card) (see `docs/dev/features/home-and-overview.md`)
+- also uses: `web/assets/api.js` (the 5 s health tick that calls the poll), `web/assets/page-chrome.css` (the bell's place), `web/assets/personal.css` (the bell and its shake), `web/assets/session.js`,
   `web/assets/personemail.js`, `crates/server/src/routes/static_assets.rs` (the changelog), `desktop/src-tauri/src/main.rs` (`notify`) (no page)
 - also uses: `web/assets/page-people.css` (the panel) (see `docs/dev/features/people-and-floors.md`)
 

@@ -78,7 +78,8 @@
       "identifiers": ["group", "Group", "floor", "floorColour"],
       "homes": [
         {"path": "crates/server/src/hub/groups.rs", "symbol": "pub fn create_group("},
-        {"path": "web/assets/groups.js", "symbol": "function floorColour("}
+        {"path": "web/assets/groups.js", "symbol": "function floorColour("},
+        {"path": "crates/server/src/hub/groups/owners.rs", "symbol": "pub(super) fn manages("}
       ]
     },
     {
@@ -210,16 +211,16 @@
   ],
   "web_features": [
     {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "sendpost", "session", "socket", "clipboard"]},
-    {"feature": "Page frame: sidebar, Home, search, loca header", "stems": ["styles", "sidebar", "home", "myloca", "mylocaagents", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
+    {"feature": "Page frame: sidebar, Home, the Loca Overview, search, loca header", "stems": ["styles", "sidebar", "home", "overview", "myloca", "mylocaagents", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
     {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
-    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "feed", "composer", "addressing", "threads", "caretaker"]},
+    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "feed", "composer", "addressing", "threads", "caretaker", "polls", "pollview"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave", "talk"]},
     {"feature": "Meeting (a loca's group voice call)", "stems": ["meeting", "meetingcore", "meetingpanel", "meetingtable", "meetingtext"]},
     {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "locamenu", "calldialog", "page-manage"]},
-    {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "coworker", "coworkerrules", "coworkercore", "coworkermanage", "coworkeroutbox", "personsections", "outbox", "outboxcore", "outboxpolicy", "outboxpanel", "outboxmarks"]},
-    {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "buildingoutbox", "masteragent", "deletedlocas", "backups", "keptlist", "space", "keys", "personkeys", "personemail", "groups", "floors", "notifications", "page-people"]},
+    {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "pictureview", "coworker", "coworkerrules", "coworkercore", "coworkermanage", "coworkeroutbox", "personsections", "outbox", "outboxcore", "outboxpolicy", "outboxpanel", "outboxmarks"]},
+    {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "buildingoutbox", "masteragent", "deletedlocas", "backups", "keptlist", "space", "keys", "personkeys", "personemail", "groups", "floors", "floorwindow", "floorboard", "notifications", "page-people"]},
     {"feature": "Profile, looks and sounds", "stems": ["profile", "pictureedit", "cardstudio", "cardedit", "personal", "appearance", "theme", "themes", "sounds"]}
   ]
 }

@@ -357,6 +357,9 @@ enum Rule {
     AgentOrManage,
     /// Any agent who may enter the loca.
     SeatedAgent,
+    /// Any agent who may enter the loca, or whoever manages it, for a
+    /// feature a direct message does not have (opening a poll).
+    AgentOrManageFeature,
 }
 
 /// What a caller is at a loca's door.
@@ -531,6 +534,11 @@ fn want_for(rule: Rule, route: &str, who: Who, kind: Option<Kind>) -> (Want, Opt
             who,
             k,
             !fenced(k) && matches!(who, Participant | Invite | Caretaker),
+        ),
+        (Rule::AgentOrManageFeature, Some(k)) => at_door(
+            who,
+            k,
+            !fenced(k) && (matches!(who, Participant | Invite | Caretaker) || manages(who, k)),
         ),
     };
     (want, None)
@@ -785,7 +793,7 @@ const ROWS: &[Row] = &[
         Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
         &[],
     ),
-    // People › Coworker's management: the Master alone assigns in bulk
+    // Building › Coworker's management: the Master alone assigns in bulk
     // (here the spare agent to idler); only an agent's coworker hands it
     // back, and the spare agent has none but the Master, so nobody does; a
     // person asks for an agent with no coworker, and the spare agent's own
@@ -887,7 +895,7 @@ const ROWS: &[Row] = &[
         Rule::Only(&[Who::Lobby, Op, Sm2, Sm, Ms]),
         &[],
     ),
-    // The Building's Outbox (People › Settings › Outbox): the ranks read it,
+    // The Building's Outbox (Building › Settings › Outbox): the ranks read it,
     // the Master alone changes it, saves or removes its key and tests it
     // (no model is connected here: the Test is turned down on the merits).
     row("GET /building/outbox", Rule::Ranks, &[]),
@@ -1063,7 +1071,9 @@ const ROWS: &[Row] = &[
         ],
     ),
     // PRINCIPLES "Groups": "the founder adds and removes the other people …
-    // nobody adds themselves. The Master can manage every group".
+    // nobody adds themselves. The Master can manage every group". (Proposed
+    // wording: its owners, or the Master, add and remove people; the founder
+    // is the first owner.)
     row("PATCH /groups/:id", Rule::GroupManage, &[]),
     row("DELETE /groups/:id", Rule::GroupManage, &[])
         .iso(PerRow)
@@ -1079,6 +1089,23 @@ const ROWS: &[Row] = &[
         &[],
     )
     .iso(PerRow),
+    // current behaviour, not stated in PRINCIPLES: whoever manages a group
+    // names and ends its owners. The spare principal is an agent, which
+    // cannot own a group (422 on its merits); it owns none, so ending its
+    // ownership changes nothing.
+    row(
+        "PUT /groups/:id/owners/:principal_id",
+        Rule::GroupManage,
+        &[],
+    )
+    .merits()
+    .current(),
+    row(
+        "DELETE /groups/:id/owners/:principal_id",
+        Rule::GroupManage,
+        &[],
+    )
+    .current(),
     // current behaviour, not stated in PRINCIPLES: the change log is read by
     // whoever manages the group ("Every change is recorded").
     row("GET /groups/:id/log", Rule::GroupManage, &[]).current(),
@@ -1177,6 +1204,17 @@ const ROWS: &[Row] = &[
         .current()
         .merits(),
     row("GET /rooms/:id/search", Rule::Room, &[]),
+    // A poll is the chat's, not a direct message's (`KindPolicy::polls`):
+    // whoever may enter reads and votes; the loca's agents and those who
+    // manage it open one, a person who is only a member does not. The poll
+    // named here is not there, so who may close it is told so; that its
+    // opener may is `hub/poll/tests.rs` and `ws/polls`.
+    row("GET /rooms/:id/polls", Rule::Feature, &[]),
+    row("POST /rooms/:id/polls", Rule::AgentOrManageFeature, &[]),
+    row("POST /rooms/:id/polls/:poll_id/vote", Rule::Feature, &[]).absent(),
+    row("POST /rooms/:id/polls/:poll_id/close", Rule::Manage, &[]).absent(),
+    // The open polls without the caller's ballot, in the locas it enters.
+    row("GET /polls/unvoted", Rule::Holder, &[]),
     // current behaviour, not stated in PRINCIPLES: mode, settings, the
     // extension set, reminders and waits are readable by whoever may enter,
     // in a direct message too.
@@ -1605,6 +1643,16 @@ const MERGED_ROUTERS: &[(&str, &str, &str)] = &[
         ".merge(coworker_manage_routes())",
         include_str!("../../src/routes/coworker_manage.rs"),
         "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
+        ".merge(poll_routes())",
+        include_str!("../../src/routes/polls.rs"),
+        "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
+        ".merge(group_person_routes())",
+        include_str!("../../src/routes/groups.rs"),
+        "pub(crate) fn person_routes() -> axum::Router<Hub> {",
     ),
 ];
 
@@ -3108,6 +3156,7 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":name" => w.waits.get(&k).cloned().unwrap_or_else(|| "envoy".into()),
             ":att_id" => w.attachments[&k].clone(),
             ":message_id" => w.messages[&k].to_string(),
+            ":poll_id" => "999999999".into(),
             ":ext" => "notes".into(),
             ":slug" | ":key" => "seed".into(),
             ":lid" | ":rid" => "1".into(),
@@ -3216,6 +3265,10 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "POST /rooms/:id/messages/:message_id/reactions" => {
             j(serde_json::json!({"emoji": "♥", "active": true}))
         }
+        "POST /rooms/:id/polls" => j(serde_json::json!({
+            "question": format!("probe by {t}?"), "options": ["yes", "no"]
+        })),
+        "POST /rooms/:id/polls/:poll_id/vote" => j(serde_json::json!({"choices": [0]})),
         "PUT /rooms/:id/mode" => j(serde_json::json!({"mode": {"mode": "free"}})),
         "POST /rooms/:id/lead" => j(serde_json::json!({"lead": lead})),
         // An agent: an allowed caller is turned down on its merits.

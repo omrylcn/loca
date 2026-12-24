@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 
-// People › Settings › Data: the Master's backups. The server takes them
+// Building › Settings › Data: the Master's backups. The server takes them
 // (crates/server/src/hub/backups.rs, tests/ws/backups.rs); here is what the
 // Master sees and does, on the real server, then with answers made up for
 // what a small Building never shows: a backup that takes a while, and one

@@ -81,7 +81,7 @@ pub use master_agent_admissions::AdmissionError;
 pub use mentat::{FoundMentatError, MentatError, MENTAT_NO_EXTENSIONS};
 pub use notes::NoteError;
 pub use notifications::{NotificationAudience, NotificationError, NOTIFICATION_SEND_LIMIT};
-pub use post::PostRank;
+pub use post::{PollCaller, PollReject, PollStanding, PostRank};
 pub use post_reject::PostReject;
 pub use vault::VaultError;
 pub use work::{BoardOff, GoalError, OpenTasks, TaskError, Unfinished, WaitError};
