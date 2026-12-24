@@ -38,6 +38,7 @@ mod notifications;
 mod operators;
 mod outbox;
 mod outbox_model;
+mod polls;
 mod profile;
 mod profile_picture;
 mod rank_seats;
@@ -82,9 +83,9 @@ pub(crate) use building_settings::{get_building_settings, public_server, put_bui
 pub(crate) use care_reply::answer_summons;
 pub(crate) use content::{
     append_long_memory, caretaker_memory, create_note, delete_note, get_journal, get_loca_memory,
-    get_loca_memory_snapshot, get_note, get_notes, get_reactions, list_long_memory_entries,
-    note_history, post_journal, post_message, search_room, set_loca_memory_owner, set_reaction,
-    update_note, write_short_memory,
+    get_loca_memory_snapshot, get_note, get_notes, list_long_memory_entries, note_history,
+    post_journal, post_message, search_room, set_loca_memory_owner, update_note,
+    write_short_memory,
 };
 pub(crate) use coworker_manage::routes as coworker_manage_routes;
 pub(crate) use coworker_rules::{
@@ -108,9 +109,9 @@ pub(crate) use extensions::{
     put_extensions, remove_extension,
 };
 pub(crate) use groups::{
-    add_group_member_route, create_group_route, delete_group_route, get_group, group_fence,
-    group_log_route, list_groups, preview_loca_group_route, remove_group_member_route,
-    set_loca_group_route, update_group_route,
+    create_group_route, delete_group_route, get_group, group_fence, group_log_route, list_groups,
+    person_routes as group_person_routes, preview_loca_group_route, set_loca_group_route,
+    update_group_route,
 };
 pub(crate) use join::{
     ack_join_request_route, approve_join_request_route, bootstrap_join_request_route,
@@ -155,6 +156,7 @@ pub(crate) use operators::{
     appoint_loca_operator_route, get_loca_operator, revoke_loca_operator_route,
 };
 pub(crate) use outbox::{outbox_refusal, routes as outbox_routes};
+pub(crate) use polls::routes as poll_routes;
 pub(crate) use profile::{
     create_profile_credential_route, get_profile_card_of, get_profile_preferences,
     list_profile_credentials, profile_view, put_profile_card, put_profile_card_of,

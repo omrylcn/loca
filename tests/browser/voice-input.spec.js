@@ -1061,7 +1061,9 @@ test("the message box listens: Listening… is its placeholder, the words being 
   await expect(copy).toHaveText("Tamam, başka aklıma gelen bir şey yok. şu anda bence\u200b");
   await expect(strip).not.toContainText("şu anda");
   await expect(draft).toHaveClass(/hearing/);
-  expect(await heard.evaluate(el => getComputedStyle(el).textDecorationStyle)).toBe("dotted");
+  // The words' element is drawn again with each result: a style read once
+  // can be of one already taken out of the page.
+  await expect.poll(() => heard.evaluate(el => getComputedStyle(el).textDecorationStyle)).toBe("dotted");
   const [words, field] = await boxes(heard, draft);
   expect(words.x).toBeGreaterThan(field.x + 40);
   expect(words.y).toBeGreaterThanOrEqual(field.y);

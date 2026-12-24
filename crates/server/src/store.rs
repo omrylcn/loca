@@ -848,19 +848,11 @@ fn sender_type_str(t: SenderType) -> &'static str {
     }
 }
 fn kind_str(k: protocol::MessageKind) -> &'static str {
-    match k {
-        protocol::MessageKind::Announce => "announce",
-        protocol::MessageKind::Say => "say",
-        protocol::MessageKind::Call => "call",
-    }
+    k.as_str()
 }
 
 fn parse_kind(s: &str) -> protocol::MessageKind {
-    match s {
-        "announce" => protocol::MessageKind::Announce,
-        "call" => protocol::MessageKind::Call,
-        _ => protocol::MessageKind::Say,
-    }
+    protocol::MessageKind::parse(s)
 }
 
 fn parse_sender_type(s: &str) -> SenderType {

@@ -45,6 +45,7 @@ LOCA_FRAMES = {
     "attention": _FILTERED,
     "wait": _FILTERED,
     "outbox": _FILTERED + "; an agent hears its held message's outcome as a notice",
+    "poll": _FILTERED + "; a poll and its result line reach the agent as msg (kind poll, to all)",
     "meeting_named": "handled",
 }
 

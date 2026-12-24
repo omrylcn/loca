@@ -29,7 +29,10 @@ function floorColourAttrs(id) {
 }
 const GROUP_REMOVE_ICON = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
-async function fetchGroups(render = true) {
+/// `people`: also read the people list for the add pickers (a rank's, once);
+/// the sign-in read for the floor board and sidebar (floorboard.js) leaves
+/// it for whoever opens a picker, so it is not read stale before then.
+async function fetchGroups(render = true, people = true) {
   const gen = state.buildingGen;
   try {
     const r = await fetch(`${serverBase()}/groups`, { headers: adminHeaders({}) });
@@ -38,10 +41,12 @@ async function fetchGroups(render = true) {
       const groups = await r.json();
       if (buildingStale(gen)) return;
       state.groups = groups; state.groupsLoaded = true;
+      // The Home board, the floor window and the sidebar redraw (floorboard.js).
+      document.dispatchEvent(new CustomEvent("loca-groups"));
     }
   } catch (e) { /* keep the last list; the health line owns transport errors */ }
   if (buildingStale(gen)) return;
-  if (isAdmin() && !state.profilesList) await fetchProfilesList();
+  if (people && isAdmin() && !state.profilesList) await fetchProfilesList();
   if (buildingStale(gen)) return;
   syncBuildingTabs();
   if (!render) return;
@@ -137,9 +142,16 @@ function hideGroupAddList(input) {
   input?.setAttribute("aria-expanded", "false");
 }
 
+/// Is this principal one of the floor's owners?
+function groupOwns(g, id) {
+  return !!id && (g.owners || []).some(o => o.id === id);
+}
+
 function groupOwnerLine(g) {
-  return g.owned_by_master ? "owned by the Master"
-    : g.owner ? `founded by ${personRefHtml(g.owner_id, g.owner)}` : "founded by a former Smaster";
+  const owners = g.owners || [];
+  return owners.length
+    ? `${owners.length === 1 ? "owner" : "owners"} ${owners.map(o => personRefHtml(o.id, o.name)).join(", ")}`
+    : "owned by the Master";
 }
 
 function groupCardHtml(g) {
@@ -155,13 +167,13 @@ function groupCardHtml(g) {
     : `<span class="pnowhere">no locas yet</span>`;
   const members = (g.members || []).map(m => {
     const kind = m.kind === "agent" ? "agent" : "human";
-    const founder = !g.owned_by_master && m.principal_id === g.owner_id;
-    const remove = manage && !founder
+    const owner = groupOwns(g, m.principal_id);
+    const remove = manage && !owner
       ? `<button type="button" class="btn danger grpremove" data-group-remove="${esc(g.id)}" data-principal="${esc(m.principal_id)}" data-member-name="${esc(m.name)}" aria-label="Remove ${esc(m.name)} from ${esc(g.name)}" title="Remove from ${esc(g.name)}">${GROUP_REMOVE_ICON}<span>Remove</span></button>`
       : "";
     return `<div class="grpmember"><span class="pname">${kindMark(kind)}` +
       personRefHtml(m.principal_id, m.name, esc(m.name), "pnametext") +
-      `${rankBadge(m.role)}${founder ? `<span class="pkind">founder</span>` : `<span class="pkind">${kind}</span>`}</span>` +
+      `${rankBadge(m.role)}${owner ? `<span class="pkind">owner</span>` : `<span class="pkind">${kind}</span>`}</span>` +
       `<span class="pacts">${remove}</span></div>`;
   }).join("") || `<div class="bbempty">No members yet.</div>`;
   const add = manage ? groupAddHtml(g) : "";
@@ -190,7 +202,7 @@ function renderGroupsPane() {
     : `<div class="bbempty">${state.groupsLoaded ? "No floors yet. Everyone is on the Ground floor." : "Loading floors…"}</div>`;
   box.innerHTML =
     `<div class="bbhead"><h2 class="bbtitle">Floors</h2>` +
-    `<small>A floor is a team: its people see its locas and nobody else does. Everyone is on the Ground floor; the founder (or the Master) adds and removes people.</small></div>` +
+    `<small>A floor is a team: its people see its locas and nobody else does. Everyone is on the Ground floor; its owners (or the Master) add and remove people.</small></div>` +
     form + `<div class="grpnotice" id="groupNotice" role="status">${esc(keepNotice)}</div>` +
     `<div class="grplist">${list}</div>`;
 }
@@ -248,7 +260,9 @@ function groupById(id) {
   return (state.groups || []).find(g => g.id === id);
 }
 
-async function groupsPaneClick(event) {
+/// The acts on a floor, wherever they are drawn (Building › Floors here, the
+/// floor window in floorwindow.js): `notice(text, gen)` says how one went.
+async function groupsPaneClick(event, notice = groupNotice) {
   const gen = state.buildingGen;
   const rename = event.target.closest("[data-group-rename]");
   if (rename) {
@@ -256,7 +270,7 @@ async function groupsPaneClick(event) {
     const name = prompt("New name for this floor?", g?.name || "");
     if (!name || name.trim() === g?.name) return;
     const error = await groupWrite("PATCH", `/groups/${encodeURIComponent(rename.dataset.groupRename)}`, { name: name.trim() });
-    groupNotice(error || "Renamed.", gen);
+    notice(error || "Renamed.", gen);
     return;
   }
   const archive = event.target.closest("[data-group-archive]");
@@ -265,7 +279,7 @@ async function groupsPaneClick(event) {
     const g = groupById(archive.dataset.groupArchive);
     if (archived && !confirm(`Archive ${g?.name}? Its locas close (read-only).`)) return;
     const error = await groupWrite("PATCH", `/groups/${encodeURIComponent(archive.dataset.groupArchive)}`, { archived });
-    groupNotice(error || (archived ? "Archived; its locas are closed." : "Unarchived; its locas stay closed until reopened."), gen);
+    notice(error || (archived ? "Archived; its locas are closed." : "Unarchived; its locas stay closed until reopened."), gen);
     return;
   }
   const del = event.target.closest("[data-group-delete]");
@@ -273,7 +287,7 @@ async function groupsPaneClick(event) {
     const g = groupById(del.dataset.groupDelete);
     if (!confirm(`Delete ${g?.name}? Its people are removed; closed locas stay with the Master.`)) return;
     const error = await groupWrite("DELETE", `/groups/${encodeURIComponent(del.dataset.groupDelete)}`);
-    groupNotice(error || "Deleted.", gen);
+    notice(error || "Deleted.", gen);
     return;
   }
   const remove = event.target.closest("[data-group-remove]");
@@ -281,51 +295,65 @@ async function groupsPaneClick(event) {
     const g = groupById(remove.dataset.groupRemove);
     if (!confirm(`Remove ${remove.dataset.memberName} from ${g?.name}? Their access to its locas ends now.`)) return;
     const error = await removeFromGroup(remove.dataset.groupRemove, remove.dataset.principal);
-    groupNotice(error || `${remove.dataset.memberName} removed.`, gen);
+    notice(error || `${remove.dataset.memberName} removed.`, gen);
     return;
   }
   const add = event.target.closest("[data-group-add]");
   if (add) {
     const groupId = add.dataset.groupAdd;
+    const root = add.closest(".grpaddroot");
     const error = await addToGroup(groupId, add.dataset.principal);
-    groupNotice(error || `${add.dataset.memberName} added.`, gen);
+    notice(error || `${add.dataset.memberName} added.`, gen);
     // Ready for the next one, unless the person has moved on meanwhile.
     const away = document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected;
-    if (!away) [...$("groupsPane").querySelectorAll("[data-group-add-search]")].find(i => i.dataset.groupAddSearch === groupId)?.focus();
+    if (!away) [...(root || document).querySelectorAll("[data-group-add-search]")].find(i => i.dataset.groupAddSearch === groupId)?.focus();
   }
 }
 
-const groupAddInput = event => event.target.closest?.("[data-group-add-search]");
-$("groupsPane").addEventListener("focusin", (event) => { const input = groupAddInput(event); if (input) showGroupAddList(input); });
-$("groupsPane").addEventListener("input", (event) => { const input = groupAddInput(event); if (input) showGroupAddList(input); });
-// A press on a person keeps focus in the search (Safari does not focus a
-// pressed button, so the list would close before the click lands).
-$("groupsPane").addEventListener("mousedown", (event) => { if (event.target.closest?.(".grpaddopt")) event.preventDefault(); });
-// The list closes when focus leaves the search and its people.
-$("groupsPane").addEventListener("focusout", (event) => {
-  const box = event.target.closest?.(".grpadd");
-  if (box && !box.contains(event.relatedTarget)) hideGroupAddList(box.querySelector("[data-group-add-search]"));
-});
-// Keyboard: Down into the list, Up and Down through it, Enter on the search
-// adds the first one, Escape closes it.
-$("groupsPane").addEventListener("keydown", (event) => {
-  const box = event.target.closest?.(".grpadd");
-  if (!box || event.isComposing || event.keyCode === 229) return;
-  const input = box.querySelector("[data-group-add-search]");
-  const stops = [input, ...box.querySelectorAll("[data-group-add]")];
-  const at = stops.indexOf(document.activeElement);
-  // Focus first: focusing the search opens the list, which must stay closed.
-  if (event.key === "Escape") { event.preventDefault(); input.focus(); hideGroupAddList(input); return; }
-  // Enter adds only a match the person typed for and can see.
-  if (event.key === "Enter" && event.target === input) {
+/// The add-a-person search inside `root` (Building › Floors, the floor
+/// window): it opens on focus, narrows as one types, and is driven from the
+/// keyboard. The add itself is the root's click (`groupsPaneClick`).
+function bindGroupAddPicker(root) {
+  root.classList.add("grpaddroot");
+  const groupAddInput = event => event.target.closest?.("[data-group-add-search]");
+  root.addEventListener("focusin", (event) => { const input = groupAddInput(event); if (input) showGroupAddList(input); });
+  root.addEventListener("input", (event) => { const input = groupAddInput(event); if (input) showGroupAddList(input); });
+  // A press on a person keeps focus in the search (Safari does not focus a
+  // pressed button, so the list would close before the click lands).
+  root.addEventListener("mousedown", (event) => { if (event.target.closest?.(".grpaddopt")) event.preventDefault(); });
+  // The list closes when focus leaves the search and its people.
+  root.addEventListener("focusout", (event) => {
+    const box = event.target.closest?.(".grpadd");
+    if (box && !box.contains(event.relatedTarget)) hideGroupAddList(box.querySelector("[data-group-add-search]"));
+  });
+  // Keyboard: Down into the list, Up and Down through it, Enter on the search
+  // adds the first one, Escape closes it (and stays inside a dialog).
+  root.addEventListener("keydown", (event) => {
+    const box = event.target.closest?.(".grpadd");
+    if (!box || event.isComposing || event.keyCode === 229) return;
+    const input = box.querySelector("[data-group-add-search]");
+    const stops = [input, ...box.querySelectorAll("[data-group-add]")];
+    const at = stops.indexOf(document.activeElement);
+    // Focus first: focusing the search opens the list, which must stay closed.
+    if (event.key === "Escape") {
+      const open = !input.nextElementSibling.hidden;
+      if (!open && root !== $("groupsPane")) return;   // the dialog's own Escape closes it
+      event.preventDefault();
+      if (open) event.stopPropagation();
+      input.focus(); hideGroupAddList(input); return;
+    }
+    // Enter adds only a match the person typed for and can see.
+    if (event.key === "Enter" && event.target === input) {
+      event.preventDefault();
+      if (input.value.trim() && !input.nextElementSibling.hidden) stops[1]?.click();
+      return;
+    }
+    if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || at < 0) return;
     event.preventDefault();
-    if (input.value.trim() && !input.nextElementSibling.hidden) stops[1]?.click();
-    return;
-  }
-  if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || at < 0) return;
-  event.preventDefault();
-  stops[Math.min(stops.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)))].focus();
-});
+    stops[Math.min(stops.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+  });
+}
+bindGroupAddPicker($("groupsPane"));
 
 $("groupsPane").addEventListener("click", (event) => groupsPaneClick(event));
 $("groupsPane").addEventListener("submit", (event) => createGroup(event));

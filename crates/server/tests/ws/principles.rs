@@ -328,6 +328,10 @@ const WORK_RECORDS: &[&str] = &[
     // Master's switch. Words in a loca never ask for or grant an entry.
     "coworker_entry_requests",
     "coworker_pass_seats",
+    // A poll and its ballots: written only by POST /rooms/:id/polls, a
+    // vote, a close or the sweep. Words that ask a question open none.
+    "polls",
+    "poll_ballots",
     // What the coworker rules' door admits an agent to, what agents held at
     // switch-on, and a coworker change waiting for the Master: written only
     // by the gates, the switch and an explicit answer, never by speech.
@@ -442,6 +446,7 @@ const NOT_WORK_RECORDS: &[&str] = &[
     // Groups and Building notifications.
     "groups",
     "group_members",
+    "group_owners",
     "group_rooms",
     "group_log",
     "notifications",
@@ -1604,6 +1609,8 @@ const CORE_LOCA_SEGMENTS: &[&str] = &[
     "operators",
     // The wordless lines of what waits there for an approver: chat's own.
     "outbox",
+    // A poll is a message of the chat's, not an extension (`hub/poll`).
+    "polls",
     "reactions",
     "records",
     "release",

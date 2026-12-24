@@ -1,4 +1,4 @@
-//! People › Coworker over HTTP: the tab's lists, the Master's bulk assign, a person's hand-back and ask for an agent with no coworker.
+//! Building › Coworker over HTTP: the tab's lists, the Master's bulk assign, a person's hand-back and ask for an agent with no coworker.
 
 use std::collections::HashMap;
 
@@ -9,7 +9,7 @@ use crate::{
     admin_token_of, hub, session_of, HeaderMap, Hub, IntoResponse, Json, Path, Query, State,
 };
 
-/// People › Coworker's routes, merged whole into the public router before
+/// Building › Coworker's routes, merged whole into the public router before
 /// its fences (`router.rs`); the route tests read them here (`MERGED_ROUTERS`).
 pub(crate) fn routes() -> axum::Router<Hub> {
     use axum::routing::{get, post, put};

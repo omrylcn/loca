@@ -34,7 +34,7 @@ function deletedLocaKeepDays() {
 function deletedLocaKeepSentence(days) {
   if (days === null) return deletedLocasError ? "Whether this server keeps a copy could not be read." : "";
   if (days === 0) return "This server keeps no copy: the delete is final.";
-  return `A zip copy stays on this server for ${days} days (People → Settings → Data → Deleted locas); ` +
+  return `A zip copy stays on this server for ${days} days (Building → Settings → Data → Deleted locas); ` +
     "nothing is restored from it.";
 }
 

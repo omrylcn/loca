@@ -41,7 +41,7 @@ async function signIn(page, name, key, firstKey = key) {
   await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
 }
 
-// The Master gives the new key from People › the row's ⋯ › New key, leaving
+// The Master gives the new key from Building › the row's ⋯ › New key, leaving
 // "End their other keys" on, and reads it off the screen.
 async function giveNewKey(browser, request, name) {
   const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();

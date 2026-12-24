@@ -384,7 +384,11 @@ anchor is its e-mail.**
   re-sends what is owed from the store and stays open. Join requests break
   this rule today ([V-1](#known-violations)).
 - Why: a client must never see, or be told about, something the server
-  will not have after a restart.
+  will not have after a restart. This holds for a restart and a crash of
+  the server. The store commits at `synchronous = NORMAL` (WAL), so a power
+  cut or a crash of the host can roll back the last commits already
+  answered: the database stays whole, what was written in those last
+  moments (messages, a revoke, a ban, a seal) may be gone.
 - Where: `hub/post.rs` (`post`: authorization, durable insert, wake
   derivation, attention resolution and broadcast are one sequence that is
   not reordered), the write-through calls from `Hub` into `store`;
@@ -1049,7 +1053,7 @@ exist.**
   Building identity; a person's agent coworkers to the ranks and that
   person. The relation alone restricts nothing; while the Master's rules
   switch is on, a call and a floor add read it (AUTH-22, AUTH-23), and no
-  door or direct message reads it. People › Coworker writes the same one
+  door or direct message reads it. Building › Coworker writes the same one
   row, whatever the switch says: the Master's bulk assign is the Master's
   direct change for each agent in one transaction (one refusal changes
   none); the current coworker alone hands an agent back to the Master; a
@@ -1315,7 +1319,7 @@ exist.**
   and the sweep) compares them with `coworker_holds`, the record of what
   was told, and tells each start and each end once (a changed reason is a
   new start, never an end; with the switch off the record forgets them, so
-  a pause after the next turn on is told again): a floor's founder, the
+  a pause after the next turn on is told again): a floor's owners, the
   agent with its kit's command or whom to ask, its human coworker (a loca
   it may not enter unnamed), and the Master once for the floors and once
   for the locas, with names only (`hub/coworkers/hold_notices.rs`). A write
@@ -1477,6 +1481,25 @@ exist.**
   the unit tests in `rootkey.rs` (RFC 4231's and RFC 5869's vectors),
   `hub/outbox/sealed.rs` (another root key, another origin or damaged bytes
   do not open) and `hub/outbox/judge/client.rs` (the address rule, the origin).
+
+**SEC-13. An anonymous poll tells nobody who voted for what.**
+- Rule: the server keeps every ballot under its voter's operation key, so
+  each voter has one; but in an anonymous poll no answer, frame or line says
+  who chose which option: `GET /rooms/:id/polls` and the answers to opening,
+  voting and closing carry the counts, the number of voters and the
+  caller's own choice only, the `poll` frame carries no one's choice, the
+  result line no name, no name is stored with its ballots, and a loca's
+  archive leaves the ballots out. It is not secrecy: the counts are live, so
+  a small group can guess, and the key a ballot is kept under is its voter's. In a
+  named poll each option lists the names that chose it.
+- Why: people vote differently when they are seen, and an opener who chose
+  anonymous told the table that nobody would be.
+- Where: `crates/server/src/hub/poll/view.rs` (every view is built there),
+  `crates/server/src/store/polls.rs`, `NOT_ARCHIVED` in
+  `crates/server/src/store/loca_removal.rs`.
+- Enforced by: `hub/poll/tests.rs::an_anonymous_poll_never_names_a_voter_and_a_named_one_does`
+  (frames, reads and the result line), `ws/polls::a_poll_is_a_message_to_all_and_a_frame_and_an_anonymous_one_names_nobody`
+  (on the wire). The archive's part: review only.
 
 **AUTH-27. A session taken for another loca is set aside beside this loca's own invite.**
 - Rule: a room socket that presents a valid session confined to another
@@ -2451,6 +2474,7 @@ candidate for a check.
 | SEC-4 (part) | No care from a direct message | a test like the group one for a direct message |
 | AUTH-28 (part) | No care relayed from a person's own loca | a hub test like the group one, with a wait set in the loca |
 | SEC-10 (part) | No e-mail in a log | a source scan of `tracing` fields in the e-mail and door modules |
+| SEC-13 (part) | No ballot in a loca's archive | the DATA-7 test over the whole `NOT_ARCHIVED` list |
 | SEC-9 | Leak checks before publication | the export's refusals in every `make quick`, the maintainers' leak check at the public sync and when the gate record is signed (not in the Docker gate) |
 | KIT-3 (part) | Never `Monitor`, never polling | a kit test over the instructions and scripts |
 | SRV-3 (part) | `.expect(` is not a fix | count `.expect(` too, with a budget at today's 66 |

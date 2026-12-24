@@ -323,7 +323,13 @@
   .personcard .personcardclose { width: 36px; height: 36px; padding: 0; justify-content: center; font-size: 24px; }
   .personcard .personcardhero { display: flex; flex-direction: column; align-items: center; gap: 18px;
     padding: 32px 0; text-align: center; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
-  .personcard .personcardavatar .avatar { width: 88px; height: 88px; font-size: 30px; }
+  .personcard .personcardavatar .avatar { width: 128px; height: 128px; font-size: 44px; }
+  .personcard .personcardavatar .picon { width: 64px; height: 64px; }
+  /* A big avatar that wears a picture opens it large (pictureview.js). */
+  .picopens { display: inline-flex; border-radius: 50%; cursor: zoom-in; }
+  .picopens:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .pictureview { width: min(560px, calc(100vw - 32px)); }
+  .pictureview img { width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
   .personcard .personcardidentity { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; width: 100%; }
   .personcard .personcardfull { font: 600 23px/1.3 var(--font-sans, sans-serif); overflow-wrap: anywhere; }
   .personcard .personcardhandle { font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
@@ -347,7 +353,7 @@
   .personcard .personcardoutbox:empty { display: none; }
   .personcard .personcardoutbox .outboxsays { margin-top: 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
   .personcard .personcardoutbox #personCardOutboxSaid:empty { display: none; }
-  /* Edit card (cardedit.js): the Profile panel's studio, in the card's own flow. */
+  /* Edit profile (cardedit.js): the Profile panel's studio, in the card's own flow. */
   .personcard .personcardedit { margin-bottom: 24px; }
   .personcard .personcardedit:empty { display: none; }
   .personcard .cardeditpanel { position: static; padding: 0; border: 0; border-radius: 0; background: none;

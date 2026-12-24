@@ -1,5 +1,5 @@
 "use strict";
-// People › Coworker's pure decisions: when the tab shows, the Master's filters and counts, the sentences before a change and where it pauses.
+// Building › Coworker's pure decisions: when the tab shows, the Master's filters and counts, the sentence before a change, where it pauses.
 //
 // No page, no clock, no request: coworkermanage.js paints what these say and
 // tests/browser/coworker-outbox-core.spec.js checks them on their own. A

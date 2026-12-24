@@ -18,8 +18,10 @@ mod notes;
 pub use notes::*;
 mod outbox;
 mod outbox_model;
+mod poll;
 pub use outbox::*;
 pub use outbox_model::*;
+pub use poll::*;
 mod profile_card;
 pub use profile_card::{CardPatch, PeerCard, ProfileCard};
 mod message;
@@ -154,6 +156,12 @@ pub enum ServerFrame {
     /// agent event streams receive it only when they own the message.
     Reaction {
         reaction: MessageReactionEvent,
+    },
+    /// A poll was opened, a ballot in it changed, or it closed: its state as
+    /// everyone sees it (counts; names only in a named poll; nobody's own
+    /// choice, which `GET /rooms/:id/polls` tells each reader).
+    Poll {
+        poll: Poll,
     },
     /// A single message from another loca that explicitly names a configured
     /// caretaker. It is relayed to the caretaker's home loca without opening

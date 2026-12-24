@@ -47,6 +47,17 @@ fn message() -> Value {
     })
 }
 
+/// A named poll, closed, with every optional field filled.
+fn poll() -> Value {
+    json!({
+        "id": 7, "room": "proto-room", "question": "Which day?",
+        "options": [{"text": "Monday", "count": 1, "voters": ["proto-ayse"]},
+                    {"text": "Tuesday", "count": 0, "voters": []}],
+        "multiple": false, "anonymous": false, "opened_by": "proto-bot", "opened_at": NOW_MS,
+        "closes_at": NOW_MS + 1, "closed_at": NOW_MS + 1, "closed_by": "proto-ayse", "voters": 1
+    })
+}
+
 fn settings() -> RoomSettings {
     RoomSettings {
         lead: Some("proto-bot".into()),
@@ -98,6 +109,7 @@ server_frames! {
             ts: NOW_MS,
         },
     },
+    Poll => ServerFrame::Poll { poll: de(poll()) },
     Caretaker => ServerFrame::Caretaker { message: de(message()) },
     Turn => ServerFrame::Turn { messages: vec![de(message())] },
     Members => ServerFrame::Members {
@@ -239,6 +251,47 @@ fn outbox_and_transcript_types_match_the_list() {
     assert_eq!(
         list["server_frames"]["outbox"]["fields"]["line"], "OutboxLine",
         "the outbox frame names its type"
+    );
+}
+
+/// `Poll` and `PollOption` carry exactly the fields `types` lists, the
+/// optional ones absent when empty: an anonymous, open poll names nobody.
+#[test]
+fn poll_types_match_the_list() {
+    let list = frame_list();
+    let types = &list["types"];
+    let full: protocol::Poll = de(poll());
+    let least: protocol::Poll = de(json!({
+        "id": 7, "room": "proto-room", "question": "Which day?",
+        "options": [{"text": "Monday", "count": 1}, {"text": "Tuesday", "count": 0}],
+        "multiple": true, "anonymous": true, "opened_by": "proto-bot", "opened_at": NOW_MS,
+        "voters": 1
+    }));
+    let full = serde_json::to_value(&full).unwrap();
+    let least = serde_json::to_value(&least).unwrap();
+    for (name, full, least) in [
+        ("Poll", full.clone(), least.clone()),
+        (
+            "PollOption",
+            full["options"][0].clone(),
+            least["options"][0].clone(),
+        ),
+    ] {
+        let listed = listed_fields(&types[name]);
+        assert_eq!(names(&full), listed, "fields of {name}");
+        let optional: BTreeSet<String> = types[name]["optional"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field.as_str().map(str::to_string))
+            .collect();
+        let left_out: BTreeSet<String> = listed.difference(&names(&least)).cloned().collect();
+        assert_eq!(left_out, optional, "fields of {name} that may be absent");
+    }
+    assert_eq!(list["server_frames"]["poll"]["fields"]["poll"], "Poll");
+    assert_eq!(
+        list["types"]["Message"]["fields"]["kind"], "say | announce | call | poll",
+        "a poll is a message of its own kind"
     );
 }
 

@@ -64,12 +64,12 @@ function drawCardEdit() {
   if (!cardEdit.canEdit || !subject) { slot.innerHTML = ""; return; }
   const name = esc(subject.display_name);
   if (!cardEdit.open) {
-    slot.innerHTML = `<button type="button" class="btn" id="personCardEditOpen" aria-label="Edit @${name}'s card">Edit card</button>`;
+    slot.innerHTML = `<button type="button" class="btn" id="personCardEditOpen" aria-label="Edit @${name}'s profile">Edit profile</button>`;
     return;
   }
   slot.innerHTML = `<div class="profilepanel cardeditpanel" role="group" aria-labelledby="agentCardEditTitle">` +
     `<div class="cardedithead"><span class="personcardavatar" id="agentCardAvatarPreview">${avatarHtml(cardOf(subject), subject.display_name, "xl")}</span>` +
-    `<b id="agentCardEditTitle">Editing @${name}'s card</b>` +
+    `<b id="agentCardEditTitle">Editing @${name}'s profile</b>` +
     `<button type="button" class="btn" id="personCardEditDone">Done</button></div>` +
     cardStudioHtml(AGENT_CARD_STUDIO, subject) + `</div>`;
 }

@@ -202,7 +202,7 @@ impl Hub {
         Ok(AgentsOutboxChanged { agents: changed })
     }
 
-    /// One agent's Outbox for People › Coworker as `reader` reads it: all of
+    /// One agent's Outbox for Building › Coworker as `reader` reads it: all of
     /// it for its approver; its policy alone for anyone else (the Master
     /// beside another person's agent, design §1). What cannot be read is an
     /// error.

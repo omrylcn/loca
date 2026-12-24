@@ -807,7 +807,7 @@ fn a_failed_night_is_tried_twice_more_an_hour_apart_and_the_master_is_told_once(
     let told = b.notices();
     assert_eq!(told.len(), 1);
     assert!(
-        told[0].contains("filled up") && told[0].contains("People → Settings → Data"),
+        told[0].contains("filled up") && told[0].contains("Building → Settings → Data"),
         "{}",
         told[0]
     );

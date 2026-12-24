@@ -54,7 +54,7 @@ async fn status_of(url: String, header: (&str, &str)) -> u16 {
     call(reqwest::Method::GET, url, header, None).await.0
 }
 
-/// The rank row the Master's People › Ranks shows for `name`.
+/// The rank row the Master's Building › Ranks shows for `name`.
 async fn rank_row(base: &str, name: &str) -> Option<Value> {
     let (_, ranks) = call(
         reqwest::Method::GET,

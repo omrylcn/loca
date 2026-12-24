@@ -67,7 +67,7 @@ impl Hold {
             HoldReason::BirebirNotCoworker => super::rules::BIREBIR_HELD,
             HoldReason::NoCoworkerOnFloor => {
                 "while the coworker rules are on, an agent works on a floor only with its \
-                 coworker on it, and yours is not on this floor: ask the floor's founder to add \
+                 coworker on it, and yours is not on this floor: ask an owner of the floor to add \
                  them, or name another coworker (connect.sh coworker-set <server> <name> <human>)"
             }
             HoldReason::NotPlacedByMaster => {
@@ -346,7 +346,7 @@ impl Hub {
             .iter()
             .filter_map(|(id, members)| {
                 let floor = book.live(id)?;
-                Some((floor.name.clone(), floor.owner.clone(), members.clone()))
+                Some((floor.name.clone(), members.clone()))
             })
             .collect();
         FloorSnapshot { floors }
@@ -499,22 +499,19 @@ impl Hub {
 
 /// The live floors as one read saw them: name, founder, members.
 pub(in crate::hub) struct FloorSnapshot {
-    floors: Vec<(String, Option<String>, std::collections::HashSet<String>)>,
+    floors: Vec<(String, std::collections::HashSet<String>)>,
 }
 
 impl FloorSnapshot {
-    /// The floors `agent` is on (a member, or its founder) that `human` is
-    /// not a member of, by name: where it is paused with `human` as its
+    /// The floors `agent` is a member of (an agent owns none) that `human`
+    /// is not a member of, by name: where it is paused with `human` as its
     /// coworker while the rules are on (`floors_paused_for`, from this read).
     pub(in crate::hub) fn paused_for(&self, agent: &str, human: &str) -> Vec<String> {
         let mut names: Vec<String> = self
             .floors
             .iter()
-            .filter(|(_, owner, members)| {
-                (members.contains(agent) || owner.as_deref() == Some(agent))
-                    && !members.contains(human)
-            })
-            .map(|(name, _, _)| name.clone())
+            .filter(|(_, members)| members.contains(agent) && !members.contains(human))
+            .map(|(name, _)| name.clone())
             .collect();
         names.sort();
         names

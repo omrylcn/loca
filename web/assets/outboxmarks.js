@@ -8,7 +8,7 @@
 // `checked_advised`): chat.js, threads.js and the Meeting's answer card put
 // `outboxCheckedHtml` beside its time. The card's Outbox section is drawn
 // on an agent's card for its approver alone, read only: its policy, how it
-// is checked, its rules, and the way to People › Coworker where they are
+// is checked, its rules, and the way to Building › Coworker where they are
 // changed; anyone else sees no section. A policy that could not be read is
 // said, not hidden.
 
@@ -67,7 +67,7 @@ function outboxCheckedHtml(m) {
       `<p class="outboxcardline" id="personCardOutboxPolicy"><b>${esc(line.policy)}</b>${line.check ? ` · ${esc(line.check)}` : ""}</p>` +
       `<p class="extnote" id="personCardOutboxSays">${esc(line.says)}</p>` +
       `<p class="extnote">${line.rules ? `${esc(line.rules)} ` : ""}` +
-      `<button type="button" class="cwlink" data-open-coworker-desk>Change in People › Coworker</button></p>`;
+      `<button type="button" class="cwlink" data-open-coworker-desk>Change in Building › Coworker</button></p>`;
   }
   function drawUnread() {
     slot().innerHTML = head + `<p class="extnote" role="status">Its Outbox policy could not be read. Open the card again to try again.</p>`;

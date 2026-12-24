@@ -1,5 +1,5 @@
 // While the coworker rules are off, nothing in the page names the Outbox:
-// not Settings, not People › Coworker (the Master's or a person's); and no
+// not Settings, not Building › Coworker (the Master's or a person's); and no
 // agent's message waits, whatever policy is stored.
 // Runs on the suite's invite-only server, whose door lets the rules go on.
 const { test, expect } = require("@playwright/test");

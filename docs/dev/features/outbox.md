@@ -38,7 +38,7 @@ Notes, tasks and the Wiki are not held. Discarded, undecided for 24 hours, or dr
 - `Message.checked_by`, `Message.checked_edited` (the model's marks: `outbox-model.md`). `docs/protocol.md`, "Speech" › Outbox; `docs/protocol-frames.json`.
 
 ## How a user reaches it
-- The approver: the Outbox at the top of People › Coworker (`web/assets/outboxpanel.js`), with a count on the tab; the notice "Outbox:
+- The approver: the Outbox at the top of Building › Coworker (`web/assets/outboxpanel.js`), with a count on the tab; the notice "Outbox:
   @agent waits" opens it. Each agent's policy is set on its row there (`web/assets/outboxpolicy.js`); the card shows it read only.
   Everyone in the loca: the wordless line (`web/assets/outboxmarks.js`). The kit prints `HELD (202)` and gives the outcome as a notice.
 

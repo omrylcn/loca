@@ -14,6 +14,16 @@ pub(super) struct Seat {
 }
 
 impl Seat {
+    /// A seat from an invite and the session it opened.
+    pub(super) fn of(invite: String, session: String) -> Seat {
+        Seat { invite, session }
+    }
+
+    /// The seat's session token.
+    pub(super) fn session(&self) -> &str {
+        &self.session
+    }
+
     pub(super) fn on(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         request
             .header("x-room-token", &self.invite)

@@ -7,6 +7,7 @@ use super::Store;
 
 mod claim_window;
 mod coworkers;
+mod durability;
 mod email_anchor;
 mod invite_delivery;
 mod join_window;

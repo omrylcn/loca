@@ -1,5 +1,5 @@
 // An agent's card edited from its person card: the Master and the agent's
-// coworker get Edit card, which opens the Profile panel's own studio (full
+// coworker get Edit profile, which opens the Profile panel's own studio (full
 // name, avatar, the picture's crop) writing the agent's card; nobody else
 // is offered it, and nothing is offered on a human's card. Every name is
 // invented per test, so the spec runs again on a server already used.
@@ -114,10 +114,12 @@ test("the Master edits an agent's card from its person card: full name, icon and
 
   const edit = master.locator("#personCardEditOpen");
   await expect(edit).toBeVisible();
+  await expect(edit).toHaveText("Edit profile");
+  await expect(edit).toHaveAttribute("aria-label", `Edit @${bot.name}'s profile`);
   await edit.click();
   const studio = master.locator("#agentCardCard");
   await expect(studio).toBeVisible();
-  await expect(master.locator("#agentCardEditTitle")).toHaveText(`Editing @${bot.name}'s card`);
+  await expect(master.locator("#agentCardEditTitle")).toHaveText(`Editing @${bot.name}'s profile`);
   await master.locator("#agentCardFullName").fill("Robo Helper");
   await studio.locator("label.iconopt", { has: master.locator('input[value="owl"]') }).click();
   await master.locator("#agentCardCardSave").click();

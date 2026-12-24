@@ -11,15 +11,15 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::Store;
 
-/// One group. `owner` is the principal who manages its membership; `None`
-/// means the Master (a group the Master founded, or whose founding Smaster
-/// was revoked).
+mod owners;
+
+/// One group. Its owners are in `group_owners` (`Store::load_group_owners`);
+/// the `owner` column only mirrors the first of them for an older server.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct GroupRecord {
     pub id: String,
     pub name: String,
     pub founder: String,
-    pub owner: Option<String>,
     pub created_at: u64,
     pub archived_at: Option<u64>,
     pub deleted_at: Option<u64>,
@@ -35,17 +35,16 @@ pub struct GroupLogEntry {
     pub at: u64,
 }
 
-const GROUP_COLUMNS: &str = "id, name, founder, owner, created_at, archived_at, deleted_at";
+const GROUP_COLUMNS: &str = "id, name, founder, created_at, archived_at, deleted_at";
 
 fn group_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<GroupRecord> {
     Ok(GroupRecord {
         id: r.get(0)?,
         name: r.get(1)?,
         founder: r.get(2)?,
-        owner: r.get(3)?,
-        created_at: r.get::<_, i64>(4)? as u64,
-        archived_at: r.get::<_, Option<i64>>(5)?.map(|v| v as u64),
-        deleted_at: r.get::<_, Option<i64>>(6)?.map(|v| v as u64),
+        created_at: r.get::<_, i64>(3)? as u64,
+        archived_at: r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+        deleted_at: r.get::<_, Option<i64>>(5)?.map(|v| v as u64),
     })
 }
 
@@ -81,6 +80,13 @@ pub(super) const SCHEMA: &str = r#"
         at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS group_log_group ON group_log(group_id, id);
+    CREATE TABLE IF NOT EXISTS group_owners (
+        group_id TEXT NOT NULL REFERENCES groups(id),
+        principal_id TEXT NOT NULL,
+        added_by TEXT,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (group_id, principal_id)
+    );
 "#;
 
 pub(super) fn log(
@@ -163,11 +169,11 @@ impl Store {
         rows.collect()
     }
 
-    /// A new group; a founding Smaster is its first member.
+    /// A new group; a founding Smaster is its first member and first owner.
     pub fn create_group(
         &self,
         g: &GroupRecord,
-        first_member: Option<&str>,
+        first_owner: Option<&str>,
         by: Option<&str>,
     ) -> rusqlite::Result<()> {
         let Some(mut c) = self.conn() else {
@@ -175,25 +181,24 @@ impl Store {
         };
         let tx = c.transaction()?;
         tx.execute(
-            &format!(
-                "INSERT INTO groups ({GROUP_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL)"
-            ),
-            params![g.id, g.name, g.founder, g.owner, g.created_at as i64],
+            &format!("INSERT INTO groups ({GROUP_COLUMNS}) VALUES (?1, ?2, ?3, ?4, NULL, NULL)"),
+            params![g.id, g.name, g.founder, g.created_at as i64],
         )?;
         log(&tx, &g.id, "created", Some(&g.name), by, g.created_at)?;
-        if let Some(member) = first_member {
+        if let Some(member) = first_owner {
             tx.execute(
                 "INSERT OR IGNORE INTO group_members (group_id, principal_id, added_by, added_at)
                  VALUES (?1, ?2, ?3, ?4)",
                 params![g.id, member, by, g.created_at as i64],
             )?;
             log(&tx, &g.id, "member_added", Some(member), by, g.created_at)?;
+            owners::insert_owner(&tx, &g.id, member, by, g.created_at)?;
         }
         tx.commit()
     }
 
-    /// Persist a group's name, owner and archive/delete marks, with one audit
-    /// line saying what changed.
+    /// Persist a group's name and archive/delete marks, with one audit line
+    /// saying what changed. A deleted group loses its members and owners.
     pub fn save_group(
         &self,
         g: &GroupRecord,
@@ -207,12 +212,10 @@ impl Store {
         };
         let tx = c.transaction()?;
         tx.execute(
-            "UPDATE groups SET name = ?2, owner = ?3, archived_at = ?4, deleted_at = ?5
-             WHERE id = ?1",
+            "UPDATE groups SET name = ?2, archived_at = ?3, deleted_at = ?4 WHERE id = ?1",
             params![
                 g.id,
                 g.name,
-                g.owner,
                 g.archived_at.map(|v| v as i64),
                 g.deleted_at.map(|v| v as i64)
             ],
@@ -231,6 +234,7 @@ impl Store {
                 "DELETE FROM group_members WHERE group_id = ?1",
                 params![g.id],
             )?;
+            owners::drop_owners(&tx, &g.id, by, at)?;
         }
         log(&tx, &g.id, action, subject, by, at)?;
         tx.commit()

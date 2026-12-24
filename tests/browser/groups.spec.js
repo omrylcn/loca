@@ -52,9 +52,9 @@ test("a group and its loca are made from the UI; members see it under the group,
   await founder.locator("#groupForm button[type=submit]").click();
   const card = founder.locator(".grpcard", { hasText: "grp-team" });
   await expect(card).toBeVisible();
-  await expect(card.locator(".grpowner")).toContainText("founded by grp-founder");
-  // The founder is its first member and cannot be removed.
-  await expect(card.locator(".grpmember", { hasText: "grp-founder" })).toContainText("founder");
+  await expect(card.locator(".grpowner")).toContainText("owner grp-founder");
+  // The founder is its first member and owner, and cannot be removed.
+  await expect(card.locator(".grpmember", { hasText: "grp-founder" })).toContainText("owner");
   await expect(card.locator(".grpmember", { hasText: "grp-founder" }).locator("[data-group-remove]")).toHaveCount(0);
   // Nobody adds themselves: the founder is never offered in the picker. The
   // list opens on focus and narrows as one types.

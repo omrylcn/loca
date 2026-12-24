@@ -5,23 +5,6 @@ let myLocaRead = null;
 let myLocaNone = false;
 let myLocaGen = state.buildingGen;
 
-// Home's own first tab, shown only in my loca (renderHomeLink). It is no
-// extension's (`data-core`, as Files): extensions.js leaves it alone.
-(function buildOverviewTab() {
-  const tab = document.createElement("button");
-  tab.className = "tab hidden";
-  tab.id = "tabOverview";
-  tab.type = "button";
-  tab.dataset.tab = "home";
-  tab.dataset.core = "1";
-  tab.setAttribute("role", "tab");
-  tab.setAttribute("aria-selected", "false");
-  tab.setAttribute("aria-controls", "homePanel");
-  tab.textContent = "Overview";
-  $("tabChat").before(tab);
-  tab.addEventListener("click", () => switchTab("home"));
-})();
-
 // Home's Agents tab, after Notes, shown only in my loca: who sits there,
 // and the agents with no coworker the person may add (mylocaagents.js).
 (function buildAgentsTab() {
@@ -63,12 +46,11 @@ const homeUnreadBadge = (() => {
   return badge;
 })();
 
-// In my loca the tab bar is Home's: Overview first, Chat called My loca, and Agents.
-// The Home entry is current on every tab of it, and on the Overview alone.
+// In my loca the tab bar is Home's: Chat called My loca, Files, Notes and Agents.
+// The Home entry is current on every tab of it; the Overview is the brand's.
 function renderHomeLink() {
   const mine = isMyLoca(state.room);
-  const active = state.tab === "home" || (mine && !isBuildingView());
-  $("tabOverview").classList.toggle("hidden", !mine);
+  const active = mine && !isBuildingView();
   $("tabAgents").classList.toggle("hidden", !mine);
   $("tabChat").textContent = mine ? "My loca" : "Chat";
   $("homeLink").classList.toggle("active", active);

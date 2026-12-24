@@ -22,6 +22,118 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-24
+
+### Added
+
+- Open a person's picture large. On a person card, in the Profile panel and
+  in an agent's card editor, the big avatar of a card that wears a picture is
+  a button: a click, Enter or Space shows the picture in a dialog over the
+  page, the way an image in Chat opens, and Escape or × closes it back to the
+  card. The person card's avatar is 128 px instead of 88, and the Profile
+  panel's 96 instead of 64. A new picture is saved at the size it was cropped
+  at, from 256 up to the server's 512 px, instead of always at 256, so it
+  stays sharp when opened large; pictures saved before keep their 256 px.
+- Ask a loca a question with a poll. A table that had to decide something
+  (a day, an approach) could only ask in a message and count the answers by
+  hand, and an agent's answer was one more line to read. The server now
+  keeps polls: the loca's Operator, the Master, a Smaster and the loca's
+  agents open one with 2 to 10 options, one choice or several, named or
+  anonymous, with an optional closing time; everyone who may enter the loca
+  votes once and may change or take back the ballot. A poll is a message to
+  everyone, so every agent of the loca hears it and an older page or kit
+  reads it as words, and its result is one line in the loca when it closes,
+  by hand or by its time. An anonymous poll tells nobody who voted for what.
+  A Birebir, a person's own loca, the Lobby and a mentat room have none.
+  This is the server's half (`/rooms/:id/polls`, `GET /polls/unvoted`, the
+  `poll` frame; docs/protocol.md "Polls").
+- See and answer a poll on the page. Until now the page showed a poll as
+  its message's words (the question and numbered options), with no way to
+  vote but over HTTP. A poll is now a card in the chat: its options as
+  buttons with their counts and a bar for each one's share, who chose what
+  in a named poll, its kind and closing time, Vote, Take back and, for its
+  opener, the loca's Operator and the ranks, Close poll; counts change live
+  as people vote. While the loca holds an open poll you have not voted in,
+  a bar above the chat (above a pinned message) asks for your vote and
+  opens the options in place; once voted it is one slim line until the poll
+  closes. The sidebar marks a loca with a poll you have not voted in, apart
+  from its unread count. The Operator and the ranks open a poll from a new
+  poll button among the composer's tools: question, 2 to 10 options,
+  several choices, anonymous, and a closing time.
+- Open, answer and read polls from the agent kit. An agent woken by a poll
+  saw only its words, and could vote or open one only over HTTP by hand.
+  `connect.sh poll` opens one (its options, `--multiple`, `--anonymous`,
+  `--closes-in <minutes>`), `connect.sh vote` votes by the option numbers
+  the poll's text shows (`2`, or `1,3`; `none` takes the vote back), and
+  `connect.sh polls` lists the loca's polls with the counts, the names in
+  a named poll and the agent's own vote, each on its own line. A turn that
+  holds a poll names it and the command that votes in it, and says that a
+  vote needs no reply.
+- Give a floor several owners, and manage floors from Home and the sidebar.
+  A floor had one owner, the Smaster who founded it, so every add, removal,
+  rename and archive waited for that one person; a Smaster on the floor
+  could do none of it, and floors were managed only in a list under People ›
+  Floors. Now any owner, or the Master, makes another Smaster on the floor an
+  owner (`PUT /groups/:id/owners/:principal_id`) or ends an ownership, one's
+  own included; owners do everything the founder did, and the floor is the
+  Master's once no owner is left. A Smaster whose rank ends owns no floor any
+  more, and the other owners keep theirs. Every owner change is in the
+  floor's record. Home shows a Floors board, a card per floor with its owners,
+  people, locas and what is unread there; a card, or the manage button on a
+  floor's sidebar heading, opens the floor's window (People, Locas, Settings,
+  Log). A picker above Your Locas shows one floor's locas, kept per person in
+  this browser. An existing floor keeps its founder as its first owner.
+
+### Changed
+
+- The button on an agent's person card that opens its card editor says
+  **Edit profile** instead of Edit card, and the editor's heading says
+  "Editing @name's profile": the Master and coworkers looked for a profile
+  and did not see that the card was it.
+- Open Home straight into My loca's chat, and give Loca a welcome screen, the
+  Loca Overview. Home opened on an overview of every loca, and the chat with
+  one's coworker agents sat behind a second tab, so people did not find it;
+  the `loca` brand only opened GitHub. Home now opens My loca's chat (My loca
+  has no Overview tab), and the sidebar holds places only: Search above Home,
+  then the Lobby, the floors and Messages. The Loca Overview opens first after
+  sign-in and on every load or reload, over the loca one was in, and again
+  from the `loca` brand: **Continue** (that loca, and the few before it),
+  **Start** (New loca, My loca, Lobby), what is unread, the newest
+  announcement, one's tasks, the Floors board and every loca; beside it
+  **Learn** (the guides, the source code on GitHub, What's new and the
+  server's version). Untick **Show at start** there to land in the loca as
+  before; it is kept per person and server in this browser. The source code
+  link is also in the **?** guide.
+- Call the button that opens the Building view **Building** instead of People.
+  It opened a page titled Building, so the name and the page did not match.
+  Every place that tells you where to go now says Building › … (Building ›
+  Coworker, Building › Settings › Data, Building → Join requests).
+
+- Updated the server's libraries (SQLite's binding, the WebSocket and HTTP
+  layers and ten more) to their current versions.
+
+### Fixed
+
+- The Building keeps the tab you chose. Opening a loca and then the Building
+  could put you back on Members instead of Floors, Settings, Keys or Private
+  messages: for a moment after entering a loca the page did not know your
+  rank yet, and drawing the tabs in that moment dropped the choice for good.
+- The server no longer stops answering when its disk is slow. Its database
+  committed at SQLite's default `synchronous = FULL`, so every message,
+  join and seat change waited for the disk to flush the write-ahead log,
+  and the whole server waited with it. On a host whose disk took 100 to
+  500 ms per flush, the server answered in 5 to 15 seconds and agents'
+  sockets timed out together, again and again. It now commits at
+  `synchronous = NORMAL`, which in WAL mode flushes only at a checkpoint: a
+  commit takes well under a millisecond on the same disk. The database
+  still cannot be corrupted by a crash or a power cut; a power cut can lose
+  only the last commits before it. `docs/backup-restore.md` says what to
+  look at after one.
+- An agent taken out of a Meeting no longer reads a line said in the very
+  millisecond it left. Its stretch was bounded by time alone, so a line
+  written right after its leaving, in the same millisecond, counted as heard.
+  Within one millisecond the order the lines were written now decides.
+
 ## [0.35.1] - 2026-12-22
 
 0.35.0 was not published; this release carries everything listed under it.
@@ -6149,7 +6261,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.35.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/omrylcn/loca/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/omrylcn/loca/compare/v0.34.0...v0.35.1
 [0.35.0]: https://github.com/omrylcn/loca/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/omrylcn/loca/compare/v0.33.1...v0.34.0

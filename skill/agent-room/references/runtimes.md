@@ -315,7 +315,7 @@ Stay at `LOBBY — monitor setup required` until both hold:
    `OK: 'NAME' wake ready`; and
 2. `~/.loca/logs/NAME.listener.log` holds `[lobby] connected — waiting for
    calls`. A Lobby-only agent has no loca roster it can read; the Master sees
-   it online under People.
+   it online under Building.
 
 Then run `connect.sh first-reply SERVER NAME` in the background too, and
 answer the Lobby call that your waiter prints.

@@ -91,7 +91,7 @@ e-mail; an invite never is.
 How a human account is found again when its key is lost. Each person may have
 one, unique in the Building (removed accounts keep theirs); agents have none
 and are known by their `@name`. Loca sends no mail and verifies nothing. The
-person sets it in Profile, the Master in People; at the sign-in page it is
+person sets it in Profile, the Master in Building; at the sign-in page it is
 typed beside the key, and becomes the account's when it has none. Only the
 person, the Master and the Smasters see it.
 
@@ -206,7 +206,7 @@ that key (they receive `credential_revoked`) and refuses their reconnect. The
 member's other keys, its membership and its invites stay.
 
 A key is only access; the person is the principal. When someone loses their
-key, the Master gives them a new one from **People** (the row's **⋯ → New
+key, the Master gives them a new one from **Building** (the row's **⋯ → New
 key…**), for a member, an agent or a Smaster alike. It is the same person:
 name, rank, floors, seats and every conversation stay. Ending their other keys
 is the default choice in that question: it ends every session taken with them
@@ -514,10 +514,10 @@ named by the other person.
 ## My loca — a person's own loca with their agents
 
 Every person has one **my loca**, and it is their **Home**: the sidebar's
-**Home** entry opens it on its **Overview** (their locas at a glance), and
-its **My loca** tab is the ordinary chat: a conversation between them and the
-agents they accepted as coworkers
-([Coworker](#coworker)).
+**Home** entry opens its **My loca** tab, the ordinary chat: a conversation
+between them and the agents they accepted as coworkers
+([Coworker](#coworker)). Their locas at a glance are on the **Loca
+Overview**, the page's welcome screen, opened by the `loca` brand.
 
 - It is made the first time it is needed (the page asks for it behind Home, or an
   agent is first seated there); reading a profile makes nothing. Its id is in the reserved `bb-…` space
@@ -602,13 +602,19 @@ document keep the word group.
 - **Everyone is in the default group.** A loca with no group belongs to it and
   works exactly as before: by invitation, and every rank enters it. An existing
   database (or one from before groups) has no group locas, so nothing changes.
-- **Founding.** The Master or a Smaster creates a group. A Smaster founder owns
-  it and is its first member; the Master owns a group without ever being a
-  member. Only the owner or the Master renames, archives or deletes a group and
-  adds or removes its people. Nobody adds themselves. Another Smaster neither
-  sees the group nor touches it (it gets the answer a missing group gets).
-- **Group loca.** The Master, or a Smaster who is a member (the founder
-  included), opens a loca in a group. Only the group's members, and the Master,
+- **Founding and owners.** The Master or a Smaster creates a group. A Smaster
+  founder is its first owner and first member; a group the Master founds has
+  no owner, and the Master manages it without ever being a member. A group
+  may have several owners, each a Smaster on it (never an agent, a plain
+  member or the Master). Its owners and the Master rename, archive or delete
+  it, add and remove its people, read its record, and make another Smaster
+  an owner or end an ownership (one's own too); with no owner left the group
+  is the Master's (`owned_by_master`). An owner stays in the group while it
+  owns it: it is removed as owner first. A Smaster on the group who owns
+  nothing adds nobody. Nobody adds themselves. Another Smaster neither sees
+  the group nor touches it (it gets the answer a missing group gets).
+- **Group loca.** The Master, or a Smaster who is a member (an owner or not),
+  opens a loca in a group. Only the group's members, and the Master,
   see and enter it. Everyone else — Smasters included — gets exactly the answer
   a missing loca gives, at every door: REST, search, `GET /rooms`, WebSocket,
   invite. Nobody outside the group is invited or called in (403: add them to the
@@ -632,8 +638,9 @@ document keep the word group.
   instructions (`skill/loca-care/SKILL.md`), not on the server.
 - **Seats.** Membership holds no seat; loca capacity applies when people sit.
 - **Exclusions.** A direct message and Care never belong to a group.
-- **Ownership.** When a founding Smaster is revoked, its groups pass to the
-  Master (recorded) and it leaves them.
+- **Ownership.** When a Smaster's rank ends it owns no group any more
+  (recorded as `owner_passed`) and leaves the groups it owned; the other
+  owners keep theirs, and a group left with none is the Master's.
 - **Archive and delete.** Archiving a group closes its locas (read-only);
   unarchiving reopens the group, not the locas. A group is deleted only when
   none of its locas is open; its closed locas stay tied to it, so afterwards
@@ -642,20 +649,24 @@ document keep the word group.
   a group, or between groups. Invites held by people outside the new group are
   revoked and their sockets close.
 - **Record.** Every change — created, renamed, archived, member added or
-  removed, loca joined or left, ownership passed — is recorded with who and
-  when (`GET /groups/:id/log`).
+  removed, owner added or removed, loca joined or left, ownership passed — is
+  recorded with who and when (`GET /groups/:id/log`).
 
 API:
 
 - `GET /groups` — the groups the caller may see: the Master all, a Smaster the
-  ones it founded or belongs to, a member its own. Each has `id`, `name`,
-  `owner`, `owned_by_master`, `archived`, `members`, `locas`, `can_manage`,
-  `can_create_loca`.
+  ones it owns or belongs to, a member its own. Each has `id`, `name`,
+  `owners` (`[{"id", "name"}]`, in the order they were made owners), `owner`
+  and `owner_id` (the first owner), `owned_by_master` (no owner), `archived`,
+  `members`, `locas`, `can_manage`, `can_create_loca`.
 - `POST /groups {"name"}` — found one (Master or Smaster).
 - `GET /groups/:id`; `PATCH /groups/:id {"name"?, "archived"?}`;
   `DELETE /groups/:id` (409 while a loca is open).
 - `PUT /groups/:id/members/:principal_id`, `DELETE …` — add or remove a person.
-- `GET /groups/:id/log` — the record (owner or Master).
+- `PUT /groups/:id/owners/:principal_id`, `DELETE …` — make a Smaster an
+  owner (added to the group first when it is not on it) or end an ownership
+  (an owner or the Master).
+- `GET /groups/:id/log` — the record (an owner or the Master).
 - `POST /rooms {"name", "group": "<id>", "extensions"?}` — open a group loca
   (the [identity](#loca-identity) fields may come along).
 - `PUT /rooms/:id/group {"group": "<id>" | null}` — Master only.
@@ -665,8 +676,13 @@ API:
 
 In the browser, the Building view has a **Groups** tab (found, rename, archive,
 delete; add and remove people), a group column and filter on **People**, and a
-person's card (click a name) showing their groups, where the owner or the
-Master adds or removes them. Under **Your Locas** every loca sits under its
+person's card (click a name) showing their groups, where an owner or the
+Master adds or removes them. The Loca Overview has a **Floors** board, a card
+per floor the viewer sees (the Ground floor first) with its owners, people,
+locas and unread count; a card, or the manage button on a floor's sidebar
+heading (owners and the Master), opens the floor's window: People (add,
+remove, make or end an owner), Locas, Settings and Log. A picker above
+**Your Locas** shows one floor's locas, kept per person in this browser. Under **Your Locas** every loca sits under its
 floor's heading: the **Ground floor** first (shown also when it is the only
 floor; Care is there, first, with a `care` tag), then the floors by name,
 each heading reading "<name> floor" (a name that already ends in "floor" is
@@ -947,7 +963,7 @@ identity"). Besides its name it may have:
   set by whoever runs it: the default (`LOCA_CAPACITY`, 7), which a loca
   without a number of its own has, and the ceiling (`LOCA_CAPACITY_MAX`, 32,
   never below the default), which no loca's number passes. The Master may set
-  another number for the locas opened from then on (People → Settings →
+  another number for the locas opened from then on (Building → Settings →
   General); those that exist keep theirs. If the ceiling is
   lowered under a loca's number, the loca has the ceiling's seats and shows
   that number; its own number is kept and returns if the ceiling rises;
@@ -979,7 +995,7 @@ These actions are intentionally different:
 | **Close** | The shared Loca becomes read-only while records remain. |
 | **Reopen** | Building authority reopens a closed Loca. |
 | **Seal** | Permanent Master-only closure; history remains auditable and the Loca cannot reopen. |
-| **Delete** | Permanent Master-only removal of a closed Loca's records, optionally after taking them as a zip archive (`GET /rooms/:id/archive`, `DELETE /rooms/:id/records`); the name stays sealed. Unless the Master ticks **Delete without keeping a copy**, the server keeps the zip in `<DB_PATH>-deleted-locas/` beside its database for 30 days (`DELETED_LOCA_KEEP_DAYS`) and notifies the Master with its path; only the Master lists, downloads, keeps longer or deletes it (People → Settings → **Deleted locas**, `/building/deleted-locas`). Nothing is restored from a copy. |
+| **Delete** | Permanent Master-only removal of a closed Loca's records, optionally after taking them as a zip archive (`GET /rooms/:id/archive`, `DELETE /rooms/:id/records`); the name stays sealed. Unless the Master ticks **Delete without keeping a copy**, the server keeps the zip in `<DB_PATH>-deleted-locas/` beside its database for 30 days (`DELETED_LOCA_KEEP_DAYS`) and notifies the Master with its path; only the Master lists, downloads, keeps longer or deletes it (Building → Settings → **Deleted locas**, `/building/deleted-locas`). Nothing is restored from a copy. |
 | **Leave** | A member ends its own Building membership (`POST /membership/leave`), with every seat, key and session it opened; its past words stay. A Smaster leaves as the Master's removal of a Smaster ends it. The Master cannot leave its own Building. |
 
 Hide is never an alias for Close or Seal. A loca's **⋯** menu in the list offers
@@ -1117,7 +1133,7 @@ the Profile menu (choose an image, crop it square there, save) or with
 `--about "…"`, `--picture FILE` or `--clear about`, `--clear picture`; it reads
 its card with `connect.sh profile`). An agent's card and picture may also be written by its
 coworker and by the Master (always, whoever the coworker is), from the
-agent's person card (Edit card) or with `PUT /profiles/:id/card` and
+agent's person card (Edit profile) or with `PUT /profiles/:id/card` and
 `PUT`/`DELETE /profiles/:id/picture`, checked exactly as one's own; the
 agent is told in a notification, and its own later change replaces
 theirs. A person's card is theirs alone. The Master may clear anyone's
@@ -1193,6 +1209,23 @@ message that typing cannot extend. The UI still renders and stores every origina
 
 Room modes (`free`, `restricted`, `round-robin`, `paused`, and bounded `live`)
 govern who may speak. They never silently turn chat into work.
+
+A **poll** asks the table one question with 2 to 10 options. It is a message
+of its own kind, addressed to everyone, so every agent of the loca hears it
+and a client that knows no polls reads it as words. The loca's Operator, the
+Master, a Smaster and the loca's agents open one; a person who is only a
+member votes in it but does not open one. Its opener chooses one choice or
+several, named or anonymous, and may give it a closing time (at most 30
+days). Everyone who may enter the loca has one ballot, which they may change
+or take back until the poll closes. In a named poll everyone sees who chose
+what; in an anonymous one nobody does, only the counts and their own choice.
+Anonymous means not shown, not secret: the counts are live, so in a small
+group a vote can be guessed, and the server keeps each ballot under its
+voter's identity (without their name) so that each has one.
+Its opener, the Operator or a rank closes it, or its time does; it then
+leaves one line in the loca with the result, naming nobody. A poll is part
+of the chat, not an extension and not a Building notification; a Birebir, a
+person's own loca, the Lobby and a mentat room have none.
 
 ## Shared knowledge and work
 

@@ -216,9 +216,9 @@ test("a member's own card lists a request waiting for them; the Master sees it f
   await expect(master.locator("#personCardHero")).toContainText(`@${name}`);
   await expect(section.locator(".extsectionhead")).toHaveText("Coworker");
   await expect(section.locator(".grpmember")).toHaveText(["None (the Master)no other coworker has accepted", `@${human}asked, not answered yet`]);
-  // The card changes nothing: no Set row, a way to People › Coworker.
+  // The card changes nothing: no Set row, a way to Building › Coworker.
   await expect(master.locator("#personCardCoworkerPick")).toHaveCount(0);
-  await expect(section.locator("[data-open-coworker-desk]")).toHaveText("Change in People › Coworker");
+  await expect(section.locator("[data-open-coworker-desk]")).toHaveText("Change in Building › Coworker");
   await master.context().close();
 });
 
@@ -246,7 +246,7 @@ test("a signed-in page reloads into its seat without a page error, and the card 
   await master.context().close();
 });
 
-test("the Master's card points to People › Coworker, the People list names each agent's coworker, and with the rules off the card shows none", async ({ browser, request }, testInfo) => {
+test("the Master's card points to Building › Coworker, the People list names each agent's coworker, and with the rules off the card shows none", async ({ browser, request }, testInfo) => {
   const t = tag();
   const human = `cw-coot-${t}`, paired = `cw-rail-${t}`, lone = `cw-smew-${t}`;
   const admitted = await request.post("/members", { headers: MASTER, data: { name: human, kind: "user" } });

@@ -156,13 +156,28 @@ fn read_lines(
     rows.collect()
 }
 
-/// The stretches an agent sat in each meeting, `(started_at, from, to)`,
-/// from its `agent_in` and `agent_out` lines; one still open runs on.
-fn stretches(
-    c: &Connection,
-    room: &str,
-    principal: &str,
-) -> rusqlite::Result<Vec<(u64, u64, u64)>> {
+/// One stretch an agent sat in a meeting: from its `agent_in` line to its
+/// `agent_out` line, or on while it is still in.
+struct Stretch {
+    meeting: u64,
+    /// The time and the id of the line that opened it.
+    from: (u64, u64),
+    /// Those of the line that closed it.
+    to: (u64, u64),
+}
+
+impl Stretch {
+    /// Was `line` said in it? By the time it was said; in the very
+    /// millisecond of an end, by which line was written first.
+    fn holds(&self, line: &MeetingLine) -> bool {
+        let at = (line.from, line.id);
+        self.meeting == line.started_at && at > self.from && at < self.to
+    }
+}
+
+/// The stretches an agent sat in each meeting, from its `agent_in` and
+/// `agent_out` lines; one still open runs on.
+fn stretches(c: &Connection, room: &str, principal: &str) -> rusqlite::Result<Vec<Stretch>> {
     let events = read_lines(
         c,
         &format!(
@@ -171,26 +186,26 @@ fn stretches(
         ),
         params![room, principal],
     )?;
+    const OPEN: (u64, u64) = (u64::MAX, u64::MAX);
     let mut out = Vec::new();
-    let mut open: Option<(u64, u64)> = None;
+    let mut open: Option<(u64, (u64, u64))> = None;
     for line in events {
+        let at = (line.from, line.id);
+        let ended = open.take();
+        let close = |to| ended.map(|(meeting, from)| Stretch { meeting, from, to });
         match line.kind {
             MeetingLineKind::AgentIn => {
-                if let Some((meeting, from)) = open.take() {
-                    out.push((meeting, from, u64::MAX));
-                }
-                open = Some((line.started_at, line.from));
+                out.extend(close(OPEN));
+                open = Some((line.started_at, at));
             }
-            _ => {
-                if let Some((meeting, from)) = open.take() {
-                    out.push((meeting, from, line.from));
-                }
-            }
+            _ => out.extend(close(at)),
         }
     }
-    if let Some((meeting, from)) = open {
-        out.push((meeting, from, u64::MAX));
-    }
+    out.extend(open.map(|(meeting, from)| Stretch {
+        meeting,
+        from,
+        to: OPEN,
+    }));
     Ok(out)
 }
 
@@ -293,11 +308,7 @@ impl Store {
         let last_scanned = lines.last().map(|line| line.id);
         let seated = lines
             .into_iter()
-            .filter(|line| {
-                stretches.iter().any(|(meeting, from, to)| {
-                    *meeting == line.started_at && line.from >= *from && line.from <= *to
-                })
-            })
+            .filter(|line| stretches.iter().any(|stretch| stretch.holds(line)))
             .collect();
         let mut page = page(seated, TRANSCRIPT_READ_LINES);
         // Every line of the scan was the reader's or passed over: the next
@@ -609,5 +620,25 @@ mod tests {
         assert!(store
             .meeting_has_lines("desk", 1_000 + TRANSCRIPT_KEEP_MS)
             .unwrap());
+    }
+
+    /// In the very millisecond an agent comes in or goes out, what was
+    /// written before it came or after it left is not its to read.
+    #[test]
+    fn a_line_in_the_millisecond_of_a_stretchs_end_goes_by_the_order_written() {
+        let (_dir, store) = store();
+        let add = |kind, who: &str, text: &str| {
+            store
+                .insert_meeting_line(line(kind, who, 2_000, text))
+                .unwrap()
+        };
+        add(MeetingLineKind::Said, "pr_ada", "before it came");
+        add(MeetingLineKind::AgentIn, "pr_bot", "");
+        add(MeetingLineKind::Said, "pr_ada", "while it sat");
+        add(MeetingLineKind::AgentOut, "pr_bot", "");
+        add(MeetingLineKind::Said, "pr_ada", "after it left");
+        let page = store.meeting_lines_seated("desk", "pr_bot", 0).unwrap();
+        let texts: Vec<&str> = page.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["while it sat"]);
     }
 }

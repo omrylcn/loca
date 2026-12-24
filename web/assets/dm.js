@@ -133,8 +133,8 @@ function renderDmList() {
     const unread = Number(state.unread[b.room] || 0);
     const el = document.createElement("button");
     el.type = "button";
-    el.className = "room dm" + (unread ? " has-unread" : "") + (b.room === state.room ? " active" : "");
-    el.setAttribute("aria-current", b.room === state.room ? "page" : "false");
+    el.className = "room dm" + (unread ? " has-unread" : "") + (isSidebarCurrent(b.room) ? " active" : "");
+    el.setAttribute("aria-current", isSidebarCurrent(b.room) ? "page" : "false");
     const badge = unread
       ? `<span class="unreadbadge" title="${unread} unread">${unread > 99 ? "99+" : unread}</span>`
       : "";

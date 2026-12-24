@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 
-// People › Ranks: beside a Smaster the Master has Remove (no Rename: a
+// Building › Ranks: beside a Smaster the Master has Remove (no Rename: a
 // Smaster names themselves at sign-in). Remove asks in words under the row.
 
 const MASTER = { "x-admin-token": "MASTER" };

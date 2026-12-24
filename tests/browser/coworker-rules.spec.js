@@ -149,11 +149,11 @@ test("the Coworker tab is there whatever the switch says, for a person with an a
   await agentOf(request, name, human);
   const master = await masterPage(browser, request);
   try {
-    // A person with no agent and nothing to answer has no People button.
+    // A person with no agent and nothing to answer has no Building button.
     await plain.evaluate(() => fetchCoworkerDesk());
     await expect(plain.locator("#tabPeople")).toBeHidden();
 
-    // Off: the person with an agent has the tab, and the People button for it alone.
+    // Off: the person with an agent has the tab, and the Building button for it alone.
     const pane = await openCoworkerTab(page);
     await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#btabPeople")).toBeHidden();
@@ -358,7 +358,7 @@ test("an entry request: the coworker accepts one, declines one, and asks the Mas
   }
 });
 
-test("the switch turns on over an agent on a floor without its coworker: it is paused there, and its coworker is given in People › Coworker", async ({ browser, request }, testInfo) => {
+test("the switch turns on over an agent on a floor without its coworker: it is paused there, and its coworker is given in Building › Coworker", async ({ browser, request }, testInfo) => {
   const t = tag();
   const human = `cw-sandpiper-${t}`, heron = `cw-heron-${t}`, name = `cw-knot-${t}`;
   const vaultName = `Vault ${t}`, shelfName = `Shelf ${t}`;
@@ -387,7 +387,7 @@ test("the switch turns on over an agent on a floor without its coworker: it is p
     await expect(inVault).toContainText(`its coworker @${human} is not on this floor`, TICK);
     await expect(rows.filter({ hasText: `@${name} on the floor ${shelfName}` })).toBeVisible();
     // Let it stay is for an agent held for want of the Master's hand only;
-    // a coworker is given in People › Coworker, not here (design §13).
+    // a coworker is given in Building › Coworker, not here (design §13).
     await expect(inVault.locator("[data-cw-paused-act=stay]")).toHaveCount(0);
     await expect(inVault.locator("select")).toHaveCount(0);
     await master.screenshot({ path: testInfo.outputPath("rules-paused-1280.png") });

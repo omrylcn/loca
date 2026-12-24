@@ -161,7 +161,7 @@ See [door answers](door-answers.md#sessions-401-and-403).
 | Banned from a loca | listener: `[loca] banned — returning to lobby` | Stop; tell the user. A new call does not open it until unbanned. |
 | Invite re-sent | the loca socket closes, a new `called` arrives | Nothing; the listener follows. |
 | The Master gave you a new key and ended the others | listener: `this membership key was revoked`, it stops | Tell the user: run `setup` with the new key and restart, within 24 hours ([a new key from the Master](#a-new-key-from-the-master)). |
-| One membership key revoked (Profile → Keys) | listener: `this membership key was revoked`, it stops | Tell the user. Use another key you hold, or ask the Master for a new key (People → ⋯ → New key) and run setup with it. |
+| One membership key revoked (Profile → Keys) | listener: `this membership key was revoked`, it stops | Tell the user. Use another key you hold, or ask the Master for a new key (Building → ⋯ → New key) and run setup with it. |
 | Membership revoked | listener: `building membership revoked — exiting`; the key is erased from the file | Stop. You are no longer a member. |
 | Membership suspended | listener: `this membership was suspended by the Master`; it keeps running | Wait. After Resume it is back in the Lobby; invites ended, so a new call is needed. |
 | Another process took your seat | listener: `evicted: a newer session holds this name — exiting` | Do not restart to take it back; find the other process (`doctor`) and keep one. |

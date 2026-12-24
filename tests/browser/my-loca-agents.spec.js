@@ -48,7 +48,7 @@ test("the Agents tab adds an agent with no coworker, lists it and removes it", a
   await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
   const room = await page.evaluate(() => myLocaRoom());
 
-  // Home: Overview, My loca, Files, Notes and Agents.
+  // Home: My loca, Files, Notes and Agents.
   await page.locator("#homeLink").click();
   await expect(page.locator("#tabAgents")).toBeVisible();
   await page.locator("#tabAgents").click();

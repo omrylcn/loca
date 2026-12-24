@@ -9,7 +9,7 @@ Who may write is decided once, on the server; the web only asks and offers. The 
 ## Sub-features
 - One's own card in the Profile panel (You): full name (64 characters), About (140, counted), the avatar studio, the picture row with its crop.
 - About under the name and kind on the person card; for agents in `connect.sh context` (own), `members` (every seat, `· away` on a stale runtime).
-- Edit card on an agent's person card, for its coworker and the Master: the same studio; the agent is told in a Building
+- Edit profile on an agent's person card, for its coworker and the Master: the same studio; the agent is told in a Building
   notification (a rank's write, its coworker too), and its own later change wins.
 - The picture: PNG, JPEG or WebP, square, 64 to 512 px, 256 KiB, 30 uploads a person in ten minutes; the ranks' removal
   (the Master anyone's, a Smaster a member's or an agent's). About's field counts code points, as the server (no `maxlength`).
@@ -21,8 +21,8 @@ Who may write is decided once, on the server; the web only asks and offers. The 
 - `crates/server/src/hub/profile_card/picture.rs`, `crates/server/src/picture_format.rs`: picture set and clear; the allowlist.
 - `crates/server/src/store/profile_card.rs`, `crates/server/src/store/profile_picture.rs`: the rows (columns from the field list), notices in the same transaction.
 - `crates/server/src/routes/profile.rs` (also preferences and credentials), `crates/server/src/routes/profile_picture.rs`: the routes.
-- `web/assets/cardstudio.js` (the studio, one per key: `profile`, `agentCard`), `web/assets/pictureedit.js` (its picture row),
-  `web/assets/cardedit.js` (Edit card; wears a save in the page's lists), `web/assets/avatar.js`, `web/assets/picture.js`, `web/assets/profile.css`.
+- `web/assets/cardstudio.js` (the studio, one per key: `profile`, `agentCard`), `web/assets/pictureedit.js` (its picture row), `web/assets/pictureview.js` (a big avatar opens its picture large),
+  `web/assets/cardedit.js` (Edit profile; wears a save in the page's lists), `web/assets/avatar.js`, `web/assets/picture.js`, `web/assets/profile.css`.
 - `skill/agent-room/connect.d/card_io.sh` (the kit's card requests, the head of `context`), `skill/agent-room/connect.d/members.sh`.
 - also uses: `web/assets/profile.js` (the panel, the person card), `web/assets/personsections.js` (see `docs/dev/features/people-and-floors.md`);
   `skill/agent-room/connect.d/self.sh` (`profile`, `profile-set`), `skill/agent-room/connect.d/content.sh` (`context`) (see `docs/dev/features/agent-kit.md`)
@@ -35,7 +35,7 @@ Who may write is decided once, on the server; the web only asks and offers. The 
 
 ## How a user reaches it
 - Own: the account menu at the foot of the sidebar › You › Full name, About, Avatar, Picture; Save.
-- An agent's: open its person card (any name on screen) › Edit card › the studio › Save; Done. The picture: Choose picture… › drag or zoom the frame › Save; Change… or Remove (asked once).
+- An agent's: open its person card (any name on screen) › Edit profile › the studio › Save; Done. The picture: Choose picture… › drag or zoom the frame › Save; Change… or Remove (asked once).
 
 ## How to drive it in a test
 - `tests/browser/agent-card-edit.spec.js`: the Master and a coworker edit; a stranger and a human's card get no Edit.

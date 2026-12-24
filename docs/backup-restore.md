@@ -13,7 +13,7 @@ blob sweeper that can write this data directory before confirming
 
 ## Backups the server takes
 
-The Master turns these on in **People → Settings → Data**: **Back up every
+The Master turns these on in **Building → Settings → Data**: **Back up every
 night**, the time, how many nights to keep (1 to 90, 14 to start with), and
 **Back up now**. They are off until then. The server takes them itself
 while it runs; nothing stops and people go on writing. Each one is a zip in
@@ -108,6 +108,15 @@ log names no file but by its hash. One limit stays: when nobody has such a
 file any more, no backup is taken until whoever runs the server puts the
 file back at its place.
 
+## After a power cut
+
+The database commits without waiting for the disk at every write, so that a
+slow disk cannot stall the server. A crash or restart of the server loses
+nothing. A power cut or a crash of the whole machine cannot corrupt the
+database, but it can lose what was written in the last moments before it.
+After one, look at what you did just before: a key you revoked, a member you
+suspended or removed, a loca you closed. Do it again if it is not there.
+
 ## Create and check a snapshot
 
 For a systemd deployment, stop its actual service first. For Compose, stop the
@@ -160,7 +169,7 @@ only files with the names it writes. A row whose zip is gone stays: the
 Master's list shows it as **file missing on the server**, and the log says
 so at start, so a loss is seen, not hidden.
 
-To empty the folder, the Master uses **Delete now** in People → Settings →
+To empty the folder, the Master uses **Delete now** in Building → Settings →
 Deleted locas. Removing files by hand leaves their rows, listed as missing,
 until the Master deletes them or their time is up. Never move or rename a
 zip: the row finds it by its name. A folder that is a link to somewhere

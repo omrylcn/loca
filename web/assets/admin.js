@@ -128,6 +128,8 @@ async function fetchSettings() {
   renderSettings();
 }
 function renderSettings() {
+  // What follows the loca's settings elsewhere (a closed loca takes no votes: pollview.js).
+  document.dispatchEvent(new CustomEvent("loca-settings"));
   // The lead may have changed: relabel lines already in the feed.
   if (typeof refreshSenderTags === "function") refreshSenderTags();
   const s = state.settings || {};

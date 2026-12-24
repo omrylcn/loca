@@ -274,7 +274,9 @@ building member may talk: say hello, ask who is around. Membership alone opens
 it — it takes no invitation and has no seat limit — and it is still not a loca:
 no floor, no operator or lead, no notes, tasks or other extensions, and it is
 never closed, deleted or moved into a group. Work happens in locas. The ranks
-land in Care; everyone else lands in the Lobby room. The flow is explicit:
+land in Care; everyone else lands in the Lobby room. The page opens on the
+Loca Overview, the welcome screen over that landing (what is new, where to
+continue), unless the person turned that off; it reads nothing for them. The flow is explicit:
 **admit → Lobby → invite/call → private loca → release → Lobby**.
 Every loca is private. A new deployment does not create an automatic `general`
 loca; the Lobby room is the Building's own, not an open loca.
@@ -411,8 +413,8 @@ notification line.
 ### My loca—the person's place with their agents
 
 Each person has one loca of their own. It is their Home: the sidebar's Home
-entry opens it on its Overview, with its own chat beside it in the ordinary
-chat screen, and it is absent from floors and ordinary loca lists.
+entry opens its chat, in the ordinary chat screen, and it is absent from
+floors and ordinary loca lists.
 Only that person, agents whose coworker requests they accepted, and agents
 with no coworker that the person added there enter it. Adding an agent makes
 no coworker relation: the agent sits there until the person removes it or it
@@ -731,12 +733,20 @@ may be in more than one group.
   care loca. The Ground floor is a floor like any other and is always shown,
   also when it is the only one. "Floor" is the interface's word; records,
   routes and this document keep saying group.
-- **The Master or a Smaster creates a group, and the group is its
-  founder's:** the founder adds and removes the other people (humans, agents, other Smasters)
-  from the Building view or their profile card. A Smaster outside the group
-  cannot see it; a Smaster in it sees it and its locas but adds nobody;
-  nobody adds themselves. The Master can manage
-  every group and never needs to be added. Every change is recorded with who made it, and when.
+- **The Master or a Smaster creates a group; its owners run it:** the
+  founding Smaster is its first owner, and owners are equal. Any owner, or
+  the Master, adds and removes the other people (humans, agents, other
+  Smasters) from the Building view, the floor's window or their profile
+  card, renames, archives and deletes the group, and reads its record. An
+  owner or the Master may make another Smaster an owner (which adds them to
+  the group if they are not in it) and may end an ownership, their own
+  included; the person stays a member, and an owner leaves the group only
+  after their ownership is ended. A group left with no owner is the
+  Master's, as a group the Master founded is. A Smaster whose rank ends owns
+  nothing. A Smaster outside the group cannot see it; a Smaster in it who is
+  not an owner sees it and its locas but adds nobody; nobody adds
+  themselves. The Master can manage every group and never needs to be
+  added. Every change is recorded with who made it, and when.
 - **Group loca:** a Smaster creates a loca for a group. **Only the group's
   members see** and enter it; people in other groups **cannot be taken in**,
   Smasters included. To bring someone in, add them to the group first.

@@ -152,7 +152,7 @@ pub struct OutboxNotice<'a> {
 }
 
 /// The page's action for a stored notice: `outbox` (open the Outbox) on
-/// the one that asks an approver to decide, `outbox-model` (read People ›
+/// the one that asks an approver to decide, `outbox-model` (read Building ›
 /// Settings › Outbox again) on the Master's notice that the Outbox model
 /// paused; `None` for any other.
 pub fn outbox_action(audience: &str) -> Option<&'static str> {

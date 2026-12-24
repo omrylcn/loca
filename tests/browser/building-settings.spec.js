@@ -16,7 +16,7 @@ async function signIn(browser, info, name, width) {
   return page;
 }
 
-// People › Settings in four sections. What comes from the server's
+// Building › Settings in four sections. What comes from the server's
 // environment is in Server, read-only, under its variable's name; a Smaster
 // reads the same page and changes nothing.
 test("Building settings: the Master names the Building, the rest is the environment's, a Smaster only reads", async ({ browser, request }) => {
@@ -28,6 +28,8 @@ test("Building settings: the Master names the Building, the rest is the environm
   for (const width of [1280, 390]) {
     const page = await signIn(browser, master, "Master", width);
     await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
+    // The button that opens the Building view is named for it.
+    await expect(page.locator("#tabPeople")).toHaveText("Building");
     await expect(page.locator("#btabSettings")).toBeVisible();
     await page.locator("#btabSettings").click();
     const pane = page.locator("#buildingSettings");

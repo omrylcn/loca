@@ -222,6 +222,17 @@ function closeExtDialog(id) {
   if (back && document.contains(back)) back.focus();
   delete extDialogReturnFocus[id];
 }
+/// Tab and Shift+Tab go round the dialog `id` and never leave it.
+function trapExtDialogFocus(id, event) {
+  const box = $(id);
+  const focusable = [...box.querySelectorAll("button, input, select, textarea, [href], [tabindex]:not([tabindex='-1'])")]
+    .filter(el => !el.disabled && el.tabIndex !== -1 && el.getClientRects().length && !el.closest("[hidden], .hidden"));
+  if (!focusable.length) return;
+  const first = focusable[0], last = focusable[focusable.length - 1];
+  const inside = box.contains(document.activeElement);
+  if (event.shiftKey && (document.activeElement === first || !inside)) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first.focus(); }
+}
 
 function extensionRow(spec, checked) {
   return `<label class="extrow"><input type="checkbox" value="${esc(spec.id)}"${checked ? " checked" : ""}>` +

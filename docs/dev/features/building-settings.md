@@ -2,7 +2,7 @@
 Verified: 0.32.8
 
 ## What it is
-People › Settings, for the Master and Smasters: General, Agents, Outbox, Data, Server, one row a setting with its control at the right.
+Building › Settings, for the Master and Smasters: General, Agents, Outbox, Data, Server, one row a setting with its control at the right.
 What the Master changes is saved once and says so; what the environment sets is in Server under its variable, read-only.
 Data holds the Building's backups, which the server takes itself, and the copies kept of deleted locas.
 
@@ -29,7 +29,7 @@ Data holds the Building's backups, which the server takes itself, and the copies
   asks again every two seconds while a backup runs. A failed night is a Building notification (`MasterNotice`).
 
 ## How a user reaches it
-- People › Settings › Data: the switch; a time or a number saves half a second after it is typed; Back up now; Delete, then Yes.
+- Building › Settings › Data: the switch; a time or a number saves half a second after it is typed; Back up now; Delete, then Yes.
 - `GET /building/settings` is a Smaster's too: what is the Master's alone has its own route.
 
 ## How to drive it in a test

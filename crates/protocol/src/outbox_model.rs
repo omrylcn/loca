@@ -304,7 +304,7 @@ impl JudgeState {
     }
 }
 
-/// One agent's Outbox as its approver reads it in People › Coworker.
+/// One agent's Outbox as its approver reads it in Building › Coworker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentOutbox {
     /// The policy in force: the stored one, at least the Building's least.
@@ -407,7 +407,7 @@ pub struct BuildingOutboxBrief {
 }
 
 /// `GET /building/outbox`: the Building's Outbox as the Master and the
-/// Smasters read it in People › Settings › Outbox; never the key, only
+/// Smasters read it in Building › Settings › Outbox; never the key, only
 /// whether one is saved.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BuildingOutboxView {
@@ -453,7 +453,7 @@ pub struct OutboxTested {
     pub ok: Option<bool>,
 }
 
-/// The last 24 hours of checks, for People › Settings › Outbox.
+/// The last 24 hours of checks, for Building › Settings › Outbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct OutboxDay {
     pub checked: u32,

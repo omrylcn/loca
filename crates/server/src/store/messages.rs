@@ -8,6 +8,9 @@ pub(super) mod meeting;
 // A Meeting's transcript on disk, beside it.
 #[path = "meeting_text.rs"]
 pub(crate) mod meeting_text;
+// Polls on disk: a poll is a message, written with it.
+#[path = "polls.rs"]
+pub(crate) mod polls;
 
 use super::{
     attachments_from_json, attachments_to_json, kind_str, params, parse_kind, parse_sender_type,

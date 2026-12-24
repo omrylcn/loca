@@ -186,21 +186,21 @@ pub(crate) async fn claim_membership(
             StatusCode::CONFLICT,
             "already delivered: this set-up received its key and confirmed it was stored, so \
              the server no longer holds it and mints nothing new. Use the key that set-up \
-             stored. If it is lost, ask the Master for a new key: People → ⋯ → New key.",
+             stored. If it is lost, ask the Master for a new key: Building → ⋯ → New key.",
         )
             .into_response(),
         crate::store::MemberClaim::DeliveryEnded => (
             StatusCode::GONE,
             "delivery ended: this set-up's key was not confirmed within 24 hours of the claim \
              (or was revoked first), so the server no longer holds it and mints nothing new. \
-             Ask the Master for a new key: People → ⋯ → New key.",
+             Ask the Master for a new key: Building → ⋯ → New key.",
         )
             .into_response(),
         crate::store::MemberClaim::CapReached => (
             StatusCode::TOO_MANY_REQUESTS,
             "this davet has already set up five keys. Ask the Master to re-issue the davet; \
              a new davet can set up keys of its own. For a new key instead, the Master: \
-             People → ⋯ → New key.",
+             Building → ⋯ → New key.",
         )
             .into_response(),
     }

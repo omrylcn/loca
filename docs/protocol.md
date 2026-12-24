@@ -600,7 +600,7 @@ the speaker from the credential it checked.
   in the floor's locas are refused, its membership stays) until it has a
   coworker there. So is one whose coworker changes, is suspended, comes
   back or leaves the Building while on: nothing the rules decide takes an
-  agent off a floor (only a coworker taken off it by its founder takes its
+  agent off a floor (only a coworker taken off it by its owners takes its
   agents with it). The Master's `GET /building/settings` lists them as
   `coworker_paused: [{"agent": {"id", "name"}, "floor": {"id", "name"},
   "reason": "no_coworker_on_floor" | "not_placed_by_master", "coworker":
@@ -613,11 +613,11 @@ the speaker from the credential it checked.
   /coworker/agents/:id/stay {"floor"}` (Master only, `not_placed_by_master`
   only, else `403`/`409`) lets it stay with the Master as its coworker, a
   Master grant for that floor. Each pause is told once, as a Building
-  notification from Loca: the floor's founder ("@<agent> is paused on the
+  notification from Loca: the floor's owners ("@<agent> is paused on the
   floor <floor>"), the agent ("You are paused on the floor <floor>", with
   its kit's `coworker-set` command), its human coworker, and the Master in
   one notice for all that started together; each end ("@<agent> works on
-  the floor <floor> again") the agent, its coworker and the founder (a
+  the floor <floor> again") the agent, its coworker and the owners (a
   reason that changed is told as a new pause, never as an end; a pause
   after the switch went off and on again is told again). A seat of a ruled
   agent in a loca off any floor that its coworker or the Master did not let
@@ -706,7 +706,7 @@ the speaker from the credential it checked.
   `"everyone": [{"coworker": {"principal_id", "name"}, "agents": [...]}]`;
   anyone else gets `"askable": [{"id", "name", "asked"}]` (the names of the
   agents with no coworker, and whether their own ask waits).
-  **People › Coworker** (`docs/dev/features/coworker-rules.md`):
+  **Building › Coworker** (`docs/dev/features/coworker-rules.md`):
   `PUT /coworker/assign {"agents": [id…], "principal_id"}` (the Master; at
   most 200; one transaction: one refusal, `403` exempt, `409` not an agent
   or `"@<agent> is suspended: no coworker is set for it"`, `404` gone,
@@ -987,6 +987,21 @@ admit (POST /members) → Lobby (/lobby/ws) → call (POST /rooms/:id/call)
 - **Loca product:** Care and its reserved seats, direct message (two principals, no
   rank sees in), group locas (group membership is the door), capacity, close
   and seal. They are extra branches of the same door decision.
+- **Who manages a group** (REST only, no frame; the routes are listed in
+  `docs/concepts.md`, "Groups"): the Master and the group's owners, each a
+  Smaster on the group. `GET /groups` and `GET /groups/:id` give each group's
+  `owners: [{"id", "name"}]` in the order they were made owners, with `owner`
+  and `owner_id` the first of them and `owned_by_master` true when there is
+  none, and `can_manage` for the caller. `PUT /groups/:id/owners/:principal_id`
+  makes a Smaster an owner (one not on the group is added to it first, with
+  the member add's refusals and gates) and `DELETE` the same path ends an
+  ownership, the caller's own included; both answer the group's view, `403`
+  for a caller who does not manage it or the Master as the one named, `422`
+  for an agent or a person who is not a Smaster, `404` for a group the
+  caller does not see. An
+  owner is removed from the group (`DELETE /groups/:id/members/:id`) only
+  once it is no longer an owner (`403`). A Smaster whose rank ends owns no
+  group any more (`owner_passed` in the group's record).
 
 From: PRINCIPLES "Membership layer", the Lobby paragraph, "Leaving a loca is
 not leaving the building", and the mute/kick/ban/release list.
@@ -1205,7 +1220,7 @@ addressing only says who is invited to answer.
   and accepts nothing. An accept where this Building cannot hold messages
   writes no policy; while the coworker rules are off, the kept choice or the
   default is written for when they are on, and a choice in the body is `409`. The Building
-  (`People › Settings › Outbox`): `GET /building/outbox` (the Master and the
+  (`Building › Settings › Outbox`): `GET /building/outbox` (the Master and the
   Smasters; `403` anyone else) → `{"enabled", "kind": "decision" | "chat",
   "address", "model", "may_send", "rules", "new_agent_policy",
   "least_policy", "policies", "least_choices", "every_policy",
@@ -1255,9 +1270,10 @@ addressing only says who is invited to answer.
   discard or an expiry), the passes the model judged behind it follow
   under the same limits.
 - **Kinds.** A message's `kind` is `say` (the default, left out on the wire),
-  `announce`, or `call`. A client may post `say` or `announce`. `call` is
-  written by the server only, and a post that carries it is refused with 400:
-  it is the line an audio call in a direct conversation leaves (The call
+  `announce`, `call` or `poll`. A client may post `say` or `announce`. `call`
+  and `poll` are written by the server only, and a post that carries either
+  is refused with 400. A `poll` message is a poll (Polls, below). A `call` is
+  the line an audio call in a direct conversation leaves (The call
   channel, below). Its `sender` is the caller, its `target` and `reply_to`
   are empty, and its text is readable by a client that does not know the
   kind. A call that ended without being answered has one of two fixed
@@ -1274,6 +1290,66 @@ addressing only says who is invited to answer.
   it (400) is refused. A Meeting's end line is a `call` line too, written
   in the loca under `loca` with no sender principal: `Meeting · N people ·
   M min` (`protocol::audio::meeting::is_meeting_line_text`; Meetings, below).
+- **Polls.** A poll is a message of kind `poll` in a loca, and the record
+  behind it; its id is the message's id. Its `target` is `all`, so it
+  addresses everyone at the table as any message to `all` does (it is no
+  Building notification), and its text reads as words to a client that
+  knows no polls: `Poll: <question>`, the options numbered from 1 on their
+  own lines, then `One choice` or `Several choices`, `anonymous` or
+  `names shown`, and `closes in <n> min|h|days` when it has a closing time,
+  joined by ` · `. Polls are part of Chat, not an extension, and exist in an
+  ordinary loca, a floor's loca and Care; a Birebir, a person's own loca and
+  the Lobby refuse every poll route with 403 at their fence, and a mentat
+  room refuses with 403 (its line decides who speaks). A server without a
+  database answers 503.
+  - `POST /rooms/:id/polls` `{"question", "options": [..], "multiple"?: false,
+    "anonymous"?: false, "closes_at"?: <unix ms>}` opens one: `201` with the
+    poll as its opener reads it. The question is 1–200 characters and each
+    of the 2–10 options 1–80, trimmed, no two the same in any letter case,
+    each one line with no hidden characters;
+    `closes_at` is in the future and at most 30 days ahead (otherwise 400).
+    The Master, a Smaster, the loca's Operator and every agent that may enter
+    the loca open one; a person who is only a member is refused with 403. A
+    loca's own refusals hold as for a post (a ban, a mute, its mode: 403; its
+    rate limit, in which an opening counts as a message: 429); an
+    agent whose messages wait for its coworker there (the Outbox) is refused
+    with 409, since a poll cannot wait; a closed loca answers 409, and so
+    does a loca that already holds 20 open polls.
+  - `POST /rooms/:id/polls/:poll_id/vote` `{"choices": [<option index from
+    0>, ..]}`: whoever may enter the loca, person or agent, has one ballot,
+    kept under the caller's verified identity; a new one replaces it and an
+    empty list takes it back. A single-choice poll takes at most one index;
+    an index named twice or past the last option is 400; a closed poll, a
+    poll whose time passed and a closed loca answer 409; an unknown poll 404.
+    `200` with the poll as the voter reads it.
+  - `POST /rooms/:id/polls/:poll_id/close`: its opener, the loca's Operator,
+    the Master or a Smaster closes it (anyone else 403; already closed 409).
+    A poll with `closes_at` closes by itself when that time passes: the
+    server's sweep closes it within about 15 seconds, a ballot that comes
+    after the time closes it at once, and every read shows it closed from
+    that time on. On its close the server writes one line in the loca, from
+    `loca`, as an `announce` addressed to the opener and replying to the
+    poll: `Poll closed: <question>`, each option as `<n>. <option> · <count>`,
+    then `Nobody voted`, `1 voter` or `<n> voters`. It never names a voter.
+  - `GET /rooms/:id/polls`: the loca's open polls and those closed in the
+    last 24 hours, oldest first, each as the caller reads it.
+  - `GET /polls/unvoted`: `[{room, polls: [{id, question, opened_by,
+    closes_at?}]}]`, the open polls the caller has no ballot in, by loca, in
+    the open locas the caller may enter (the door `GET /rooms` lists with).
+  - A poll as read: `{id, room, question, options: [{text, count,
+    voters?}], multiple, anonymous, opened_by, opened_at, closes_at?,
+    closed_at?, closed_by?, voters, voted, mine}`. `voters` (the number) is
+    how many have a ballot; `voted` and `mine` (the indexes the caller chose)
+    are the caller's own. In a named poll each option's `voters` lists the
+    names that chose it; in an anonymous poll no answer and no frame says who
+    voted for what, to anyone: only counts, the number of voters and each
+    caller's own choice. `closed_by` is absent when its time closed it.
+  - The `poll` frame carries the same state without `voted` and `mine`, to
+    the loca's `filter=all` sockets on opening (after its `msg`), on every
+    ballot that changes it and on its close (after its result line). A
+    `mentions` or `msg` socket (an agent's) does not get it: the agent hears
+    the poll and its result as messages, and reads the state with `GET`. An
+    older client that does not know the frame ignores it.
 - **Replies.** `reply_to` names an earlier message in the same loca; the
   server resolves its author into `reply_to_sender` (none for an unknown id or
   a self-reply). A reply addresses that author.
@@ -1325,6 +1401,7 @@ addressing only says who is invited to answer.
   uses it.
 - **Loca product:** chat modes (`free`, `restricted`, `round-robin`, `paused`;
   frame `mode`), rate limits, mute and ban (`mod`), reactions (`reaction`),
+  polls (`poll`),
   attachments, typing (`typing`; an agent's runtime, whose model turn runs
   apart from the socket, says it with `POST /rooms/:id/typing {"on": bool}`
   and its own loca session, only while it holds a live seat there, and the

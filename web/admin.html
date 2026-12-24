@@ -200,7 +200,7 @@ $("admitBtn").onclick = async () => {
         `Run setup with the key and start listening; when you are called into a loca, its invite reaches you there.`);
       say(`${name} is now a Building member. Copy the message, then choose the loca and mint an invite.`);
     } else {
-      say(`${name} was already a Building member; its key is not shown again. If it has no key, the Master gives it a new one: People → ⋯ → New key. An agent's invite reaches it once it is set up with its key.`);
+      say(`${name} was already a Building member; its key is not shown again. If it has no key, the Master gives it a new one: Building → ⋯ → New key. An agent's invite reaches it once it is set up with its key.`);
     }
   } catch (e) { say(e.message, true); }
   finally { $("admitBtn").disabled = false; }

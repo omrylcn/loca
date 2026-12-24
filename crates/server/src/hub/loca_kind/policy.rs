@@ -154,6 +154,8 @@ pub struct KindPolicy {
     /// A Meeting may run here (`meeting/eligibility.rs`) and its extension
     /// may be turned on (`extensions.rs`).
     pub meeting: bool,
+    /// A poll may be opened and voted in here (`poll/mod.rs`).
+    pub polls: bool,
 }
 
 impl LocaKind {
@@ -206,7 +208,7 @@ const LOBBY: KindPolicy = KindPolicy {
     all_call_by_rank: true, session_to_post: true,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: false, reserved: false,
-    meeting: false,
+    meeting: false, polls: false,
 };
 
 #[rustfmt::skip]
@@ -219,7 +221,7 @@ const CARE: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: true, server_lines_wake: false, caretaker_summons: false,
     caretaker_relay: false, coworker_rules: true, reserved: false,
-    meeting: true,
+    meeting: true, polls: true,
 };
 
 #[rustfmt::skip]
@@ -232,7 +234,7 @@ const ORDINARY: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
-    meeting: true,
+    meeting: true, polls: true,
 };
 
 #[rustfmt::skip]
@@ -245,7 +247,7 @@ const GROUP: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: true, reserved: false,
-    meeting: true,
+    meeting: true, polls: true,
 };
 
 #[rustfmt::skip]
@@ -258,7 +260,7 @@ const BIREBIR: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: false,
     caretaker_relay: true, coworker_rules: false, reserved: false,
-    meeting: false,
+    meeting: false, polls: false,
 };
 
 #[rustfmt::skip]
@@ -271,7 +273,7 @@ const RESERVED: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
-    meeting: false,
+    meeting: false, polls: false,
 };
 
 #[rustfmt::skip]
@@ -284,7 +286,7 @@ const OWN: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: false, reserved: false,
-    meeting: false,
+    meeting: false, polls: false,
 };
 
 impl KindPolicy {

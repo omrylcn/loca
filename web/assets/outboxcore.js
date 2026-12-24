@@ -129,7 +129,7 @@ const outboxCore = (() => {
     return { policy: choice.label, says: choice.says, check: checkOf(view.check).short, rules };
   }
 
-  // ---- People › Settings › Outbox ------------------------------------------
+  // ---- Building › Settings › Outbox ------------------------------------------
 
   function day(ms) {
     return new Date(ms).toLocaleDateString([], { day: "numeric", month: "short" });
