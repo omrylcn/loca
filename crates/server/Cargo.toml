@@ -20,7 +20,7 @@ tower-http = { version = "0.7", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rusqlite = { version = "0.44", features = ["bundled", "functions", "fallible_uint"] }
-rand = "0.9"
+rand = "0.10"
 sha2 = "0.11"
 # HMAC-SHA1 only, for the credentials a TURN relay checks (src/relay.rs).
 sha1 = "0.11"
@@ -30,7 +30,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # the same crate and version loca-scribe and loca-admin use.
 ureq = "=3.6.0"
 # The Outbox model's key sealed at rest (SEC-12, hub/outbox/sealed.rs): XChaCha20-Poly1305.
-chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
