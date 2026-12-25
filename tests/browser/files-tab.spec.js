@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
 const { smasterKey, freshDoor, signInWithKey, expectSignedInAs, switchTo } = require("./support/switch");
+const { finished } = require("./support/finished");
 
 // The Files tab: every file shared in a loca's messages, newest first,
 // found by name, opened, saved, and shown in Chat. It reads the list when it
@@ -385,7 +386,7 @@ test("a direct message offers Files beside Chat and Notes: its two people list, 
     const phone = await openAs(browser, aInfo, a, { width: 390, height: 844 }, { hasTouch: true });
     await openLoca(phone, loca);
     await expect.poll(() => extensionTabs(phone)).not.toEqual([]);
-    await phone.evaluate((peer) => openDm(peer), b);
+    await finished(phone, (peer) => openDm(peer), b);
     await expect.poll(() => phone.evaluate(() => isDm(state.room))).toBe(true);
     await phone.locator("#tabFiles").tap();
     await expect.poll(() => phone.locator(".tabs [role=tab]:visible").allTextContents()).toEqual(["Chat", "Files", "Notes"]);
@@ -411,7 +412,7 @@ test("a direct message offers Files beside Chat and Notes: its two people list, 
   // From a loca's open Files into the conversation: the strip holds Chat,
   // Files and Notes only, Files stays open, and nothing of the loca's list
   // stays.
-  await page.evaluate((peer) => openDm(peer), b);
+  await finished(page, (peer) => openDm(peer), b);
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   const room = await page.evaluate(() => state.room);
   await expect.poll(() => page.locator(".tabs [role=tab]:visible").allTextContents()).toEqual(["Chat", "Files", "Notes"]);

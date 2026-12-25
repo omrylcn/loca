@@ -3,6 +3,7 @@ const { doorEmail } = require("./support/door");
 const { MASTER } = require("./support/switch");
 const { provisionRooms } = require("./support/building");
 const { refreshed } = require("./support/rooms");
+const { finished } = require("./support/finished");
 
 // The Messages section of the sidebar, walked as its two people use it: a
 // private conversation (a direct message in the code) is conversation only, its
@@ -45,7 +46,7 @@ async function openAsMember(browser, name, key) {
 }
 
 async function openConversation(page, peer) {
-  await page.evaluate(peer => openDm(peer), peer);
+  await finished(page, peer => openDm(peer), peer);
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   return page.evaluate(() => state.room);
@@ -229,7 +230,7 @@ test("no refusal or hint calls a private conversation a direct message", async (
   await a.evaluate(room => joinRoom(room), room);
   await expect.poll(() => a.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   // Nobody at a table with the lone member: the refusal is said plainly.
-  await a.evaluate(name => openDm(name), n("ms-word-lone"));
+  await finished(a, name => openDm(name), n("ms-word-lone"));
   await expect(a.locator("#feed")).toContainText(`could not open a conversation with ${n("ms-word-lone")}`);
   await expect(a.locator("#feed")).not.toContainText("birebir");
   // The message button beside a person at the table.
@@ -494,7 +495,7 @@ test("a folded Messages shows unread words, keeps + working, and opens for the c
   await expect(page.locator("#dmList")).toBeHidden();
 
   // Going into the conversation (as the People panel and search do) unfolds it.
-  await page.evaluate(name => openDm(name), n("ms-foldu-peer"));
+  await finished(page, name => openDm(name), n("ms-foldu-peer"));
   await expect.poll(() => page.evaluate(() => state.room)).toBe(conversation);
   await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#dmList button.dm.active")).toBeVisible();

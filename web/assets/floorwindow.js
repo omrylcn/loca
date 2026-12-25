@@ -91,23 +91,15 @@ function floorWindowNotice(text, gen = state.buildingGen) {
   $("floorWindowNotice").textContent = text || "";
 }
 
-/// What names a control across a redraw: its id and data attributes.
-function floorWindowFocusKey(el) {
-  return [...el.attributes].filter(a => a.name === "id" || a.name.startsWith("data-"))
-    .map(a => `${a.name}=${a.value}`).join("&");
-}
-
 /// Draw `html` into `el` only when it changed. Focus inside it stays on the
 /// same control, or on the open section's tab, never outside the dialog.
 function setFloorWindowHtml(el, html) {
   if (floorWindowDrawn.get(el) === html) return;
   floorWindowDrawn.set(el, html);
-  const focused = el.contains(document.activeElement) ? document.activeElement : null;
-  const key = focused && floorWindowFocusKey(focused);
+  const held = heldFocus(el);
   el.innerHTML = html;
-  if (!focused) return;
-  const same = key && [...el.querySelectorAll("*")].find(node => floorWindowFocusKey(node) === key);
-  (same || $(`floorWindowTab-${floorWindowAt?.tab}`) || $("floorWindowClose"))?.focus({ preventScroll: true });
+  if (!held || giveFocusBack(el, held)) return;
+  ($(`floorWindowTab-${floorWindowAt?.tab}`) || $("floorWindowClose"))?.focus({ preventScroll: true });
 }
 
 function floorWindowTabs(g) {

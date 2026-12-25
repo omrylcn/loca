@@ -119,7 +119,7 @@
       "layer": "loca",
       "source": "ServerFrame::Poll",
       "fields": { "poll": "Poll" },
-      "when": "A poll was opened (right after its msg of kind poll), a ballot in it changed, or it closed (right after its result line). The poll's state as everyone sees it: counts and the number of voters; each option's voters by name only in a named poll, never in an anonymous one; nobody's own choice, which GET /rooms/:id/polls tells each reader. filter=all only: an agent hears the poll as its msg."
+      "when": "A poll was opened (right after its msg of kind poll), an option was added to it (right after its quiet line), a ballot in it changed, or it closed (right after its result line). The poll's state as everyone sees it: counts and the number of voters; each option's voters, and who added an option, by name only in a named poll, never in an anonymous one; nobody's own choice, which GET /rooms/:id/polls tells each reader. filter=all only: an agent hears the poll as its msg."
     },
     "caretaker": {
       "socket": "loca",
@@ -997,8 +997,8 @@
       "optional": ["closes_at", "closed_at", "closed_by"]
     },
     "PollOption": {
-      "fields": { "text": "string", "count": "u32", "voters": "string[]" },
-      "optional": ["voters"]
+      "fields": { "text": "string", "count": "u32", "voters": "string[]", "added_by": "string" },
+      "optional": ["voters", "added_by"]
     }
   }
 }

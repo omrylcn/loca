@@ -1,6 +1,7 @@
 """The kit's coworker commands: an agent names the human it works with, reads
-whether they accepted, gets the server's own sentence when it is refused, and
-is told plainly when the server is older than the kit. A caretaker is told it
+whether they accepted, gets the server's own sentence when it is refused (and
+while the Building's coworker rules are off, when nobody is asked), and is told
+plainly when the server is older than the kit. A caretaker is told it
 has none. The real server runs for those; a stand-in plays the older server."""
 import http.server
 import json
@@ -48,6 +49,23 @@ class CoworkerCommandsEndToEndTests(unittest.TestCase):
                                body={"name": name, "kind": "user"})["session_token"]
         return key, session
 
+    def rules(self, on):
+        """The Master's switch: nobody is asked to be a coworker while it is off."""
+        request_json(f"{self.base}/building/settings", method="PUT", admin_token=ADMIN,
+                     body={"coworker_rules": on})
+
+    def test_while_the_rules_are_off_nobody_is_asked(self):
+        env, _ = self.identity("skiff-bot", self.member("skiff-bot"))
+        _, human = self.person("marla-cw")
+        refused = self.run_kit(env, "coworker-set", self.base, "skiff-bot", "marla-cw")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertEqual(refused.stdout, "")
+        self.assertIn("REFUSED (409): the coworker rules are off in this Building: nobody is "
+                      "asked to be a coworker until the Master turns them on", refused.stderr)
+        page = with_session(f"{self.base}/notifications", human)
+        self.assertEqual([n for n in page["notifications"]
+                          if n.get("action") == "coworker-request"], [])
+
     def test_an_agent_names_its_human_and_reads_the_answer(self):
         key = self.member("skiff-bot")
         env, env_file = self.identity("skiff-bot", key)
@@ -55,15 +73,23 @@ class CoworkerCommandsEndToEndTests(unittest.TestCase):
 
         shown = self.run_kit(env, "coworker", self.base, "skiff-bot")
         self.assertEqual(shown.returncode, 0, shown.stderr)
-        self.assertIn("coworker: the Master", shown.stdout)
+        self.assertIn("coworker: the Master (the coworker rules are off here: nobody is asked)",
+                      shown.stdout)
+        self.assertNotIn("coworker-set", shown.stdout)
 
+        self.rules(True)
+        shown = self.run_kit(env, "coworker", self.base, "skiff-bot")
+        self.assertIn("coworker: the Master (no human has accepted; name yours with coworker-set)",
+                      shown.stdout)
         asked = self.run_kit(env, "coworker-set", self.base, "skiff-bot", "@marla-cw")
         self.assertEqual(asked.returncode, 0, asked.stderr)
         self.assertIn("@marla-cw was asked", asked.stdout)
         self.assertIn("coworker: the Master", asked.stdout)
         self.assertIn("waiting: @marla-cw has not answered", asked.stdout)
 
-        # Marla accepts from her own notifications.
+        # Marla accepts from her own notifications, with the rules off: while
+        # they are on, her accept waits for the Master's word.
+        self.rules(False)
         page = with_session(f"{self.base}/notifications", human)
         notice = next(n for n in page["notifications"] if n.get("action") == "coworker-request")
         request_id = notice["coworker_request"]["id"]
@@ -74,6 +100,7 @@ class CoworkerCommandsEndToEndTests(unittest.TestCase):
         self.assertIn("coworker: @marla-cw", shown.stdout)
         self.assertNotIn("waiting:", shown.stdout)
 
+        self.rules(True)
         for args, code, said in (
                 (["marla-cw"], 2, "REFUSED (409): @marla-cw is already your coworker"),
                 (["nobody-cw"], 2, "REFUSED (404): nobody in this Building is named @nobody-cw"),

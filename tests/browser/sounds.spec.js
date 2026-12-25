@@ -5,6 +5,7 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
 const { refreshed } = require("./support/rooms");
+const { finished } = require("./support/finished");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const ROOM = "sounds-room";
@@ -232,7 +233,7 @@ test("a private message and a Building notification each play their own sound; a
   const sb = await openAs(browser, sbInfo, sbName);
 
   // sa opens a conversation with sb, then goes back to a loca.
-  await sa.evaluate(name => openDm(name), sbName);
+  await finished(sa, name => openDm(name), sbName);
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const dm = await sa.evaluate(() => state.room);
   await enter(sa, ROOM);
@@ -299,7 +300,7 @@ test("Desktop notifications: once on, a private message, a mention and a Buildin
   const saInfo = await smasterSession(request, saName);
   const sa = await openAs(browser, saInfo, saName, stubNotifications("default"));
   const sbInfo = await smasterSession(request, sbName);
-  await sa.evaluate(name => openDm(name), sbName);
+  await finished(sa, name => openDm(name), sbName);
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const dm = await sa.evaluate(() => state.room);
   await enter(sa, ROOM);

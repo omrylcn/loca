@@ -203,8 +203,9 @@ impl Hub {
     }
 
     /// One agent's Outbox for Building › Coworker as `reader` reads it: all of
-    /// it for its approver; its policy alone for anyone else (the Master
-    /// beside another person's agent, design §1). What cannot be read is an
+    /// it for its approver; its policy alone, and whether a loca's level
+    /// holds it somewhere, for anyone else (the Master beside another
+    /// person's agent, design §1). What cannot be read is an
     /// error.
     pub(in crate::hub) fn agent_outbox_view(
         &self,
@@ -219,6 +220,7 @@ impl Hub {
         Ok(AgentOutboxRead::PolicyOnly(AgentPolicyOnly {
             policy,
             choice: policy.choice(),
+            held_somewhere: self.outbox_own_levels(agent)?.held,
         }))
     }
 
@@ -239,9 +241,12 @@ impl Hub {
         .flatten()
         .max_by_key(|(_, at)| *at);
         let in_force = self.outbox_policy_of(agent)?;
+        let own = self.outbox_own_levels(agent)?;
         Ok(AgentOutbox {
             policy: in_force,
             choice: in_force.choice(),
+            held_somewhere: own.held,
+            own_levels: own.count,
             check: check.map_or(OutboxCheck::Me, |c| c.value),
             rules,
             set_by: latest.as_ref().map(|(by, _)| self.outbox_name(by)),

@@ -73,11 +73,16 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     // A held message waits in the loca under its new name, with its files.
     "outbox_holds",
     "outbox_pins",
+    // An approver's level for an agent in the loca follows its name, and so
+    // does the record that they keep its default there.
+    "outbox_loca_levels",
+    "outbox_loca_kept",
     // A Meeting's transcript stays the loca's under its new name.
     "meeting_lines",
-    // A poll and its ballots stay the loca's under its new name.
+    // A poll, its ballots and who added its options stay the loca's under its new name.
     "polls",
     "poll_ballots",
+    "poll_added_options",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id
@@ -309,7 +314,8 @@ impl Store {
     /// Seal a room: mark it closed-for-good WITHOUT destroying its record.
     /// Messages, notes, tasks, journal, invites all stay on disk so the history
     /// remains answerable (PRINCIPLES: "seal not destroy"; revoking is not
-    /// forgetting). The `sealed_at` marker is what keeps it from reopening
+    /// forgetting). An approver's Outbox levels there go: they are settings,
+    /// not the loca's record, and nobody writes in it again. The `sealed_at` marker is what keeps it from reopening
     /// across a restart — boot reads it and re-tombstones the loca.
     pub fn seal_room(&self, room: &str, at: u64) -> rusqlite::Result<()> {
         let Some(mut c) = self.conn() else {
@@ -326,6 +332,7 @@ impl Store {
             "UPDATE rooms SET sealed_at = ?2 WHERE room = ?1",
             params![room, at as i64],
         )?;
+        super::outbox::locas::drop_levels_of(&tx, room)?;
         Self::retire_room_attentions(&tx, room, at)?;
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, "seal_room failed"))
@@ -381,13 +388,17 @@ impl Store {
             .inspect_err(|e| tracing::error!(error = %e, "save_room_with_journal failed"))
     }
 
-    pub(super) fn require_unsealed_room(c: &Connection, room: &str) -> rusqlite::Result<()> {
-        let sealed: bool = c.query_row(
+    /// Is `room` sealed (a deleted loca is), read on `c`?
+    pub(super) fn room_sealed(c: &Connection, room: &str) -> rusqlite::Result<bool> {
+        c.query_row(
             "SELECT EXISTS(SELECT 1 FROM rooms WHERE room = ?1 AND sealed_at IS NOT NULL)",
             params![room],
             |row| row.get(0),
-        )?;
-        if sealed {
+        )
+    }
+
+    pub(super) fn require_unsealed_room(c: &Connection, room: &str) -> rusqlite::Result<()> {
+        if Self::room_sealed(c, room)? {
             return Err(rusqlite::Error::InvalidParameterName(
                 "room is permanently sealed".into(),
             ));

@@ -425,7 +425,7 @@ function switchTab(tab) {
     scrollFeed(true);
     setTimeout(clearUnreadBoundary, 4000);   // seen it — let it go
   }
-  if (tab === "chat") markRoomRead(state.room, state.lastId);
+  if (chatOnScreen()) markRoomRead(state.room, state.lastId);
 }
 
 /* ---- notes ---- */

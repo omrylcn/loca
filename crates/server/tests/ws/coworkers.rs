@@ -1,6 +1,7 @@
 //! The coworker relation over HTTP: an agent names its human, only that
 //! human accepts or declines, only the Master sets it directly, a rename
 //! keeps it, and a departure ends it. Names are invented per test.
+use super::my_loca::while_rules_on;
 use super::*;
 use serde_json::json;
 
@@ -133,13 +134,13 @@ async fn master_id(base: &str) -> String {
 }
 
 async fn ask(base: &str, agent: &Who, name: &str) -> (u16, Value) {
-    call(
+    let asking = call(
         "PUT",
         format!("{base}/profile/coworker"),
         agent.h(),
         Some(json!({ "name": name })),
-    )
-    .await
+    );
+    while_rules_on(base, ROOT, asking).await
 }
 
 async fn view(base: &str, viewer: (&str, &str), id: &str) -> Value {
@@ -351,13 +352,12 @@ async fn a_declined_request_changes_nothing_and_the_agent_is_told() {
         .iter()
         .any(|n| n["title"] == "@wren-cw2 declined to be your coworker"));
     // Not wren again for a day; someone else at once.
-    let response = reqwest::Client::new()
+    let asking = reqwest::Client::new()
         .put(format!("{base}/profile/coworker"))
         .header("x-session-token", &tern.session)
         .json(&json!({ "name": "wren-cw2" }))
-        .send()
-        .await
-        .unwrap();
+        .send();
+    let response = while_rules_on(base, ROOT, asking).await.unwrap();
     assert_eq!(response.status().as_u16(), 429);
     let wait: u64 = response.headers()["retry-after"]
         .to_str()

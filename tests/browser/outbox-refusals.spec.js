@@ -4,10 +4,12 @@
 // the page usable: what a redraw puts back never sends it again. Runs on the suite's invite-only
 // server; the Building's Outbox is put back after each test. Every name is invented per test.
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
 const { setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
 const { startFakeModel, OUTBOX_RESTING } = require("./support/fakemodel");
+const { openAgentWindowOf, landed } = require("./support/agentwindow");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const BASE = process.env.INVITE_ONLY_URL;
@@ -62,7 +64,7 @@ async function personPage(browser, name, key) {
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus === "authenticated" && !!state.session), TICK).toBe(true);
+  await landed(page);
   page.h = { "x-session-token": await page.evaluate(() => state.session) };
   return page;
 }
@@ -111,12 +113,12 @@ test("Settings › Outbox: each write refused sends one request and says why", a
         await expect(said(key), `${what} ${mode}`).toHaveText(shown(mode, words));
         if (back) await back();
         // A full read and draw of the section: anything a redraw would send again is sent by then.
-        await page.evaluate(() => fetchBuildingOutbox());
-        await page.evaluate(() => fetchBuildingOutbox());
+        await finished(page, () => fetchBuildingOutbox());
+        await finished(page, () => fetchBuildingOutbox());
         expect(route.seen.length, `${what} ${mode}: one request`).toBe(1);
         await route.off();
         // The page is usable: the field is put back as the Building keeps it.
-        await page.evaluate(() => fetchBuildingOutbox());
+        await finished(page, () => fetchBuildingOutbox());
         // The address typed and refused stays typed: put back, it is the Building's and is not sent.
         if (what === "the address") { await card.locator("#boAddress").fill(fake.address); await card.locator("#boAddress").press("Tab"); }
       }
@@ -151,42 +153,57 @@ test("Building › Coworker: each Outbox write refused sends one request and say
   const words = `status ${t}`;
   expect((await request.post(`/rooms/${room}/messages`, { headers: { "x-session-token": seated.session_token }, data: { sender: atlas, sender_type: "agent", text: words } })).status()).toBe(202);
   try {
-    await page.evaluate(() => fetchCoworkerDesk());
+    await finished(page, () => fetchCoworkerDesk());
     await page.locator("#tabPeople").click();
     await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true", TICK);
     const pane = page.locator("#coworkerPane");
-    const row = () => pane.locator(".cwagent", { has: page.locator(".grpname", { hasText: new RegExp(`^@${atlas}`) }) }).locator(".cwoutbox");
+    const w = page.locator("#agentWindow");
+    const row = () => w.locator(".awdefault");
+    const rules = () => w.locator(".awrules");
+    // Ada is not in the agent's loca: a row she cannot see, written by its seat handle.
+    const listed = await (await request.get(`/coworker/agents/${atlasId}/outbox/locas`, { headers: page.h })).json();
+    const handle = listed.locas.find(l => l.hidden).seat;
+    const loca = () => w.locator(".awloca.cwhidden");
     const held = () => page.locator("#obxList .obxrow", { hasText: words });
-    await page.evaluate(() => outbox.load());
+    await finished(page, () => outbox.load());
     await expect(held().locator("[data-ob-check]")).toBeVisible(TICK);
+    // The agent's own writes are made in its window, on their tab; the rest on the tab under it.
+    const inWindow = tab => async () => {
+      if (!(await w.isVisible())) await openAgentWindowOf(page, atlas);
+      await w.getByRole("tab", { name: tab }).click();
+    };
+    const onTab = async () => { if (await w.isVisible()) await page.keyboard.press("Escape"); await expect(w).toBeHidden(); };
     const writes = [
-      ["its policy", "PUT", `/people/${atlasId}/outbox-policy`, () => row().locator(".cwsaid"), () => row().locator("[data-ob-part=policy]").selectOption("outside"), () => expect(row().locator("[data-ob-part=policy]")).toHaveValue("always")],
-      ["its check step", "PUT", `/people/${atlasId}/outbox-policy`, () => row().locator(".cwsaid"), () => row().locator("[data-ob-part=check]").selectOption("me"), () => expect(row().locator("[data-ob-part=check]")).toHaveValue("advise")],
-      ["a rule", "PUT", `/people/${atlasId}/outbox-policy`, () => row().locator(".cwsaid"), async () => {
-        if (!(await row().locator("[data-ob-new]").count())) await row().locator("[data-ob-rules]").click();
-        await row().locator("[data-ob-new]").fill("No dates.");
-        await row().locator("[data-ob-new]").press("Enter");
+      ["its policy", "PUT", `/people/${atlasId}/outbox-policy`, inWindow("Locas"), () => row().locator(".cwsaid"), () => row().locator("[data-ob-part=policy]").selectOption("outside"), () => expect(row().locator("[data-ob-part=policy]")).toHaveValue("always")],
+      ["its check step", "PUT", `/people/${atlasId}/outbox-policy`, inWindow("Locas"), () => row().locator(".cwsaid"), () => row().locator("[data-ob-part=check]").selectOption("me"), () => expect(row().locator("[data-ob-part=check]")).toHaveValue("advise")],
+      ["a loca's level", "PUT", `/outbox/locas/${encodeURIComponent(handle)}`, inWindow("Locas"), () => loca().locator(".cwsaid"), () => loca().locator("[data-aw-level]").selectOption("me"), () => expect(loca().locator("[data-aw-level]")).toHaveValue("")],
+      ["a rule", "PUT", `/people/${atlasId}/outbox-policy`, inWindow("Check & rules"), () => rules().locator(".cwsaid"), async () => {
+        await rules().locator("[data-ob-new]").fill("No dates.");
+        await rules().locator("[data-ob-new]").press("Enter");
       }, null],
-      ["Apply to all", "PUT", "/coworker/outbox", () => pane.locator(".cwbulk", { hasText: "Outbox of all" }).locator(".cwsaid"), () => pane.locator("#obAllApply").click(), null],
-      ["later agents", "PUT", "/coworker/outbox-default", () => pane.locator(".cwbulk", { hasText: "Agents that become mine later" }).locator(".cwsaid"), () => pane.locator("#obLaterPolicy").selectOption("always"), null],
-      ["Check again", "POST", "/check", () => held().locator(".cwsaid"), () => held().locator("[data-ob-check]").click(), null],
+      ["Apply to all", "PUT", "/coworker/outbox", onTab, () => pane.locator(".cwbulk", { hasText: "Outbox of all" }).locator(".cwsaid"), () => pane.locator("#obAllApply").click(), null],
+      ["later agents", "PUT", "/coworker/outbox-default", onTab, () => pane.locator(".cwbulk", { hasText: "Agents you become the coworker of later" }).locator(".cwsaid"), () => pane.locator("#obLaterPolicy").selectOption("always"), null],
+      ["Check again", "POST", "/check", onTab, () => held().locator(".cwsaid"), () => held().locator("[data-ob-check]").click(), null],
     ];
-    for (const [what, method, path, place, act, back] of writes) {
+    for (const [what, method, path, where, place, act, back] of writes) {
       for (const mode of MODES) {
+        await where();
         const refusal = `refused ${what} ${mode} ${tag()}`;
         const route = await refuse(page, method, path, mode, refusal);
         await act();
         await expect(place(), `${what} ${mode}`).toHaveText(shown(mode, refusal));
         if (back) await back();
-        await page.evaluate(() => fetchCoworkerDesk());
-        await page.evaluate(() => outbox.load());
-        await page.evaluate(() => fetchCoworkerDesk());
+        await finished(page, () => fetchCoworkerDesk());
+        await finished(page, () => outbox.load());
+        await finished(page, () => fetchCoworkerDesk());
         expect(route.seen.length, `${what} ${mode}: one request`).toBe(1);
         await route.off();
       }
     }
     const kept = await (await request.get(`/people/${atlasId}/outbox-policy`, { headers: page.h })).json();
     expect([kept.policy, kept.check, kept.rules]).toEqual(["always", "advise", []]);
+    const level = await (await request.get(`/coworker/agents/${atlasId}/outbox/locas`, { headers: page.h })).json();
+    expect(level.locas.find(l => l.hidden)).toMatchObject({ chosen: false });
     expect(page.errors).toEqual([]);
   } finally {
     fake.mode = "kept";
@@ -205,15 +222,17 @@ test("Building › Coworker: each relation write refused sends one request and s
     await admit(request, name, "agent");
     agents.push({ name, id: await principalOf(request, name) });
   }
+  await setRules(request, true);
   const page = await masterPage(browser, request);
   try {
     await page.evaluate(() => switchTab("people"));
-    await page.evaluate(() => fetchCoworkerDesk());
+    await finished(page, () => fetchCoworkerDesk());
     await page.locator("#btabCoworker").click();
     const pane = page.locator("#coworkerPane");
     await expect(pane.locator("#cwDesk .cwfilters")).toBeVisible(TICK);
     await pane.locator("[data-cw-filter=none]").click();
-    const card = () => pane.locator(".cwagent", { has: page.locator(".grpname", { hasText: new RegExp(`^@${agents[0].name}`) }) });
+    await openAgentWindowOf(page, agents[0].name, "Coworker");
+    const card = () => page.locator("#agentWindow");
     for (const mode of MODES) {
       const refusal = `refused Set ${mode} ${tag()}`;
       const route = await refuse(page, "PUT", "/coworker/assign", mode, refusal);
@@ -221,8 +240,8 @@ test("Building › Coworker: each relation write refused sends one request and s
       await card().locator("[data-cw-set]").click();
       await expect(card().locator(".cwsaid"), `Set ${mode}`).toHaveText(shown(mode, refusal));
       await expect(card().locator("[data-cw-set]")).toBeEnabled();
-      await page.evaluate(() => fetchCoworkerDesk());
-      await page.evaluate(() => fetchCoworkerDesk());
+      await finished(page, () => fetchCoworkerDesk());
+      await finished(page, () => fetchCoworkerDesk());
       expect(route.seen.length, `Set ${mode}: one request`).toBe(1);
       await route.off();
     }

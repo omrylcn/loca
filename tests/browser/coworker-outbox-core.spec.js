@@ -2,15 +2,15 @@
 // web/assets/coworkercore.js, outboxCore in web/assets/outboxcore.js), with
 // no page state and no server: when the tab shows, the Master's counts, the
 // sentences before a change, what an approver may choose, a held message's
-// verdict, a released message's mark, when the Outbox is read again, and
-// the lines of Settings › Outbox.
+// verdict, a released message's mark, when the Outbox is read again, the
+// lines of Settings › Outbox, and an agent's locas in its window.
 const { test, expect } = require("@playwright/test");
 
 test.beforeEach(async ({ page }) => { await page.goto("/"); });
 
-test("the tab shows for the Master and for a person with an agent or a request, whatever the switch says", async ({ page }) => {
+test("the tab shows for the Master and for a person with an agent or a request, while the rules are on; off, only while a message still waits for them", async ({ page }) => {
   const out = await page.evaluate(() => {
-    const empty = { rules_on: false, agents: [], requests: [], coworker_requests: [], askable: [] };
+    const empty = { rules_on: true, agents: [], requests: [], coworker_requests: [], askable: [] };
     const one = [{ id: "pr_a", name: "atlas" }];
     return [
       coworkerCore.tabShown(null, true),
@@ -20,10 +20,11 @@ test("the tab shows for the Master and for a person with an agent or a request, 
       coworkerCore.tabShown({ ...empty, requests: one }, false),
       coworkerCore.tabShown({ ...empty, coworker_requests: one }, false),
       coworkerCore.tabShown({ ...empty, askable: one }, false),
-      coworkerCore.tabShown({ ...empty, rules_on: true }, false),
+      ...[[true, 0], [false, 0], [true, 1], [false, 2]].map(([master, waiting]) =>
+        coworkerCore.tabShown({ ...empty, rules_on: false, agents: one, requests: one, coworker_requests: one }, master, waiting)),
     ];
   });
-  expect(out).toEqual([false, true, false, true, true, true, false, false]);
+  expect(out).toEqual([false, true, false, true, true, true, false, false, false, true, true]);
 });
 
 test("the Master's filters count their own lists, and No coworker comes first while it lists any", async ({ page }) => {
@@ -33,11 +34,13 @@ test("the Master's filters count their own lists, and No coworker comes first wh
       filters: coworkerCore.filters(view).map(f => `${f.label} (${f.count})`),
       first: coworkerCore.firstFilter(view),
       firstNone: coworkerCore.firstFilter({ ...view, unclaimed: [] }),
+      cardIn: [6, 2, 5, 9].map(id => coworkerCore.where({ ...view, agents: [{ id: 6 }] }, id)?.list ?? null).concat(coworkerCore.where(null, 1)),
     };
   });
-  expect(out.filters).toEqual(["Mine (0)", "No coworker (2)", "Everyone's (3)"]);
+  expect(out.filters).toEqual(["Works with me (0)", "No coworker (2)", "Works with others (3)"]);
   expect(out.first).toBe("none");
   expect(out.firstNone).toBe("everyone");
+  expect(out.cardIn).toEqual(["mine", "none", "everyone", null, null]);
 });
 
 test("a change says what goes with the agent before it is done, and where it will be paused", async ({ page }) => {
@@ -188,7 +191,7 @@ test("a released message says who let it out and how", async ({ page }) => {
     outboxCore.mark({ checked_by: "ada", checked_edited: true }).text,
     outboxCore.mark({ checked_by: "ada" }).text,
   ]);
-  expect(out).toEqual([null, "checked by the Outbox model · for @kerem", "checked by @ada · model advised",
+  expect(out).toEqual([null, "checked by a model · for @kerem", "checked by @ada · model advised",
     "checked by @ada · model advised · edited", "checked by @ada · edited", "checked by @ada"]);
 });
 
@@ -222,4 +225,39 @@ test("the card's line, and Settings › Outbox's lines, say where things stand w
   expect(out.failed).toEqual({ tone: "bad", text: "Not answered: the model did not answer in 8 s." });
   expect(out.paused).toBe(`Paused: three checks in a row failed. Held messages wait for people. Tries again at ${out.clock}; replacing the key tries again now.`);
   expect(out.last).toBe("41 checked · 33 passed · 8 left for people · 0 not answered. Average 0.5 s.");
+});
+
+test("an agent's locas: levels in words, its default, what is to choose, the counts and the groups by floor", async ({ page }) => {
+  const out = await page.evaluate(() => {
+    const c = coworkerCore;
+    const rows = [
+      { name: "z", kind: "floor", floor: { id: "g2", name: "South" }, present: true, chosen: false, in_force: "me" },
+      { name: "y", kind: "hidden", present: true, chosen: true, in_force: "free" },
+      { name: "x", kind: "private", present: true, chosen: false, to_choose: false, in_force: "free" },
+      { name: "w", kind: "floor", floor: { id: "g1", name: "North" }, present: false, chosen: true, in_force: "advise" },
+      { name: "v", kind: "ground", present: true, chosen: true, in_force: "send" },
+    ];
+    return {
+      labels: c.LEVELS.map(l => c.levelLabel(l.value)),
+      unknown: c.levelLabel("later"),
+      options: c.levelOptions(["free", "me"], "advise").map(o => o.value),
+      words: [c.defaultWords({ policy: "free", check: "me" }), c.defaultWords({ policy: "always", check: "advise" }),
+        c.defaultWords({ policy: "outside", check: "me" }), c.defaultWords({ policy: "always", choice: { label: "Ask me always" } }),
+        c.defaultWords({ policy: "outside", choice: { label: "Ask me outside our places" } }), c.defaultWords(null)],
+      says: [{ chosen: true, level: "me", in_force: "me", set_by: "ada" }, { chosen: true, level: "send", in_force: "advise", set_by: "ada" },
+        { kept_default: true, set_by: "ada", in_force: "free" }, { to_choose: true, in_force: "free" }, { in_force: "free" }]
+        .map(row => c.levelSays(row, row.set_by ? "24 Dec, 10:00" : "")),
+      summary: c.locaSummary(rows),
+      groups: c.locaGroups(rows).map(g => `${g.name}: ${g.rows.map(r => r.name).join("")}`),
+    };
+  });
+  expect(out.labels).toEqual(["Free", "I check", "Model advises me", "Model sends what passes"]);
+  expect(out.unknown).toBe("later");
+  expect(out.options).toEqual(["free", "me", "advise"]);
+  expect(out.words).toEqual(["Free", "Model advises me", "I check, outside our places",
+    "its coworker checks", "its coworker checks, outside their own places", ""]);
+  expect(out.says).toEqual(["set by @ada · 24 Dec, 10:00", "set by @ada · 24 Dec, 10:00 · now: Model advises me",
+    "follows the default · kept by @ada · 24 Dec, 10:00", "the default holds until you choose", "default"]);
+  expect(out.summary).toEqual({ ask: 2, free: 2, count: 4 });
+  expect(out.groups).toEqual(["Ground floor: v", "North: w", "South: z", "Birebirs and My loca: x", "Locas you cannot see: y"]);
 });

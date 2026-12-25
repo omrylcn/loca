@@ -246,8 +246,7 @@ addPersonCardSection({
 // human's @name, or None while the Master is its coworker. A row with no
 // `coworker` (a person, a caretaker, a Master Agent) shows nothing.
 function coworkerPeopleHtml(p) {
-  const on = state.buildingSettings?.coworker_rules === true || cwView?.rules_on === true;
-  if (!on || !p || !("coworker" in p)) return "";
+  if (!cwRulesOn() || !p || !("coworker" in p)) return "";
   const who = p.coworker ? `@${esc(p.coworker)}` : "None (the Master)";
   return `<span class="pcoworker" title="Coworker">Coworker: ${who}</span>`;
 }

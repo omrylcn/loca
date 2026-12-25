@@ -3,7 +3,7 @@
 //! coworker that the Master approves, the tab's lists whatever the coworker
 //! rules say, and a coworker named at admission. Names are invented per test.
 use super::my_loca::{
-    building, member, principal_id, send, sess, session, turn_rules, ADMIN, MASTER,
+    ask, building, member, principal_id, send, sess, session, turn_rules, ADMIN, MASTER,
 };
 use super::*;
 use serde_json::json;
@@ -113,7 +113,54 @@ impl Cast {
         v["coworker"].clone()
     }
 
+    /// The first agent, asked by `approver` to wait always, says one message
+    /// in the new loca `ground`: the held receipt.
+    async fn held(&self, approver: &[(&str, &str)], ground: &str) -> Value {
+        let (atlas, session) = &self.agents[0];
+        let name = format!("atlas-{}", ground.rsplit('-').next().unwrap());
+        let port = self.base.rsplit(':').next().unwrap().parse().unwrap();
+        let (status, v) = send(
+            reqwest::Method::PUT,
+            format!("{}/people/{atlas}/outbox-policy", self.base),
+            approver,
+            Some(json!({ "policy": "always" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{v}");
+        create_test_room(port, MASTER, ground).await;
+        let (status, v) = send(
+            reqwest::Method::POST,
+            format!("{}/rooms/{ground}/invites", self.base),
+            &ADMIN,
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert!(status < 300, "{v}");
+        let (status, held) = send(
+            reqwest::Method::POST,
+            format!("{}/rooms/{ground}/messages", self.base),
+            &sess(session),
+            Some(json!({ "sender": name, "sender_type": "agent", "text": "release notes" })),
+        )
+        .await;
+        assert_eq!(status, 202, "{held}");
+        held
+    }
+
     async fn notice_titles(&self, who: &str) -> Vec<String> {
+        let said = |n: &Value| n["title"].as_str().map(str::to_string);
+        self.notices(who).await.iter().filter_map(said).collect()
+    }
+
+    /// The body of the one notice with this title.
+    async fn notice_body(&self, who: &str, title: &str) -> String {
+        let mut told = self.notices(who).await;
+        told.retain(|n| n["title"] == title);
+        assert_eq!(told.len(), 1, "{title}: {told:?}");
+        told[0]["body"].as_str().unwrap_or_default().to_string()
+    }
+
+    async fn notices(&self, who: &str) -> Vec<Value> {
         let (status, v) = send(
             reqwest::Method::GET,
             format!("{}/notifications", self.base),
@@ -122,13 +169,7 @@ impl Cast {
         )
         .await;
         assert_eq!(status, 200, "{v}");
-        v["notifications"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|n| n["title"].as_str().map(str::to_string))
-            .collect()
+        v["notifications"].as_array().cloned().unwrap_or_default()
     }
 }
 
@@ -237,6 +278,7 @@ async fn bulk_assign_is_the_masters_and_one_refusal_changes_nothing() {
 #[tokio::test]
 async fn only_its_coworker_hands_an_agent_back_and_the_master_and_agent_are_told() {
     let c = cast("cm3").await;
+    turn_rules(&c.base, true).await;
     let atlas = c.agents[0].0.clone();
     let (status, _) = c.assign(&ADMIN, &[&atlas], &c.ada_id).await;
     assert_eq!(status, 200);
@@ -259,11 +301,141 @@ async fn only_its_coworker_hands_an_agent_back_and_the_master_and_agent_are_told
         .await
         .iter()
         .any(|t| t == "@ada-cm3 handed @atlas-cm3 back to you"));
+    let told = c
+        .notice_body(&c.master, "@ada-cm3 handed @atlas-cm3 back to you")
+        .await;
+    assert!(
+        told.ends_with("Give it to someone in Building › Coworker."),
+        "{told}"
+    );
     assert!(c
         .notice_titles(&c.agents[0].1)
         .await
         .iter()
         .any(|t| t == "@ada-cm3 handed you back to the Master"));
+}
+
+/// While the rules are off nothing speaks of a coworker: the hand-back (the
+/// person's Remove in their own loca) is done and nobody is told of it.
+#[tokio::test]
+async fn with_the_rules_off_a_hand_back_is_done_and_nobody_is_told() {
+    let c = cast("cm9").await;
+    let atlas = c.agents[0].0.clone();
+    let (status, _) = c.assign(&ADMIN, &[&atlas], &c.ada_id).await;
+    assert_eq!(status, 200);
+    let told = async || {
+        let mut titles = c.notice_titles(&c.master).await;
+        titles.extend(c.notice_titles(&c.agents[0].1).await);
+        titles
+    };
+    let before = told().await;
+    let path = format!("/coworker/agents/{atlas}/hand-back");
+    let (status, v) = c.post(&sess(&c.ada), &path).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(c.coworker_of(&atlas).await["master"], true);
+    assert_eq!(told().await, before);
+    // The agent's kit reads it here, and then names no coworker.
+    let (status, own) = send(
+        reqwest::Method::GET,
+        format!("{}/profile/coworker", c.base),
+        &sess(&c.agents[0].1),
+        None,
+    )
+    .await;
+    assert_eq!((status, &own["rules_on"]), (200, &false.into()), "{own}");
+}
+
+/// A message held before the rules went off still waits, now for the Master:
+/// they alone are told, once, and in words that name no coworker.
+#[tokio::test]
+async fn a_hand_back_with_the_rules_off_tells_the_master_what_still_waits() {
+    let c = cast("cm10").await;
+    turn_rules(&c.base, true).await;
+    let (atlas, atlas_session) = c.agents[0].clone();
+    // Held for the Master, then for its coworker, who gives it back.
+    c.held(&sess(&c.master), "ground-cm10").await;
+    let (status, _) = c.assign(&ADMIN, &[&atlas], &c.ada_id).await;
+    assert_eq!(status, 200);
+    turn_rules(&c.base, false).await;
+    let (master, agent) = (
+        c.notice_titles(&c.master).await,
+        c.notice_titles(&atlas_session).await,
+    );
+    let path = format!("/coworker/agents/{atlas}/hand-back");
+    let (status, v) = c.post(&sess(&c.ada), &path).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(c.notice_titles(&atlas_session).await, agent);
+    let title = "A message of @atlas-cm10 waits for you";
+    let mut told = c.notices(&c.master).await;
+    assert_eq!(told.len(), master.len() + 1);
+    told.retain(|n| n["title"] == title);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["action"], "outbox");
+    let words = told[0].to_string().to_lowercase();
+    assert!(!words.contains("coworker"), "{words}");
+    // It is theirs to answer.
+    let (status, list) = send(
+        reqwest::Method::GET,
+        format!("{}/outbox", c.base),
+        &sess(&c.master),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{list}");
+    assert!(list.to_string().contains("release notes"), "{list}");
+}
+
+/// While the rules are off nobody is asked to be a coworker, by an agent or
+/// by a person who wants one: nothing is written and nobody hears of it.
+/// What was asked before the switch went off is still answered.
+#[tokio::test]
+async fn while_the_rules_are_off_nobody_is_asked_to_be_a_coworker() {
+    let c = cast("cm13").await;
+    let (atlas, atlas_session) = c.agents[0].clone();
+    let (nova, nova_session) = c.agents[1].clone();
+    // Asked while they were on, and still waiting (`ask` turns them off again).
+    let (status, earlier) = ask(&c.base, &nova_session, "kerem-cm13").await;
+    assert_eq!(status, 202);
+    let told = async || {
+        let mut all = Vec::new();
+        for who in [&c.ada, &c.kerem, &c.master, &atlas_session, &nova_session] {
+            all.push(c.notice_titles(who).await);
+        }
+        all
+    };
+    let before = told().await;
+
+    let (status, v) = send(
+        reqwest::Method::PUT,
+        format!("{}/profile/coworker", c.base),
+        &sess(&atlas_session),
+        Some(json!({ "name": "ada-cm13" })),
+    )
+    .await;
+    let says = "the coworker rules are off in this Building: nobody is asked to be a coworker \
+                until the Master turns them on";
+    assert_eq!((status, v.as_str()), (409, Some(says)), "{v}");
+    let path = format!("/coworker/agents/{atlas}/ask");
+    let (status, v) = c.post(&sess(&c.ada), &path).await;
+    assert_eq!((status, v.as_str()), (409, Some(says)), "{v}");
+    assert_eq!(told().await, before);
+    let requests: i64 = rusqlite::Connection::open(c._dir.path().join("manage.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM coworkers WHERE agent_principal = ?1",
+            [&atlas],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(requests, 0);
+
+    let path = format!("/coworker-requests/{}/accept", earlier.unwrap());
+    let (status, v) = c.post(&sess(&c.kerem), &path).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(
+        c.coworker_of(&nova).await["principal_id"],
+        c.kerem_id.as_str()
+    );
 }
 
 #[tokio::test]
@@ -272,37 +444,7 @@ async fn a_persons_ask_waits_for_the_master_and_moves_what_waits_to_them() {
     turn_rules(&c.base, true).await;
     let (atlas, atlas_session) = (c.agents[0].0.clone(), c.agents[0].1.clone());
     // The Master asks the agent's messages to wait, and one waits.
-    let (status, v) = send(
-        reqwest::Method::PUT,
-        format!("{}/people/{atlas}/outbox-policy", c.base),
-        &sess(&c.master),
-        Some(json!({ "policy": "always" })),
-    )
-    .await;
-    assert_eq!(status, 200, "{v}");
-    let ground = "ground-cm4";
-    create_test_room(
-        c.base.rsplit(':').next().unwrap().parse().unwrap(),
-        MASTER,
-        ground,
-    )
-    .await;
-    let (status, v) = send(
-        reqwest::Method::POST,
-        format!("{}/rooms/{ground}/invites", c.base),
-        &ADMIN,
-        Some(json!({ "name": "atlas-cm4" })),
-    )
-    .await;
-    assert!(status < 300, "{v}");
-    let (status, held) = send(
-        reqwest::Method::POST,
-        format!("{}/rooms/{ground}/messages", c.base),
-        &sess(&atlas_session),
-        Some(json!({ "sender": "atlas-cm4", "sender_type": "agent", "text": "release notes" })),
-    )
-    .await;
-    assert_eq!(status, 202, "{held}");
+    let held = c.held(&sess(&c.master), "ground-cm4").await;
     let path = format!("/coworker/agents/{atlas}/ask");
     let (status, _) = c.post(&sess(&atlas_session), &path).await;
     assert_eq!(status, 403, "an agent does not ask for itself here");
@@ -731,26 +873,21 @@ async fn a_coworker_named_at_admission_gives_the_agent_their_default() {
 #[tokio::test]
 async fn an_accept_where_the_outbox_cannot_work_writes_no_policy() {
     let dir = tempfile::tempdir().unwrap();
-    let (port, _guard) = spawn_server_env(
-        MASTER,
-        &[(
-            "DB_PATH",
-            dir.path().join("open.db").to_str().unwrap().into(),
-        )],
-    )
-    .await;
+    let db = dir.path().join("open.db");
+    let (port, guard) = building(&db).await;
     let base = format!("http://127.0.0.1:{port}");
-    let (_, wren) = member(&base, "wren-cm11", "user").await;
+    let (wren_key, _) = member(&base, "wren-cm11", "user").await;
     let (_, tern) = member(&base, "tern-cm11", "agent").await;
-    let (status, v) = send(
-        reqwest::Method::PUT,
-        format!("{base}/profile/coworker"),
-        &sess(&tern),
-        Some(json!({ "name": "wren-cm11" })),
-    )
-    .await;
-    assert_eq!(status, 202, "{v}");
-    let id = v["pending"]["id"].as_i64().unwrap();
+    let (status, id) = ask(&base, &tern, "wren-cm11").await;
+    assert_eq!(status, 202);
+    let id = id.unwrap();
+    drop(guard);
+    wait_for_server_shutdown(port).await;
+    // The same database, where writers are not proven.
+    let (port, _guard) =
+        spawn_server_env(MASTER, &[("DB_PATH", db.to_str().unwrap().into())]).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let wren = session(&base, ("x-room-token", &wren_key), "wren-cm11", "user").await;
     let (status, v) = send(
         reqwest::Method::POST,
         format!("{base}/coworker-requests/{id}/accept"),
@@ -759,7 +896,7 @@ async fn an_accept_where_the_outbox_cannot_work_writes_no_policy() {
     )
     .await;
     assert_eq!(status, 409, "{v}");
-    let policies: i64 = rusqlite::Connection::open(dir.path().join("open.db"))
+    let policies: i64 = rusqlite::Connection::open(&db)
         .unwrap()
         .query_row("SELECT COUNT(*) FROM outbox_policies", [], |r| r.get(0))
         .unwrap();

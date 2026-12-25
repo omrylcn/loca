@@ -20,7 +20,8 @@
 //! The floor rule's own paths are in `floors.rs`; the door that holds
 //! after access is given in `door.rs`.
 //!
-//! A call reaches the gate through `Hub::call_member_to_room` only, after
+//! A call reaches the gate through `Hub::call_member_to_room` (one a loca's
+//! move carries, `call_carried_member` in it) only, after
 //! the invite's own refusals. Answers, ask-master, the 72-hour end and the
 //! switch's turns are in `answers.rs`; the pass and the agents list in
 //! `pass.rs`.
@@ -39,6 +40,7 @@ use super::super::{
 };
 use super::door::{Access, CoworkerDoor};
 use super::{notice, CoworkerNotice};
+use crate::hub::outbox::OutboxError;
 use crate::store::{
     EntryFiled, EntryKind, EntryRequest, NewEntryRequest, Place, PrincipalIdentity, MASTER_GRANT,
     UNASSIGNED_GRANT,
@@ -81,7 +83,15 @@ pub enum RulesError {
     MasterOnly,
     /// That agent is not held on that floor for want of the Master's hand.
     NotHeld,
+    /// The Outbox level an accept carries was refused, or not written.
+    Outbox(OutboxError),
     Storage,
+}
+
+impl From<OutboxError> for RulesError {
+    fn from(error: OutboxError) -> Self {
+        Self::Outbox(error)
+    }
 }
 
 impl RulesError {
@@ -101,12 +111,14 @@ impl RulesError {
             | Self::FloorSeat
             | Self::NotHeld
             | Self::Full => 409,
+            Self::Outbox(error) => error.status(),
             Self::Storage => 503,
         }
     }
 
-    pub fn message(&self) -> &'static str {
-        match self {
+    pub fn message(&self) -> String {
+        let said = match self {
+            Self::Outbox(error) => return error.message(),
             Self::Unauthenticated => "sign in with your own Building identity",
             Self::HumansOnly => "only a person has agents whose coworker they are",
             Self::RulesOff => "the coworker rules are off in this Building",
@@ -118,18 +130,18 @@ impl RulesError {
             Self::MasterIsAsker => {
                 "the Master asked for this entry: it waits for the agent's coworker to answer"
             }
-            Self::NotYourAgent => "no agent of yours has that id",
-            Self::NotSeated => "your agent holds no seat in that loca",
+            Self::NotYourAgent => "you are not the coworker of an agent with that id",
+            Self::NotSeated => "that agent holds no seat in that loca",
             Self::NotOnFloor => {
                 "that loca is on a floor you are not on: ask one of its owners or the Master to add you"
             }
             Self::Full => "this loca is full: no free seat for everyone this needs",
             Self::FloorArchived => "this floor is archived: it takes nobody",
             Self::NotPassable => {
-                "the pass opens only a loca you, or the Master, let your agent into"
+                "the pass opens only a loca you, or the Master, let the agent into"
             }
             Self::FloorSeat => {
-                "your agent is on this loca's floor, so it enters every loca there: only an owner \
+                "the agent is on this loca's floor, so it enters every loca there: only an owner \
                  of the floor or the Master takes it off the floor"
             }
             Self::BadBody => "say the loca: {\"loca\": \"<id>\"}",
@@ -139,7 +151,8 @@ impl RulesError {
                  coworker, or it may already be there"
             }
             Self::Storage => "could not save; try again",
-        }
+        };
+        said.into()
     }
 }
 
@@ -158,6 +171,28 @@ pub enum Gate {
     Granted(String),
     /// An entry request waits for the agent's coworker; its id.
     Pending(i64),
+}
+
+/// What the rules decide for one call, before anything is written: a
+/// `Gate` whose ask is not filed yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallRule {
+    Open,
+    Granted(String),
+    /// The call becomes this entry request (`Hub::coworker_gate_of` files it).
+    Ask(Box<EntryAsk>),
+}
+
+/// The entry request a call would file: for whom, to whom, for where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryAsk {
+    agent: PrincipalIdentity,
+    coworker: Option<String>,
+    kind: EntryKind,
+    target: String,
+    target_name: String,
+    /// The loca on a floor the request is for: its id and name.
+    loca: Option<(String, String)>,
 }
 
 /// A floor add the rules refuse: an archived floor as the add itself would
@@ -404,64 +439,100 @@ impl Hub {
         });
     }
 
-    /// The rule for calling member `member_id` into `room`. Every call
-    /// reaches it through `call_member_to_room`, after the invite's own
-    /// refusals.
+    /// The rule for calling member `member_id` into `room`, filing the
+    /// entry request the rule asks for: the gate alone, for the hub's
+    /// tests. A call reaches it through `call_member_to_room` (`plan_call`).
+    #[cfg(test)]
     pub(in crate::hub) fn coworker_call_gate(
         &self,
         member_id: &str,
         room: &str,
         actor: &RequestAuthority,
     ) -> Result<Gate, RulesError> {
+        let rule = self.coworker_call_rule(member_id, room, actor)?;
+        self.coworker_gate_of(rule, actor)
+    }
+
+    /// What a call's rule does: an ask is filed (or found waiting) here.
+    pub(in crate::hub) fn coworker_gate_of(
+        &self,
+        rule: CallRule,
+        actor: &RequestAuthority,
+    ) -> Result<Gate, RulesError> {
+        match rule {
+            CallRule::Open => Ok(Gate::Open),
+            CallRule::Granted(by) => Ok(Gate::Granted(by)),
+            CallRule::Ask(ask) => self.file_entry_request(
+                &ask.agent,
+                ask.coworker.as_deref(),
+                ask.kind,
+                (&ask.target, &ask.target_name),
+                ask.loca
+                    .as_ref()
+                    .map(|(id, name)| (id.as_str(), name.as_str())),
+                actor,
+            ),
+        }
+    }
+
+    /// The rule for calling member `member_id` into `room`, decided and
+    /// nothing written: the call files what it asks (`coworker_gate_of`),
+    /// the callable list only reads it (`Hub::callable`).
+    pub(in crate::hub) fn coworker_call_rule(
+        &self,
+        member_id: &str,
+        room: &str,
+        actor: &RequestAuthority,
+    ) -> Result<CallRule, RulesError> {
         if !self.coworker_rules_on() || !self.coworker_loca(room) {
-            return Ok(Gate::Open);
+            return Ok(CallRule::Open);
         }
         let Some(agent) = self
             .member_by_id(member_id)
             .and_then(|m| m.principal_id)
             .and_then(|p| self.ruled_agent(&p))
         else {
-            return Ok(Gate::Open);
+            return Ok(CallRule::Open);
         };
         // The door admits it already: nothing to ask.
         if self.coworker_door(room, &agent.id, Access::Read) == CoworkerDoor::Open
             && self.principal_holds_invite(room, &agent.id)
         {
-            return Ok(Gate::Open);
+            return Ok(CallRule::Open);
         }
         let coworker = self.coworker_of_agent(&agent.id)?;
         let name = self.loca_label(room);
-        let file = |kind, target: &str, target_name: &str, loca: Option<(&str, &str)>| {
-            self.file_entry_request(
-                &agent,
-                coworker.as_deref(),
+        let ask = |kind, target: &str, target_name: &str, loca: Option<(&str, &str)>| {
+            Ok(CallRule::Ask(Box::new(EntryAsk {
+                agent: agent.clone(),
+                coworker: coworker.clone(),
                 kind,
-                (target, target_name),
-                loca,
-                actor,
-            )
+                target: target.to_string(),
+                target_name: target_name.to_string(),
+                loca: loca.map(|(id, name)| (id.to_string(), name.to_string())),
+            })))
         };
         match (self.group_of(room), coworker.as_deref()) {
             // The Master calls its own agent, into any loca; anyone else asks
             // the Master. An agent off the floor is refused by the call.
-            (_, None) if actor.is_master() => Ok(Gate::Granted(MASTER_GRANT.into())),
-            (Some(floor), None) if !self.on_floor(&floor, &agent.id) => Ok(Gate::Open),
+            (_, None) if actor.is_master() => Ok(CallRule::Granted(MASTER_GRANT.into())),
+            (Some(floor), None) if !self.on_floor(&floor, &agent.id) => Ok(CallRule::Open),
             // An unassigned agent (no coworker now): a rank's call into a
             // Ground loca goes ahead as with the switch off, by a grant the
             // door honours only while it has none; the Master is told once
             // it is seated (D3, `call_member_to_room`). A floor loca and a
             // mentat room still ask the Master.
             (None, None) if !self.is_mentat_room(room) && self.unassigned_agent(&agent.id) => {
-                Ok(Gate::Granted(UNASSIGNED_GRANT.into()))
+                Ok(CallRule::Granted(UNASSIGNED_GRANT.into()))
             }
-            (_, None) => file(EntryKind::MasterCoworkerCall, room, &name, None),
+            (_, None) => ask(EntryKind::MasterCoworkerCall, room, &name, None),
             // A floor loca: the agent enters it only with its coworker on
             // that floor; otherwise the coworker is asked to join the floor
             // (the call seats the agent once it is accepted).
-            (Some(floor), Some(human)) if self.on_floor(&floor, human) => Ok(Gate::Open),
+            (Some(floor), Some(human)) if self.on_floor(&floor, human) => Ok(CallRule::Open),
             (Some(floor), Some(_)) => {
                 let floor_name = self.floor_label(&floor).unwrap_or_else(|| floor.clone());
-                file(EntryKind::Floor, &floor, &floor_name, Some((room, &name)))
+                ask(EntryKind::Floor, &floor, &floor_name, Some((room, &name)))
             }
             // A Ground loca (a mentat room too): the coworker's consent, not
             // its reach. Its own call lets the agent in; the Master's into a
@@ -469,15 +540,15 @@ impl Hub {
             // its Operator (never by rank), lets it in as the Master's own
             // grant; anyone else's asks the coworker, whatever its rank.
             (None, Some(human)) if actor.principal_id.as_deref() == Some(human) => {
-                Ok(Gate::Granted(human.to_string()))
+                Ok(CallRule::Granted(human.to_string()))
             }
             (None, Some(human))
                 if actor.is_master()
                     && (self.is_mentat_room(room) || self.human_seated(room, human)) =>
             {
-                Ok(Gate::Granted(MASTER_GRANT.into()))
+                Ok(CallRule::Granted(MASTER_GRANT.into()))
             }
-            (None, Some(_)) => file(EntryKind::Loca, room, &name, None),
+            (None, Some(_)) => ask(EntryKind::Loca, room, &name, None),
         }
     }
 
@@ -633,7 +704,7 @@ impl Hub {
                         agent.display_name
                     ),
                     format!(
-                        "@{} is your agent, and the coworker rules let it in only where you are. \
+                        "You are @{}'s coworker, and the coworker rules let it in only where you are. \
                          Accept and you both enter; decline and neither does. Unanswered, it \
                          ends in 72 hours.",
                         agent.display_name
@@ -678,9 +749,39 @@ impl Hub {
     /// asked the Master to answer).
     pub fn entry_waits_for(&self, id: i64) -> String {
         let req = self.store.entry_request(id).ok().flatten();
-        req.filter(|req| req.master_asked_by.is_none())
-            .and_then(|req| req.coworker)
-            .and_then(|human| self.store.active_principal(&human))
+        self.answerer_name(
+            req.as_ref()
+                .filter(|req| req.master_asked_by.is_none())
+                .and_then(|req| req.coworker.as_deref()),
+        )
+    }
+
+    /// Whom the request `ask` would file waits for, as `entry_waits_for`
+    /// says it: the one waiting for the same place already, where there is
+    /// one (the Master may have been asked to answer it), else a new one.
+    pub(in crate::hub) fn ask_waits_for(&self, ask: &EntryAsk) -> String {
+        let loca = ask.loca.as_ref().map(|(id, _)| id);
+        let same = |req: &EntryRequest| {
+            req.agent == ask.agent.id
+                && req.kind == ask.kind
+                && req.target == ask.target
+                && req.loca.as_ref() == loca
+        };
+        let waiting = self.store.waiting_entry_requests().unwrap_or_else(|error| {
+            tracing::warn!(%error, "the waiting entry requests were not read");
+            Vec::new()
+        });
+        match waiting.iter().find(|req| same(req)) {
+            Some(req) => self.entry_waits_for(req.id),
+            None => self.answerer_name(ask.coworker.as_deref()),
+        }
+    }
+
+    /// The one who answers a request, as a page says it: the coworker's
+    /// @name, or the Master.
+    fn answerer_name(&self, coworker: Option<&str>) -> String {
+        coworker
+            .and_then(|human| self.store.active_principal(human))
             .map_or_else(
                 || "the Master".into(),
                 |human| format!("@{}", human.display_name),

@@ -1242,6 +1242,7 @@ fn a_rename_leaves_no_row_behind_in_any_loca_table() {
                         ("coworker_entry_requests", "kind") => "'loca'".to_string(),
                         ("coworker_entry_requests", "state") => "'pending'".to_string(),
                         ("outbox_holds", "state") => "'pending'".to_string(),
+                        ("outbox_loca_levels", "level") => "'me'".to_string(),
                         _ if kind.to_ascii_uppercase().contains("INT") => "1".to_string(),
                         _ => "'x'".to_string(),
                     },

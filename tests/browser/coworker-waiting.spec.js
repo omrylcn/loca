@@ -9,6 +9,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { askCoworker } = require("./support/rules");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const TICK = { timeout: 15_000 };
@@ -114,7 +115,7 @@ test("D14: an accept that waits for the Master is in its Coworker tab, and Appro
   await setRules(request, false);
   const page = await openPerson(browser, request, human);
   const agent = await agentSession(request, name);
-  const asked = await request.put("/profile/coworker", { headers: agent, data: { name: human } });
+  const asked = await askCoworker(request, agent, human);
   expect(asked.status()).toBe(202);
   const id = (await asked.json()).pending.id;
   const master = await masterPage(browser, request);
@@ -149,7 +150,7 @@ test("the Master's decline of an accepted request reads as the Master's, to the 
   await setRules(request, false);
   const page = await openPerson(browser, request, human);
   const askAs = async who => {
-    const asked = await request.put("/profile/coworker", { headers: await agentSession(request, who), data: { name: human } });
+    const asked = await askCoworker(request, await agentSession(request, who), human);
     expect(asked.status()).toBe(202);
     return (await asked.json()).pending.id;
   };

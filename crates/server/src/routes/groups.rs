@@ -135,13 +135,14 @@ pub(crate) async fn group_log_route(
 /// `PUT /groups/:id/members/:principal_id` — an owner or the Master adds
 /// a person. Nobody adds themselves. While the coworker rules are on, an
 /// agent whose coworker is not on the floor waits for its coworker (`202`),
-/// once the add's own refusals have passed (`Hub::add_group_member`).
+/// once the add's own refusals have passed (`Hub::add_group_member`); its
+/// approver is told of the locas to choose an agent came into.
 async fn add_group_member_route(
     State(hub): State<Hub>,
     Path((id, principal)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> axum::response::Response {
-    match hub.add_group_member(&id, &principal, &viewer(&hub, &headers)) {
+    match hub.add_floor_member(&id, &principal, &viewer(&hub, &headers)) {
         Ok(FloorAdd::Added(view)) => Json(view).into_response(),
         Ok(FloorAdd::Pending(request)) => super::pending(&hub, request),
         Err(error) => group_error(error),
@@ -179,7 +180,8 @@ async fn remove_group_owner_route(
 }
 
 /// `PUT /rooms/:id/group {"group": "<id>" | null}` — the Master moves a loca
-/// between the default group and a group, or between groups.
+/// between the default group and a group, or between groups. Onto a floor,
+/// the approvers of the agents it lets in are told (`outbox/entered.rs`).
 pub(crate) async fn set_loca_group_route(
     State(hub): State<Hub>,
     Path(room): Path<String>,
@@ -191,7 +193,7 @@ pub(crate) async fn set_loca_group_route(
         Some(serde_json::Value::Null) | Some(serde_json::Value::String(_)) => None,
         _ => return (StatusCode::BAD_REQUEST, "group: an id, or null for default").into_response(),
     };
-    match hub.set_loca_group(&room, group, &viewer(&hub, &headers)) {
+    match hub.move_loca_to_floor(&room, group, &viewer(&hub, &headers)) {
         Ok(group) => Json(serde_json::json!({ "room": room, "group": group })).into_response(),
         Err(error) => group_error(error),
     }

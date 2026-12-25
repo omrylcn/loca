@@ -1,4 +1,4 @@
-// Polls in a loca's chat on the page: the poll bar, the poll card, the open dialog and the sidebar's poll mark.
+// Polls in a loca's chat on the page: the poll bar, the poll card, an added option, the open dialog and the sidebar's poll mark.
 //
 // A Smaster opens the loca (and so may open polls); the members are plain
 // people invited to it, who vote but open none. Every name is made for the
@@ -174,6 +174,158 @@ test("the sidebar marks another loca's open poll on the room refresh, until the 
   await bar.locator('.pollopt[data-idx="1"]').click();
   await expect(sidebarMark(member, there)).toHaveCount(0);
   await expect(bar).toHaveClass(/slim/);
+});
+
+test("a member adds an option to an open poll; another page shows it live, and the field goes once used", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const { room, people } = await stagePolls(request);
+  const poll = await openPoll(request, people, room, { question: "Which day suits the demo?", options: ["Monday", "Tuesday"] });
+  const ana = await pageAs(browser, people.ana, room);
+  const bo = await pageAs(browser, people.bo, room);
+  const anaCard = ana.locator(`#feed .row[data-id="${poll.id}"] .pollcard`);
+  const boCard = bo.locator(`#feed .row[data-id="${poll.id}"] .pollcard`);
+  await expect(boCard.locator(".pollopt")).toHaveCount(2);
+
+  // Ana adds one: her field goes, and her card shows it with her name.
+  await anaCard.locator(".polladdinput").fill("Friday");
+  await anaCard.locator(".polladdinput").press("Enter");
+  await expect(anaCard.locator(".pollopt")).toHaveCount(3);
+  await expect(anaCard.locator(".polladdform")).toHaveCount(0);
+  // Bo's card follows live, says who added it, and still offers him one.
+  await expect(boCard.locator('.pollopt[data-idx="2"] .polltext')).toContainText("Friday");
+  await expect(boCard.locator('.pollopt[data-idx="2"] .polladdedby')).toHaveText(`added by ${people.ana.name}`);
+  await expect(boCard.locator(".polladdinput")).toBeVisible();
+  await expect(bo.locator("#feed .row", { hasText: "Option 3 added: Friday" })).toHaveCount(1);
+  // Refused: the server's sentence under the card, and nothing added.
+  await boCard.locator(".polladdinput").fill("friday");
+  await boCard.locator(".polladdsubmit").click();
+  await expect(boCard.locator(".pollnote")).toContainText("has that option already");
+  await expect(boCard.locator(".pollopt")).toHaveCount(3);
+  // The new option takes votes like the others.
+  await boCard.locator('.pollopt[data-idx="2"]').click();
+  await expect(anaCard.locator('.pollopt[data-idx="2"] .pollcount')).toHaveText("1");
+
+  // An anonymous poll names nobody who added one.
+  const secret = await openPoll(request, people, room, { question: "Rename the loca?", options: ["Yes", "No"], anonymous: true });
+  const secretCard = ana.locator(`#feed .row[data-id="${secret.id}"] .pollcard`);
+  await bo.locator(`#feed .row[data-id="${secret.id}"] .pollcard .polladdinput`).fill("Later");
+  await bo.locator(`#feed .row[data-id="${secret.id}"] .pollcard .polladdsubmit`).click();
+  await expect(secretCard.locator(".pollopt")).toHaveCount(3);
+  await expect(secretCard.locator(".polladdedby")).toHaveCount(0);
+  await expect(secretCard).not.toContainText(people.bo.name);
+
+  // A closed poll takes none: the field goes from every card.
+  const closed = await request.post(`/rooms/${room}/polls/${poll.id}/close`, { headers: { "x-session-token": people.smaster.session.session_token } });
+  expect(closed.ok(), await closed.text()).toBeTruthy();
+  await expect(boCard.locator(".polltags")).toContainText("Closed");
+  await expect(boCard.locator(".polladdform")).toHaveCount(0);
+  await ana.context().close();
+  await bo.context().close();
+});
+
+// The card is drawn again whenever a count moves: what is being typed in its
+// add field stays, and so does the caret, in the middle of a word too.
+test("typing an option goes on where it was while the poll's counts move", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const { room, people } = await stagePolls(request);
+  const poll = await openPoll(request, people, room, { question: "Where shall we meet?", options: ["Harbour", "Library"] });
+  const ana = await pageAs(browser, people.ana, room);
+  const card = ana.locator(`#feed .row[data-id="${poll.id}"] .pollcard`);
+  const field = card.locator(".polladdinput");
+  const vote = async choices => {
+    const cast = await request.post(`/rooms/${room}/polls/${poll.id}/vote`, {
+      headers: { "x-session-token": people.bo.session.session_token }, data: { choices } });
+    expect(cast.ok(), await cast.text()).toBeTruthy();
+  };
+  await field.click();
+  await ana.keyboard.type("The old garden");
+  await field.evaluate(el => el.setSelectionRange(4, 7));   // "old"
+  await vote([1]);
+  await expect(card.locator('.pollopt[data-idx="1"] .pollcount')).toHaveText("1");
+  await expect(field).toBeFocused();
+  expect(await field.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([4, 7]);
+  await ana.keyboard.type("walled");
+  await expect(field).toHaveValue("The walled garden");
+
+  // An input method at work on a word: the drawing waits until it is done.
+  await field.evaluate(el => { window.fieldBefore = el; el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  await vote([0]);
+  await expect.poll(() => ana.evaluate(id => polls.get(id).poll.options[0].count, poll.id)).toBe(1);
+  expect(await field.evaluate(el => el === window.fieldBefore)).toBe(true);
+  await field.evaluate(el => el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })));
+  await expect(card.locator('.pollopt[data-idx="0"] .pollcount')).toHaveText("1");
+  await expect(field).toHaveValue("The walled garden");
+  await expect(field).toBeFocused();
+  await ana.context().close();
+});
+
+// Phone keyboards compose ordinary words: the press on Add ends the word, and
+// a vote that came meanwhile must not take the button from under the finger.
+test("Add pressed while a word is being composed asks once, votes arriving or not", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const { room, people } = await stagePolls(request);
+  const poll = await openPoll(request, people, room, { question: "Where to?", options: ["Hill", "Shore"] });
+  const ana = await pageAs(browser, people.ana, room);
+  const card = ana.locator(`#feed .row[data-id="${poll.id}"] .pollcard`);
+  const field = card.locator(".polladdinput");
+  const asked = [];
+  ana.on("request", r => { if (r.method() === "POST" && r.url().endsWith(`/polls/${poll.id}/options`)) asked.push(r.postDataJSON().text); });
+  const compose = kind => field.evaluate((el, k) => el.dispatchEvent(new CompositionEvent(k, { bubbles: true })), kind);
+
+  await field.click();
+  await compose("compositionstart");
+  await ana.keyboard.type("Forest");
+  const cast = await request.post(`/rooms/${room}/polls/${poll.id}/vote`, {
+    headers: { "x-session-token": people.bo.session.session_token }, data: { choices: [0] } });
+  expect(cast.ok(), await cast.text()).toBeTruthy();
+  await expect.poll(() => ana.evaluate(id => polls.get(id).poll.options[0].count, poll.id)).toBe(1);
+  await card.locator(".polladdsubmit").hover();
+  await ana.mouse.down();
+  await compose("compositionend");
+  await ana.mouse.up();
+  await expect(card.locator(".pollopt")).toHaveCount(3);
+  await expect(card.locator('.pollopt[data-idx="0"] .pollcount')).toHaveText("1");
+  expect(asked).toEqual(["Forest"]);
+  await ana.context().close();
+});
+
+// The server's answer still on its way: the poll's own frame may come first
+// and draw the card again, and another press must not ask a second time.
+test("a second press while an option is on its way sends nothing; a refusal gives the field back", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const { room, people } = await stagePolls(request);
+  const poll = await openPoll(request, people, room, { question: "What shall we read?", options: ["Poems", "Letters"] });
+  const ana = await pageAs(browser, people.ana, room);
+  const card = ana.locator(`#feed .row[data-id="${poll.id}"] .pollcard`);
+  const asked = [];
+  let answer = null;
+  await ana.route(`**/rooms/${room}/polls/${poll.id}/options`, route => {
+    asked.push(route.request().postDataJSON());
+    answer = () => route.fulfill({ status: 503, body: "could not save the poll — try again" });
+  });
+  await card.locator(".polladdinput").fill("Maps");
+  await card.locator(".polladdinput").press("Enter");
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(card.locator(".polladdsubmit")).toBeDisabled();
+  // A vote draws the card again; Enter and the form's own submit are both held.
+  const cast = await request.post(`/rooms/${room}/polls/${poll.id}/vote`, {
+    headers: { "x-session-token": people.bo.session.session_token }, data: { choices: [0] } });
+  expect(cast.ok()).toBeTruthy();
+  await expect(card.locator('.pollopt[data-idx="0"] .pollcount')).toHaveText("1");
+  await expect(card.locator(".polladdsubmit")).toBeDisabled();
+  await card.locator(".polladdinput").press("Enter");
+  await card.locator(".polladdform").evaluate(form => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await answer();
+  await expect(card.locator(".pollnote")).toHaveText("could not save the poll — try again");
+  await expect(card.locator(".polladdsubmit")).toBeEnabled();
+  await expect(card.locator(".polladdinput")).toHaveValue("Maps");
+  expect(asked).toEqual([{ text: "Maps" }]);
+  await ana.unroute(`**/rooms/${room}/polls/${poll.id}/options`);
+  await card.locator(".polladdsubmit").click();
+  await expect(card.locator(".pollopt")).toHaveCount(3);
+  await expect(card.locator(".polladdform")).toHaveCount(0);
+  await expect(card.locator(".pollnote")).toHaveCount(0);
+  await ana.context().close();
 });
 
 test("a plain member who asks for a poll anyway is told why not", async ({ browser, request }) => {

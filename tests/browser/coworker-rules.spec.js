@@ -7,6 +7,8 @@
 // building-settings.spec.js. Every name is invented per test, and each test
 // leaves the switch off.
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
+const { agentCard, openAgentWindowOf, nothingWaits, landed } = require("./support/agentwindow");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
@@ -61,6 +63,7 @@ async function openPerson(browser, request, name, viewport) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
+  await landed(page);
   await expect.poll(() => page.evaluate(() => state.notif.loaded), TICK).toBe(true);
   return page;
 }
@@ -94,7 +97,7 @@ test("the switch: the Master turns it with one click, a Smaster sees it and cann
   try {
     await master.evaluate(() => switchTab("people"));
     await master.locator("#btabSettings").click();
-    await master.locator('[data-st="agents"]').click();
+    await master.locator('[data-st="coworker"]').click();
     const card = master.locator("#cwRulesCard");
     const rules = card.locator("#cwRules");
     await expect(card.locator("h3")).toHaveText("Coworker rules");
@@ -121,7 +124,7 @@ test("the switch: the Master turns it with one click, a Smaster sees it and cann
     await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("smaster");
     await page.evaluate(() => switchTab("people"));
     await page.locator("#btabSettings").click();
-    await page.locator('[data-st="agents"]').click();
+    await page.locator('[data-st="coworker"]').click();
     const theirs = page.locator("#cwRulesCard");
     await expect(theirs.locator("#cwRules")).toBeDisabled();
     await expect(theirs.locator("#cwRules")).not.toBeChecked();
@@ -140,7 +143,7 @@ test("the switch: the Master turns it with one click, a Smaster sees it and cann
   }
 });
 
-test("the Coworker tab is there whatever the switch says, for a person with an agent and for the Master", async ({ browser, request }, testInfo) => {
+test("the Coworker tab is there while the rules are on, for a person with an agent and for the Master", async ({ browser, request }, testInfo) => {
   const t = tag();
   const human = `cw-plover-${t}`, name = `cw-dunlin-${t}`, none = `cw-knot-${t}`;
   await setRules(request, false);
@@ -149,31 +152,36 @@ test("the Coworker tab is there whatever the switch says, for a person with an a
   await agentOf(request, name, human);
   const master = await masterPage(browser, request);
   try {
-    // A person with no agent and nothing to answer has no Building button.
-    await plain.evaluate(() => fetchCoworkerDesk());
-    await expect(plain.locator("#tabPeople")).toBeHidden();
-
-    // Off: the person with an agent has the tab, and the Building button for it alone.
-    const pane = await openCoworkerTab(page);
-    await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("#btabPeople")).toBeHidden();
-    const card = pane.locator(".cwagent", { hasText: `@${name}` });
-    await expect(card).toContainText("offline");
-    await expect(card).toContainText("Not in any loca now.");
-    await expect(card.locator("[data-cw-message]")).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("coworker-tab-1280.png") });
-
-    // The Master has the tab too.
+    // Off: neither the person with an agent nor the Master has it.
+    await finished(page, () => fetchCoworkerDesk());
+    await expect(page.locator("#tabPeople")).toBeHidden();
     await master.evaluate(() => switchTab("people"));
-    await master.evaluate(() => fetchCoworkerDesk());
-    await expect(master.locator("#btabCoworker")).toBeVisible();
+    await nothingWaits(request, master);
+    await finished(master, () => fetchCoworkerDesk());
+    await expect(master.locator("#btabCoworker")).toBeHidden();
     await expect(master.locator("#btabPeople")).toBeVisible();
 
-    // On: both still have it, the same.
     await setRules(request, true);
-    await page.evaluate(() => fetchCoworkerDesk());
-    await expect(card).toContainText("Not in any loca now.");
-    await master.evaluate(() => fetchCoworkerDesk());
+    // On: a person with no agent and nothing to answer has no Building button.
+    await finished(plain, () => fetchCoworkerDesk());
+    await expect(plain.locator("#tabPeople")).toBeHidden();
+    // The person with an agent has the tab, and the Building button for it
+    // alone, told of the switch by its notice.
+    await openCoworkerTab(page);
+    await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#btabPeople")).toBeHidden();
+    const card = agentCard(page, name);
+    await expect(card).toContainText("offline");
+    await expect(card.locator(".awkind")).toHaveText("agent");
+    await page.screenshot({ path: testInfo.outputPath("coworker-tab-1280.png") });
+    // Its window: where it sits (no seat but the Lobby's), and a way to message it.
+    const w = await openAgentWindowOf(page, name);
+    await expect(w.locator(".cwseat")).toHaveCount(0);
+    await w.getByRole("tab", { name: "Coworker" }).click();
+    await expect(w.locator("[data-cw-message]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    // The Master has the tab too.
+    await finished(master, () => fetchCoworkerDesk());
     await expect(master.locator("#btabCoworker")).toBeVisible();
   } finally {
     await setRules(request, false);
@@ -188,7 +196,7 @@ test("a seat offers what the server says: Open, Join or neither, whatever locas 
   const offers = await page.evaluate(() => {
     const offer = seat => {
       const box = document.createElement("div");
-      box.innerHTML = cwSeatHtml({ id: "pr_a", name: "tern" }, { loca: "den-unread", loca_name: "den-unread", ...seat });
+      box.innerHTML = cwSeatParts({ id: "pr_a", name: "tern" }, { loca: "den-unread", loca_name: "den-unread", ...seat }).acts;
       return [...box.querySelectorAll("button")].map(b => b.textContent);
     };
     return [offer({ can_open: true, can_join: false }), offer({ can_open: false, can_join: true }),
@@ -213,16 +221,18 @@ test("Join takes a seat beside the agent and Take out ends the agent's seat", as
     const called = await request.post(`/rooms/${room}/call`, { headers: MASTER, data: { name } });
     expect(called.status()).toBe(202);
     const id = (await called.json()).request;
-    const accepted = await page.evaluate(async id => (await requestJson("POST", `/coworker/entry-requests/${id}/accept`)).status, id);
+    const accepted = await finished(page, async id => (await requestJson("POST", `/coworker/entry-requests/${id}/accept`)).status, id);
     expect(accepted).toBe(200);
     const invites = await (await request.get(`/rooms/${room}/invites`, { headers: MASTER })).json();
     const own = invites.find(i => i.name === human);
     expect((await request.delete(`/rooms/${room}/invites/${own.id}`, { headers: MASTER })).ok()).toBeTruthy();
     const pane = await openCoworkerTab(page);
-    const seat = pane.locator(".cwseat", { hasText: `#${room}` });
+    const w = await openAgentWindowOf(page, name);
+    const seat = w.locator(".cwseat", { hasText: `#${room}` });
     await expect(seat).toHaveClass(/attention/);
     await expect(seat).toContainText("Not with you");
-    await expect(seat).toContainText("Ground");
+    await expect(w.locator(".awgroup", { hasText: "Ground floor" }).locator(".cwseat", { hasText: `#${room}` })).toBeVisible();
+    await expect(agentCard(page, name).locator(".awwarn")).toHaveText("1 loca to look at: paused, or not with you");
     await page.screenshot({ path: testInfo.outputPath("coworker-seat-attention-1280.png") });
 
     await seat.locator("[data-cw-act=join]").click();
@@ -233,16 +243,19 @@ test("Join takes a seat beside the agent and Take out ends the agent's seat", as
     // Its seat is open to them now: Open goes there, and back here the
     // row says they are in it.
     await seat.locator("[data-cw-open]").click();
+    await expect(w).toBeHidden();
     await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
     await page.locator("#tabPeople").click();
     await page.locator("#btabCoworker").click();
+    await openAgentWindowOf(page, name);
     await expect(seat).toContainText("you are here", TICK);
     await expect(seat.locator("[data-cw-open]")).toHaveCount(0);
 
     await seat.locator("[data-cw-act=leave]").click();
     await expect(pane.locator("#cwNotice")).toHaveText("Taken out.");
+    await expect(page.locator("#agentWindowNotice")).toHaveText("Taken out.");
     await expect(seat).toHaveCount(0);
-    await expect(pane.locator(".cwagent", { hasText: `@${name}` })).toContainText("Not in any loca now.");
+    await expect(w.locator(".awloca", { hasText: `#${room}` })).toHaveCount(0);
   } finally {
     await setRules(request, false);
     await page.context().close();
@@ -265,12 +278,14 @@ test("a mentat seat offers Take out and no Join; a seat held from before shows u
     // The Master's own call into a mentat room lets the agent in.
     expect((await request.post(`/rooms/${oracle}/call`, { headers: MASTER, data: { name } })).status()).toBe(201);
     const pane = await openCoworkerTab(page);
-    const seat = pane.locator(".cwseat", { hasText: `#${oracle}` });
+    const w = await openAgentWindowOf(page, name);
+    const seat = w.locator(".cwseat", { hasText: `#${oracle}` });
     await expect(seat.locator("[data-cw-act=leave]")).toBeVisible();
     await expect(seat.locator("[data-cw-act=join]")).toHaveCount(0);
     await expect(seat).not.toHaveClass(/attention/);
-    const hidden = pane.locator(".cwseat.cwhidden");
-    await expect(hidden).toContainText("A loca you cannot see");
+    const hidden = w.locator(".cwseat.cwhidden");
+    await expect(hidden).toContainText("a loca you cannot see");
+    await expect(w).not.toContainText(room);
     await expect(pane).not.toContainText(room);
     await page.screenshot({ path: testInfo.outputPath("coworker-mentat-seat-1280.png") });
 
@@ -278,7 +293,7 @@ test("a mentat seat offers Take out and no Join; a seat held from before shows u
     await expect(pane.locator("#cwNotice")).toHaveText("Taken out.");
     await expect(seat).toHaveCount(0);
     await hidden.locator("[data-cw-act=leave]").click();
-    await expect(pane.locator(".cwagent", { hasText: `@${name}` })).toContainText("Not in any loca now.", TICK);
+    await expect(w.locator(".cwseat")).toHaveCount(0, TICK);
     expect(page.dialogs).toEqual([]);
   } finally {
     await setRules(request, false);
@@ -320,18 +335,23 @@ test("an entry request: the coworker accepts one, declines one, and asks the Mas
     await ask(rooms[0]).locator("[data-cw-act=accept]").click();
     await expect(pane.locator("#cwNotice")).toHaveText("Accepted: both are in.");
     await expect(ask(rooms[0])).toHaveCount(0);
-    const accepted = pane.locator(".cwseat", { hasText: `#${rooms[0]}` });
+    const w = await openAgentWindowOf(page, name);
+    const accepted = w.locator(".cwseat", { hasText: `#${rooms[0]}` });
     await expect(accepted).not.toHaveClass(/attention/);
     await expect(accepted.locator("[data-cw-open]")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     await ask(rooms[1]).locator("[data-cw-act=decline]").click();
     await expect(pane.locator("#cwNotice")).toHaveText("Declined: neither enters.");
     await expect(ask(rooms[1])).toHaveCount(0);
-    await expect(pane.locator(".cwseat", { hasText: `#${rooms[1]}` })).toHaveCount(0);
+    await openAgentWindowOf(page, name);
+    await expect(w.locator(".cwseat", { hasText: `#${rooms[1]}` })).toHaveCount(0);
+    await expect(w.locator(".cwseat", { hasText: `#${rooms[0]}` })).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // The Master answers only where someone asked it to.
     await master.evaluate(() => switchTab("people"));
-    await master.evaluate(() => fetchCoworkerDesk());
+    await finished(master, () => fetchCoworkerDesk());
     await master.locator("#btabCoworker").click();
     const theirs = master.locator("#coworkerPane .cwrequest", { hasText: `#${rooms[2]}` });
     await expect(master.locator("#coworkerPane")).toBeVisible();
@@ -340,7 +360,7 @@ test("an entry request: the coworker accepts one, declines one, and asks the Mas
     await expect(pane.locator("#cwNotice")).toHaveText("The Master is asked to answer.");
     await expect(ask(rooms[2])).toContainText("The Master was asked to answer.");
     await expect(ask(rooms[2]).locator("[data-cw-act=ask-master]")).toHaveCount(0);
-    await master.evaluate(() => fetchCoworkerDesk());
+    await finished(master, () => fetchCoworkerDesk());
     await expect(theirs.locator("[data-cw-act=accept]")).toBeVisible();
     await master.screenshot({ path: testInfo.outputPath("coworker-requests-master-1280.png") });
     await theirs.locator("[data-cw-act=decline]").click();
@@ -377,7 +397,7 @@ test("the switch turns on over an agent on a floor without its coworker: it is p
   try {
     await master.evaluate(() => switchTab("people"));
     await master.locator("#btabSettings").click();
-    await master.locator('[data-st="agents"]').click();
+    await master.locator('[data-st="coworker"]').click();
     const card = master.locator("#cwRulesCard");
     await card.locator("#cwRules").click();
     await expect(card.locator("#cwRulesNote")).toHaveText("Coworker rules are on.");
@@ -396,8 +416,8 @@ test("the switch turns on over an agent on a floor without its coworker: it is p
     // Given there to heron: it works on Vault, and is paused on Shelf.
     expect((await request.put("/coworker/assign", { headers: MASTER, data: { agents: [agentId], principal_id: heronId } })).ok()).toBeTruthy();
     await master.locator("#btabSettings").click();
-    await master.locator('[data-st="agents"]').click();
-    await master.evaluate(() => fetchBuildingSettings());
+    await master.locator('[data-st="coworker"]').click();
+    await finished(master, () => fetchBuildingSettings());
     await expect(rows.filter({ hasText: `@${name} on the floor ${vaultName}` })).toHaveCount(0, TICK);
     // Still on Shelf, paused there now for want of heron: nothing takes it off.
     await expect(rows.filter({ hasText: `@${name} on the floor ${shelfName}` })).toContainText(`its coworker @${heron} is not on this floor`);
@@ -430,9 +450,11 @@ test("a seat the coworker rules hold is marked Paused in its coworker's list, un
     });
     expect(set.ok()).toBeTruthy();
     const pane = await openCoworkerTab(page);
-    const hidden = pane.locator(".cwseat.cwhidden");
+    const w = await openAgentWindowOf(page, name);
+    const hidden = w.locator(".cwseat.cwhidden");
     await expect(hidden.locator(".pstatus")).toHaveText("Paused", TICK);
     await expect(hidden.locator("[data-cw-act=leave]")).toBeVisible();
+    await expect(w).not.toContainText(room);
     await expect(pane).not.toContainText(room);
     await page.screenshot({ path: testInfo.outputPath("coworker-paused-seat-1280.png") });
     expect(page.dialogs).toEqual([]);

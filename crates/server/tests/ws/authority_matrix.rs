@@ -38,6 +38,7 @@
 //! route; `AUTHORITY_MATRIX_DUMP=<substring>` prints the observed matrix for
 //! matching routes without asserting, which is the quickest way to write the
 //! row for a new route.
+use super::my_loca::while_rules_on;
 use super::*;
 
 const ROOT: &str = "matrix-root-credential";
@@ -608,6 +609,8 @@ const RULES_ON_ROWS: &[Row] = &[
         &[],
     )
     .rules_on("GET /coworker/agents {rules on}"),
+    row("PUT /profile/coworker", Rule::Only(&[Pt]), &[])
+        .rules_on("PUT /profile/coworker {rules on}"),
     row(
         "POST /coworker/entry-requests/:id/accept",
         Rule::Own(Who::Lobby),
@@ -761,7 +764,9 @@ const ROWS: &[Row] = &[
     // only the human a request names answers it, and anyone else is told
     // what an unknown request tells; the Master settles it.
     row("GET /profile/coworker", Rule::Profile, &[]),
-    row("PUT /profile/coworker", Rule::Only(&[Pt]), &[]),
+    // Off, nobody is asked: the agent's own ask is turned down on its
+    // merits (409); `RULES_ON_ROWS` has it answered.
+    row("PUT /profile/coworker", Rule::Only(&[Pt]), &[]).merits(),
     row("GET /people/:principal_id/coworker", Rule::Profile, &[]),
     row("PUT /people/:principal_id/coworker", Rule::MasterOnly, &[]),
     // Let it stay: the Master's grant on a floor for an agent held there.
@@ -796,8 +801,8 @@ const ROWS: &[Row] = &[
     // Building › Coworker's management: the Master alone assigns in bulk
     // (here the spare agent to idler); only an agent's coworker hands it
     // back, and the spare agent has none but the Master, so nobody does; a
-    // person asks for an agent with no coworker, and the spare agent's own
-    // request waits already, so every person is turned down on the merits.
+    // person asks for an agent with no coworker, and while the rules are off,
+    // as here, every person is turned down on the merits.
     row("PUT /coworker/assign", Rule::MasterOnly, &[]).iso(PerRow),
     row(
         "POST /coworker/agents/:agent_id/hand-back",
@@ -916,6 +921,30 @@ const ROWS: &[Row] = &[
     ),
     row(
         "PUT /people/:principal_id/outbox-policy",
+        Rule::MasterOnly,
+        &[],
+    ),
+    // Its level in each loca: read and chosen by its approver alone (here
+    // free, then back to the default).
+    row(
+        "GET /coworker/agents/:agent_id/outbox/locas",
+        Rule::MasterOnly,
+        &[],
+    ),
+    row(
+        "PUT /coworker/agents/:agent_id/outbox/locas/:room",
+        Rule::MasterOnly,
+        &[],
+    ),
+    row(
+        "DELETE /coworker/agents/:agent_id/outbox/locas/:room",
+        Rule::MasterOnly,
+        &[],
+    ),
+    // Keep the default in every loca to choose: its approver alone (`POST`
+    // takes only `keep-default` there, filled in by `concrete_path`).
+    row(
+        "POST /coworker/agents/:agent_id/outbox/locas/:room",
         Rule::MasterOnly,
         &[],
     ),
@@ -1212,6 +1241,8 @@ const ROWS: &[Row] = &[
     row("GET /rooms/:id/polls", Rule::Feature, &[]),
     row("POST /rooms/:id/polls", Rule::AgentOrManageFeature, &[]),
     row("POST /rooms/:id/polls/:poll_id/vote", Rule::Feature, &[]).absent(),
+    // Whoever may vote adds one option; an agent whose words wait does not.
+    row("POST /rooms/:id/polls/:poll_id/options", Rule::Feature, &[]).absent(),
     row("POST /rooms/:id/polls/:poll_id/close", Rule::Manage, &[]).absent(),
     // The open polls without the caller's ballot, in the locas it enters.
     row("GET /polls/unvoted", Rule::Holder, &[]),
@@ -1272,6 +1303,10 @@ const ROWS: &[Row] = &[
     // can enter Care through a call or invitation" (the probe calls a spare
     // member, not the caretaker).
     row("POST /rooms/:id/call", Rule::Seat, &[]),
+    // Who that call would take, read by those who call: the ranks, in a loca
+    // they reach (in Care too, where only the caretaker can be called); a
+    // birebir and a person's own loca take no call and are fenced.
+    row("GET /rooms/:id/callable", Rule::RankManage, &[]),
     // Owner's decision, 2026-11-18 (PRINCIPLES does not name the rank yet):
     // only a Master Agent admits an agent in one call, and only into a loca
     // it opened; the matrix's Master Agent opened none, so nobody here may.
@@ -1648,6 +1683,11 @@ const MERGED_ROUTERS: &[(&str, &str, &str)] = &[
         ".merge(poll_routes())",
         include_str!("../../src/routes/polls.rs"),
         "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
+        ".merge(call_routes())",
+        include_str!("../../src/routes/lobby.rs"),
+        "pub(crate) fn call_routes() -> axum::Router<Hub> {",
     ),
     (
         ".merge(group_person_routes())",
@@ -2192,14 +2232,13 @@ impl World {
             .to_string();
         // The spare agent asks idler to be its coworker: a request only
         // idler answers.
-        let asked = w
+        let asking = w
             .client
             .put(format!("{}/profile/coworker", w.base))
             .header("x-admin-token", &reserve)
             .json(&serde_json::json!({"name": "idler"}))
-            .send()
-            .await
-            .unwrap();
+            .send();
+        let asked = while_rules_on(&w.base, ROOT, asking).await.unwrap();
         w.coworker_request = ok(
             Resp {
                 status: asked.status().as_u16(),
@@ -2678,7 +2717,7 @@ impl World {
             .await,
             "quill's session",
         );
-        let asked = ok(
+        let asking = async {
             send(
                 &client,
                 "PUT",
@@ -2689,7 +2728,10 @@ impl World {
                 )],
                 Body::Json(serde_json::json!({"name": "idler"})),
             )
-            .await,
+            .await
+        };
+        let asked = ok(
+            while_rules_on(&w.base, ROOT, asking).await,
             "quill asks idler",
         );
         ok(
@@ -3130,6 +3172,7 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
         let ghost_here = is_param && std::mem::take(&mut first_param) && ghost;
         let value = match *seg {
             ":id" if segs[1] == "rooms" => loca.clone(),
+            ":room" if route.starts_with("POST /coworker/agents/") => "keep-default".into(),
             ":room" => loca.clone(),
             _ if ghost_here => "ghost-00000000000000000000000000000000".to_string(),
             ":id" if segs[1] == "groups" => w.group.clone(),
@@ -3194,6 +3237,9 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "POST /admission-stock" => j(serde_json::json!({"count": 1})),
         "PUT /people/:principal_id/outbox-policy" => j(serde_json::json!({"policy": "free"})),
         "PUT /coworker/outbox" => j(serde_json::json!({"check": "me"})),
+        "PUT /coworker/agents/:agent_id/outbox/locas/:room" => {
+            j(serde_json::json!({"level": "free"}))
+        }
         "PUT /coworker/outbox-default" => j(serde_json::json!({"policy": "free", "check": "me"})),
         "PUT /building/outbox" => j(serde_json::json!({"rules": ["Polite."]})),
         "PUT /building/outbox/key" => j(serde_json::json!({"key": format!("matrix-{t}-made-up")})),
@@ -3213,7 +3259,9 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "PUT /profile/card" | "PUT /profiles/:principal_id/card" => {
             j(serde_json::json!({"icon": "leaf"}))
         }
-        "PUT /profile/coworker" => j(serde_json::json!({"name": "opal"})),
+        "PUT /profile/coworker" | "PUT /profile/coworker {rules on}" => {
+            j(serde_json::json!({"name": "opal"}))
+        }
         "PUT /people/:principal_id/coworker" => j(serde_json::json!({"principal_id": null})),
         "POST /coworker/agents/:agent_id/stay" => j(serde_json::json!({"floor": w.group})),
         "PUT /coworker/assign" => j(serde_json::json!({
@@ -3269,6 +3317,7 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
             "question": format!("probe by {t}?"), "options": ["yes", "no"]
         })),
         "POST /rooms/:id/polls/:poll_id/vote" => j(serde_json::json!({"choices": [0]})),
+        "POST /rooms/:id/polls/:poll_id/options" => j(serde_json::json!({"text": "probe"})),
         "PUT /rooms/:id/mode" => j(serde_json::json!({"mode": {"mode": "free"}})),
         "POST /rooms/:id/lead" => j(serde_json::json!({"lead": lead})),
         // An agent: an allowed caller is turned down on its merits.

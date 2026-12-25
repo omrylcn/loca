@@ -99,8 +99,7 @@ impl Hub {
     /// recorded, it ends, and both sides are told.
     fn end_approval_outbox_on(&self, approval: &WaitingApproval, agent: &str, why: &str) {
         let body = format!(
-            "@{}'s accept was not recorded. {why}. @{agent}'s coworker is unchanged; it may ask \
-             again after.",
+            "@{}'s accept was not recorded. {why}. @{agent}'s coworker is unchanged.",
             approval.human_name
         );
         let title = format!("The accept for @{agent} ended");

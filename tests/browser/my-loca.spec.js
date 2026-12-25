@@ -2,8 +2,11 @@
 // tab), including when no agent has joined yet. Home is its only entry.
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
+const { askCoworker } = require("./support/rules");
 
 const MASTER = { "x-admin-token": "MASTER" };
+// An agent asks a person only where the coworker rules can be on.
+test.use({ baseURL: process.env.INVITE_ONLY_URL });
 const tag = () => Math.random().toString(36).slice(2, 7);
 
 async function admit(request, name, kind) {
@@ -21,7 +24,7 @@ async function sessionOf(request, key, name, kind) {
 // The agent asks the person to be its coworker and the person accepts: the
 // one relation that seats an agent in a person's loca.
 async function askAndAccept(request, agentH, personH, person) {
-  const asked = await request.put("/profile/coworker", { headers: agentH, data: { name: person } });
+  const asked = await askCoworker(request, agentH, person);
   expect(asked.status()).toBe(202);
   const id = (await asked.json()).pending.id;
   const accepted = await request.post(`/coworker-requests/${id}/accept`, { headers: personH });

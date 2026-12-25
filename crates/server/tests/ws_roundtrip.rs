@@ -1911,6 +1911,8 @@ mod building_key;
 mod building_search;
 #[path = "ws/building_settings.rs"]
 mod building_settings;
+#[path = "ws/call_callable.rs"]
+mod call_callable;
 #[path = "ws/caller_holds_no_invite.rs"]
 mod caller_holds_no_invite;
 #[path = "ws/card_about.rs"]
@@ -2035,6 +2037,12 @@ mod operator_handover;
 mod other_loca_session;
 #[path = "ws/outbox.rs"]
 mod outbox;
+#[path = "ws/outbox_accept.rs"]
+mod outbox_accept;
+#[path = "ws/outbox_choose.rs"]
+mod outbox_choose;
+#[path = "ws/outbox_locas.rs"]
+mod outbox_locas;
 #[path = "ws/outbox_model.rs"]
 mod outbox_model;
 #[path = "ws/person_keys.rs"]

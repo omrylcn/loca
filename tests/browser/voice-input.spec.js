@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { finished } = require("./support/finished");
 
 const MASTER = { "x-admin-token": "MASTER" };
 let ROOM;
@@ -529,7 +530,11 @@ test("a room change removes the generated addresses while keeping the user's pro
     await page.locator("#voiceSettingsBtn").click();
     await page.locator(`#voiceRecipientList input[value="${one.id}"]`).check();
     await expect(page.locator("#msg")).toHaveValue(`@${one.name} keep @manual and this prose`);
+    const room = await page.evaluate(() => state.room);
     await page.evaluate(() => joinRoom("lobby"));
+    // The words stay with their loca (drafts.js), and are there on return.
+    await expect(page.locator("#msg")).toHaveValue("");
+    await page.evaluate(name => joinRoom(name), room);
     await expect(page.locator("#msg")).toHaveValue("keep @manual and this prose");
   } finally { one.socket.close(); }
 });
@@ -842,7 +847,7 @@ test("a direct message adds no remembered mention", async ({ page, request }) =>
   const one = await recipient(request, "voice-dm");
   try {
     await signIn(page, request);
-    await page.evaluate(name => openDm(name), one.name);
+    await finished(page, name => openDm(name), one.name);
     await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
     const dm = await page.evaluate(() => state.room);
     await one.rejoin(dm);

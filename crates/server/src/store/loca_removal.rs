@@ -37,12 +37,19 @@ pub(crate) const NOT_ARCHIVED: &[&str] = &[
     // words while waiting, the record after (`store/outbox.rs`).
     "outbox_holds",
     "outbox_pins",
+    // An approver's level for an agent there, or the default they keep, is
+    // their setting, not the loca's (`store/outbox/locas.rs`).
+    "outbox_loca_levels",
+    "outbox_loca_kept",
     // A Meeting's transcript is kept only for its retention period (30
     // days, `store/meeting_text.rs`); an archive would keep it past that.
     "meeting_lines",
     // Who voted for what: an anonymous poll tells nobody, an archive
     // included (`store/polls.rs`); a closed poll's result is its line.
     "poll_ballots",
+    // Who added which option: an anonymous poll names nobody there either;
+    // the options themselves are the poll's (`polls`).
+    "poll_added_options",
 ];
 
 /// One cited attachment: its file id and the name it was sent under.

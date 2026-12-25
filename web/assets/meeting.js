@@ -55,6 +55,9 @@ const locaMeeting = (() => {
   }
   const summaryOf = room => list.find(entry => entry.room === room) || null;
   function rosterOf(room) { return rosters.get(room) || null; }
+  // In a loca's meeting: on this tab, or on another tab or device of theirs, where its roster came here.
+  const imIn = room => current?.room === room || !!rosterOf(room)?.people.some(p => p.principal_id === owner);
+  const startMs = at => at * (at < 1e12 ? 1000 : 1);   // a start in seconds or milliseconds, in milliseconds
 
   function say(text) { if (text) speech = { text, id: speech.id + 1 }; }
   // Nothing said stays for the next person on this page.
@@ -492,11 +495,13 @@ const locaMeeting = (() => {
   function rejoin(m) { m.doing = "join"; m.returning = true; send(joinFrame(m, { rejoin: true })); }
   function onList(frame) {
     const rooms = Array.isArray(frame.rooms) ? frame.rooms.filter(r => r && typeof r.room === "string") : [];
-    const before = new Set(list.map(entry => entry.room)), first = !listSeenAt;
-    list = rooms.map(r => ({ room: r.room, count: Math.max(0, Math.min(C.CAP, Number(r.count) || 0)), started_at: Number(r.started_at) || 0, full: r.full === true, agents: Math.max(0, Number(r.agents) || 0), transcript: r.transcript === true }));
+    const before = new Map(list.map(entry => [entry.room, entry.started_at])), first = !listSeenAt;
+    list = rooms.map(r => ({ room: r.room, count: Math.max(0, Math.min(C.CAP, Number(r.count) || 0)), started_at: startMs(Number(r.started_at) || 0), full: r.full === true, agents: Math.max(0, Number(r.agents) || 0), transcript: r.transcript === true }));
     listSeenAt = listSeenAt || Date.now();
     // A meeting that ended takes its roster with it (a roster may come before its loca is listed: that one stays).
     for (const room of [...rosters.keys()]) if (before.has(room) && !list.some(e => e.room === room) && room !== current?.room) rosters.delete(room);
+    // A start in another loca where one sits is told on the page (meetingstart.js); the first list is what already runs.
+    locaMeetingStart.listed(list, first ? null : before, imIn);
     if (first) { returnAfterList(); return; }
     // A Rejoin offered for a meeting that has since ended goes with it.
     if (resume && !summaryOf(resume.room)) { resume = null; forgetTab(); }
@@ -679,6 +684,9 @@ const locaMeeting = (() => {
     rejoin: () => { if (resume) join(resume.room, { replace: true, restore: resume }); },
     forget: () => { if (resume) send({ t: "meeting_leave", room: resume.room }); resume = null; forgetTab(); render(); },
     dismiss: () => { notice = null; render(); },
+    // A notice of a start elsewhere (meetingstart.js): Join opens its loca and joins as the strip's Join does.
+    startJoin: room => { if (room) locaMeetingStart.join(room); render(); },
+    startDismiss: room => { locaMeetingStart.drop(room); render(); },
     leave,
     end: () => act({ t: "meeting_end" }, "end"),
     mute: toggleMute,
@@ -745,7 +753,7 @@ const locaMeeting = (() => {
         : m.micPending ? phases.microphone : phases[m.phase],
       // After a minute without the channel, a way to try at once.
       retryNow: !channel && m.phase !== "microphone" && channelLong(),
-      elapsed: started ? C.clock(Date.now() - started * (started < 1e12 ? 1000 : 1)) : "",
+      elapsed: started ? C.clock(Date.now() - startMs(started)) : "",
       people: people.map(p => personView(m, p, room, rank)),
       hands: C.handQueue(people).map(p => ({ id: p.principal_id, name: p.name, you: p.principal_id === owner,
         lower: p.principal_id === owner || (C.mayModerate(rank, rankOf(p.principal_id)) && !!m.seat) })),
@@ -771,7 +779,7 @@ const locaMeeting = (() => {
     const people = rosterOf(room)?.people || [];
     const started = summary.started_at;
     const why = !supported ? unsupported() : summary.full ? "This meeting is full (12)" : isWatchingDoor() ? "Take a seat to join" : current ? "You are in a meeting in another loca" : "";
-    return { count: summary.count, agents: summary.agents, transcript: summary.transcript, full: summary.full, elapsed: started ? C.clock(Date.now() - started * (started < 1e12 ? 1000 : 1)) : "",
+    return { count: summary.count, agents: summary.agents, transcript: summary.transcript, full: summary.full, elapsed: started ? C.clock(Date.now() - started) : "",
       faces: people.slice(0, 3).map(p => ({ id: p.principal_id, name: p.name, card: personCardById(p.principal_id) })),
       why, joinable: !why, linux: desktopLinux };
   }
@@ -783,6 +791,8 @@ const locaMeeting = (() => {
       start: { shown: startable, disabled: !supported || inCall(), title: !supported ? unsupported() : inCall() ? C.refusal("busy") : "Start a meeting in this loca" },
       strip: stripView(),
       marks: offered() ? list.map(entry => ({ room: entry.room, count: entry.count, mine: current?.room === entry.room })) : [],
+      // Kept through a channel that drops and returns: only a Building without meetings shows none.
+      starts: locaMeetingStart.view(signedIn() && features.includes("meeting"), imIn),
       panel: current ? panelView(current) : null,
       transcript: locaMeetingText.page(),
       speech,
@@ -816,20 +826,21 @@ const locaMeeting = (() => {
     if (m) { current = null; release(m); }
     // A page that is leaving keeps its tab's record for the reload (unload wrote it).
     if (!unloading) forgetTab();
-    channel = false; owner = ""; features = []; list = []; rosters.clear(); notice = null; resume = null; hush();
+    channel = false; owner = ""; features = []; list = []; rosters.clear(); locaMeetingStart.clear(); notice = null; resume = null; hush();
     render();
     return leave;
   }
   function sync() {
     if ((!signedIn() && state.authStatus !== "unknown") || (owner && state.principalId && owner !== state.principalId)) {
       if (current) { send({ t: "meeting_leave", room: current.room }); const m = current; current = null; release(m); }
-      list = []; rosters.clear(); notice = null; resume = null; channel = channel && signedIn(); hush();
+      list = []; rosters.clear(); locaMeetingStart.clear(); notice = null; resume = null; channel = channel && signedIn(); hush();
     }
     render();
   }
   // Loaded before audiocall.js, which reads seated(): the first paint waits for the page's first event.
   meetingPanel.onPress(press);
   locaMeetingText.paintWith(render);
+  locaMeetingStart.wire({ join, offered, render, runs: room => !!summaryOf(room), say: (room, text, action) => { setNotice(room, text, action); render(); } });
   locaMeetingTable.paintWith(render);
   window.addEventListener("pagehide", unload);
   window.addEventListener("pageshow", () => { unloading = false; });

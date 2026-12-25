@@ -3,7 +3,9 @@
 //! agents open one, a member does not; one ballot each, replaced or taken
 //! back; an anonymous poll names nobody, on the wire or in a read; a closed
 //! poll, or one whose time passed, refuses ballots and leaves one result
-//! line; the Lobby, a mentat room and a closed loca have no polls.
+//! line; an option added reaches every page and its line wakes no agent, no
+//! Lead and no agent at a Live table;
+//! the Lobby, a mentat room and a closed loca have no polls.
 
 use super::lead_tasks::{answer, Loca, Seat, ROOT};
 use super::*;
@@ -292,6 +294,170 @@ async fn a_poll_is_a_message_to_all_and_a_frame_and_an_anonymous_one_names_nobod
         (view["voted"].clone(), view["voters"].clone()),
         (Value::Bool(false), serde_json::json!(0))
     );
+}
+
+#[tokio::test]
+async fn an_option_added_reaches_every_page_and_its_line_wakes_no_agent() {
+    let loca = Loca::open().await;
+    let wren = seat_person(&loca, "wren-pl").await;
+    let mut page = socket(&loca, &wren, "all").await;
+    let finch = loca.seat("finch-pl").await;
+    let mut agent = socket(&loca, &finch, "mentions").await;
+    let (status, opened) = call(
+        &loca,
+        By::Key(ROOT),
+        "POST",
+        "/rooms/proj/polls",
+        Some(ask(false)),
+    )
+    .await;
+    assert_eq!(status, 201, "{opened}");
+    let id = opened["id"].as_u64().unwrap();
+    wait_for(&mut agent, |v| {
+        v["t"] == "msg" && v["message"]["kind"] == "poll"
+    })
+    .await;
+    let (status, _) = call(
+        &loca,
+        By::Seat(&wren),
+        "POST",
+        &format!("/rooms/proj/polls/{id}/vote"),
+        Some(serde_json::json!({"choices": [2]})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let options = format!("/rooms/proj/polls/{id}/options");
+    let add = |text: &str| {
+        call(
+            &loca,
+            By::Seat(&wren),
+            "POST",
+            &options,
+            Some(serde_json::json!({ "text": text })),
+        )
+    };
+    let (status, view) = add(" Saturday ").await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["options"][3]["text"], "Saturday");
+    assert_eq!(view["options"][3]["added_by"], "wren-pl");
+    assert_eq!(
+        view["mine"],
+        serde_json::json!([2]),
+        "the ballot keeps Friday"
+    );
+    assert_eq!(view["added"], true);
+
+    // Every page: the quiet line, replying to the poll, then the poll's new state.
+    let line = wait_for(&mut page, |v| {
+        v["t"] == "msg" && v["message"]["reply_to"] == id
+    })
+    .await;
+    assert_eq!(line["message"]["text"], "Option 4 added: Saturday");
+    assert_eq!(line["message"]["sender"], "loca");
+    assert!(line["message"]["target"].is_null(), "{line}");
+    let frame = wait_for(&mut page, |v| {
+        v["t"] == "poll" && v["poll"]["options"].as_array().map(Vec::len) == Some(4)
+    })
+    .await;
+    assert_eq!(frame["poll"]["options"][3]["added_by"], "wren-pl");
+    assert_eq!(frame["poll"]["options"][2]["count"], 1);
+
+    // One each; a closed poll takes none.
+    let (status, why) = add("Sunday").await;
+    assert_eq!(status, 409, "{why}");
+    assert!(why.as_str().unwrap().contains("each person adds one"));
+    let (status, _) = call(
+        &loca,
+        By::Key(ROOT),
+        "POST",
+        &format!("/rooms/proj/polls/{id}/close"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    // The agent's socket never got the line: the next message that calls it
+    // comes first.
+    let (status, _) = call(
+        &loca,
+        By::Seat(&wren),
+        "POST",
+        "/rooms/proj/messages",
+        Some(serde_json::json!({
+            "sender": "wren-pl", "sender_type": "user", "text": "@finch-pl ping after the option"
+        })),
+    )
+    .await;
+    assert!(status < 300, "{status}");
+    let heard_line = std::cell::Cell::new(false);
+    wait_for(&mut agent, |v| {
+        let text = v.to_string();
+        heard_line.set(heard_line.get() || text.contains("Option 4 added"));
+        text.contains("ping after the option")
+    })
+    .await;
+    assert!(!heard_line.get(), "the added line woke an agent");
+}
+
+/// An added option's line is passive: the Lead, whose socket hears the whole
+/// loca, and an agent at a Live table get no turn from it, while what is
+/// said there reaches them.
+#[tokio::test]
+async fn an_added_options_line_reaches_no_lead_and_no_live_agent() {
+    for (overview, settings) in [
+        ("lead", serde_json::json!({ "lead": "finch-pl" })),
+        ("live", serde_json::json!({ "live": true })),
+    ] {
+        let loca = Loca::open().await;
+        let wren = seat_person(&loca, "wren-pl").await;
+        let finch = loca.seat("finch-pl").await;
+        let mut agent = socket(&loca, &finch, "mentions").await;
+        let (method, path) = match overview {
+            "lead" => ("POST", "/rooms/proj/lead"),
+            _ => ("PUT", "/rooms/proj/settings"),
+        };
+        let (status, set) = call(&loca, By::Key(ROOT), method, path, Some(settings)).await;
+        assert_eq!(status, 200, "{overview}: {set}");
+        let (status, opened) = call(
+            &loca,
+            By::Key(ROOT),
+            "POST",
+            "/rooms/proj/polls",
+            Some(ask(false)),
+        )
+        .await;
+        assert_eq!(status, 201, "{opened}");
+        let (status, view) = call(
+            &loca,
+            By::Seat(&wren),
+            "POST",
+            &format!("/rooms/proj/polls/{}/options", opened["id"]),
+            Some(serde_json::json!({ "text": "Saturday" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{view}");
+        // Said to nobody, after the line: only an overview brings it, so its
+        // arrival shows the overview is on and the line was left out of it.
+        let (status, _) = call(
+            &loca,
+            By::Seat(&wren),
+            "POST",
+            "/rooms/proj/messages",
+            Some(serde_json::json!({
+                "sender": "wren-pl", "sender_type": "user", "text": "plain talk at the table"
+            })),
+        )
+        .await;
+        assert!(status < 300, "{status}");
+        let heard_line = std::cell::Cell::new(false);
+        wait_for(&mut agent, |v| {
+            let text = v.to_string();
+            heard_line.set(heard_line.get() || text.contains("Option 4 added"));
+            text.contains("plain talk at the table")
+        })
+        .await;
+        assert!(!heard_line.get(), "{overview}: the added line made a turn");
+    }
 }
 
 #[tokio::test]

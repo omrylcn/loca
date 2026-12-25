@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from e2e_waits import until
 
 REPO_DIR = Path(__file__).resolve().parents[3]
 SKILL_DIR = REPO_DIR / "skill" / "agent-room"
@@ -553,6 +554,15 @@ class RemotePackageTests(unittest.TestCase):
                     command,
                 )
 
+                # The installer returns once the listener runs; it opens the
+                # lobby a moment later, and is stopped only after that.
+                until(
+                    lambda: any(
+                        urlparse(path).path == "/lobby/ws"
+                        for path in list(PackageServerHandler.paths)
+                    ),
+                    "the installed listener opened no lobby connection",
+                )
                 stopped = subprocess.run(
                     [str(home / ".local/bin/loca-stop"), "worker"],
                     env=env,

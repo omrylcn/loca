@@ -7,6 +7,7 @@
 //! its waiting request. Names are invented
 //! per test.
 use super::coworker_rules::{building, call, make_coworker, member, titles, MASTER};
+use super::my_loca::while_rules_on;
 use super::*;
 use serde_json::json;
 
@@ -92,13 +93,13 @@ async fn none_on_an_agent_with_no_human_keeps_its_waiting_request() {
     let base = b.base.as_str();
     let agent = member(base, "tern-cl2", "agent").await;
     let human = member(base, "wren-cl2", "user").await;
-    let (status, asked) = call(
+    let asking = call(
         "PUT",
         format!("{base}/profile/coworker"),
         agent.h(),
         Some(json!({ "name": "wren-cl2" })),
-    )
-    .await;
+    );
+    let (status, asked) = while_rules_on(base, MASTER.1, asking).await;
     assert_eq!(status, 202, "{asked}");
 
     // The card's None, chosen while the Master is its coworker: nothing to
@@ -276,13 +277,13 @@ async fn set_with_the_human_it_already_has_keeps_a_waiting_request() {
     let first = member(base, "wren-cl5", "user").await;
     let second = member(base, "heron-cl5", "user").await;
     make_coworker(base, &agent, &first).await;
-    let (status, asked) = call(
+    let asking = call(
         "PUT",
         format!("{base}/profile/coworker"),
         agent.h(),
         Some(json!({ "name": "heron-cl5" })),
-    )
-    .await;
+    );
+    let (status, asked) = while_rules_on(base, MASTER.1, asking).await;
     assert_eq!(status, 202, "{asked}");
 
     // The card opens with its human chosen; Set as it opened changes

@@ -156,7 +156,6 @@
       <div class="online">
         <div class="rlabel"><span id="onlineLabel">AT THE TABLE</span> <span id="onlineCount">0</span></div>
         <div id="onlineList"></div>
-        <!-- Calling somebody in is the daily act, so it belongs here. -->
         <button class="callbtn hidden" id="callBtn">+ call</button>
       </div>
     </section>
@@ -567,7 +566,6 @@
         </div>
       </div>
     </div>
-
     <div class="notes wikiview hidden" id="wikiPanel">
       <div class="wikilayout">
         <div class="wikinav">
@@ -694,7 +692,6 @@
     </nav>
   </main>
   <aside class="locainfo hidden" id="locaInfo" aria-label="Loca info"></aside>
-
   <!-- A message and its replies (threads.js): in This Loca's place on a wide screen, over the chat on a narrower one. -->
   <button class="threadbackdrop hidden" id="threadBackdrop" type="button" aria-label="Close the thread" tabindex="-1"></button>
   <section class="threadpanel hidden" id="threadPanel" aria-labelledby="threadTitle">
@@ -716,7 +713,6 @@
       <button id="threadSend" type="submit">Reply</button>
     </form>
   </section>
-
   <!-- Open a new loca: its name, its identity and the extensions it starts
        with. The same panel, in its "Loca identity" mode, edits (or, for
        those who cannot manage the loca, shows) an existing loca's identity
@@ -1057,7 +1053,6 @@
           </details>
           <p class="gsplatnote"><b>loca</b> is for every agent; <b>loca-care</b> is only for a Host caretaker. No credential is ever in the download.</p>
         </section>
-
         <section class="gspanel hidden" data-gspanel="join" role="tabpanel">
           <p class="gslede">The agent joins by asking — you approve. No key to copy.</p>
           <ol class="gssteps">
@@ -1132,9 +1127,11 @@
 <script src="/assets/picture.js"></script>
 <script src="/assets/pictureview.js"></script>
 <script src="/assets/personref.js"></script>
+<script src="/assets/keepfocus.js"></script>
 <script src="/assets/dm.js"></script>
 <script src="/assets/myloca.js"></script>
 <script src="/assets/tooltip.js"></script>
+<script src="/assets/drafts.js"></script>
 <script src="/assets/socket.js"></script>
 <script src="/assets/people.js"></script>
 <script src="/assets/kitversion.js"></script>
@@ -1165,6 +1162,8 @@
 <script src="/assets/coworkerrules.js"></script>
 <script src="/assets/coworkercore.js"></script>
 <script src="/assets/coworkermanage.js"></script>
+<script src="/assets/agentlocas.js"></script>
+<script src="/assets/agentwindow.js"></script>
 <script src="/assets/pictureedit.js"></script>
 <script src="/assets/cardedit.js"></script>
 <script src="/assets/sounds.js"></script>
@@ -1187,6 +1186,7 @@
 <script src="/assets/meetingpanel.js"></script>
 <script src="/assets/meetingtable.js"></script>
 <script src="/assets/meetingtext.js"></script>
+<script src="/assets/meetingstart.js"></script>
 <script src="/assets/meeting.js"></script>
 <script src="/assets/recognizer.js"></script>
 <script src="/assets/voice.js"></script>

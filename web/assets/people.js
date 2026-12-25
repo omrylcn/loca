@@ -153,6 +153,7 @@ function renderMembers() {
   // online panel in the sidebar; my loca takes its agents from its Agents tab
   $("callBtn").classList.toggle("hidden", !isAdmin() || !state.room || isMyLoca(state.room));
   const ol = $("onlineList");
+  const held = heldFocus(ol);
   ol.innerHTML = "";
   const muted = new Set(state.mod?.muted || []);
   // Everyone seated here, not only everyone currently connected. Somebody who
@@ -194,6 +195,7 @@ function renderMembers() {
       ol.appendChild(d);
     }
   }
+  giveFocusBack(ol, held);
   syncSeatMenu();
   const sel = $("target");
   const cur = sel.value;
@@ -626,19 +628,14 @@ function renderPeople() {
     ? "no members in the building yet"
     : state.peopleQuery.trim() || state.peopleKind !== "all" ? "nobody matches" : "nobody on this floor";
   const rows = [...rankRows, ...memberRows].map(row => row.html()).join("");
-  // Typing in the search keeps its place while the list is drawn again (the
-  // tab polls, and every keystroke redraws).
-  const search = document.activeElement?.id === "peopleSearch" ? document.activeElement : null;
-  const caret = search ? [search.selectionStart, search.selectionEnd] : null;
+  // The search, a name or a button keeps the focus while the list is drawn
+  // again (the tab polls, and every keystroke redraws).
+  const held = heldFocus(box);
   box.innerHTML = peopleToolsHtml() +
     `<section class="bblock ptable" aria-label="Members">` +
     peopleHeadHtml() +
     (rows || `<div class="callnone">${empty}</div>`) + `</section>` + jrHtml;
-  if (caret) {
-    const again = $("peopleSearch");
-    again.focus();
-    try { again.setSelectionRange(caret[0], caret[1]); } catch (e) { /* not a text field */ }
-  }
+  giveFocusBack(box, held);
   // The Join requests tab's count, an open row menu and the Add people
   // dialog follow the list just drawn (keys.js).
   if (typeof peopleViewDrawn === "function") peopleViewDrawn();

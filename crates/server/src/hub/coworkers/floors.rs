@@ -124,7 +124,7 @@ impl Hub {
 
     /// After a loca moved between floors or to Ground. From a floor to
     /// Ground, each ruled agent of the old floor takes the one call path
-    /// (`call_member_to_room`): carried with its coworker, the coworker
+    /// (`call_carried_member`): carried with its coworker, the coworker
     /// grants it; otherwise its coworker is asked (a loca request). Every
     /// move then lets the door end what it now refuses.
     pub(in crate::hub) fn coworker_loca_moved(
@@ -152,7 +152,7 @@ impl Hub {
                 let Some(member) = self.member_id_of_principal(&principal) else {
                     continue;
                 };
-                if let Err(error) = self.call_member_to_room(&member, room, by) {
+                if let Err(error) = self.call_carried_member(&member, room, by) {
                     tracing::warn!(?error, room, "an agent the move carried was not asked for");
                 }
             }

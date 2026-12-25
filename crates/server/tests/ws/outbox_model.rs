@@ -223,29 +223,29 @@ fn plain(log: &str) -> String {
 /// A Building with a person (`wren`), the agent whose coworker they are
 /// (`tern`), a Smaster, the Master's own session, a Ground loca where both
 /// sit, and the fake model connected with a made-up key.
-struct Cast {
-    base: String,
-    wren: String,
-    tern: String,
-    tern_id: String,
-    tern_name: String,
-    selin: String,
-    master: String,
-    ground: String,
-    key: String,
-    db: std::path::PathBuf,
-    log: std::path::PathBuf,
+pub(super) struct Cast {
+    pub(super) base: String,
+    pub(super) wren: String,
+    pub(super) tern: String,
+    pub(super) tern_id: String,
+    pub(super) tern_name: String,
+    pub(super) selin: String,
+    pub(super) master: String,
+    pub(super) ground: String,
+    pub(super) key: String,
+    pub(super) db: std::path::PathBuf,
+    pub(super) log: std::path::PathBuf,
     fake: Fake,
     _guard: ServerGuard,
     _dir: tempfile::TempDir,
 }
 
-async fn cast(tag: &str) -> Cast {
+pub(super) async fn cast(tag: &str) -> Cast {
     cast_logged(tag, "debug").await
 }
 
 /// The cast, with the server logging at `level` (`RUST_LOG`).
-async fn cast_logged(tag: &str, level: &str) -> Cast {
+pub(super) async fn cast_logged(tag: &str, level: &str) -> Cast {
     let fake = fake_model().await;
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("model.db");
@@ -334,7 +334,7 @@ async fn cast_logged(tag: &str, level: &str) -> Cast {
 }
 
 impl Cast {
-    async fn building(&self, who: &[(&str, &str)], body: Value) -> (u16, Value) {
+    pub(super) async fn building(&self, who: &[(&str, &str)], body: Value) -> (u16, Value) {
         send(
             reqwest::Method::PUT,
             format!("{}/building/outbox", self.base),
@@ -376,7 +376,7 @@ impl Cast {
     }
 
     /// Wren sets tern's Outbox.
-    async fn agent_outbox(&self, who: &str, body: Value) -> (u16, Value) {
+    pub(super) async fn agent_outbox(&self, who: &str, body: Value) -> (u16, Value) {
         send(
             reqwest::Method::PUT,
             format!("{}/people/{}/outbox-policy", self.base, self.tern_id),
@@ -387,7 +387,7 @@ impl Cast {
     }
 
     /// Tern writes `text` in the Ground loca: the receipt or the message.
-    async fn say(&self, text: &str, extra: Value) -> (u16, Value) {
+    pub(super) async fn say(&self, text: &str, extra: Value) -> (u16, Value) {
         let mut body = json!({ "sender": self.tern_name, "sender_type": "agent", "text": text });
         for (k, v) in extra.as_object().cloned().unwrap_or_default() {
             body[k] = v;
@@ -401,7 +401,7 @@ impl Cast {
         .await
     }
 
-    async fn holds(&self, who: &str) -> Vec<Value> {
+    pub(super) async fn holds(&self, who: &str) -> Vec<Value> {
         let (status, v) = send(
             reqwest::Method::GET,
             format!("{}/outbox", self.base),
@@ -414,7 +414,7 @@ impl Cast {
     }
 
     /// Hold `id` as wren reads it, once its check is no longer queued.
-    async fn judged(&self, id: &Value) -> Value {
+    pub(super) async fn judged(&self, id: &Value) -> Value {
         let started = Instant::now();
         loop {
             let hold = self
@@ -436,7 +436,7 @@ impl Cast {
     }
 
     /// A column of hold `id` as stored.
-    fn stored(&self, id: &Value, column: &str) -> Option<String> {
+    pub(super) fn stored(&self, id: &Value, column: &str) -> Option<String> {
         let conn = rusqlite::Connection::open(&self.db).unwrap();
         conn.query_row(
             &format!("SELECT CAST({column} AS TEXT) FROM outbox_holds WHERE id = ?1"),
@@ -476,7 +476,7 @@ impl Cast {
     /// its check ended without a pass, or once the server logged that the
     /// model left the pass for its person (`hold=<id> why=…`): every pass
     /// ends in one of those, so nothing here waits for time to pass.
-    async fn sent_by_model(&self, id: &Value) -> bool {
+    pub(super) async fn sent_by_model(&self, id: &Value) -> bool {
         let left = format!("hold={id} why=");
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(30) {
@@ -501,7 +501,7 @@ impl Cast {
         panic!("hold {id} never ended its check");
     }
 
-    async fn allow_send(&self) {
+    pub(super) async fn allow_send(&self) {
         let (status, v) = self
             .building(&sess(&self.master), json!({ "may_send": true }))
             .await;
@@ -1234,14 +1234,15 @@ async fn only_the_approver_reads_an_agents_check_step_and_rules() {
         .flat_map(|g| g["agents"].as_array().cloned().unwrap_or_default())
         .find(|a| a["id"] == c.tern_id.as_str())
         .expect("tern in Everyone's");
-    // Everyone else reads the policy and its line, nothing more.
+    // Everyone else reads the policy, its line and whether a loca's own
+    // level holds it, nothing more.
     assert_eq!(
         theirs["outbox"],
         json!({ "policy": "always", "choice": {
             "value": "always",
             "label": "Ask me always",
             "says": "Every message it writes waits for its approver, even in the approver's Birebir and My loca.",
-        } }),
+        }, "held_somewhere": false }),
         "{theirs}"
     );
     assert!(!tab.to_string().contains(rule), "{tab}");
@@ -2378,17 +2379,18 @@ async fn a_least_stored_where_the_outbox_cannot_work_holds_nobody() {
     assert_eq!(status, 200, "{v}");
     let (status, v) = unproven("unproven again").await;
     assert!(status < 300, "{status} {v}");
-    // A person's Accept of the agent's ask is taken.
+    // A person's Accept of an ask from before the door was opened is taken.
     let (_, wren) = member(&base, "wren-least", "user").await;
-    let (status, v) = send(
-        reqwest::Method::PUT,
-        format!("{base}/profile/coworker"),
-        &sess(&moth),
-        Some(json!({ "name": "wren-least" })),
-    )
-    .await;
-    assert_eq!(status, 202, "{v}");
-    let id = v["pending"]["id"].as_i64().unwrap();
+    let wren_id = principal_id(&base, &wren).await;
+    let asked = rusqlite::Connection::open(&db).unwrap();
+    asked
+        .execute(
+            "INSERT INTO coworkers (agent_principal, human_principal, state, asked_by, asked_at)
+             VALUES (?1, ?2, 'pending', ?1, 1)",
+            [&moth_id, &wren_id],
+        )
+        .unwrap();
+    let id = asked.last_insert_rowid();
     let (status, v) = send(
         reqwest::Method::POST,
         format!("{base}/coworker-requests/{id}/accept"),

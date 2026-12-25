@@ -95,6 +95,9 @@ async function personIn(browser, who, room) {
   page.on("pageerror", e => errors.push(String(e)));
   await page.addInitScript(({ session, name }) => {
     localStorage.setItem("loca-gs-seen", "1");
+    // As playwright.config.js does for the suite's own ports: the welcome screen, opening at the first seat after a
+    // load, would cover the loca (and its strip) a test has just opened. This server's port is nobody's to know before.
+    localStorage.setItem("loca-overview-start", "off");
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: session.session_token, expiresAt: session.expires_at, name }));
     // Every peer connection the page makes, to read its receivers.
     const Real = window.RTCPeerConnection;
@@ -169,6 +172,31 @@ test.afterAll(() => {
   console.log(`MEETING-FIRST-SOUND n=${sorted.length} p50=${sorted[Math.floor((sorted.length - 1) / 2)]} max=${sorted.at(-1)} all=${sorted.join(",")}`);
 });
 const muteKey = page => page.locator("#meetingPanel").getByRole("button", { name: "Mute microphone" });
+
+// The notice of a start elsewhere (meetingstart.js): the server refuses a join from someone the loca has not
+// seated, so its Join must open the loca, wait for the seat and only then ask. Here both sides are real.
+test("Join on the notice of a meeting started in another loca opens that loca and is in its meeting", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const { s, deniz, others: [bora] } = await meetingLoca(browser, request, ["bora"]);
+  const other = `${s.room}-yan`;
+  const opened = await request.post("/rooms", { headers: { "x-session-token": s.people.smaster.session.session_token }, data: { name: other } });
+  expect(opened.status(), await opened.text()).toBe(201);
+  expect((await request.post(`/rooms/${other}/invites`, { headers: MASTER, data: { name: s.people.bora.name } })).ok()).toBeTruthy();
+  await expect.poll(() => bora.page.evaluate(r => state.rooms.some(x => x.room === r), other), { timeout: 15_000 }).toBe(true);
+  await bora.page.evaluate(r => joinRoom(r), other);
+  // bora's seat in the first loca is let go: only opening it again gives one.
+  await expect.poll(() => deniz.page.evaluate(id => state.members.some(m => m.principal_id === id), s.people.bora.id)).toBe(false);
+  await join(deniz, { starts: true });
+  const notice = bora.page.locator(`#meetingStarts .meetingstart[data-room="${s.room}"]`);
+  await expect(notice).toBeVisible({ timeout: 20_000 });
+  await notice.getByRole("button", { name: `Join the meeting in ${s.room}` }).click();
+  await expect.poll(() => phase(bora.page), { timeout: 30_000 }).toBe("connected");
+  expect(await bora.page.evaluate(() => state.room)).toBe(s.room);
+  await expect.poll(() => deniz.page.evaluate(() => locaMeeting.describe().panel?.people.length)).toBe(2);
+  expect([...bora.errors, ...deniz.errors]).toEqual([]);
+  await bora.context.close();
+  await deniz.context.close();
+});
 
 test("three people join through the page and each hears the other two on their own slot; the ring follows who speaks", async ({ browser, request }) => {
   test.setTimeout(180_000);

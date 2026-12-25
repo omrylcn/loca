@@ -1,11 +1,13 @@
 // While the coworker rules are off, nothing in the page names the Outbox:
-// not Settings, not Building › Coworker (the Master's or a person's); and no
+// not Settings, and there is no Coworker tab for the Master or a person; and no
 // agent's message waits, whatever policy is stored.
 // Runs on the suite's invite-only server, whose door lets the rules go on.
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
 const { setRules } = require("./support/rules");
+const { agentCard, openAgentWindowOf, landed } = require("./support/agentwindow");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const TICK = { timeout: 15_000 };
@@ -42,7 +44,7 @@ async function personPage(browser, name, key) {
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus === "authenticated" && !!state.session), TICK).toBe(true);
+  await landed(page);
   return page;
 }
 
@@ -80,30 +82,35 @@ test("with the coworker rules off nothing names the Outbox and nothing waits; on
     await request.post(`/outbox/${hold.id}/discard`, { headers: master.h });
   }
 
-  // The Master: Settings offers no Outbox, and the tab does not name it.
+  // The Master: Settings offers no Outbox, and there is no Coworker tab.
   await master.reload();
   await expect.poll(() => master.evaluate(() => state.profile?.building_role)).toBe("master");
   await master.evaluate(() => switchTab("people"));
   await master.locator("#btabSettings").click();
-  await expect(master.locator('#buildingSettings [data-st="agents"]')).toBeVisible(TICK);
-  await master.locator('#buildingSettings [data-st="agents"]').click();
-  await expect(master.locator("#cwRules")).not.toBeChecked();
+  const agents = master.locator('#buildingSettings [data-st="agents"]');
+  await expect(agents).toBeVisible(TICK);
+  await agents.click();
   await expect(master.locator('#buildingSettings [data-st="outbox"]')).toBeHidden();
   expect(await readable(master)).not.toMatch(/outbox/i);
-  await shot(master, "off-settings");
-  await master.evaluate(() => openCoworkerDesk());
-  await expect(master.locator("#coworkerPane")).toContainText(lone, TICK);
+  // Nor does the switch's own section.
+  await master.locator('#buildingSettings [data-st="coworker"]').click();
+  await expect(master.locator("#cwRules")).not.toBeChecked();
   expect(await readable(master)).not.toMatch(/outbox/i);
-  await shot(master, "off-coworker-master");
+  await shot(master, "off-settings");
+  await expect(master.locator("#btabCoworker")).toBeHidden();
+  await master.locator("#btabPeople").click();
+  await expect(master.locator("#peopleList")).toContainText(lone, TICK);
+  expect(await readable(master)).not.toMatch(/outbox/i);
+  await shot(master, "off-people-master");
 
-  // The agent's coworker: their tab (the card: outbox.spec.js, where writers
-  // are not proven, the same `available`).
+  // The agent's coworker: no tab, and no Building button for it (the card:
+  // outbox.spec.js, where writers are not proven, the same `available`).
   await person.reload();
-  await expect.poll(() => person.evaluate(() => state.authStatus), TICK).toBe("authenticated");
-  await person.evaluate(() => openCoworkerDesk());
-  await expect(person.locator("#coworkerPane")).toContainText(agentName, TICK);
+  await landed(person);
+  await finished(person, () => fetchCoworkerDesk());
+  await expect(person.locator("#tabPeople")).toBeHidden();
   expect(await readable(person)).not.toMatch(/outbox/i);
-  await shot(person, "off-coworker-person");
+  await shot(person, "off-person");
 
   // Its message is delivered, not held.
   const session = await (await request.post("/sessions", { headers: { "x-room-token": invite }, data: { name: agentName, kind: "agent", loca } })).json();
@@ -119,12 +126,14 @@ test("with the coworker rules off nothing names the Outbox and nothing waits; on
   await master.evaluate(() => switchTab("people"));
   await master.locator("#btabSettings").click();
   await expect(master.locator('#buildingSettings [data-st="outbox"]')).toBeVisible(TICK);
-  await master.evaluate(() => openCoworkerDesk());
+  await finished(master, () => openCoworkerDesk());
   await expect(master.locator("#coworkerPane .cwnudge")).toContainText("you approve its Outbox", TICK);
   await shot(master, "on-settings");
   await person.reload();
-  await expect.poll(() => person.evaluate(() => state.authStatus), TICK).toBe("authenticated");
-  await person.evaluate(() => openCoworkerDesk());
-  await expect(person.locator(`#obPolicy-${atlas}`)).toHaveValue("always", TICK);
+  await landed(person);
+  await finished(person, () => openCoworkerDesk());
+  await expect(agentCard(person, agentName).locator(".awfacts")).toContainText("Default: I check", TICK);
+  await openAgentWindowOf(person, agentName);
+  await expect(person.locator(`#agentWindow #obPolicy-${atlas}`)).toHaveValue("always", TICK);
   await shot(person, "on-coworker-person");
 });

@@ -1,10 +1,11 @@
 # shellcheck shell=bash disable=SC2154,SC2034
-# Polls in a loca's chat as an agent uses them: open one, vote in one, read the open ones with your own vote.
+# Polls in a loca's chat as an agent uses them: open one, vote, add an option, read the open ones with your own vote.
 # Sourced by connect.d/say.sh for these commands only (variables are shared
 # with connect.sh, hence SC2154/SC2034 off).
 #
 #   poll  <server> <room> <name> "<question>" "<option>" "<option>" ... [--multiple] [--anonymous] [--closes-in <minutes>]
 #   vote  <server> <room> <name> <poll_id> <n>[,<n>...]|none
+#   poll-add <server> <room> <name> <poll_id> "<option>"
 #   polls <server> <room> <name>
 #   poll-close <server> <room> <name> <poll_id>
 #
@@ -13,7 +14,8 @@
 # --anonymous would open a named poll).
 #
 # Options are numbered from 1, as the poll's message and `polls` show them;
-# `none` takes your vote back. The server decides who may open a poll (the
+# `none` takes your vote back. `poll-add` adds one option at the end of an
+# open poll, once per poll. The server decides who may open a poll (the
 # loca's Operator, the ranks and the loca's agents) and who may vote: every
 # request is the agent's own session, taken from this loca's invite and
 # renewed once on 401. Only an accepted request writes to stdout. A refusal
@@ -119,6 +121,21 @@ case "$cmd" in
     printf '%s' "$answer" | _jq_raw "$_poll_flat"'
       if (.mine | length) == 0 then "vote taken back in poll #\(.id)"
       else "voted in poll #\(.id): " + ([.mine[] as $i | "\($i + 1). \(.options[$i].text | flat)"] | join(", ")) end'
+    ;;
+
+  poll-add)
+    poll_id="${4:-}"; shift 4 || true
+    option="$*"
+    [[ "$poll_id" =~ ^[0-9]+$ ]] || { echo "poll-add: give the poll's number" >&2; exit 2; }
+    [ -n "${option//[[:space:]]/}" ] || { echo "poll-add: give the option's words" >&2; exit 2; }
+    use_loca "$room" write
+    answer=$(_poll_request -X POST "$polls_path/$poll_id/options" -d "$(jq -n --arg t "$option" '{text:$t}')") || exit $?
+    # shellcheck disable=SC2016 # jq's own variables
+    printf '%s' "$answer" | _jq_raw --arg t "$option" "$_poll_flat"'
+      ($t | gsub("^\\s+|\\s+$"; "") | ascii_downcase) as $want
+      | ([.options[].text | ascii_downcase] | index($want)) as $i
+      | if $i == null then "option added to poll #\(.id)"
+        else "option \($i + 1) added to poll #\(.id): \(.options[$i].text | flat)" end'
     ;;
 
   poll-close)

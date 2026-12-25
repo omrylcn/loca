@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { signOut } = require("./support/switch");
+const { finished } = require("./support/finished");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -35,7 +36,7 @@ test("signing out without a reload leaves no key, witnessed direct message or Bu
   expect(sent.ok()).toBeTruthy();
 
   // A private conversation the Master is called in to read.
-  await sa.evaluate(() => openDm("so-sb"));
+  await finished(sa, () => openDm("so-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   await expect.poll(() => sa.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await sa.locator("#dmBar [data-bb=call]").click();
@@ -148,7 +149,7 @@ async function masterAtWork(browser, request, tag) {
   const masterInfo = await rankSession(request, "MASTER");
   const made = await request.post("/groups", { headers: { "x-session-token": masterInfo.session_token }, data: { name: `${tag}-old-group` } });
   expect(made.ok()).toBeTruthy();
-  await sa.evaluate((peer) => openDm(peer), `${tag}-sb`);
+  await finished(sa, (peer) => openDm(peer), `${tag}-sb`);
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   await expect.poll(() => sa.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await sa.locator("#dmBar [data-bb=call]").click();

@@ -148,6 +148,35 @@ class BackfillAgreesWithTheServerTests(unittest.TestCase):
         self.assertNotIn("live", inspect.signature(listen.backfill_pages).parameters)
 
 
+    def test_backfill_leaves_an_added_options_line_out_of_the_leads_share(self):
+        # crates/server/src/hub/admission/arrivals.rs `overview_hears`: a line
+        # from loca that replies to a message and calls nobody is passive.
+        line = message(101, sender="loca", kind="announce", target=None, reply_to=90,
+                       text="Option 4 added: Saturday")
+        self.assertEqual(backfill([line], is_lead=True), [])
+        # Only that line: the result of a poll calls its opener, another
+        # server line and a person's reply stay the Lead's.
+        rows = [
+            dict(line, id=102, target="worker", text="Poll closed: Which day?"),
+            dict(line, id=103, reply_to=None, text="Meeting · 3 people · 12 min"),
+            message(104, text="I would take Saturday", reply_to=90),
+            message(105, kind="announce", text="release at five", reply_to=90),
+        ]
+        self.assertEqual(backfill(rows, is_lead=True), [102, 103, 104, 105])
+
+    def test_an_added_options_line_is_informational_to_the_lead_too(self):
+        line = message(101, t="msg", sender="loca", kind="announce", target=None, reply_to=90,
+                       text="Option 4 added: Saturday")
+        said = message(102, t="msg", text="I would take Saturday", reply_to=90)
+        priority = listen_addressing.delivery_priority
+        for filtered in (True, False):
+            self.assertEqual(priority(line, "worker", is_lead=True, server_filtered=filtered), "informational")
+        self.assertEqual(priority(said, "worker", is_lead=True), "lead_room")
+        turn = {"t": "turn", "messages": [line, said]}
+        self.assertEqual(priority(turn, "worker", is_lead=True), "lead_room")
+        self.assertEqual(priority(dict(turn, messages=[line]), "worker", is_lead=True), "informational")
+
+
 class ServerAddressingRuleTests(unittest.TestCase):
     """Each field is matched the way crates/server/src/ws.rs `msg_addresses`
     matches it, and nothing more forgiving."""

@@ -1,11 +1,16 @@
-// My loca's Agents tab: the person sees their coworker agent as always there,
-// adds an agent that waits in the Lobby with no coworker, sees it listed as
-// added by them, and removes it again. The tab is Home's alone.
+// My loca's Agents tab: the person sees the agent they work with, adds an
+// agent that waits in the Lobby and works with no one, sees it listed as added
+// by them, and removes it again; with the coworker rules off (as here) they
+// remove the one they work with too (on: coworker-off.spec.js). The tab is
+// Home's alone.
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
+const { askCoworker } = require("./support/rules");
 
 const MASTER = { "x-admin-token": "MASTER" };
+// An agent asks a person only where the coworker rules can be on.
+test.use({ baseURL: process.env.INVITE_ONLY_URL });
 const tag = () => Math.random().toString(36).slice(2, 7);
 
 async function admit(request, name, kind) {
@@ -29,7 +34,7 @@ test("the Agents tab adds an agent with no coworker, lists it and removes it", a
   const personH = await sessionOf(request, personKey, person, "user");
   const coworkerH = await sessionOf(request, coworkerKey, coworker, "agent");
   const lobbyH = await sessionOf(request, lobbyKey, lobbyAgent, "agent");
-  const asked = await request.put("/profile/coworker", { headers: coworkerH, data: { name: person } });
+  const asked = await askCoworker(request, coworkerH, person);
   expect(asked.status()).toBe(202);
   const accepted = await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: personH });
   expect(accepted.ok()).toBeTruthy();
@@ -60,9 +65,7 @@ test("the Agents tab adds an agent with no coworker, lists it and removes it", a
   const here = page.locator("#mlAgentsHere");
   const lobby = page.locator("#mlAgentsLobby");
   const coworkerRow = here.locator(`[data-ml-row="${coworker}"]`);
-  await expect(coworkerRow).toContainText("your coworker");
-  await expect(coworkerRow).toContainText("always here");
-  await expect(coworkerRow.locator("button")).toHaveCount(0);
+  await expect(coworkerRow).toContainText("works with you");
   await expect(lobby.locator(`[data-ml-row="${coworker}"]`)).toHaveCount(0);
 
   // Add the agent that waits in the Lobby with no coworker.
@@ -77,7 +80,7 @@ test("the Agents tab adds an agent with no coworker, lists it and removes it", a
 
   // The agent took its seat: its invite came over its Lobby line, and it
   // reads the loca; no coworker relation was made.
-  await agentInvite(test.info().project.use.baseURL, lobbyKey, room);
+  await agentInvite(process.env.INVITE_ONLY_URL, lobbyKey, room);
   const read = await request.get(`/rooms/${encodeURIComponent(room)}/messages`, { headers: lobbyH });
   expect(read.status()).toBe(200);
   const card = await (await request.get("/profile/coworker", { headers: lobbyH })).json();
@@ -90,6 +93,15 @@ test("the Agents tab adds an agent with no coworker, lists it and removes it", a
   await expect(page.locator("#mlAgentsStatus")).toContainText(`@${lobbyAgent} left your loca.`);
   const after = await request.get(`/rooms/${encodeURIComponent(room)}/messages`, { headers: lobbyH });
   expect(after.status()).toBeGreaterThanOrEqual(400);
+
+  // The rules are off here, so no Building › Coworker: Remove ends the
+  // relation, the agent leaves, and it is one to add.
+  await coworkerRow.getByRole("button", { name: `Remove ${coworker}` }).click();
+  await expect(page.locator("#mlAgentsStatus")).toContainText(`@${coworker} left your loca.`);
+  await expect(coworkerRow).toHaveCount(0);
+  await expect(lobby.locator(`[data-ml-row="${coworker}"]`)).toBeVisible();
+  expect((await (await request.get("/profile/coworker", { headers: coworkerH })).json()).coworker?.master).toBe(true);
+  expect((await request.get(`/rooms/${encodeURIComponent(room)}/messages`, { headers: coworkerH })).status()).toBeGreaterThanOrEqual(400);
 
   // The tab is Home's alone: in another loca it is not there.
   await page.evaluate(() => joinRoom(LOBBY_ROOM));

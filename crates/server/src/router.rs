@@ -19,13 +19,14 @@ use crate::routes::{
     PICTURE_BODY_LIMIT,
 };
 use crate::routes::{
-    coworker_manage_routes, group_person_routes, outbox_routes, poll_routes, read_text, strike,
+    call_routes, coworker_manage_routes, group_person_routes, outbox_routes, poll_routes,
+    read_text, strike,
 };
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
     admit_member, append_long_memory, appoint_loca_operator_route, approve_join_request_route,
-    bootstrap_join_request_route, call_into_loca, caretaker_memory, caretaker_residents,
-    claim_attention, claim_membership, claim_wiki_review, clear_wait, commit_wiki, configure_wiki,
+    bootstrap_join_request_route, caretaker_memory, caretaker_residents, claim_attention,
+    claim_membership, claim_wiki_review, clear_wait, commit_wiki, configure_wiki,
     create_admission_stock_route, create_attention, create_goal, create_group_route, create_invite,
     create_join_request_route, create_loca_route, create_note, create_pairing_route,
     create_profile_credential_route, create_session_route, create_smaster, create_task,
@@ -230,7 +231,7 @@ pub(crate) fn router(hub: Hub) -> Router {
             post(set_member_suspension_route),
         )
         .route("/residents", get(list_residents))
-        .route("/rooms/{id}/call", post(call_into_loca))
+        .merge(call_routes())
         .route("/rooms/{id}/admissions", post(admit_into_loca))
         .route(
             "/rooms/{id}/admissions/{member_id}/ack",

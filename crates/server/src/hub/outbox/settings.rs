@@ -16,12 +16,13 @@ use protocol::{
 use serde::Deserialize;
 
 use super::agent::{outbox_rules_checked, OUTBOX_RULES_MAX, OUTBOX_RULE_CHARS_MAX};
+use super::audience::Audience;
 use super::judge::client::{self, Address, Fault, Question};
 use super::judge::PAUSE_AFTER;
 use super::sealed::{self, ModelKey};
 use super::OutboxError;
 use crate::hub::{Hub, RequestAuthority};
-use crate::store::outbox::model::{BuildingChange, OutboxSettings};
+use crate::store::outbox::model::{BuildingChange, OutboxSettings, Raised};
 
 /// The models Settings offers as suggestions; the server ships none and
 /// checks only the shape of what is typed.
@@ -268,30 +269,68 @@ impl Hub {
             )
             .map_err(storage)?
             .map_err(OutboxError::from)?;
-        if let Some(least) = least.filter(|_| !raised.is_empty()) {
+        if let Some(least) = least {
             self.tell_raised(&raised, least);
         }
         self.building_outbox(viewer)
     }
 
-    /// Tell each approver which of their agents the least policy raised.
-    fn tell_raised(&self, raised: &[String], least: OutboxPolicy) {
-        let mut by_approver: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for agent in raised {
+    /// How many locas chosen free the raise from `raised.from` to `least`
+    /// holds now, by agent: those the agent is in, where the least holds
+    /// and did not before (`outside` leaves the approver's own places).
+    fn freed_now_held(&self, raised: &Raised, least: OutboxPolicy) -> BTreeMap<String, u32> {
+        let mut held: BTreeMap<String, u32> = BTreeMap::new();
+        for (agent, room) in &raised.free {
+            let approver = match self.outbox_approver(agent) {
+                Ok(approver) => approver,
+                Err(error) => {
+                    tracing::warn!(?error, "a raised agent's approver was not read");
+                    continue;
+                }
+            };
+            let outside = self.outbox_audience(agent, room, approver.as_ref()) == Audience::Outside;
+            if least.holds(outside)
+                && !raised.from.holds(outside)
+                && self.person_door(room, agent).is_allowed()
+            {
+                *held.entry(agent.clone()).or_default() += 1;
+            }
+        }
+        held
+    }
+
+    /// Tell each approver which of their agents the least policy raised,
+    /// and in how many locas they had set free it holds one now.
+    fn tell_raised(&self, raised: &Raised, least: OutboxPolicy) {
+        let mut by_approver: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+        for agent in &raised.agents {
             if let Ok(Some(approver)) = self.outbox_approver(agent) {
-                by_approver
-                    .entry(approver.principal)
-                    .or_default()
-                    .push(format!("@{}", self.outbox_name(agent)));
+                let told = by_approver.entry(approver.principal).or_default();
+                told.0.push(format!("@{}", self.outbox_name(agent)));
+            }
+        }
+        for (agent, count) in self.freed_now_held(raised, least) {
+            if let Ok(Some(approver)) = self.outbox_approver(&agent) {
+                let told = by_approver.entry(approver.principal).or_default();
+                let locas = if count == 1 { "loca" } else { "locas" };
+                told.1
+                    .push(format!("@{} in {count} {locas}", self.outbox_name(&agent)));
             }
         }
         let shown = least.label();
-        for (approver, agents) in by_approver {
+        for (approver, (agents, freed)) in by_approver {
+            let mut said = Vec::new();
+            if !agents.is_empty() {
+                said.push(format!("{}: now at least \"{shown}\".", agents.join(", ")));
+            }
+            if !freed.is_empty() {
+                said.push(format!("Set to free, held now: {}.", freed.join(", ")));
+            }
             let row = self.store.tell_from_loca(
                 &[crate::store::CoworkerNotice {
                     to: approver.clone(),
                     title: "The Master raised the least Outbox policy".into(),
-                    body: format!("{}: now at least \"{shown}\".", agents.join(", ")),
+                    body: said.join(" "),
                 }],
                 (self.now_ms)(),
             );

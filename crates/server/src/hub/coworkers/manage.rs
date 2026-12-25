@@ -14,7 +14,8 @@ use serde_json::{json, Value};
 use super::super::{BuildingRole, Hub, RequestAuthority};
 use super::rules::RulesError;
 use super::{master_set_notices, notice, storage, CoworkerError, ASK_LIMIT, ASK_WINDOW_MS};
-use crate::store::{AskLimit, PersonAsked, PrincipalIdentity};
+use crate::hub::outbox::locas::own_levels_say;
+use crate::store::{AskLimit, Handover, PersonAsked, PrincipalIdentity};
 use crate::sync::RecoverMutex;
 
 /// The most agents one bulk assign names.
@@ -75,12 +76,12 @@ impl Hub {
         let ids: Vec<String> = subjects.keys().cloned().collect();
         let told = self
             .store
-            .assign_coworkers(&ids, &person.id, &actor, self.now(), |agent, previous| {
+            .assign_coworkers(&ids, &person.id, &actor, self.now(), |agent, handover| {
                 let name = subjects
                     .get(agent)
                     .map(|a| a.display_name.as_str())
                     .unwrap_or_default();
-                master_set_notices(name, agent, Some(&person), previous)
+                master_set_notices(name, agent, Some(&person), handover)
             })
             .map_err(storage)?
             .ok_or(CoworkerError::Unavailable)?
@@ -140,7 +141,12 @@ impl Hub {
         person: &'a PrincipalIdentity,
         name: &'a str,
     ) -> impl Fn(&str) -> Vec<crate::store::CoworkerNotice> + 'a {
-        move |agent| master_set_notices(name, agent, Some(person), None)
+        // An agent new to the Building has no loca yet, and no level there.
+        let new = Handover {
+            previous: None,
+            own_levels: 0,
+        };
+        move |agent| master_set_notices(name, agent, Some(person), &new)
     }
 
     /// An admission named a coworker: its notices are said, and the door
@@ -214,8 +220,11 @@ impl Hub {
 
     /// `POST /coworker/agents/{id}/hand-back`: the agent's coworker gives it
     /// back to the Master. Its waiting messages then wait for the Master;
-    /// the Master and the agent are told. For anyone but its coworker the
-    /// agent is not theirs (404).
+    /// the Master and the agent are told, but not while the coworker rules
+    /// are off: then nothing speaks of a coworker, and it is the person's
+    /// Remove in their own loca. The Master then hears only of a message held
+    /// before, if one waits. For anyone but its coworker the agent is not
+    /// theirs (404).
     pub fn coworker_hand_back(
         &self,
         viewer: &RequestAuthority,
@@ -226,6 +235,7 @@ impl Hub {
         let person = viewer.display_name.clone().unwrap_or_default();
         let name = subject.display_name.clone();
         let master = self.master_principal_id();
+        let spoken = self.coworker_rules_on();
         let answers = if self.outbox_available() {
             format!("Until @{name} has a coworker, you approve its Outbox and answer for it. ")
         } else {
@@ -234,17 +244,22 @@ impl Hub {
         // Checked and cleared in one transaction (`hand_back_agent`).
         let told = self
             .store
-            .hand_back_agent((agent, &me), self.now(), |_| {
+            .hand_back_agent((agent, &me), self.now(), |handover| {
+                if !spoken {
+                    return Vec::new();
+                }
                 let mut told = vec![notice(
                     agent,
                     format!("@{person} handed you back to the Master"),
                     "The Master is your coworker again.".into(),
                 )];
                 if let Some(master) = &master {
+                    let kept = own_levels_say(&name, handover.own_levels)
+                        .map_or_else(String::new, |kept| format!("{kept} "));
                     told.push(notice(
                         master,
                         format!("@{person} handed @{name} back to you"),
-                        format!("{answers}Give it to someone in Building › Coworker."),
+                        format!("{answers}{kept}Give it to someone in Building › Coworker."),
                     ));
                 }
                 told
@@ -254,6 +269,9 @@ impl Hub {
             .ok_or(CoworkerError::NoSuchPrincipal)?;
         for (to, row) in &told {
             self.announce_notification(std::slice::from_ref(to), row);
+        }
+        if !spoken {
+            self.outbox_tell_still_waiting(agent, &name);
         }
         self.coworker_state_changed();
         let mut humans = vec![me];
@@ -265,7 +283,8 @@ impl Hub {
     /// `POST /coworker/agents/{id}/ask`: a person asks to be the coworker of
     /// an agent that has none. The request waits for the Master, who
     /// accepts or declines it on the accept path; the Master and the agent
-    /// are told now, and the agent again on either outcome.
+    /// are told now, and the agent again on either outcome. Refused while the
+    /// coworker rules are off, as an agent's own ask is.
     pub fn coworker_ask(
         &self,
         viewer: &RequestAuthority,
@@ -277,6 +296,9 @@ impl Hub {
         }
         if viewer.is_master() {
             return Err(CoworkerError::IsTheMaster);
+        }
+        if !self.coworker_rules_on() {
+            return Err(CoworkerError::RulesOff);
         }
         let subject = self.coworker_subject(viewer, agent)?;
         if subject.kind != SenderType::Agent {
@@ -303,14 +325,10 @@ impl Hub {
             notices.push(notice(
                 &master,
                 format!("@{person} asks to be @{name}'s coworker"),
-                if self.outbox_available() {
-                    format!(
-                        "@{name} has no coworker. Accept and @{person} approves its Outbox and \
-                         answers for it from now on."
-                    )
-                } else {
-                    format!("@{name} has no coworker. Accept and @{person} is its coworker.")
-                },
+                format!(
+                    "@{name} has no coworker. Accept and @{person} approves its Outbox and \
+                     answers for it from now on."
+                ),
             ));
         }
         let limit = AskLimit {
@@ -501,7 +519,7 @@ impl Hub {
         Ok(())
     }
 
-    /// Every person's agents, for the Master's "Everyone's": by person,
+    /// Every person's agents, for the Master's "Works with others": by person,
     /// each agent with its view (another person's agent's Outbox is its
     /// policy alone).
     fn everyones_agents(

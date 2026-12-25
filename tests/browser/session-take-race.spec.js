@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { openSignInForm, signOut } = require("./support/switch");
+const { finished } = require("./support/finished");
 
 // A session being taken or renewed belongs to the person it was started for.
 // These tests hold that one `/sessions` answer while that person leaves and
@@ -107,7 +108,7 @@ test(`a session renewal held at the ${c.hold} and ending in ${c.outcome} leaves 
   await expectSignedInAs(page, `${tag}-old`);
   // The key stays in memory for this page: that is what a renewal exchanges.
   expect(await page.evaluate(() => !!state.roomToken)).toBe(true);
-  await page.evaluate(peer => openDm(peer), `${tag}-peer`);
+  await finished(page, peer => openDm(peer), `${tag}-peer`);
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
 

@@ -1,8 +1,7 @@
 //! The Outbox gate every agent message passes in `post_ranked`: deliver it, or hold it for the agent's approver and answer the receipt.
 
-use protocol::{Attachment, HeldReceipt, OutboxLineState, OutboxPolicy, PostMessage, SenderType};
+use protocol::{Attachment, HeldReceipt, OutboxLineState, PostMessage, SenderType};
 
-use super::audience::Audience;
 use super::{Approver, OutboxError, OUTBOX_HOLD_MS, OUTBOX_PENDING_MAX, RELEASE_OP_PREFIX};
 use crate::hub::attention::CARE_ANSWER_OP_PREFIX;
 use crate::hub::{Hub, OperationScope, PostRank, PostReject};
@@ -17,8 +16,9 @@ impl Hub {
     /// is the proven writer's kind (the body's only when nothing is
     /// proven), and a person's words pass; a re-sent operation answers its
     /// hold; a message behind a waiting one of the same agent in the same
-    /// loca waits too, whatever the policy is now; then the policy decides,
-    /// and what is to be held must first pass the loca's own refusals.
+    /// loca waits too, whatever the policy is now; then the agent's Outbox
+    /// in this loca decides (`outbox_level_here`), and what is to be held
+    /// must first pass the loca's own refusals.
     /// Nothing the message says, answers or addresses is read.
     pub(in crate::hub) fn outbox_gate(
         &self,
@@ -89,17 +89,10 @@ impl Hub {
             .outbox_head(agent, room)
             .map_err(|_| PostReject::Storage)?
             .is_some();
-        let policy = self.outbox_policy_of(agent).map_err(storage)?;
-        if !behind && policy == OutboxPolicy::Free {
+        if !behind && !self.outbox_level_here(agent, room).map_err(storage)?.held {
             return Ok(());
         }
         let approver = self.outbox_approver(agent).map_err(storage)?;
-        let hold = behind
-            || policy == OutboxPolicy::Always
-            || self.outbox_audience(agent, room, approver.as_ref()) == Audience::Outside;
-        if !hold {
-            return Ok(());
-        }
         // A loca that refuses the agent now refuses it as before: nothing
         // waits that could never be let out.
         if let Some(r) = self.rooms.lock_or_recover().get(room) {
@@ -118,8 +111,8 @@ impl Hub {
 
     /// A body naming `name` while `writer` (or nobody) is proven: refused
     /// when any active agent of that name, other than the writer, has its
-    /// words reviewed. Two principals sharing the name are each asked; a
-    /// read that fails refuses.
+    /// words reviewed anywhere (`outbox_reviewed_anywhere`). Two principals
+    /// sharing the name are each asked; a read that fails refuses.
     fn outbox_name_refusal(&self, name: &str, writer: Option<&str>) -> Result<(), PostReject> {
         let named = self
             .store
@@ -129,10 +122,10 @@ impl Hub {
             .iter()
             .filter(|p| p.kind == SenderType::Agent && Some(p.id.as_str()) != writer)
         {
-            let policy = self
-                .outbox_policy_of(&agent.id)
-                .map_err(|_| PostReject::Storage)?;
-            if policy != OutboxPolicy::Free {
+            if self
+                .outbox_reviewed_anywhere(&agent.id)
+                .map_err(|_| PostReject::Storage)?
+            {
                 return Err(PostReject::SessionRequired);
             }
         }

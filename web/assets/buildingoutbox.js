@@ -86,7 +86,7 @@ function buildingOutboxHtml(s, can) {
   const online = outboxCore.onlineSettingsLine(s);
   const onlineLine = !online ? ""
     : online.online ? `<p class="bsnote"><b>Online:</b> held messages and the rules are sent to <b>${esc(online.host)}</b> to be checked. ` +
-      `People who choose a model check for their agents are told this; a message it checked says so.</p>`
+      `People who choose a model check for an agent are told this; a message it checked says so.</p>`
       : `<p class="bsnote"><b>On this machine:</b> held messages and the rules go to the model at this address and nowhere else.</p>`;
   const rules = s.rules || [];
   const unavailable = s.available === false ? `<small class="bsnote bad">${esc(OUTBOX_UNAVAILABLE)}</small>` : "";
@@ -108,7 +108,7 @@ function buildingOutboxHtml(s, can) {
       "Off: the model only advises and a person approves every message. On: an approver may let it send what passes every rule. Never in a Birebir, never with files.",
       settingSwitch("boMaySend", s.may_send, can, "boSendH")) + boSaidHtml("may_send") +
     `<div class="bosub borules"><h3 id="boRulesH">Building rules</h3>` +
-      `<p>Every check keeps these. Approvers add rules for their own agents; nobody removes these but you.</p>` +
+      `<p>Every check keeps these. Approvers add rules for the agents they approve; nobody removes these but you.</p>` +
       (rules.length ? `<ul aria-labelledby="boRulesH">${rules.map((rule, i) => `<li><span>${esc(rule)}</span>` +
         (can ? `<button type="button" class="cwx" data-bo-act="rule-remove" data-bo-rule="${i}" aria-label="Remove the rule: ${esc(rule)}">✕</button>` : "") + `</li>`).join("")}</ul>` : "") +
       (can && rules.length < (Number(s.rules_max) || 0) ? `<div class="boline"><input id="boRuleNew" maxlength="${Number(s.rule_chars_max) || 0}" placeholder="Add a rule (one sentence)" aria-labelledby="boRulesH" autocomplete="off" />` +

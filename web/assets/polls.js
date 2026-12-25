@@ -9,15 +9,16 @@
 //
 // The loca's polls are read (GET /rooms/{id}/polls) on entering it and on
 // every (re)connect; a `poll` frame then carries everyone's counts, but never
-// the reader's own ballot: `voted` and `mine` stay what the last read, vote
-// or close answered. The open polls not voted in, by loca, are read
+// the reader's own ballot: `voted`, `mine` and `added` (this reader added an
+// option) stay what the last read, vote, addition or close answered. The open polls not voted in, by loca, are read
 // (GET /polls/unvoted) at sign-in, after a vote, on a `poll` frame, and on
 // the room list's refresh when any loca's newest message changed (a poll is
 // a message, and so is its result line): never on a timer of its own.
 
 const polls = (() => {
+  const OPTIONS_MAX = 10;   // protocol::POLL_OPTIONS_MAX
   const fresh = () => ({
-    gen: state.buildingGen, room: null, byId: new Map(), drafts: new Map(), notes: new Map(),
+    gen: state.buildingGen, room: null, byId: new Map(), drafts: new Map(), notes: new Map(), adding: new Map(), sending: new Set(),
     readAt: 0, unvoted: new Map(), unvotedSig: null, unvotedReading: false, unvotedAgain: false,
   });
   let model = fresh();
@@ -52,8 +53,8 @@ const polls = (() => {
   function keep(view) {
     const m = current();
     if (!view || view.room !== m.room) return;
-    const { voted, mine, ...poll } = view;
-    m.byId.set(Number(poll.id), { poll, voted: !!voted, mine: Array.isArray(mine) ? mine.map(Number) : [] });
+    const { voted, mine, added, ...poll } = view;
+    m.byId.set(Number(poll.id), { poll, voted: !!voted, mine: Array.isArray(mine) ? mine.map(Number) : [], added: !!added });
   }
 
   async function load(room = state.room) {
@@ -82,6 +83,7 @@ const polls = (() => {
     m.byId.clear();
     m.drafts.clear();
     m.notes.clear();
+    m.adding.clear();
     m.readAt = 0;
     changed("polls");
     load(room);
@@ -94,7 +96,7 @@ const polls = (() => {
     if (!poll) return;
     if (poll.room === m.room) {
       const had = m.byId.get(Number(poll.id));
-      m.byId.set(Number(poll.id), { poll, voted: had?.voted || false, mine: had?.mine || [] });
+      m.byId.set(Number(poll.id), { poll, voted: had?.voted || false, mine: had?.mine || [], added: had?.added || false });
       if (!isOpen(poll)) m.drafts.delete(Number(poll.id));
       changed("poll");
     }
@@ -132,6 +134,46 @@ const polls = (() => {
     refreshUnvoted();
     return "";
   }
+
+  // Add one option to an open poll (POLL_OPTIONS_MAX in all, one each).
+  // Resolves to "" when added, else the server's sentence, kept on the poll.
+  // One at a time: a second press while the first is on its way sends nothing.
+  async function addOption(id, text) {
+    const m = current();
+    const room = m.room;
+    if (m.sending.has(Number(id))) return "";
+    m.sending.add(Number(id));
+    m.notes.delete(Number(id));
+    changed("adding");
+    let response;
+    try {
+      response = await requestJson("POST", path(room, `/${Number(id)}/options`), { text });
+    } catch (e) {
+      response = null;
+    } finally {
+      m.sending.delete(Number(id));
+    }
+    if (current() !== m || room !== m.room) return "";
+    if (!response?.ok) {
+      const why = response ? await refusal(response) : "the server did not answer. Look at the poll before trying again: the option may have been added.";
+      m.notes.set(Number(id), why);
+      changed("note");
+      return why;
+    }
+    keep(await response.json());
+    m.adding.delete(Number(id));
+    changed("add");
+    return "";
+  }
+  // Whether this reader may still add an option: an open poll with room for
+  // one, and none added by them yet. The server decides the rest.
+  function mayAdd(entry) {
+    return !!entry && takesVotes(entry.poll) && !entry.added && entry.poll.options.length < OPTIONS_MAX;
+  }
+  // The words typed in a poll's add field, kept across the card's redraws.
+  function adding(id) { return current().adding.get(Number(id)) || ""; }
+  function sending(id) { return current().sending.has(Number(id)); }
+  function setAdding(id, text) { current().adding.set(Number(id), String(text)); }
 
   async function close(id) {
     const m = current();
@@ -248,5 +290,5 @@ const polls = (() => {
   document.addEventListener("loca-rooms", roomsRead);
   document.addEventListener("loca-building-cleared", () => { model = fresh(); changed("polls"); });
 
-  return { onFrame, vote, close, open, here, get, isOpen, takesVotes, waitsInLoca, draft, toggleDraft, note, hasPolls, refreshUnvoted };
+  return { onFrame, vote, close, open, addOption, mayAdd, adding, setAdding, sending, here, get, isOpen, takesVotes, waitsInLoca, draft, toggleDraft, note, hasPolls, refreshUnvoted };
 })();

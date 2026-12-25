@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { finished } = require("./support/finished");
 
 // A direct message's Notes: its one extension, always on. Its two people
 // see the Notes tab beside Chat and Files, write notes alike and see each
@@ -42,7 +43,7 @@ async function openLoca(page, room) {
 }
 
 async function openConversation(page, peer) {
-  await page.evaluate((peer) => openDm(peer), peer);
+  await finished(page, (peer) => openDm(peer), peer);
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   return page.evaluate(() => state.room);
@@ -179,7 +180,7 @@ test("a direct message keeps Notes for its two people: shown beside Chat and Fil
   await page.route(listUrl, async route => { await held; await route.continue(); });
   await openLoca(page, loca);
   await expect(cardOf(page, "loca-only")).toBeVisible();
-  await page.evaluate((peer) => openDm(peer), b);
+  await finished(page, (peer) => openDm(peer), b);
   await expect(page.locator("#noteList")).toHaveText("Loading notes…");
   release();
   await expect(cardOf(page, "plan")).toContainText("second draft");
@@ -187,7 +188,7 @@ test("a direct message keeps Notes for its two people: shown beside Chat and Fil
   await page.route(listUrl, route => route.fulfill({ status: 503, body: "busy" }));
   await openLoca(page, loca);
   await expect(cardOf(page, "loca-only")).toBeVisible();
-  await page.evaluate((peer) => openDm(peer), b);
+  await finished(page, (peer) => openDm(peer), b);
   await expect(page.locator("#noteList")).toHaveText("The notes of this conversation could not be read. Refresh to try again.");
   await page.unroute(listUrl);
   await page.evaluate(() => fetchNotes());

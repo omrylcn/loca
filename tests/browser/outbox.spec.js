@@ -7,7 +7,9 @@
 // and sets the policy (on the agent's row there), and the policy is kept. Every name is
 // invented per test, so the spec runs again on a server already used.
 const { test, expect } = require("@playwright/test");
-const { setRules, rulesOffAfterEach } = require("./support/rules");
+const { finished } = require("./support/finished");
+const { agentCard, openAgentWindowOf, landed } = require("./support/agentwindow");
+const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
 
@@ -53,7 +55,7 @@ async function signIn(browser, name, key) {
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await landed(page);
   await expect.poll(() => page.evaluate(() => state.notif.loaded), TICK).toBe(true);
   return { page, errors };
 }
@@ -73,7 +75,7 @@ async function seatedReader(browser, request, room, name) {
   await page.locator("#name").fill(name);
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
-  await page.evaluate(r => window.doConnect(r), room);
+  await finished(page, r => window.doConnect(r), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   return { page, errors };
@@ -100,7 +102,7 @@ async function stage(request, policy = "outside") {
   const agentKey = await admit(request, names.agent, "agent");
   const approverH = await sessionOf(request, approverKey, names.approver, "user");
   const agentH = await sessionOf(request, agentKey, names.agent, "agent");
-  const asked = await request.put("/profile/coworker", { headers: agentH, data: { name: names.approver } });
+  const asked = await askCoworker(request, agentH, names.approver);
   expect(asked.status(), await asked.text()).toBe(202);
   const accepted = await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: approverH });
   expect(accepted.ok(), await accepted.text()).toBeTruthy();
@@ -132,7 +134,7 @@ async function agentSays(request, s, text) {
 
 // The approver's Building › Coworker, the list read again.
 async function openDesk(page) {
-  await page.evaluate(() => fetchCoworkerDesk());
+  await finished(page, () => fetchCoworkerDesk());
   await page.locator("#tabPeople").click();
   await page.locator("#btabCoworker").click();
   await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true");
@@ -208,6 +210,7 @@ test("a held reply waits with a wordless line, and its approver's Approve sends 
   await expect(reader.page.locator("#outboxLines")).toBeHidden();
   // A late page reads the same: no line, the mark kept.
   await reader.page.reload();
+  await landed(reader.page);
   await reader.page.evaluate(r => joinRoom(r), s.names.room);
   await expect(reader.page.locator("#feed .row", { hasText: words }).locator(".outboxchecked")).toHaveText(`checked by @${s.names.approver}`);
   await expect(reader.page.locator("#outboxLines")).toBeHidden();
@@ -289,23 +292,27 @@ test("only the approver sees the list and the policy; the policy is saved and ke
   const approver = await signIn(browser, s.names.approver, s.approverKey);
   // Nothing waits: no section; the agent's row offers the three policies.
   await openDesk(approver.page);
-  const select = approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator("[data-ob-part=policy]");
+  const w = await openAgentWindowOf(approver.page, s.names.agent);
+  const select = w.locator(".awdefault [data-ob-part=policy]");
   await expect(select).toHaveValue("free");
   await expect(select.locator("option")).toHaveText(["Send freely", "Ask me outside our places", "Ask me always"]);
   // What the chosen policy does, said under the row, as the server words it.
-  const says = approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator(".obsays");
+  const says = w.locator(".obsays");
   await expect(says).toHaveText("Its messages go out at once, wherever it writes.");
   await expect(approver.page.locator("#obxPanel")).toBeHidden();
   await select.selectOption("outside");
-  await expect(approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator(".cwoutbox .cwsaid")).toHaveText("Saved.");
-  await expect(says).toContainText("except in the approver's Birebir with it and in the approver's My loca");
+  await expect(w.locator(".awdefault .cwsaid")).toHaveText("Saved.");
+  await expect(says).toHaveText("Its messages wait for you, except in your Birebir with it and in your My loca.");
   const kept = await (await request.get(`/people/${s.agentId}/outbox-policy`, { headers: s.approverH })).json();
   expect(kept.policy).toBe("outside");
 
   // Kept across a reload; the agent's card says it, read only.
   await approver.page.reload();
+  await landed(approver.page);
   await openDesk(approver.page);
+  await openAgentWindowOf(approver.page, s.names.agent);
   await expect(select).toHaveValue("outside");
+  await approver.page.keyboard.press("Escape");
   await approver.page.locator("#homeLink").click();
   await approver.page.locator("#tabAgents").click();
   await approver.page.locator(`#mlAgentsHere [data-ml-row="${s.names.agent}"] [data-person-ref]`).click();
@@ -321,7 +328,7 @@ test("only the approver sees the list and the policy; the policy is saved and ke
   await expect.poll(() => reader.page.evaluate(id => !!personIdentityById(id), s.agentId), TICK).toBe(true);
   // The card asks for the policy and is refused: no section.
   const refused = reader.page.waitForResponse(r => r.url().endsWith(`/people/${s.agentId}/outbox-policy`));
-  await reader.page.evaluate(id => openPersonCardById(id), s.agentId);
+  await finished(reader.page, id => openPersonCardById(id), s.agentId);
   await expect(reader.page.locator("#personCard")).toBeVisible();
   expect((await refused).status()).toBe(403);
   await expect(reader.page.locator("#personCardOutbox")).toBeEmpty();
@@ -464,7 +471,7 @@ test("a refused decision says why in words; one press sends one request; a file 
   expect((await agentSays(request, s, kept)).status()).toBe(202);
   await approver.page.locator("#btabCoworker").click();
   await expect(rowOf(approver.page, kept)).toHaveCount(1);
-  await approver.page.evaluate(() => signOutHere());
+  await finished(approver.page, () => signOutHere());
   await expect.poll(() => approver.page.evaluate(() => document.getElementById("obxList").innerHTML)).toBe("");
   await expect(approver.page.locator("#btabCoworkerOutbox")).toBeHidden();
   expect(await approver.page.evaluate(words => document.body.innerHTML.includes(words), kept)).toBe(false);
@@ -553,7 +560,8 @@ test("each agent's policy comes with the Coworker tab's one list, with no policy
   const listed = approver.page.waitForResponse(r => new URL(r.url()).pathname === "/coworker/agents");
   await openDesk(approver.page);
   await listed;
-  const row = approver.page.locator("#coworkerPane .cwagent", { hasText: `@${s.names.agent}` }).locator(".cwoutbox");
+  await expect(agentCard(approver.page, s.names.agent).locator(".awfacts")).toContainText("Default: I check, outside our places");
+  const row = (await openAgentWindowOf(approver.page, s.names.agent)).locator(".awdefault");
   await expect(row.locator("[data-ob-part=policy]")).toHaveValue("outside");
   await expect(approver.page.locator("#obxPanel")).toBeHidden();
   expect(policyReads).toEqual([]);
@@ -569,23 +577,39 @@ test.describe("where writers are not proven", () => {
     const humanKey = await admit(request, human, "user");
     const agentKey = await admit(request, agentName, "agent");
     const humanH = await sessionOf(request, humanKey, human, "user");
-    const agentH = await sessionOf(request, agentKey, agentName, "agent");
-    const asked = await request.put("/profile/coworker", { headers: agentH, data: { name: human } });
-    expect(asked.status(), await asked.text()).toBe(202);
-    expect((await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: humanH })).ok()).toBeTruthy();
+    await sessionOf(request, agentKey, agentName, "agent");
+    // Nobody is asked where the rules cannot be on: the Master says it.
     const agentId = await principalOf(request, agentName);
+    const said = await request.put("/coworker/assign", { headers: MASTER, data: { agents: [agentId], principal_id: await principalOf(request, human) } });
+    expect(said.ok(), await said.text()).toBeTruthy();
     // The server refuses to turn it on here, with its sentence.
     const refused = await request.put(`/people/${agentId}/outbox-policy`, { headers: humanH, data: { policy: "outside" } });
     expect(refused.status()).toBe(409);
 
+    // They sit in one loca, so they may have a Birebir; its heading opens
+    // the agent's card.
+    const room = `ob-una-room-${t}`;
+    const made = await request.post("/rooms", { headers: MASTER, data: { name: room } });
+    expect(made.status(), await made.text()).toBe(201);
+    const called = await request.post(`/rooms/${room}/call`, { headers: MASTER, data: { name: human } });
+    expect(called.status(), await called.text()).toBe(201);
+    const invited = await request.post(`/rooms/${room}/invites`, { headers: MASTER, data: { name: agentName } });
+    expect(invited.ok(), await invited.text()).toBeTruthy();
+    const seated = await request.post("/sessions", {
+      headers: { "x-room-token": await agentInvite(MAIN, agentKey, room) }, data: { name: agentName, kind: "agent", loca: room },
+    });
+    expect(seated.ok(), await seated.text()).toBeTruthy();
+
     const page = (await signIn(browser, human, humanKey)).page;
-    await openDesk(page);
-    await expect(page.locator("#coworkerPane .cwagent", { hasText: `@${agentName}` })).toBeVisible();
-    expect(await page.locator("#coworkerPane").innerText()).not.toMatch(/outbox/i);
-    await page.locator("#homeLink").click();
-    await page.locator("#tabAgents").click();
+    const opened = await request.post("/birebirs", { headers: humanH, data: { name: agentName } });
+    expect(opened.ok(), await opened.text()).toBeTruthy();
+    // The rules cannot be on here, so there is no Coworker tab.
+    await finished(page, () => fetchCoworkerDesk());
+    await expect(page.locator("#tabPeople")).toBeHidden();
+    await finished(page, () => fetchDms());
+    await page.evaluate(r => joinRoom(r), (await opened.json()).birebir.room);
     const read = page.waitForResponse(r => r.url().endsWith(`/people/${agentId}/outbox-policy`));
-    await page.locator(`#mlAgentsHere [data-ml-row="${agentName}"] [data-person-ref]`).click();
+    await page.locator(`#roomNote [data-person-ref="${agentId}"]`).click();
     await read;
     await expect(page.locator("#personCardOutbox")).toBeEmpty();
   });

@@ -1053,13 +1053,17 @@ exist.**
   Building identity; a person's agent coworkers to the ranks and that
   person. The relation alone restricts nothing; while the Master's rules
   switch is on, a call and a floor add read it (AUTH-22, AUTH-23), and no
-  door or direct message reads it. Building › Coworker writes the same one
-  row, whatever the switch says: the Master's bulk assign is the Master's
+  door or direct message reads it. The routes behind Building › Coworker write
+  the same one row, whatever the switch says (the page shows that tab only
+  while it is on, or while a message held before still waits for its
+  approver, with that list alone): the Master's bulk assign is the Master's
   direct change for each agent in one transaction (one refusal changes
   none); the current coworker alone hands an agent back to the Master; a
   person asks for an agent with no coworker, and that request (asked by
   its own human) waits for the Master on the accept path and is never
-  accepted by its asker nor recorded by the switch going off.
+  accepted by its asker nor recorded by the switch going off. While the rules
+  are off nobody is asked, by an agent or by a person; what was asked before
+  is still answered.
 - Why: a relation either side could claim alone, or one keyed by a name
   someone else may wear later, would let a person pass as an agent's human.
 - Where: `store/coworkers.rs` (`forget_coworkers_in`, called from
@@ -1070,7 +1074,8 @@ exist.**
 - Enforced by: `ws/coworkers` (each refusal, who sees what, the rename,
   the Master's word, the decline cooldown, Leave and revoke),
   `ws/coworker_manage` (the bulk assign is the Master's and all or nothing,
-  only the coworker hands back, a person's ask waits for the Master),
+  only the coworker hands back, a person's ask waits for the Master, nobody
+  is asked while the rules are off),
   `ws/authority_matrix` (the six routes and the tab's three),
   `crates/server/src/store/tests/coworkers.rs` (one waiting and one
   accepted row, the log, the limits, each departure, a departure that
@@ -1173,7 +1178,15 @@ exist.**
   (`UPDATE … WHERE state = 'pending'`); filing and the accept's claim read
   the switch in the same store transaction, so nothing is filed or accepted
   while it is off. An accept that finds the loca full waits again, unless
-  another request for the same entry waits already. People, the caretaker
+  another request for the same entry waits already. An accept may carry the
+  agent's Outbox level (`{"outbox"}`): only its approver's, from their own
+  person session, within the bound a `PUT` of one level meets (refused with
+  nothing accepted otherwise), and written after the claim and before
+  anyone is seated, for each loca the accept opens to the agent, chosen
+  before or not (AUTH-29); not written, nobody is seated and the request
+  waits again, and an accept that then seats nobody puts back what it
+  replaced, except one that already gave the floor: the agent speaks there,
+  so the level stays (`entry_on_floor`). People, the caretaker
   and Master Agents are never asked for, and a Master Agent's own calls
   and floor adds pass no gate: its own, narrower rules hold
   (`master_agent_admissions.rs`).
@@ -1189,6 +1202,11 @@ exist.**
   the Master as asker, a full loca, the order of refusals and the desk,
   birebirs and mentat rooms, the switch and its notices),
   `ws/authority_matrix` (`RULES_ON_ROWS`),
+  `ws/outbox_choose::a_level_chosen_at_the_accept_is_written_and_nothing_asks_again`,
+  `ws/outbox_choose::an_accept_below_the_least_is_refused_and_the_request_waits`,
+  `ws/outbox_accept` (an Accept's level: a paused agent held from its first
+  word, a level or a seat not written, its approver's own word, the levels
+  offered, two accepts at once),
   `ws/coworker_pause::the_switch_turns_on_and_pauses_an_agent_without_its_coworker_on_the_floor`,
   `ws/coworker_rules::a_new_coworker_holds_its_agent_on_floors_it_is_not_on`,
   `ws/coworker_rules::only_its_coworker_and_the_master_open_a_birebir_with_an_agent`,
@@ -1491,14 +1509,20 @@ exist.**
   result line no name, no name is stored with its ballots, and a loca's
   archive leaves the ballots out. It is not secrecy: the counts are live, so
   a small group can guess, and the key a ballot is kept under is its voter's. In a
-  named poll each option lists the names that chose it.
+  named poll each option lists the names that chose it. The same holds for
+  an option added after the poll opened: its adder's key is kept (one
+  option each), but in an anonymous poll no name is stored with it, no
+  answer or frame carries `added_by`, its line names nobody, and the
+  archive leaves the adders out (`poll_added_options`); in a named poll
+  the option carries `added_by`.
 - Why: people vote differently when they are seen, and an opener who chose
   anonymous told the table that nobody would be.
 - Where: `crates/server/src/hub/poll/view.rs` (every view is built there),
   `crates/server/src/store/polls.rs`, `NOT_ARCHIVED` in
   `crates/server/src/store/loca_removal.rs`.
 - Enforced by: `hub/poll/tests.rs::an_anonymous_poll_never_names_a_voter_and_a_named_one_does`
-  (frames, reads and the result line), `ws/polls::a_poll_is_a_message_to_all_and_a_frame_and_an_anonymous_one_names_nobody`
+  (frames, reads and the result line), `hub/poll/tests/add_option.rs::an_anonymous_poll_never_names_who_added_an_option`
+  (an added option), `ws/polls::a_poll_is_a_message_to_all_and_a_frame_and_an_anonymous_one_names_nobody`
   (on the wire). The archive's part: review only.
 
 **AUTH-27. A session taken for another loca is set aside beside this loca's own invite.**
@@ -1569,7 +1593,9 @@ exist.**
   issuer is rewritten, `adopt_added_seat`), so when that relation ends the
   add does not seat the agent again. Only the person removes it (`DELETE
   /profile/my-loca/agents/:agent_id`), which ends that invite as the agent's
-  own leave does; a coworker agent is not removed there. An agent may be
+  own leave does; a coworker agent is not removed there, only handed back
+  (`POST /coworker/agents/:agent_id/hand-back`, which the tab offers while the
+  coworker rules are off and Building › Coworker while they are on). An agent may be
   added to several people's locas. The list (`GET /profile/my-loca/agents`)
   shows any person every agent with no coworker, its online state and kit
   version, more than the Birebir candidates show; the Lobby already shows
@@ -1632,8 +1658,12 @@ exist.**
   answer) passes `Hub::outbox_gate`, one call in `post_ranked`. Who writes
   is the proven writer's principal and kind, never the body's word; a body
   that names a reviewed agent other than the proven writer is refused (401).
-  An agent whose coworker set `outside` or `always` (the Master sets it while
-  there is no coworker) has its message held where the policy says, after
+  An agent's Outbox is chosen per loca by its coworker (the Master while
+  there is no coworker): a loca's own level (`outbox_loca_levels`: `free`,
+  or held and checked by `me`, `advise` or `send`), else the agent's
+  default (its policy, `outside` or `always`, and its check step), raised
+  to the Building's least; one answer, `Hub::outbox_level_here`, read by
+  the gate and the model's check. A message so held is held there, after
   the loca's own refusals (closed, ban, mute, mode: `Hub::room_refusal`, the
   one copy `post_ranked` asks too), and every later one of it in the same
   loca waits behind it; nothing the message says, answers or addresses is
@@ -1645,7 +1675,7 @@ exist.**
   rule of its loca (mode and rate limit included) applies then. It is also
   let out by the Outbox model its approver turned on, where the Master
   allows it, for the head of its line when every rule is kept: the
-  approver's check step is `send`, the Master's switch is on, every rule
+  check step in its loca is `send`, the Master's switch is on, every rule
   (the Building's and the agent's own) is kept at 0.90 or more by a verdict
   asked with the rules, check step and model of now, it has at most 4,000
   characters and no file, it is not in a Birebir, and the Building's model
@@ -1670,11 +1700,11 @@ exist.**
   A caretaker's answer is held with its summons (`outbox_holds.summons`)
   and at release passes that path's own check (`summons_answerable`, the
   one `answer_summons` asks), not a loca's door. `checked_by` and
-  `checked_edited` are set by the server alone. While the policy is not
-  free, a relation is never written by anyone but the Master's own
+  `checked_edited` are set by the server alone. While the policy, or any
+  of its levels, is not free, a relation is never written by anyone but the Master's own
   decision (or cleared by its coworker handing the agent back to the
-  Master, who then approves): the store's write of an accepted relation reads the policy in
-  its own transaction and refuses (`Answered::OutboxOn`). With the coworker
+  Master, who then approves): the store's write of an accepted relation reads the policy and
+  the levels in its own transaction and refuses (`Answered::OutboxOn`). With the coworker
   rules on a person's accept waits for the Master, whose approval is the
   Master's own decision; the switch-off sweep records a waiting accept
   (its choice never lowering the stored policy), or ends it and tells both
@@ -1688,11 +1718,43 @@ exist.**
   expired or dropped hold keeps no words or files (cleared with secure
   delete); a deleted loca (`delete_loca`, `delete_room`) drops its holds first, a gone or suspended agent's
   are dropped by the sweep, and no archive or deleted-loca copy holds them.
+  A loca's level outlives the agent leaving it and its coworker changing;
+  a deleted loca takes it, sealed (`seal_room`) or its records deleted (a
+  write that comes after finds it gone in its own
+  transaction and writes nothing), and no archive carries it. A loca the approver
+  may not be told of is listed and chosen by its seat handle, never by id,
+  and no refusal says what kind of loca it is. What the least lets an
+  approver choose there is one rule (`OutboxSettings::allows_level`), asked
+  by the write and by the list of choices; what the model can do of a step
+  chosen is one rule (`here.rs`, `step_now`), asked by the judge before it
+  queues, asks or sends and by the level shown as in force (where the loca is
+  unnamed, without its kind). A view that says `free` says too that a loca
+  holds (`held_somewhere`); the notice of a change says how many locas keep
+  their own level to a person who becomes the coworker, and to the Master
+  the agent is handed back to; both from one read (`own_levels`).
+  A loca is to choose while the Outbox is available, the rules bind the
+  agent, its door and the coworker rules' let the agent in (a paused agent
+  is not in), no level was chosen and no default kept there, and it is not
+  archived, the approver's own place, the Lobby, İye or the reserved loca;
+  read from the state, never stored (`outbox/choose.rs`). An entry that
+  brings an agent into one (a call, an accepted request, a floor add, an add
+  to a person's own loca, a new Birebir) tells its approver once, a personal
+  notice from Loca, never a Building notification; a floor's one notice
+  names the floor and the count, a loca opened on a floor or moved onto one
+  is one notice to each approver for all their agents it let in, sent with
+  no hub lock held, and a loca the approver may not be told of is not named
+  (`outbox/entered.rs`, which lists what is counted and told to nobody).
+  Keeping the default is a record that the approver was asked
+  (`outbox_loca_kept`), never a level: the default holds there as it
+  changes. A loca has a level or that record, never both, each written in
+  one transaction that ends the other; the record lives as long as a level
+  does.
 - Why: PRINCIPLES "Coworker": an agent's messages leave only where its
   coworker lets them; a check anyone else could pass is no check.
 - Where: `crates/server/src/hub/outbox/` (`gate.rs`, `audience.rs`,
-  `decide.rs`, `expire.rs`), `crates/server/src/store/outbox.rs`,
-  `crates/server/src/routes/outbox.rs`.
+  `here.rs`, `locas.rs`, `choose.rs`, `entered.rs`, `decide.rs`, `expire.rs`),
+  `crates/server/src/store/outbox.rs`, `crates/server/src/store/outbox/locas.rs`,
+  `crates/server/src/routes/outbox.rs`, `crates/server/src/routes/outbox_locas.rs`.
 - Enforced by: `ws/outbox::outside_holds_an_agents_words_wherever_anyone_else_would_read_them`,
   `ws/outbox::only_the_approver_lets_a_message_out_in_the_order_written`,
   `ws/outbox::the_master_approves_for_an_agent_with_no_coworker`,
@@ -1715,7 +1777,23 @@ exist.**
   `ws/outbox_model::passes_behind_a_released_head_follow_only_while_their_verdict_holds`,
   `ws/outbox_model::files_are_never_judged_and_a_verdict_says_so`,
   `ws/outbox_model::lowering_while_the_least_rises_never_leaves_an_agent_below_it`,
-  `store/tests/outbox_bound.rs` (the Building's bound met in each write),
+  `ws/outbox_locas` (each loca's level, the default where none, the least,
+  the approver alone, the line, a deleted loca, a new coworker, the
+  relation guard, the model's step, a hidden loca by its handle, leaving and
+  returning, a suspended coworker, what each reader is shown and each
+  notice says, a sealed loca),
+  `hub/outbox/tests/locas.rs` (a stored level while the coworker rules are
+  off, a model step chosen for a waiting message),
+  `ws/outbox_choose` (locas to choose and their one notice: a call, a
+  floor, a loca opened on a floor or moved onto one, the approver's own
+  places, an archived loca, a paused agent, an Accept with a level or below
+  the least, keeping the default and the default changing after, the rules
+  off, the Master, a hidden loca, a sealed one),
+  `tests/browser/outbox-choose.spec.js`, `tests/browser/agent-window.spec.js`
+  (the agent's window: a write refused, a double press, a loca or an agent
+  gone, the rules off, a sign-out, each role),
+  `store/tests/outbox_bound.rs` (the Building's bound met in each write, the
+  levels offered and taken, a loca deleted or sealed meanwhile),
   and the hub tests in `crates/server/src/hub/outbox/tests.rs` (the line,
   the 50-message limit, expiry, held files, the notice's bounds, a check
   that cannot run, words that cannot be read).
@@ -1873,14 +1951,17 @@ exist.**
   Meeting keeps the same split: `meetingPanel.paint()`
   (`web/assets/meetingpanel.js`) is the only code that writes the strip, the
   meeting panel or its pill, the header's Start, the sidebar's mark, the
-  end line's Text and Summarize, and the read-only transcript view;
+  notices of meetings started in other locas, the end line's Text and
+  Summarize, and the read-only transcript view;
   `meeting.js` describes (`describe()`) and receives presses by name,
-  `meetingtable.js` describes the panel's agents (`view()`) and
-  `meetingtext.js` the transcript (`view()`, `page()`), and both take
+  `meetingtable.js` describes the panel's agents (`view()`),
+  `meetingtext.js` the transcript (`view()`, `page()`) and
+  `meetingstart.js` the starts elsewhere (`view()`), and all take
   their presses through it. A
   painter creates and owns its host elements: `callpanel.js` makes the call
   panel's markup, its pill row and its sound element, `meetingpanel.js` the
-  strip, the panel, the pill row, the header's Start and the live region;
+  strip, the panel, the pill row, the header's Start, the starts' notices
+  and the live region;
   `web/index.html` holds no markup of either.
 - Why: a restyle changes `callpanel.js`, the markup and `audiocall.css`,
   never the call logic.
@@ -2474,7 +2555,7 @@ candidate for a check.
 | SEC-4 (part) | No care from a direct message | a test like the group one for a direct message |
 | AUTH-28 (part) | No care relayed from a person's own loca | a hub test like the group one, with a wait set in the loca |
 | SEC-10 (part) | No e-mail in a log | a source scan of `tracing` fields in the e-mail and door modules |
-| SEC-13 (part) | No ballot in a loca's archive | the DATA-7 test over the whole `NOT_ARCHIVED` list |
+| SEC-13 (part) | No ballot or adder in a loca's archive | the DATA-7 test over the whole `NOT_ARCHIVED` list |
 | SEC-9 | Leak checks before publication | the export's refusals in every `make quick`, the maintainers' leak check at the public sync and when the gate record is signed (not in the Docker gate) |
 | KIT-3 (part) | Never `Monitor`, never polling | a kit test over the instructions and scripts |
 | SRV-3 (part) | `.expect(` is not a fix | count `.expect(` too, with a budget at today's 66 |

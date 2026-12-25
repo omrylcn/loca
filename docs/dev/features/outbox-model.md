@@ -7,6 +7,7 @@ Each approver sets per agent how its messages are checked and adds rules; the Ma
 It never discards or edits; anything but a pass waits for a person, as without a model.
 
 ## Sub-features
+- A loca's level (`outbox.md`, per loca) gives the check step there; else the agent's own.
 - An agent's check step (`me`, `advise`, `send`) and up to 8 rules of 200 characters, set and read by its approver alone (the Master and the agent read its policy); all of a person's agents at once; a person's default (also for an agent admitted with that person as coworker); the choice at Accept.
 - The Building's bound is one value, `OutboxSettings` (built by `Hub::outbox_settings`, carrying `available`): `allows` inside each write, `in_force`
   (stored raised to `least`, the least that holds: none where the Outbox cannot work) on every read, hold and SQL check (`least_holds`); each choice carries its label and line.
@@ -35,8 +36,8 @@ It never discards or edits; anything but a pass waits for a person, as without a
   a refusal in `message.refusal`: https://openrouter.ai/docs/features/structured-outputs, https://developers.openai.com/api/reference/resources/chat
 
 ## How a user reaches it
-- The Master: Building › Settings › Outbox (`web/assets/buildingoutbox.js`). An approver: Building › Coworker (each agent's Outbox row,
-  Apply to all, Agents that become mine later; the verdict on a waiting message, Check again: `web/assets/outboxpolicy.js`; GET
+- The Master: Building › Settings › Outbox (`web/assets/buildingoutbox.js`). An approver: Building › Coworker (an agent's window: its default
+  on the Locas tab, its rules on Check & rules; Apply to all, Agents you become the coworker of later; the verdict on a waiting message, Check again: `web/assets/outboxpolicy.js`; GET
   /outbox read again every 2 s only while a verdict is `queued` and the list is on screen). The words: `web/assets/outboxcore.js` (pure).
 - Browser: `tests/browser/outbox-model.spec.js` and `tests/browser/building-outbox.spec.js` against a fake model on loopback
   (`tests/browser/support/fakemodel.js`); the pure parts in `tests/browser/coworker-outbox-core.spec.js`.

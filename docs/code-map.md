@@ -129,8 +129,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/protocol/src/message.rs` — A message and its parts: who sent it, its kind, files, reactions, and the body that posts one. — ~400 lines
 - `crates/protocol/src/notes.rs` — A loca's notes on the wire: a note with the id that tells it from any other, and the bodies that write one. — under 100 lines
 - `crates/protocol/src/outbox.rs` — The Outbox on the wire: a held message's receipt, the hold its approver reads, the wordless line a loca shows, and the policy. — ~200 lines
+- `crates/protocol/src/outbox_locas.rs` — An agent's Outbox per loca on the wire: the level its approver chooses for one loca, and the list of its locas with theirs. — ~100 lines
 - `crates/protocol/src/outbox_model.rs` — The Outbox model on the wire: an agent's check step and rules, a person's default, the Building's model settings, and a hold's verdict. — ~500 lines
-- `crates/protocol/src/poll.rs` — A poll in a loca's chat on the wire: what opening one asks, a ballot, the state the `poll` frame carries, and its two lines. — ~300 lines
+- `crates/protocol/src/poll.rs` — A poll in a loca's chat on the wire: opening one, adding an option, a ballot, the state the `poll` frame carries, and its lines. — ~300 lines
 - `crates/protocol/src/profile_card.rs` — A person's profile card on the wire: the one list of its fields, which the roster, a direct message, every people list and the store carry. — ~100 lines
 - `crates/protocol/src/scribe.rs` [MEET-9] — The control channel between room-server and loca-scribe: versioned, length-prefixed JSON frames over a Unix socket. — ~400 lines
 - `crates/protocol/src/settings.rs` — A loca's settings and chat mode, the bodies that change them, and its line in `GET /rooms`. — ~500 lines
@@ -175,7 +176,6 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/extensions.rs` [AUTH-21, DATA-8, MEET-1] — Loca extensions (PRINCIPLES "Loca extensions"): the catalog check, which are on in a loca, and turning them on or off. — ~300 lines
 - `crates/server/src/hub/history.rs` — Reading a loca's words: recent messages, pages after an id, the files they carry, its members and the room list. — ~200 lines
 - `crates/server/src/hub/identity.rs` — A loca's identity (PRINCIPLES "A loca's identity"): its title, purpose, seat count, icon, colour and labels. — ~900 lines
-- `crates/server/src/hub/invites.rs` [AUTH-4, AUTH-6, AUTH-12, AUTH-19, AUTH-22, AUTH-28] — Invitations: issuing, reissuing, delivering and ending a loca's invites. — ~900 lines
 - `crates/server/src/hub/journal.rs` — The Journal: the append-only record of what landed in a loca. — under 100 lines
 - `crates/server/src/hub/keys.rs` — The key ledger and what the Master does with it. — ~200 lines
 - `crates/server/src/hub/kit_version.rs` [PROTO-6] — The agent kit version a live connection says it runs. — ~300 lines
@@ -248,9 +248,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/coworkers/hold_notices.rs` [AUTH-25] — What a coworker hold says, and to whom: why it holds, what fixes it, and who is told as it starts and as it ends. — ~300 lines
 - `crates/server/src/hub/coworkers/holds.rs` [AUTH-25] — Holds: where the coworker rules' door refuses a ruled agent a place it holds, and why; told once as each starts and ends. — ~500 lines
 - `crates/server/src/hub/coworkers/listing.rs` — The People list's coworker column: each agent's human, or null for the Master, for the agents the coworker rules bind. — under 100 lines
-- `crates/server/src/hub/coworkers/manage.rs` — Managing the relation from Building › Coworker: the Master's bulk assign, a person's hand-back and ask, the weekly notice, the tab's lists. — ~500 lines
+- `crates/server/src/hub/coworkers/manage.rs` — Managing the relation from Building › Coworker: the Master's bulk assign, a person's hand-back and ask, the weekly notice, the tab's lists. — ~600 lines
 - `crates/server/src/hub/coworkers/pass.rs` [AUTH-23] — The coworker pass and a person's agents: where each sits, whether the coworker is there, and the entry requests that wait. — ~500 lines
-- `crates/server/src/hub/coworkers/rules.rs` [AUTH-22] — The coworker rules while the switch is on: who is asked for, the gates of a call and a floor add, filing, and who may do what. — ~800 lines
+- `crates/server/src/hub/coworkers/rules.rs` [AUTH-22] — The coworker rules while the switch is on: who is asked for, the gates of a call and a floor add, filing, and who may do what. — ~900 lines
 
 ### `crates/server/src/hub/dm/`
 
@@ -267,6 +267,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/server/src/hub/groups.rs` [AUTH-19, AUTH-22, SEC-3] — Groups: a named set of people with their own locas (PRINCIPLES "Groups"). — ~1,300 lines
 - `crates/server/src/hub/groups/owners.rs` — A group's owners and the rules of who may do what on a group: manage it, own it, change its owners, open a loca on it. — ~200 lines
+
+### `crates/server/src/hub/invites/`
+
+- `crates/server/src/hub/invites.rs` [AUTH-4, AUTH-6, AUTH-12, AUTH-19, AUTH-22, AUTH-28] — Invitations: issuing, reissuing, delivering and ending a loca's invites. — ~900 lines
+- `crates/server/src/hub/invites/callable.rs` — Who a call could bring into a loca: the call's own checks for each member, decided and nothing minted or filed. — ~100 lines
 
 ### `crates/server/src/hub/loca_kind/`
 
@@ -321,11 +326,15 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/outbox.rs` — The Outbox: an agent's messages wait for its approver where others would read them; who approves, the line a loca shows, the notices. — ~400 lines
 - `crates/server/src/hub/outbox/agent.rs` — An agent's Outbox as its approver sets it: policy, check step and rules, one agent or all of theirs, their default, the choice at Accept. — ~300 lines
 - `crates/server/src/hub/outbox/audience.rs` — Whether a loca is one of an agent's and its approver's own places, or outside them: the one answer the `outside` policy reads. — under 100 lines
+- `crates/server/src/hub/outbox/choose.rs` — Locas to choose: where an agent is and its approver has not said what its Outbox is yet; their count, and keeping the default for them all. — ~200 lines
 - `crates/server/src/hub/outbox/decide.rs` — The approver's side of the Outbox: the list, approve, edit, discard, the lines a loca shows, and the policy an agent's coworker sets. — ~500 lines
+- `crates/server/src/hub/outbox/entered.rs` — When agents come into locas to choose: one personal notice to each approver, and an entry request's Accept that sets the level first. — ~400 lines
 - `crates/server/src/hub/outbox/expire.rs` — A held message that is not sent: dropped by its approver, or past its 24 hours by the sweep; its words go, its line goes, the agent is told. — ~100 lines
-- `crates/server/src/hub/outbox/gate.rs` — The Outbox gate every agent message passes in `post_ranked`: deliver it, or hold it for the agent's approver and answer the receipt. — ~300 lines
+- `crates/server/src/hub/outbox/gate.rs` — The Outbox gate every agent message passes in `post_ranked`: deliver it, or hold it for the agent's approver and answer the receipt. — ~200 lines
+- `crates/server/src/hub/outbox/here.rs` — What an agent's Outbox is in one loca: its approver's level there, else the agent's default, never below the Building's least. — ~300 lines
+- `crates/server/src/hub/outbox/locas.rs` — An agent's Outbox level per loca as its approver reads and sets it: the locas it is in, the level chosen for each, the default. — ~300 lines
 - `crates/server/src/hub/outbox/sealed.rs` [SEC-12] — The Outbox model's key sealed at rest (SEC-12): XChaCha20-Poly1305 under a key derived from the root key, bound to the model's origin. — ~100 lines
-- `crates/server/src/hub/outbox/settings.rs` [SEC-12] — The Outbox in Building › Settings › Outbox: the model connection, its key and Test, the Building rules, and the two least policies. — ~400 lines
+- `crates/server/src/hub/outbox/settings.rs` [SEC-12] — The Outbox in Building › Settings › Outbox: the model connection, its key and Test, the Building rules, and the two least policies. — ~500 lines
 - `crates/server/src/hub/outbox/view.rs` — A held message as its approver reads it: the hold, the loca it waits in, and how many would read it there. — ~100 lines
 
 ### `crates/server/src/hub/outbox/judge/`
@@ -336,6 +345,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/hub/poll/`
 
+- `crates/server/src/hub/poll/add.rs` — An option added to an open poll by whoever may vote in it: one each, at the end of the list, with one quiet line in the loca. — ~100 lines
 - `crates/server/src/hub/poll/mod.rs` — Polls in a loca's chat: who opens, votes in and closes one, its message and result line, and the sweep that closes it on time. — ~500 lines
 - `crates/server/src/hub/poll/view.rs` [SEC-13] — What a poll shows at a time: to everyone (counts; names only in a named poll) and to one reader (their own ballot too). — under 100 lines
 
@@ -374,7 +384,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/care_reply.rs` — `POST /care/summons/{signal_id}/reply`: the configured caretaker answers a summons in the loca it came from (`hub::care_reply`). — ~100 lines
 - `crates/server/src/routes/content.rs` [AUTH-21] — A loca's words over HTTP: posting a message, reactions, notes, the Journal, loca memory and search in the loca. — ~600 lines
 - `crates/server/src/routes/coworker_manage.rs` — Building › Coworker over HTTP: the tab's lists, the Master's bulk assign, a person's hand-back and ask for an agent with no coworker. — under 100 lines
-- `crates/server/src/routes/coworker_rules.rs` [AUTH-22] — The coworker rules over HTTP: a person's agents, entry requests and their answers, the coworker pass, the gate a call passes. — ~100 lines
+- `crates/server/src/routes/coworker_rules.rs` [AUTH-22] — The coworker rules over HTTP: a person's agents, entry requests and their answers, the coworker pass, the gate a call passes. — ~200 lines
 - `crates/server/src/routes/coworkers.rs` [AUTH-20] — The coworker relation over HTTP: an agent asks, the named human answers, the Master sets it directly, and who reads which part. — ~100 lines
 - `crates/server/src/routes/dm.rs` [AUTH-21, AUTH-28] — Direct message HTTP: open one, see one's own, call the Master in, and the Master's existence-only view (PRINCIPLES "Birebir"). — ~300 lines
 - `crates/server/src/routes/door.rs` [AUTH-16] — The door's e-mail: what a sign-in by hand sends beside a key (`POST /sessions`), a free key's claim, and the page that waits for the Master. — ~100 lines
@@ -396,6 +406,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/notifications.rs` — Notifications HTTP (docs/concepts.md "Notifications"): read my own, send one, mark read, and review what I sent. — ~200 lines
 - `crates/server/src/routes/operators.rs` [AUTH-18] — A loca's Operator seat over HTTP: who holds it and who opened the loca, appointing, handing over and revoking. — ~200 lines
 - `crates/server/src/routes/outbox.rs` [AUTH-29] — The Outbox over HTTP: the approver's list and decisions, an agent's policy, a loca's waiting lines, and the answers a held post gets. — ~200 lines
+- `crates/server/src/routes/outbox_locas.rs` [AUTH-29] — An agent's Outbox per loca over HTTP: its approver reads the level of each loca the agent is in, chooses one, or goes back to the default. — under 100 lines
 - `crates/server/src/routes/outbox_model.rs` — The Outbox model over HTTP: agents' Outbox in bulk, a person's default, the Building's Outbox with its key and Test, a check again. — ~200 lines
 - `crates/server/src/routes/polls.rs` — Polls and reactions in a loca's chat over HTTP: their router, who the caller of a poll is, and what a refused poll request answers. — ~200 lines
 - `crates/server/src/routes/profile.rs` — A person's own profile: the profile view and card, reading preferences, and the profile's own credentials. — ~400 lines
@@ -460,7 +471,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/my_loca.rs` [AUTH-28] — My loca: one private loca per person, with the agents that person accepted as coworkers. — ~100 lines
 - `crates/server/src/store/notifications.rs` [AUTH-11, SRV-5] — Notifications: a Building-level announcement sent to people. — ~500 lines
 - `crates/server/src/store/operators.rs` [AUTH-3, AUTH-18, SRV-5] — Loca Operators on disk: opening a loca with its Operator, appointing one, handing the seat over, and who may appoint. — ~400 lines
-- `crates/server/src/store/polls.rs` [SEC-13] — Polls on disk: a poll with its message, one ballot per voter, the close with its result line, and the reads by loca and by time. — ~300 lines
+- `crates/server/src/store/polls.rs` [SEC-13] — Polls on disk: a poll with its message, one ballot per voter, the close with its result line, and the reads by loca and by time. — ~500 lines
 - `crates/server/src/store/profile_card.rs` — A person's optional full name and profile icon, kept on the principal row so they follow the person to every loca and session. — ~300 lines
 - `crates/server/src/store/profile_picture.rs` [DATA-13, SEC-11] — A person's uploaded profile picture on disk: its bytes in the blob store, its sha and setter on the principal row. — ~300 lines
 - `crates/server/src/store/rank_seats.rs` — Where a Master or Smaster sits in each loca: at the table or at the door. — ~100 lines
@@ -500,8 +511,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/server/src/store/outbox.rs` [AUTH-29] — The Outbox on disk: each agent's review policy, its held messages while they wait, and the record left once each is decided. — ~500 lines
 - `crates/server/src/store/outbox/arrival.rs` — The Outbox an agent arrives with, written inside the transaction that brings it: an accept of its request, or its admission. — ~200 lines
-- `crates/server/src/store/outbox/bound.rs` — The Building's bound on an approver's choice: the Outbox settings as read, the policies and check steps they allow, the policy in force. — ~100 lines
+- `crates/server/src/store/outbox/bound.rs` — The Building's bound on an approver's choice: the Outbox settings as read, the policies and check steps they allow, the policy in force. — ~200 lines
 - `crates/server/src/store/outbox/judge.rs` — A held message's model check on disk: the claim that queues it, its verdict while it waits, the model's releases, the day's counts. — ~200 lines
+- `crates/server/src/store/outbox/locas.rs` [AUTH-29] — Each agent's Outbox per loca on disk: the level its approver chose, or that it keeps the default there; a deleted loca takes both. — ~400 lines
 - `crates/server/src/store/outbox/model.rs` [SEC-12] — The Outbox model on disk: each agent's check step and rules, people's defaults, the Building's model row (its sealed key) and its log. — ~800 lines
 
 ### `crates/server/src/store/preferences/`
@@ -533,7 +545,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/home.js` — The Loca Overview: the welcome screen with the person's locas and floors, what is unread, the newest announcement and their tasks. — ~300 lines
 - `web/assets/locainfo.js` — Loca info beside the chat. — under 100 lines
 - `web/assets/myloca.js` — My loca, the room behind Home: the person's own loca opens through the shared chat, socket and composer. — ~100 lines
-- `web/assets/mylocaagents.js` — My loca's Agents tab: the agents in the person's own loca, and the agents with no coworker they may add or remove. — ~200 lines
+- `web/assets/mylocaagents.js` — My loca's Agents tab: the agents in the person's own loca, and the agents that work with no one yet, which they may add or remove. — ~200 lines
 - `web/assets/overlays.css` — Overlays: dialogs and sheets over the page. — under 100 lines
 - `web/assets/overview.js` — The Loca Overview's welcome parts: Continue, Start and Learn, the brand that opens it, and showing it at start. — ~200 lines
 - `web/assets/page-chrome.css` — the page's chrome, as the design boards draw it — ~400 lines
@@ -564,9 +576,10 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/chatsurface.css` — the chat transcript, in every theme — ~100 lines
 - `web/assets/composer.css` — The composer's writing tools (composer.js): emoji and formatting — under 100 lines
 - `web/assets/composer.js` — The composer's writing tools: emoji, Markdown formatting and the keys for them. — ~200 lines
+- `web/assets/drafts.js` — An unsent message stays with the loca it was written in: saved as typed, back when that loca opens, gone once sent or on sign-out. — ~200 lines
 - `web/assets/feed.css` — The conversation: the feed's lines, pinned messages, message actions, the composer and attachments. — ~200 lines
 - `web/assets/msgactions.js` — A message's ⋯ menu (docs/using-loca.md "Message actions"). — ~400 lines
-- `web/assets/polls.css` — Polls (pollview.js): the bar above the chat, the card in the feed, the sidebar mark and the open dialog — under 100 lines
+- `web/assets/polls.css` — Polls (pollview.js): the bar above the chat, the card in the feed, the sidebar mark and the open dialog — ~100 lines
 - `web/assets/polls.js` — The polls of the loca on screen and the open polls this person has not voted in elsewhere: read, voted, opened and closed. — ~300 lines
 - `web/assets/pollview.js` — What a poll looks like on the page: the bar above the chat, the card in its message's place, the sidebar mark and the open dialog. — ~400 lines
 - `web/assets/threads.css` — Reply threads (threads.js) — under 100 lines
@@ -598,7 +611,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `web/assets/meeting.js` [WEB-4] — The Meeting of a loca in the browser (up to 12 people's voices): the model; meetingpanel.js paints what describe() says. — ~900 lines
 - `web/assets/meetingcore.js` — The Meeting's pure parts: slot mapping, the offer's lines, who speaks, roster changes, ranks, sentences, Still there? — ~100 lines
-- `web/assets/meetingpanel.js` [WEB-4] — The Meeting's look: the strip, the panel or its pill, Start, the sidebar mark, the end line, the transcript; paint() alone writes them. — ~600 lines
+- `web/assets/meetingpanel.js` [WEB-4] — The Meeting's look: the strip, the panel or its pill, Start, the sidebar mark, starts elsewhere, the end line, the transcript. — ~600 lines
+- `web/assets/meetingstart.js` — A meeting that starts in another loca where one has a seat: the notice on the page, the desktop's, its Join, and Profile → Meetings. — ~100 lines
 - `web/assets/meetingtable.js` [WEB-5] — The agents of a Meeting in the browser: who sits there, Add agent, Ask by voice or typing, the answer card; meetingpanel.js paints it. — ~300 lines
 - `web/assets/meetingtext.js` — A Meeting's transcript in the browser: its state, the Text tab's lines, Strike, the end line's Text and Summarize, the read-only view. — ~300 lines
 
@@ -633,19 +647,22 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### People, seats and Birebir
 
+- `web/assets/agentlocas.js` — An agent's Outbox per loca in its window: the locas it is in by floor, the level chosen for each, Reset, and the locas still to choose. — ~300 lines
+- `web/assets/agentwindow.js` — Building › Coworker's agent cards, the counts over them, and an agent's window: Locas, Check & rules, Waiting and Coworker tabs. — ~300 lines
 - `web/assets/avatar.js` — A person's avatar: an icon (or their initials) on a colour, in a shape. — ~100 lines
 - `web/assets/coworker.js` — The coworker relation in the page: the person card's Coworker section, and Accept or Decline on a request's notice. — ~300 lines
-- `web/assets/coworkercore.js` — Building › Coworker's pure decisions: when the tab shows, the Master's filters and counts, the sentence before a change, where it pauses. — ~100 lines
-- `web/assets/coworkermanage.js` — Building › Coworker's management: the Master's filters, Set for several once confirmed, Set, Change, Hand back; a person's Hand back, Ask. — ~400 lines
-- `web/assets/coworkeroutbox.css` — Building › Coworker's management and the Outbox model's parts — ~200 lines
+- `web/assets/coworkercore.js` — Building › Coworker's pure decisions: when the tab shows, the Master's filters, the sentences before a change, an agent's locas and levels. — ~200 lines
+- `web/assets/coworkermanage.js` — Building › Coworker's management: the Master's filters, Set for several once confirmed, Set, Change, Hand back; a person's Hand back, Ask. — ~500 lines
+- `web/assets/coworkeroutbox.css` — Building › Coworker's management and the Outbox model's parts — ~300 lines
 - `web/assets/coworkerrules.js` — The Coworker rules in the page: the Master's switch in Building settings, and the People panel's Coworker tab. — ~500 lines
 - `web/assets/dm.js` — Direct message: a private loca for exactly two people (PRINCIPLES "Birebir"). — ~500 lines
+- `web/assets/keepfocus.js` — Keeping the focus on its control when a list that follows the Building is drawn again while someone is on it with the keyboard. — under 100 lines
 - `web/assets/kitversion.js` — The agent kit version on a roster seat or a Building list row (`kit_version`): display only, never an authority. — under 100 lines
 - `web/assets/outbox.js` — The Outbox's model in the page: the held messages this person approves, each loca's waiting lines, and agents' Outbox policies. — ~400 lines
 - `web/assets/outboxcore.js` — The Outbox model's pure decisions: the server's choices as options, a held message's verdict, a released message's mark, Settings lines. — ~200 lines
 - `web/assets/outboxmarks.js` — The Outbox where everyone sees it: a loca's wordless waiting lines, the "checked by" mark on a message, and an agent's policy on its card. — ~100 lines
 - `web/assets/outboxpanel.js` — The Outbox section atop Building › Coworker, its count on the tab, and the way in from its notice: draws what outbox.describe() says. — ~300 lines
-- `web/assets/outboxpolicy.js` — An agent's Outbox in Building › Coworker: its row on each card, Apply to all, later agents, a held message's verdict and Check again. — ~200 lines
+- `web/assets/outboxpolicy.js` — An agent's Outbox in its window: its default and its rules; Apply to all, later agents, a held message's verdict and Check again. — ~300 lines
 - `web/assets/people.js` — Building lobby, room roster, presence, and people runtime health. — ~800 lines
 - `web/assets/personactions.js` [WEB-3] — What one can do with a person from their card (profile.js) and from the ⋯ menu of their seat (roster.js): write to them, and call them. — under 100 lines
 - `web/assets/personref.css` [WEB-6] — A name that opens its profile card (personref.js): one quiet look wherever a name shows, in every theme. — under 100 lines
@@ -663,7 +680,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/backups.js` — Backups: the Master's switch, time and number of nights in Building settings (Data), and the list of those kept. — ~200 lines
 - `web/assets/buildingoutbox.js` — Building › Settings › Outbox: the Building's model (kind, address, model, key, Test), whether it may send, Building rules, the policies. — ~300 lines
 - `web/assets/buildingsettings.css` — Building settings (buildingsettings.js) — ~100 lines
-- `web/assets/buildingsettings.js` — Building settings: People's Settings tab in five sections (General, Agents, Outbox, Data, Server), for the Master and Smasters. — ~300 lines
+- `web/assets/buildingsettings.js` — Building settings: People's Settings tab in six sections (General, Agents, Coworker, Outbox, Data, Server), for the Master and Smasters. — ~300 lines
 - `web/assets/deletedlocas.js` — Deleted locas: the Master's list in Building settings (Data) of the copies the server keeps of deleted locas. — ~100 lines
 - `web/assets/floorboard.js` — Floors at a glance: Home's floor board, the sidebar's floor picker and a floor heading's manage button. — ~200 lines
 - `web/assets/floors.css` — Floors: their colours, Home's floor board, the floor window and the sidebar's floor picker — ~100 lines
@@ -760,7 +777,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/connect.d/mentat.sh` — Mentat room commands: the Building's directory, a room's line, a request's life, ending a consultation, and the mentat's own acts. — ~200 lines
 - `skill/agent-room/connect.d/onboarding.sh` — Joining a Building: `setup` with a bootstrap credential and `request-join` for self-service admission. — ~400 lines
 - `skill/agent-room/connect.d/outbox.sh` — The Outbox's answers to an agent's post as connect.sh reads them: held (202), dropped (410), a full Outbox (429). — under 100 lines
-- `skill/agent-room/connect.d/poll.sh` — Polls in a loca's chat as an agent uses them: open one, vote in one, read the open ones with your own vote. — ~100 lines
+- `skill/agent-room/connect.d/poll.sh` — Polls in a loca's chat as an agent uses them: open one, vote, add an option, read the open ones with your own vote. — ~200 lines
 - `skill/agent-room/connect.d/say.sh` — What an agent says in a loca: send, announce, the ephemeral "replying", and polls (connect.d/poll.sh). — ~200 lines
 - `skill/agent-room/connect.d/self.sh` — This agent's own settings: its user, its coworker and its card (full name, About, icon, avatar, picture). — ~200 lines
 - `skill/agent-room/connect.d/wiki.sh` — Loca Wiki commands: reading pages, reviews, maintenance leases and context requests. — under 100 lines
@@ -944,8 +961,8 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `crates/server/src/hub/audio/missed/tests/` — 1 file
 - `crates/server/src/hub/loca_kind/tests/` — 1 file
 - `crates/server/src/hub/meeting/tests/` — about 10 files
-- `crates/server/src/hub/outbox/tests/` — 1 file
-- `crates/server/src/hub/poll/tests/` — 1 file
+- `crates/server/src/hub/outbox/tests/` — 2 files
+- `crates/server/src/hub/poll/tests/` — 2 files
 - `crates/server/src/hub/tests/` — about 30 files
 - `crates/server/src/hub/work/board_tests.rs` — 1 file
 - `crates/server/src/store/tests/` — about 30 files
@@ -953,7 +970,7 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `crates/server/tests/` — 5 files
 - `crates/server/tests/fixtures/` — 9 files
 - `crates/server/tests/meeting_e2e/` — about 10 files
-- `crates/server/tests/ws/` — about 100 files
+- `crates/server/tests/ws/` — about 110 files
 - `crates/skill-bundles/tests/` — 1 file
 - `skill/agent-room/tests/` — about 100 files
 - `skill/agent-room/tests/fixtures/` — 4 files

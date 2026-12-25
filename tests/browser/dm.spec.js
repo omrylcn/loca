@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { refreshed } = require("./support/rooms");
+const { finished } = require("./support/finished");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -36,7 +37,7 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   const master = await openAs(browser, await rankSession(request, "MASTER"), "Master");
 
   // sa opens a direct message with sb: it lands under Messages, named by the peer.
-  await sa.evaluate(name => openDm(name), n("bb-sb"));
+  await finished(sa, name => openDm(name), n("bb-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
   await expect(sa.locator("#curRoom")).toHaveText(n("bb-sb"));
@@ -120,7 +121,7 @@ test("a direct message is seen by its two only; the Master sees that it exists a
 
   // The Master's own birebir: the Master is a side, so nobody can be called
   // in; neither side is offered the call.
-  await master.evaluate(name => openDm(name), n("bb-other"));
+  await finished(master, name => openDm(name), n("bb-other"));
   await expect.poll(() => master.evaluate(() => isDm(state.room))).toBe(true);
   await expect(master.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(master.locator("#dmBar")).not.toContainText("The Master sees only");
@@ -132,7 +133,7 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   // Left open in one conversation, it is closed in the next.
   await meaning.locator("summary").click();
   await expect(meaning).toHaveJSProperty("open", true);
-  await sa.evaluate(name => openDm(name), n("bb-other"));
+  await finished(sa, name => openDm(name), n("bb-other"));
   await expect(sa.locator("#curRoom")).toHaveText(n("bb-other"));
   await expect(meaning).toHaveJSProperty("open", false);
   for (const p of [sa, sb, other, master]) await p.close();
@@ -157,7 +158,7 @@ test("New message: a Smaster writes to another Smaster without sharing a loca", 
 test("a Messages row menu is visible and Close asks yes/no, then removes it from my list", async ({ browser, request }) => {
   const sa = await openAs(browser, await rankSession(request, n("cl-sa")), n("cl-sa"));
   await rankSession(request, n("cl-sb"));
-  await sa.evaluate(name => openDm(name), n("cl-sb"));
+  await finished(sa, name => openDm(name), n("cl-sb"));
   await expect(sa.locator("#dmList")).toContainText(n("cl-sb"));
   const openMenu = async () => {
     const trigger = sa.locator("#dmList .roompreftrigger").first();
@@ -203,11 +204,11 @@ test("a closed conversation returns with a new word and stays after it is read",
     await sa.locator("#dmList [data-dm-delete]").click();
     await expect(sa.locator("#dmList")).not.toContainText(n("rt-sb"));
   };
-  await sa.evaluate(name => openDm(name), n("rt-sb"));
+  await finished(sa, name => openDm(name), n("rt-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
   await say(sa, "first word");
-  await sb.evaluate(name => openDm(name), n("rt-sa"));
+  await finished(sb, name => openDm(name), n("rt-sa"));
   await expect.poll(() => sb.evaluate(() => state.room)).toBe(room);
 
   // Close it: gone from my Messages, and I am back in a loca.
@@ -261,11 +262,11 @@ test("an unread count read before the close does not bring a closed conversation
     await expect(page.locator("#feed")).toContainText(text);
   };
   const hidden = () => sa.evaluate(room => loadRoomPreferences().hidden.includes(room), room);
-  await sa.evaluate(name => openDm(name), n("hr-sb"));
+  await finished(sa, name => openDm(name), n("hr-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   const room = await sa.evaluate(() => state.room);
   await say(sa, "first word");
-  await sb.evaluate(name => openDm(name), n("hr-sa"));
+  await finished(sb, name => openDm(name), n("hr-sa"));
   await expect.poll(() => sb.evaluate(() => state.room)).toBe(room);
 
   // sa is in a loca, with everything in the conversation counted: no unread
@@ -352,7 +353,7 @@ test("an unread count read before the close does not bring a closed conversation
 test("People opened from a Birebir names the Building in the header, not the Birebir", async ({ browser, request }) => {
   const sa = await openAs(browser, await rankSession(request, n("hv-sa")), n("hv-sa"));
   await rankSession(request, n("hv-sb"));
-  await sa.evaluate(name => openDm(name), n("hv-sb"));
+  await finished(sa, name => openDm(name), n("hv-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
   await expect(sa.locator("#curRoom")).toHaveText(n("hv-sb"));
   await sa.locator("#tabPeople").click();

@@ -32,7 +32,7 @@ const OUTBOX_READ = (() => {
   return { POLL_MS, LIST_MS, pollWanted, pollEvery };
 })();
 
-const OUTBOX_UNAVAILABLE = "The Outbox works while the coworker rules are on (Settings › Agents).";
+const OUTBOX_UNAVAILABLE = "The Outbox works while the coworker rules are on (Settings › Coworker).";
 
 const outbox = (() => {
   // `holds`: pending, oldest first. `gone`: holds decided here. `editing`:

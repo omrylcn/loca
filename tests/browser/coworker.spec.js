@@ -5,6 +5,7 @@
 // invented per test, so the spec runs again on a server already used.
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
+const { askCoworker } = require("./support/rules");
 
 const MASTER = { "x-admin-token": "MASTER" };
 // A notification rides the 5 s health poll: allow a couple of ticks.
@@ -68,7 +69,7 @@ async function principalOf(request, name) {
 }
 
 async function ask(request, who, human) {
-  const r = await request.put("/profile/coworker", { headers: who.headers, data: { name: human } });
+  const r = await askCoworker(request, who.headers, human);
   expect(r.status()).toBe(202);
 }
 

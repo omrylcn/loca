@@ -105,7 +105,7 @@ function myLocaCardHtml(room) {
     `<span class="homekicker">Home</span>` +
     `<span class="homename"><span class="locamark" aria-hidden="true">${overviewIcon("myloca", 15)}</span><span class="homenametext">My loca</span></span>` +
     `<span class="homewho">${esc(who)}</span>` +
-    `<span class="homelast"><span class="homequiet">Your own loca: only you and your coworker agents read it.</span></span>` +
+    `<span class="homelast"><span class="homequiet">Your own loca: only you and the agents in it read it.</span></span>` +
     (unread ? `<span class="homenews"><span class="homenew">${unread > 99 ? "99+" : unread} new</span></span>` : "") +
     `</button>`;
 }
@@ -218,15 +218,23 @@ document.addEventListener("loca-locked", renderBrandCurrent);
 // At start: every sign-in and every load that takes a remembered seat (once
 // the seat is taken and who is here is known, api.js doConnect), and every
 // load that restores a stored session (app.js bootstrapIdentity).
-// While it is still to come, the loca the page landed in is behind it: what
-// is new there is not read until its chat is on screen (socket.js).
-let overviewStartedGen = null;
+// Both say so before they land (expectOverviewAtStart). While it is still to
+// come, the loca the page landed in is behind it: what is new there is not
+// read until its chat is on screen (socket.js, state.js). Where nobody signs
+// in (an open house read without a seat) no Overview comes.
+let overviewExpectedGen = null;
+function expectOverviewAtStart(gen) { overviewExpectedGen = gen; }
 function overviewPendingAtStart() {
-  return overviewAtStart() && overviewStartedGen !== state.buildingGen;
+  return overviewExpectedGen === state.buildingGen && overviewAtStart();
+}
+// Whether the chat of the loca one is in is what this page shows: the one
+// question before anything in it is counted as read. Behind the door it is not.
+function chatOnScreen() {
+  return state.tab === "chat" && !overviewPendingAtStart() && !document.body.classList.contains("locked");
 }
 function showOverviewAtStart(gen) {
   if (buildingStale(gen)) return;
-  overviewStartedGen = gen;
+  overviewExpectedGen = null;
   if (overviewAtStart()) openOverview();
 }
 document.addEventListener("loca:seat-taken", (event) => showOverviewAtStart(event.detail?.gen));

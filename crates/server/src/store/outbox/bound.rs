@@ -6,9 +6,11 @@
 //! a policy but free and the least holds nobody. Every write that sets a
 //! choice meets `allows` inside its own transaction, and every read of an
 //! agent's policy goes through `in_force`, so no row below the least policy
-//! lets a message out unheld. The store's SQL asks `least_holds` too.
+//! lets a message out unheld. The store's SQL asks `least_holds` too. A
+//! level for one loca meets `allows_level`, which the list of its choices
+//! asks as well, so what is offered is what is written.
 
-use protocol::{ModelEndpoint, ModelKind, OutboxCheck, OutboxDefault, OutboxPolicy};
+use protocol::{ModelEndpoint, ModelKind, OutboxCheck, OutboxDefault, OutboxLevel, OutboxPolicy};
 
 /// The Building's Outbox model row as stored; the default while none is.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -45,6 +47,8 @@ pub enum ChoiceRefused {
     SendNotAllowed,
     /// A policy that is not free where the Outbox cannot work.
     Unavailable,
+    /// A level for a loca that was deleted (or sealed) meanwhile.
+    NoSuchLoca,
 }
 
 impl OutboxSettings {
@@ -66,6 +70,26 @@ impl OutboxSettings {
             return Err(ChoiceRefused::SendNotAllowed);
         }
         Ok(())
+    }
+
+    /// The Building's bound on a level chosen for one loca: free only where
+    /// the least does not hold there (`outside`: not one of the agent's and
+    /// its approver's own places); one that holds is `always` there, with
+    /// its check step.
+    pub fn allows_level(&self, level: OutboxLevel, outside: bool) -> Result<(), ChoiceRefused> {
+        match level.check() {
+            None if self.least().holds(outside) => Err(ChoiceRefused::BelowLeast(self.least())),
+            None => Ok(()),
+            check => self.allows(Some(OutboxPolicy::Always), check),
+        }
+    }
+
+    /// The levels an approver may choose for a loca now, least strict first.
+    pub fn levels(&self, outside: bool) -> Vec<OutboxLevel> {
+        OutboxLevel::ALL
+            .into_iter()
+            .filter(|level| self.allows_level(*level, outside).is_ok())
+            .collect()
     }
 
     /// The policies an approver may choose now, least strict first.

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 
@@ -146,6 +147,18 @@ test("with Show at start off the next sign-in lands in the loca; a reload with i
   await expect(page.locator("#homePanel")).toBeVisible();
 });
 
+// Someone else who speaks in a loca: the Master, from a session of their own.
+async function someoneSpeaking(request, room) {
+  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
+  const master = await (await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } })).json();
+  return async text => {
+    const said = await request.post(`/rooms/${room}/messages`, {
+      headers: { "x-session-token": master.session_token }, data: { sender: "x", sender_type: "user", text },
+    });
+    expect(said.status(), await said.text()).toBe(201);
+  };
+}
+
 // What is new in the loca one lands in stays new behind the Overview: it is
 // read when its chat is on screen, not by the landing.
 test("a reload behind the Overview leaves the landing loca's new messages unread", async ({ page, request }) => {
@@ -160,20 +173,84 @@ test("a reload behind the Overview leaves the landing loca's new messages unread
   await expect.poll(() => page.evaluate(() => [state.tab, state.room, state.ws && state.ws.readyState])).toEqual(["chat", rooms[0], 1]);
   await page.locator("#brandOverview").click();
   await expect(page.locator("#homePanel")).toBeVisible();
-  // Someone else speaks there: the Master, from a session of their own.
-  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
-  const master = await (await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } })).json();
-  for (const text of ["one", "two", `three @${member}`]) {
-    const said = await request.post(`/rooms/${rooms[0]}/messages`, {
-      headers: { "x-session-token": master.session_token }, data: { sender: "x", sender_type: "user", text },
-    });
-    expect(said.status(), await said.text()).toBe(201);
-  }
+  const say = await someoneSpeaking(request, rooms[0]);
+  for (const text of ["one", "two", `three @${member}`]) await say(text);
   await expect.poll(() => page.evaluate(room => homeUnread(room), rooms[0])).toBe(3);
+  // The page is held where it has entered the loca and the Overview is still
+  // to open: the loca list and a message that come then read nothing.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(/\/profile\?room=/, async route => { await held; await route.continue(); });
   await page.reload();
-  await expect.poll(() => page.evaluate(() => [state.room, state.tab, state.ws && state.ws.readyState])).toEqual([rooms[0], "home", 1]);
+  await expect.poll(() => page.evaluate(() => [state.room, state.tab, state.ws && state.ws.readyState])).toEqual([rooms[0], "chat", 1]);
+  expect(await page.evaluate(() => overviewPendingAtStart())).toBe(true);
+  await finished(page, () => refreshRooms());
   await expect.poll(() => page.evaluate(room => homeUnread(room), rooms[0])).toBe(3);
+  await say("four");
+  await expect.poll(() => page.evaluate(room => homeUnread(room), rooms[0])).toBe(4);
+  // It stands under the "unread" line, as one that came while away.
+  await expect(page.locator("#unreadLine")).toHaveCount(1);
+  release();
+  await expect.poll(() => page.evaluate(() => state.tab)).toBe("home");
+  await finished(page, () => refreshRooms());
+  await expect.poll(() => page.evaluate(room => homeUnread(room), rooms[0])).toBe(4);
   // Opening its chat reads them.
   await page.evaluate(() => switchTab("chat"));
   await expect.poll(() => page.evaluate(room => homeUnread(room), rooms[0])).toBe(0);
+});
+
+// The chat is put behind the Overview, or behind the door, by the page itself
+// as well: a sign-in from the Building view, a session that ended. Neither
+// reads what is new there.
+test("retaking the seat from the Building view, or a session that ended, reads nothing", async ({ page, request }) => {
+  const tag = Date.now().toString(36);
+  const rooms = [`ovr-a-${tag}`];
+  const member = `ovr-ana-${tag}`;
+  const key = await memberIn(request, rooms, member);
+  await signIn(page, member, key);
+  await expect(page.locator("#homePanel")).toBeVisible();
+  const say = await someoneSpeaking(request, rooms[0]);
+  const unread = () => page.evaluate(room => homeUnread(room), rooms[0]);
+  await say("one");
+  await expect.poll(unread).toBe(1);
+
+  await page.evaluate(() => switchTab("people"));
+  await expect(page.locator("#peoplePanel")).toBeVisible();
+  await finished(page, room => doConnect(room), rooms[0]);
+  await expect(page.locator("#homePanel")).toBeVisible();
+  await finished(page, () => refreshRooms());
+  expect(await unread()).toBe(1);
+
+  // What this browser keeps as read stays before the message.
+  const readThrough = () => page.evaluate(room => {
+    const kept = Object.keys(localStorage).filter(k => k.startsWith("loca-read"));
+    return kept.map(k => JSON.parse(localStorage.getItem(k))[room] ?? null);
+  }, rooms[0]);
+  const before = await readThrough();
+  expect(before.length).toBeGreaterThan(0);
+  await page.evaluate(() => lockRefusedSession());
+  await expect(page.locator("body")).toHaveClass(/locked/);
+  expect(await page.evaluate(() => state.tab)).toBe("chat");
+  expect(await readThrough()).toEqual(before);
+  // Nor when the person comes back to the browser tab and finds the door.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(await readThrough()).toEqual(before);
+});
+
+// No Overview comes where nobody signs in: an open house (the local sandbox)
+// read without a seat. Waiting for one there would leave its chat unread for good.
+test("a page nobody signed in to waits for no Overview", async ({ page, request }) => {
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
+  const waiting = () => page.evaluate(() => overviewPendingAtStart());
+  await expect.poll(waiting).toBe(false);
+
+  // Nor after a sign-out there.
+  const tag = Date.now().toString(36);
+  const key = await memberIn(request, [`ovn-a-${tag}`], `ovn-ana-${tag}`);
+  await signIn(page, `ovn-ana-${tag}`, key);
+  await expect(page.locator("#homePanel")).toBeVisible();
+  await page.evaluate(() => signOutHere());
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
+  await expect.poll(waiting).toBe(false);
 });

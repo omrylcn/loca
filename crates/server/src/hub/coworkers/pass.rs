@@ -94,14 +94,16 @@ impl Hub {
     }
 
     /// The locas the rules reach where `agent` holds a seat (a live
-    /// invite), never its birebirs; a mentat room only while the switch is
-    /// on (off, the list is as it was before it).
+    /// invite), never its birebirs nor a deleted loca (its invites stay in
+    /// the record); a mentat room only while the switch is on (off, the list
+    /// is as it was before it).
     fn seats_of_principal(&self, agent: &str) -> Vec<String> {
         let rules_on = self.coworker_rules_on();
         let mut rooms: Vec<String> = self
             .invites_of_principal(agent)
             .into_iter()
             .map(|invite| invite.room)
+            .filter(|room| !self.is_deleted(room))
             .filter(|room| {
                 if rules_on {
                     self.coworker_loca(room)
@@ -156,7 +158,7 @@ impl Hub {
     /// opens because it or the Master let the agent in (review 4, L2).
     /// Otherwise the seat is shown unnamed and the pass answers for it as
     /// for a loca the agent is not in.
-    pub(super) fn seat_named(
+    pub(in crate::hub) fn seat_named(
         &self,
         room: &str,
         agent: &str,
@@ -199,7 +201,7 @@ impl Hub {
     /// out of a loca it may not be told the name of. Keyed with the
     /// Building's admin key (the rules are never on without one), so it
     /// names no loca and cannot be guessed from one.
-    fn seat_handle(&self, agent: &str, room: &str) -> String {
+    pub(in crate::hub) fn seat_handle(&self, agent: &str, room: &str) -> String {
         crate::store::hashed_id(
             "seat_",
             &format!(
@@ -264,6 +266,12 @@ impl Hub {
     /// One waiting request as `me` reads it.
     fn entry_view(&self, req: &EntryRequest, me: &str, master: bool) -> Value {
         let access = self.entry_access(req, me, master);
+        // What its approver may choose for the agent's Outbox there as it
+        // accepts (`outbox/entered.rs`).
+        let levels = match access.answer {
+            true => self.outbox_entry_levels(&req.agent, me),
+            false => Vec::new(),
+        };
         let agent = self
             .store
             .active_principal(&req.agent)
@@ -286,6 +294,8 @@ impl Hub {
             "master_asked": req.master_asked_by.is_some(),
             "can_answer": access.answer,
             "can_ask_master": access.ask_master,
+            "can_choose_outbox": !levels.is_empty(),
+            "outbox_levels": levels,
         })
     }
 
@@ -334,6 +344,7 @@ impl Hub {
             view["approvals"] = self.coworker_approvals_view().into();
         }
         self.coworker_tab_extras(viewer, &mut view, all)?;
+        view["to_choose"] = Self::outbox_to_choose_total(&view).into();
         Ok(view)
     }
 
@@ -357,13 +368,18 @@ impl Hub {
             .iter()
             .map(|room| self.seat_view(&agent.id, room, coworker.as_deref(), rules_on))
             .collect();
-        Ok(json!({
+        let mut view = json!({
             "id": agent.id,
             "name": agent.display_name,
             "online": self.agent_online(&agent.id),
             "seats": seats,
             "outbox": outbox,
-        }))
+        });
+        // Its approver's count of locas to choose (`outbox/choose.rs`).
+        if let Some(n) = self.outbox_to_choose_for(&agent.id, viewer) {
+            view["to_choose"] = n.into();
+        }
+        Ok(view)
     }
 
     /// `POST /coworker/agents/:agent_id/join {"loca"}`: the coworker takes

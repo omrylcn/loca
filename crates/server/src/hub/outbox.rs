@@ -3,7 +3,9 @@
 //! An agent's coworker (the Master while it has none) may ask that the
 //! agent's messages wait for their approval outside their own places
 //! (`outside`) or everywhere (`always`); `free`, the default, is the absence
-//! of a policy (PRINCIPLES "Coworker"). Every agent message passes the gate
+//! of a policy (PRINCIPLES "Coworker"); that is the agent's default, and a
+//! level chosen for one loca holds there in its place (`here.rs`,
+//! `locas.rs`). Every agent message passes the gate
 //! in `Hub::post_ranked` (`gate.rs`); a held one is stored, never read for
 //! meaning, and leaves only when its approver approves or edits it from
 //! their own person session (`decide.rs`), each through `post_ranked` again
@@ -17,10 +19,14 @@
 
 pub(crate) mod agent;
 mod audience;
+mod choose;
 mod decide;
+pub(crate) mod entered;
 mod expire;
 mod gate;
+mod here;
 pub(crate) mod judge;
+pub(crate) mod locas;
 pub(crate) mod sealed;
 pub(crate) mod settings;
 #[cfg(test)]
@@ -108,6 +114,7 @@ impl From<crate::store::outbox::model::ChoiceRefused> for OutboxError {
                 OutboxError::SendNotAllowed
             }
             crate::store::outbox::model::ChoiceRefused::Unavailable => OutboxError::Unavailable,
+            crate::store::outbox::model::ChoiceRefused::NoSuchLoca => OutboxError::NotFound,
         }
     }
 }
@@ -258,28 +265,21 @@ impl Hub {
         }))
     }
 
-    /// An agent's ask for a new coworker while its policy is not free:
+    /// An agent's ask for a new coworker while its policy, or any loca's
+    /// level, is not free:
     /// refused before any request is made, since no accept of it could be
-    /// recorded (the store refuses that write, `Answered::OutboxOn`).
+    /// recorded (the store refuses that write, `Answered::OutboxOn`). Asked
+    /// only while the coworker rules are on: off, there is no ask.
     pub(in crate::hub) fn outbox_relation_guard(
         &self,
         agent: &str,
         new_human: &str,
     ) -> Result<(), crate::hub::coworkers::CoworkerError> {
         use crate::hub::coworkers::CoworkerError;
-        // Off with the coworker rules, only a message that already waits
-        // binds the agent to who decides it (the store's `reviewed`).
-        let reviewed = if self.outbox_switched_off() {
-            self.store
-                .outbox_waiting_of(agent)
-                .map_err(|_| CoworkerError::Storage)?
-                > 0
-        } else {
-            self.outbox_policy_of(agent)
-                .map_err(|_| CoworkerError::Storage)?
-                != OutboxPolicy::Free
-        };
-        if !reviewed {
+        if !self
+            .outbox_reviewed_anywhere(agent)
+            .map_err(|_| CoworkerError::Storage)?
+        {
             return Ok(());
         }
         let approver = self
@@ -360,6 +360,33 @@ impl Hub {
     pub(in crate::hub) fn outbox_broadcast(&self, room: &str, line: OutboxLine) {
         if let Some(r) = self.rooms.lock_or_recover().get(room) {
             let _ = r.tx.send(protocol::ServerFrame::Outbox { line });
+        }
+    }
+
+    /// `agent`'s approver changed while the coworker rules are off, and no
+    /// other notice says so: the new one hears of the oldest message held
+    /// before that still waits, in words that name neither the relation nor
+    /// the Outbox. With nothing waiting, nobody hears anything.
+    pub(in crate::hub) fn outbox_tell_still_waiting(&self, agent: &str, name: &str) {
+        let first = self.store.outbox_pending(None).map(|rows| {
+            rows.into_iter()
+                .find(|row: &HoldRow| row.agent_principal == agent)
+        });
+        let told = match (first, self.outbox_approver(agent)) {
+            (Ok(Some(row)), Ok(Some(approver))) => Some((row, approver)),
+            (Ok(_), Ok(_)) => None,
+            _ => {
+                tracing::warn!("could not read what waits for a new approver; they are not told");
+                None
+            }
+        };
+        if let Some((row, approver)) = told {
+            self.outbox_tell(
+                &approver.principal,
+                OutboxAbout(row.id, true),
+                &format!("A message of @{name} waits for you"),
+                &format!("In {}. Send it or discard it.", self.loca_label(&row.room)),
+            );
         }
     }
 

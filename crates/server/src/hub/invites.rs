@@ -1,6 +1,7 @@
 //! Invitations: issuing, reissuing, delivering and ending a loca's invites.
 
 use super::coworkers::rules::{Gate, RulesError};
+use super::outbox::entered::Entry;
 #[cfg(test)]
 use super::TestHook;
 use super::{
@@ -8,6 +9,8 @@ use super::{
     RecoverMutex, ReissueError, RequestAuthority, SeatSource, ServerFrame,
 };
 use crate::store::{Place, UNASSIGNED_GRANT};
+
+pub(crate) mod callable;
 
 /// What calling a member into a loca did (`Hub::call_member_to_room`).
 #[derive(Debug)]
@@ -162,29 +165,43 @@ impl Hub {
     }
 
     /// Call member `member_id` into `room`: the one way every caller does
-    /// it (the call and invite routes, the Master's desk). The invite's own
-    /// refusals come first (`invite_door`, `invite_seat`), then the coworker
-    /// rules' gate, then the mint, which checks the seat again under the
-    /// invite lock. A Master Agent's admission and an accepted coworker
-    /// entry mint directly: they passed their own, narrower rules.
+    /// it (the call and invite routes, the Master's desk). Its checks are
+    /// `plan_call` (`callable.rs`): the invite's own refusals (`invite_door`,
+    /// `invite_seat`), then the coworker rules; an ask is filed, else the
+    /// mint checks the seat again under the invite lock. A Master Agent's
+    /// admission and an accepted coworker entry mint directly: they passed
+    /// their own, narrower rules. An agent the call brings into a loca to
+    /// choose is told to its approver.
     pub fn call_member_to_room(
         &self,
         member_id: &str,
         room: &str,
         actor: &RequestAuthority,
     ) -> Result<Called, CallRefusal> {
-        let member = self
-            .invite_door(member_id, room, false)
-            .map_err(CallRefusal::Invite)?;
+        let agent = self.member_by_id(member_id).and_then(|m| m.principal_id);
+        let entering = self.outbox_entering(agent.as_deref(), Entry::Loca(room));
+        let called = self.call_carried_member(member_id, room, actor)?;
+        self.outbox_entered(entering);
+        Ok(called)
+    }
+
+    /// The call itself, telling no approver: of an agent a loca's move to the
+    /// Ground floor carries, which was in it and stays (`coworker_loca_moved`).
+    pub(in crate::hub) fn call_carried_member(
+        &self,
+        member_id: &str,
+        room: &str,
+        actor: &RequestAuthority,
+    ) -> Result<Called, CallRefusal> {
         // A seat already held still takes the gate: the door may refuse it
         // (a coworker changed), and a call is then a request again.
-        let seated = match self.invite_seat(&member, room) {
-            Ok(()) => false,
-            Err(InviteError::AlreadyInvited) => true,
-            Err(error) => return Err(CallRefusal::Invite(error)),
-        };
+        let callable::CallPlan {
+            member,
+            seated,
+            rule,
+        } = self.plan_call(member_id, room, actor)?;
         let gate = self
-            .coworker_call_gate(member_id, room, actor)
+            .coworker_gate_of(rule, actor)
             .map_err(CallRefusal::Rules)?;
         if let Gate::Pending(id) = gate {
             return Ok(Called::Pending(id));

@@ -339,6 +339,8 @@
   color: var(--gold); }
 #notifPanel .notifmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 #notifPanel .notifitemhead { align-items: center; }
+/* A notice's one button is as wide as its words, as Accept and Decline are. */
+#notifPanel .notifaction { align-self: flex-start; }
 #notifPanel .notiftitle { font-size: 15px; font-weight: 600; color: var(--txt); }
 #notifPanel .notifitem:not(.unread):not(.sent) .notiftitle { font-weight: 500; color: var(--txt); }
 #notifPanel .notifmark { height: 28px; padding: 0 10px; font-size: 12px; }

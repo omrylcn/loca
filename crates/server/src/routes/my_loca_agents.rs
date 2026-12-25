@@ -23,12 +23,12 @@ fn refused(error: MyLocaAgentError) -> Response {
         ),
         MyLocaAgentError::HasCoworker => (
             StatusCode::FORBIDDEN,
-            "this agent has a coworker: only an agent with no coworker is added",
+            "this agent works with someone: only one that works with no one yet is added",
         ),
         MyLocaAgentError::AlreadyHere => (StatusCode::CONFLICT, "this agent is in your loca"),
         MyLocaAgentError::Coworker => (
             StatusCode::CONFLICT,
-            "your coworker agent is always in your loca",
+            "an agent you work with is always in your loca",
         ),
         MyLocaAgentError::NotAdded => (
             StatusCode::CONFLICT,

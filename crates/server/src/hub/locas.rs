@@ -1,5 +1,7 @@
 //! Opening, archiving and deleting locas.
 
+use std::collections::BTreeSet;
+
 use super::{
     extensions, identity, loca_kind::Founding, loca_name, map_loca_operator_error,
     master_agent::MasterAgentError, ChatMode, CreateLocaError, DeleteReject, GroupError, Hub,
@@ -272,7 +274,8 @@ impl Hub {
         rooms.insert(room.to_string(), opened);
         drop(rooms);
         drop(group_turn);
-        if let Some(chosen) = extensions {
+        let chosen = extensions.map(|chosen| extensions::opened_line(&chosen));
+        for line in [chosen, opened_identity].into_iter().flatten() {
             let by = actor
                 .display_name
                 .clone()
@@ -280,21 +283,12 @@ impl Hub {
             let kind = actor.kind.unwrap_or(SenderType::User);
             // The loca exists either way; a lost Journal line is logged, not
             // turned into a failed create the caller would retry into 409.
-            if let Err(error) =
-                self.append_journal(room, by, kind, extensions::opened_line(&chosen))
-            {
-                tracing::error!(room, %error, "could not journal the opening extensions");
+            if let Err(error) = self.append_journal(room, by, kind, line) {
+                tracing::error!(room, %error, "could not journal how the loca opened");
             }
         }
-        if let Some(line) = opened_identity {
-            let by = actor
-                .display_name
-                .clone()
-                .unwrap_or_else(|| "master".to_string());
-            let kind = actor.kind.unwrap_or(SenderType::User);
-            if let Err(error) = self.append_journal(room, by, kind, line) {
-                tracing::error!(room, %error, "could not journal the opening identity");
-            }
+        if let Some(floor) = group {
+            self.outbox_loca_on_floor(room, floor, &BTreeSet::new());
         }
         Ok(assignment)
     }

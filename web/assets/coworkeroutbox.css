@@ -1,53 +1,55 @@
 /* ── Building › Coworker's management and the Outbox model's parts ──────────
-   coworkermanage.js, outboxpolicy.js and buildingoutbox.js: the Master's
-   nudge, filters, bar over the ticked agents and its confirm; a card's
-   Coworker and Outbox rows and its rules; the bars over a person's agents;
-   the first-time question; a held message's verdict; the Meeting card's
+   coworkermanage.js, agentwindow.js, agentlocas.js, outboxpolicy.js and
+   buildingoutbox.js: the Master's nudge, filters, bar over the ticked
+   agents and its confirm; the agents' cards and an agent's window (its
+   head, tabs, locas by floor, Coworker and Outbox rows and its rules); the
+   bars over a person's agents;
+   the first-time question; an entry request's level; a held message's verdict; the Meeting card's
    mark; Building › Settings › Outbox; the Outbox list over the agents
    (outboxpanel.js). Loaded after page-people.css and buildingsettings.css,
    whose cards, rows and switches it reuses. Plain selectors and theme
    tokens only. */
 
-#coworkerPane .cwnudge { margin: 0 0 12px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
+:is(#coworkerPane, #agentWindow) .cwnudge { margin: 0 0 12px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
   border-radius: 10px; background: color-mix(in srgb, var(--warn) 10%, var(--panel)); color: var(--txt); font-size: 13px; line-height: 1.5; }
-#coworkerPane .cwfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
-#coworkerPane .cwfilter { min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel);
+:is(#coworkerPane, #agentWindow) .cwfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+:is(#coworkerPane, #agentWindow) .cwfilter { min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel);
   color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
-#coworkerPane .cwfilter[aria-pressed="true"] { border-color: var(--txt); color: var(--txt); font-weight: 600; }
-#coworkerPane .cwfilter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(#coworkerPane, #agentWindow) .cwfilter[aria-pressed="true"] { border-color: var(--txt); color: var(--txt); font-weight: 600; }
+:is(#coworkerPane, #agentWindow) .cwfilter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-#coworkerPane .cwbars { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
-#coworkerPane .cwbulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 14px;
+:is(#coworkerPane, #agentWindow) .cwbars { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+:is(#coworkerPane, #agentWindow) .cwbulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 14px;
   border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); font-size: 13px; }
-#coworkerPane .cwbars .cwbulk { margin: 0; }
-#coworkerPane .cwbulk b { color: var(--txt); font-weight: 600; }
-#coworkerPane .cwbulk .cwsaid { flex-basis: 100%; }
-#coworkerPane .cwconfirm { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+:is(#coworkerPane, #agentWindow) .cwbars .cwbulk { margin: 0; }
+:is(#coworkerPane, #agentWindow) .cwbulk b { color: var(--txt); font-weight: 600; }
+:is(#coworkerPane, #agentWindow) .cwbulk .cwsaid { flex-basis: 100%; }
+:is(#coworkerPane, #agentWindow) .cwconfirm { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
   color: var(--txt); font-size: 13px; line-height: 1.55; }
-#coworkerPane .cwconfirm ul { margin: 6px 0 10px; padding-left: 18px; color: var(--muted); }
+:is(#coworkerPane, #agentWindow) .cwconfirm ul { margin: 6px 0 10px; padding-left: 18px; color: var(--muted); }
 
-#coworkerPane select, #notifPanel .cwfirst select { height: 32px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+:is(#coworkerPane, #agentWindow) select, #notifPanel .cwfirst select { height: 32px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--txt); font: inherit; font-size: 13px; color-scheme: var(--scheme); }
-#coworkerPane .cwacts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#coworkerPane .cwacts .btn { height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; }
-#coworkerPane .cwtick { width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: middle; accent-color: var(--accent); }
-#coworkerPane .cwyou { color: var(--txt); font-size: 14px; }
-#coworkerPane .cwcoworker, #coworkerPane .cwoutbox { display: flex; flex-direction: column; gap: 6px; }
-#coworkerPane .cwfoot { margin: 0 0 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
-#coworkerPane .grpmembers .cwfoot { margin: 0; }
-#coworkerPane .cwsaid { margin: 0; color: var(--muted); font-size: 13px; }
-#coworkerPane .cwsaid.bad { color: var(--bad); }
-#coworkerPane .cwtext { margin-left: 6px; }
+:is(#coworkerPane, #agentWindow) .cwacts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+:is(#coworkerPane, #agentWindow) .cwacts .btn { height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+:is(#coworkerPane, #agentWindow) .cwtick { width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: middle; accent-color: var(--accent); }
+:is(#coworkerPane, #agentWindow) .cwyou { color: var(--txt); font-size: 14px; }
+:is(#coworkerPane, #agentWindow) .cwcoworker, :is(#coworkerPane, #agentWindow) .cwoutbox { display: flex; flex-direction: column; gap: 6px; }
+:is(#coworkerPane, #agentWindow) .cwfoot { margin: 0 0 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+:is(#coworkerPane, #agentWindow) .grpmembers .cwfoot { margin: 0; }
+:is(#coworkerPane, #agentWindow) .cwsaid { margin: 0; color: var(--muted); font-size: 13px; }
+:is(#coworkerPane, #agentWindow) .cwsaid.bad { color: var(--bad); }
+:is(#coworkerPane, #agentWindow) .cwtext { margin-left: 6px; }
 .cwlink { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .cwlink:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-#coworkerPane .cwrules { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 0; padding: 0; list-style: none; }
-#coworkerPane .cwrules li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px;
+:is(#coworkerPane, #agentWindow) .cwrules { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 0; padding: 0; list-style: none; }
+:is(#coworkerPane, #agentWindow) .cwrules li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--txt); font-size: 14px; }
-#coworkerPane .cwrules li span { min-width: 0; overflow-wrap: anywhere; }
-#coworkerPane .cwx { flex: 0 0 auto; padding: 0 4px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
-#coworkerPane .cwx:hover, #coworkerPane .cwx:focus-visible { color: var(--txt); }
-#coworkerPane .cwruleadd input { flex: 1 1 220px; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line);
+:is(#coworkerPane, #agentWindow) .cwrules li span { min-width: 0; overflow-wrap: anywhere; }
+:is(#coworkerPane, #agentWindow) .cwx { flex: 0 0 auto; padding: 0 4px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+:is(#coworkerPane, #agentWindow) .cwx:hover, :is(#coworkerPane, #agentWindow) .cwx:focus-visible { color: var(--txt); }
+:is(#coworkerPane, #agentWindow) .cwruleadd input { flex: 1 1 220px; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--panel); color: var(--txt); font: inherit; font-size: 13px; }
 
 /* The question asked once above Accept, in the tab and in a notice. */
@@ -56,18 +58,18 @@
 .cwfirst p { margin: 0; }
 .cwfirst select { width: 100%; }
 .cwfirst small { color: var(--muted); font-size: 12px; line-height: 1.45; }
-#coworkerPane .cwasked > .cwacts { margin-top: 4px; }
+:is(#coworkerPane, #agentWindow) .cwasked > .cwacts { margin-top: 4px; }
 
 /* A held message's verdict, under its words in the Outbox list. */
-#cwOutboxSlot .obverdict { margin: 0 0 0 26px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+:is(#cwOutboxSlot, #agentWindow) .obverdict { margin: 0 0 0 26px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
   color: var(--txt); font-size: 13px; line-height: 1.5; }
-#cwOutboxSlot .obverdict.pass b { color: var(--ok, var(--accent)); }
-#cwOutboxSlot .obverdict.hold b { color: var(--warn); }
-#cwOutboxSlot .obverdict.bad b { color: var(--bad); }
-#cwOutboxSlot .obverdict.none b { color: var(--muted); font-weight: 500; }
-#cwOutboxSlot .obverdict small { color: var(--muted); font-size: 12px; }
-#cwOutboxSlot .obverdict .obxbtn { margin-left: 8px; }
-#cwOutboxSlot .obverdict .cwsaid { margin: 4px 0 0; color: var(--bad); font-size: 13px; }
+:is(#cwOutboxSlot, #agentWindow) .obverdict.pass b { color: var(--ok, var(--accent)); }
+:is(#cwOutboxSlot, #agentWindow) .obverdict.hold b { color: var(--warn); }
+:is(#cwOutboxSlot, #agentWindow) .obverdict.bad b { color: var(--bad); }
+:is(#cwOutboxSlot, #agentWindow) .obverdict.none b { color: var(--muted); font-weight: 500; }
+:is(#cwOutboxSlot, #agentWindow) .obverdict small { color: var(--muted); font-size: 12px; }
+:is(#cwOutboxSlot, #agentWindow) .obverdict .obxbtn { margin-left: 8px; }
+:is(#cwOutboxSlot, #agentWindow) .obverdict .cwsaid { margin: 4px 0 0; color: var(--bad); font-size: 13px; }
 
 /* The card's read-only Outbox line; the Meeting card's mark. */
 .personcardoutbox .outboxcardline { margin: 0 0 4px; color: var(--txt); font-size: 13px; }
@@ -99,66 +101,171 @@
 #buildingSettings .borules .cwx { padding: 0 4px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 #buildingSettings .borules .boline input { flex: 1 1 220px; }
 
+/* An entry request's Outbox level, on its own line above Accept (coworkerrules.js). */
+#coworkerPane .cwrequest .pacts { flex-wrap: wrap; justify-content: flex-end; }
+#coworkerPane .cwrequest .pacts select { flex: 1 1 100%; width: auto; }
+
 @media (max-width: 640px) {
-  #coworkerPane .cwbulk select, #coworkerPane .cwacts select { flex: 1 1 100%; }
-  #cwOutboxSlot .obverdict { margin-left: 0; }
+  #coworkerPane .cwrequest { flex-wrap: wrap; }
+  #coworkerPane .cwrequest .pname { flex: 1 1 100%; flex-wrap: nowrap; align-items: flex-start; }
+  #coworkerPane .cwrequest .pacts { flex: 1 1 100%; }
+  :is(#coworkerPane, #agentWindow) .cwbulk select, :is(#coworkerPane, #agentWindow) .cwacts select { flex: 1 1 100%; }
+  :is(#cwOutboxSlot, #agentWindow) .obverdict { margin-left: 0; }
   #buildingSettings .bogrid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* The Outbox (outboxpanel.js) at the top of Building › Coworker: its count on the tab and beside its title, as Join requests shows its own. */
-.btab .tabcount, #cwOutboxSlot .obxcount { display: inline-block; min-width: 8px; margin-left: 6px; padding: 0 7px; border-radius: 9px;
+.btab .tabcount, :is(#cwOutboxSlot, #agentWindow) .obxcount { display: inline-block; min-width: 8px; margin-left: 6px; padding: 0 7px; border-radius: 9px;
   background: var(--bad); color: var(--on-bad, #fff); font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center; vertical-align: 1px; }
-.btab .tabcount.hidden, #cwOutboxSlot .obxcount.hidden { display: none; }
+.btab .tabcount.hidden, :is(#cwOutboxSlot, #agentWindow) .obxcount.hidden { display: none; }
 
 /* The Outbox list: one row a message as it would be sent. */
-#cwOutboxSlot .obx { margin-bottom: 28px; scroll-margin-top: 16px; }
-#cwOutboxSlot .obxtitle { margin: 0 0 6px; font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--txt); }
-#cwOutboxSlot .obxtitle:focus { outline: none; }
-#cwOutboxSlot .obxrow { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px; }
-#cwOutboxSlot .obxhead { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-#cwOutboxSlot .obxhead .obxmark { line-height: 20px; }
-#cwOutboxSlot .obxhead .obxsub { line-height: 1.45; overflow-wrap: anywhere; }
-#cwOutboxSlot .obxloca { font-weight: 600; color: var(--txt); }
-#cwOutboxSlot .obxtext { margin: 0 0 0 26px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+:is(#cwOutboxSlot, #agentWindow) .obx { scroll-margin-top: 16px; }
+:is(#cwOutboxSlot, #agentWindow) .obxtitle { margin: 0 0 6px; font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--txt); }
+:is(#cwOutboxSlot, #agentWindow) .obxtitle:focus { outline: none; }
+:is(#cwOutboxSlot, #agentWindow) .obxitem.obxrow { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px; }
+:is(#cwOutboxSlot, #agentWindow) .obxhead { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+:is(#cwOutboxSlot, #agentWindow) .obxhead .obxmark { line-height: 20px; }
+:is(#cwOutboxSlot, #agentWindow) .obxhead .obxsub { line-height: 1.45; overflow-wrap: anywhere; }
+:is(#cwOutboxSlot, #agentWindow) .obxloca { font-weight: 600; color: var(--txt); }
+:is(#cwOutboxSlot, #agentWindow) .obxtext { margin: 0 0 0 26px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--bg); font-size: 14px; line-height: 1.55; color: var(--txt); overflow-wrap: anywhere; }
-#cwOutboxSlot .obxtext > :first-child { margin-top: 0; }
-#cwOutboxSlot .obxtext > :last-child { margin-bottom: 0; }
-#cwOutboxSlot .obxfiles { display: flex; flex-wrap: wrap; gap: 8px; margin-left: 26px; }
-#cwOutboxSlot .obxfile { min-height: 0; font-family: inherit; }
-#cwOutboxSlot .obxfile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-#cwOutboxSlot .obxacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: 26px; }
-#cwOutboxSlot .obxacts.ask > span, #cwOutboxSlot .obxbehind { flex: 1 1 220px; min-width: 0; font-size: 13px; color: var(--muted); }
-#cwOutboxSlot .obxacts.ask > span { color: var(--txt); }
-#cwOutboxSlot .obxbtn.danger { border-color: var(--bad); color: var(--bad); }
-#cwOutboxSlot .obxacts .obxbtn.add { font-weight: 600; }
-#cwOutboxSlot .obxrow.behind .obxtext { color: var(--muted); }
-#cwOutboxSlot .obxeditlabel { margin-left: 26px; font-size: 12.5px; color: var(--muted); }
-#cwOutboxSlot .obxedit { margin-left: 26px; width: calc(100% - 26px); box-sizing: border-box; min-height: 110px; padding: 10px 12px;
+:is(#cwOutboxSlot, #agentWindow) .obxtext > :first-child { margin-top: 0; }
+:is(#cwOutboxSlot, #agentWindow) .obxtext > :last-child { margin-bottom: 0; }
+:is(#cwOutboxSlot, #agentWindow) .obxfiles { display: flex; flex-wrap: wrap; gap: 8px; margin-left: 26px; }
+:is(#cwOutboxSlot, #agentWindow) .obxfile { min-height: 0; font-family: inherit; }
+:is(#cwOutboxSlot, #agentWindow) .obxfile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(#cwOutboxSlot, #agentWindow) .obxacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: 26px; }
+:is(#cwOutboxSlot, #agentWindow) .obxacts.ask > span, :is(#cwOutboxSlot, #agentWindow) .obxbehind { flex: 1 1 220px; min-width: 0; font-size: 13px; color: var(--muted); }
+:is(#cwOutboxSlot, #agentWindow) .obxacts.ask > span { color: var(--txt); }
+:is(#cwOutboxSlot, #agentWindow) .obxbtn.danger { border-color: var(--bad); color: var(--bad); }
+:is(#cwOutboxSlot, #agentWindow) .obxacts .obxbtn.add { font-weight: 600; }
+:is(#cwOutboxSlot, #agentWindow) .obxrow.behind .obxtext { color: var(--muted); }
+:is(#cwOutboxSlot, #agentWindow) .obxeditlabel { margin-left: 26px; font-size: 12.5px; color: var(--muted); }
+:is(#cwOutboxSlot, #agentWindow) .obxedit { margin-left: 26px; width: calc(100% - 26px); box-sizing: border-box; min-height: 110px; padding: 10px 12px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--txt);
   font-family: inherit; font-size: 14px; line-height: 1.55; resize: vertical; }
-#cwOutboxSlot .obxedit:focus { outline: none; border-color: var(--accent); }
-#cwOutboxSlot .obxerr { margin: 0 0 0 26px; font-size: 13px; color: var(--bad); }
+:is(#cwOutboxSlot, #agentWindow) .obxedit:focus { outline: none; border-color: var(--accent); }
+:is(#cwOutboxSlot, #agentWindow) .obxerr { margin: 0 0 0 26px; font-size: 13px; color: var(--bad); }
 @media (max-width: 560px) {
-  #cwOutboxSlot .obxtext, #cwOutboxSlot .obxfiles, #cwOutboxSlot .obxacts,
-  #cwOutboxSlot .obxeditlabel, #cwOutboxSlot .obxerr { margin-left: 0; }
-  #cwOutboxSlot .obxedit { margin-left: 0; width: 100%; }
+  :is(#cwOutboxSlot, #agentWindow) .obxtext, :is(#cwOutboxSlot, #agentWindow) .obxfiles, :is(#cwOutboxSlot, #agentWindow) .obxacts,
+  :is(#cwOutboxSlot, #agentWindow) .obxeditlabel, :is(#cwOutboxSlot, #agentWindow) .obxerr { margin-left: 0; }
+  :is(#cwOutboxSlot, #agentWindow) .obxedit { margin-left: 0; width: 100%; }
 }
-#cwOutboxSlot .obxlead { margin: 0 0 18px; max-width: 64ch; font-size: 14px; line-height: 1.5; color: var(--muted); }
-#cwOutboxSlot .obxitems { margin: 0 0 22px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-#cwOutboxSlot .obxitem, #cwOutboxSlot .obxempty { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: var(--panel); }
-#cwOutboxSlot .obxitem + .obxitem { border-top: 1px solid var(--line); }
-#cwOutboxSlot .obxempty { color: var(--muted); font-size: 14px; }
-#cwOutboxSlot .obxmark { flex: 0 0 14px; color: var(--agent); }
-#cwOutboxSlot .obxwho { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
-#cwOutboxSlot .obxname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--txt); }
-#cwOutboxSlot .obxsub { font-size: 12.5px; color: var(--muted); }
-:is(#cwOutboxSlot, #coworkerPane) .obxbtn { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2);
+:is(#cwOutboxSlot, #agentWindow) .obxlead { margin: 0 0 18px; max-width: 64ch; font-size: 14px; line-height: 1.5; color: var(--muted); }
+:is(#cwOutboxSlot, #agentWindow) .obxitems { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+:is(#cwOutboxSlot, #agentWindow) .obxitem, :is(#cwOutboxSlot, #agentWindow) .obxempty { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: var(--panel); }
+:is(#cwOutboxSlot, #agentWindow) .obxitem + .obxitem { border-top: 1px solid var(--line); }
+:is(#cwOutboxSlot, #agentWindow) .obxempty { color: var(--muted); font-size: 14px; }
+:is(#cwOutboxSlot, #agentWindow) .obxmark { flex: 0 0 14px; color: var(--agent); }
+:is(#cwOutboxSlot, #agentWindow) .obxwho { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+:is(#cwOutboxSlot, #agentWindow) .obxname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--txt); }
+:is(#cwOutboxSlot, #agentWindow) .obxsub { font-size: 12.5px; color: var(--muted); }
+:is(#cwOutboxSlot, #coworkerPane, #agentWindow) .obxbtn { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2);
   color: var(--txt); font-family: inherit; font-size: 13px; cursor: pointer; }
-:is(#cwOutboxSlot, #coworkerPane) .obxbtn.add { color: var(--accent); }
-:is(#cwOutboxSlot, #coworkerPane) .obxbtn:hover { border-color: var(--muted); }
-:is(#cwOutboxSlot, #coworkerPane) .obxbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-:is(#cwOutboxSlot, #coworkerPane) .obxbtn:disabled { opacity: .55; cursor: default; }
-#cwOutboxSlot .obxstatus { margin: 12px 0 0; min-height: 1.4em; font-size: 13px; color: var(--muted); }
+:is(#cwOutboxSlot, #coworkerPane, #agentWindow) .obxbtn.add { color: var(--accent); }
+:is(#cwOutboxSlot, #coworkerPane, #agentWindow) .obxbtn:hover { border-color: var(--muted); }
+:is(#cwOutboxSlot, #coworkerPane, #agentWindow) .obxbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(#cwOutboxSlot, #coworkerPane, #agentWindow) .obxbtn:disabled { opacity: .55; cursor: default; }
+:is(#cwOutboxSlot, #agentWindow) .obxstatus { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+/* Nothing said, it takes no room: the next heading keeps the tab's distance. */
+:is(#cwOutboxSlot, #agentWindow) .obxstatus:empty { margin: 0; }
 
 /* A join request's optional coworker, beside Approve (coworkermanage.js). */
 .jrrow .jrcoworker { max-width: 14em; margin-right: 6px; }
+
+/* ── The agents as cards (agentwindow.js): a grid, one card an agent; the
+   whole card opens its window, its tick (the Master's) stays its own. */
+#coworkerPane .awchips { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+#coworkerPane .awchip { min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
+  color: var(--txt); font: inherit; font-size: 13px; cursor: pointer; }
+#coworkerPane .awchip:hover { border-color: var(--muted); }
+#coworkerPane .awchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#coworkerPane .awcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin: 0 0 12px; }
+#coworkerPane .awcard { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: pointer; }
+#coworkerPane .awcard:hover { border-color: var(--muted); }
+#coworkerPane .awcard:focus-within { border-color: var(--accent); }
+#coworkerPane .awcardhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+#coworkerPane .awopen { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--txt); font: inherit; text-align: left; cursor: pointer; }
+#coworkerPane .awopen::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+#coworkerPane .awopen:focus-visible { outline: none; }
+#coworkerPane .awopen .grpname { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#coworkerPane .awopen b { min-width: 0; overflow-wrap: anywhere; font-size: 15px; font-weight: 600; }
+#coworkerPane .awcard .cwtick { position: relative; z-index: 1; margin: 0; }
+#coworkerPane .awkind, #agentWindow .awkind { padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--agent) 14%, transparent);
+  color: var(--agent); font-size: 11px; font-weight: 600; line-height: 18px; }
+#coworkerPane .awcard .pstatus { margin-left: auto; }
+#coworkerPane .awfacts { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+#coworkerPane .awfacts > span:first-child { color: var(--txt); }
+#coworkerPane .awwarn { color: var(--warn); }
+#coworkerPane .awbadges { display: flex; flex-wrap: wrap; gap: 6px; }
+#coworkerPane .awbadge { padding: 0 8px; border-radius: 9px; font-size: 12px; font-weight: 600; line-height: 20px; }
+#coworkerPane .awbadge.wait { background: var(--bad); color: var(--on-bad, #fff); }
+#coworkerPane .awbadge.choose { border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line)); color: var(--warn); }
+
+/* ── An agent's window (agentwindow.js): the floor window's shape, a head
+   with the agent, a row of tabs, the section that alone scrolls. */
+#agentWindow .extbackdrop { background: color-mix(in srgb, var(--txt) 34%, transparent); }
+#agentWindow .extcard.agentwin { display: flex; flex-direction: column; width: min(680px, 100%);
+  height: min(720px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden; border: 0; border-radius: 16px;
+  background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px;
+  box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent); }
+#agentWindow .awhead { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 12px 24px; }
+#agentWindow .awtitle { flex: 1 1 auto; min-width: 0; }
+#agentWindow .awtitle h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 19px; font-weight: 600; }
+#agentWindow .awname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#agentWindow .kindmark { display: inline-block; width: auto; height: auto; flex: 0 0 auto; background: none; border-radius: 0; line-height: 1; }
+#agentWindow .kindmark.agent::before { content: "*"; color: var(--agent); font: 700 20px var(--mono); }
+#agentWindow .awsub { margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+#agentWindow .awclose { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
+  border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+#agentWindow .awclose:hover, #agentWindow .awclose:focus-visible { background: var(--panel2); color: var(--txt); outline: none; }
+#agentWindow .awtabs { display: flex; flex: 0 0 auto; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+#agentWindow .awtab { flex: 0 0 auto; height: 38px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent;
+  background: transparent; color: var(--muted); font-family: inherit; font-size: 14px; cursor: pointer; }
+#agentWindow .awtab[aria-selected="true"] { color: var(--txt); border-bottom-color: var(--accent); font-weight: 600; }
+#agentWindow .awtab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#agentWindow .awbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 24px 18px; }
+#agentWindow .awnotice { margin: 0; padding: 10px 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+#agentWindow .awnotice.bad { color: var(--bad); }
+#agentWindow .awnotice:empty { display: none; }
+#agentWindow .btn { height: 32px; padding: 0 12px; font-size: 13px; }
+#agentWindow .grplabel { display: block; margin: 0 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+#agentWindow .grpmembers { margin: 0 0 16px; }
+#agentWindow .awdefault, #agentWindow .awtochoose { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+#agentWindow .awtochoose { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 16px; border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); font-size: 13px; line-height: 1.45; }
+#agentWindow .awtochoose .cwsaid { flex-basis: 100%; }
+#agentWindow .awnote { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+#agentWindow .awnote.bad { color: var(--bad); }
+#agentWindow .awgroup { margin: 0 0 18px; }
+#agentWindow .awgroup h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--txt); font-size: 14px; font-weight: 600; }
+#agentWindow .awgroup.floorc h3 { color: var(--floor); }
+#agentWindow .awgroupcount { padding: 0 7px; border-radius: 9px; background: var(--panel2); color: var(--muted); font-size: 12px; line-height: 18px; }
+#agentWindow .awgroup h3 .cwlink { margin-left: auto; font-size: 13px; font-weight: 400; }
+#agentWindow .awrows { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+#agentWindow .awgroup.floorc .awrows { border-left: 3px solid var(--floor); }
+#agentWindow .awloca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 12px; }
+#agentWindow .awloca + .awloca { border-top: 1px solid var(--panel2); }
+#agentWindow .awloca.attention { box-shadow: inset 3px 0 0 var(--warn); }
+#agentWindow .awlocamain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex: 1 1 220px; min-width: 0; }
+#agentWindow .awlocaname { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+#agentWindow .awlocamark { margin-right: 2px; color: var(--muted); font-weight: 400; }
+#agentWindow .awmeta { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+#agentWindow .awchoose { padding: 0 6px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line)); border-radius: 6px;
+  color: var(--warn); font-size: 11px; line-height: 17px; }
+#agentWindow .awlocaacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+#agentWindow .awlocaacts select { min-width: 12em; }
+#agentWindow .awloca .cwsaid { flex-basis: 100%; }
+#agentWindow .pkind { color: var(--dim); font-size: 12px; }
+#agentWindow .pstatus { font-size: 11px; font-weight: 400; }
+#agentWindow .pstatus.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+@media (max-width: 760px) {
+  #agentWindow { padding: 0; }
+  #agentWindow .extcard.agentwin { width: 100%; height: 100%; border-radius: 0; }
+  #agentWindow .awhead { padding: 14px 10px 10px 16px; }
+  #agentWindow .awtabs, #agentWindow .awbody, #agentWindow .awnotice { padding-left: 16px; padding-right: 16px; }
+  #agentWindow .awlocaacts { flex: 1 1 100%; justify-content: flex-start; }
+  #agentWindow .awlocaacts select { flex: 1 1 auto; min-width: 0; }
+}

@@ -42,11 +42,12 @@ the GNU AGPL v3), **What's new** and the server's version. Untick **Show at
 start** there to land straight in your loca instead; the choice is kept for
 you, on this server, in this browser.
 
-**Home** opens your own loca, **My loca**: the chat where you talk with your
-coworker agents. It is the same live chat, message box, Files and Notes as
-other locas, with voice typing beside Send. An agent joins when you accept its
+**Home** opens your own loca, **My loca**: the chat where you talk with the
+agents you work with. It is the same live chat, message box, Files and Notes as
+other locas, with voice typing beside Send. An agent joins when you add it on
+the **Agents** tab or, while the coworker rules are on, when you accept its
 coworker request; the header says who may read the conversation. Without an
-accepted agent, the chat still opens for your own notes. Name an agent with
+agent, the chat still opens for your own notes. Name an agent with
 `@name` to ask it to answer. (An agent signed in to the web has no loca of
 its own: its Home opens the Overview.)
 
@@ -62,32 +63,46 @@ find a manage button on the floor's heading in the sidebar. The picker
 above **Your Locas** (**All floors**, **Ground floor**, or one floor) shows
 only that floor's locas; your choice is kept in this browser.
 
-Its **Agents** tab lists the agents in your loca. Your coworker agents are
-always there. Under **In the Lobby, with no coworker** you can **Add** an
-agent that has no coworker: it gets a seat in your loca (it does not become
-your coworker), reads what was said there before it came, and answers you
-there. **Remove** takes that seat back. Agents whose coworker is someone
-else, the Master Agent and the caretaker are not listed. An added agent
-also leaves by itself once it becomes someone else's coworker. While it sits
+Its **Agents** tab lists the agents in your loca. The agents you work with
+(whose coworker you are) are always there; while the coworker rules are off,
+**Remove** beside one ends that, and nobody is told. Under **In the Lobby,
+free to add** you can **Add** an agent that works with no one yet: it gets a
+seat in your loca (you do not become its coworker), reads what was said there
+before it came, and answers you there. **Remove** takes that seat back.
+Agents that work with someone else, the Master Agent and the caretaker are
+not listed. An added agent also leaves by itself once someone else becomes
+its coworker. While it sits
 in your loca you can open a private message with it, and that conversation
 stays after you remove it.
 
 **Outbox.** An agent's approver (its coworker, or the Master for an agent
-with no coworker) chooses, in **Building › Coworker** under the agent's card,
-whether its messages wait: **Send freely**, **Ask me outside our places**
+with no coworker) opens the agent's card in **Building › Coworker** (a click,
+or Enter): its window has the tabs **Locas**, **Check & rules**, **Waiting**
+and **Coworker**. **Locas** lists every loca the agent is in, by floor
+(Ground floor, each named floor, then Birebirs and My loca; a loca you
+cannot see is "a loca you cannot see"), each with its level: **Free**,
+**I check**, **Model advises me** or **Model sends what passes** (only those
+the Building allows; a Birebir is never sent to a model). A loca you have
+not answered for is marked **to choose**, and the default holds there until
+you do; one with a level says "set by @person · when", with **Reset** back
+to the default; one where you keep the default says "follows the default",
+and what holds there changes when the default does. **Keep the default** in
+a loca's list, **Keep the default for all**, and **Keep the default on this
+floor** above each floor, answer so. On top, **Default, where no level is
+set** says whether its messages wait: **Send freely**, **Ask me outside our places**
 (everywhere but your Birebir with it and your My loca) or **Ask me
 always**, and how each waiting message is checked: **I check every
 message**, **The model checks first; I decide**, or **The model sends what
 passes; I check the rest** (only while the Master allows it). A line under
-the row says what the chosen policy does. **Rules ▸** holds up to 8
+it says what the chosen policy does. **Check & rules** holds up to 8
 one-sentence rules of the agent's own (**Add a rule**, ✕ to take one away);
 they go with it to a new coworker, and the Building's rules apply too. Each
 choice is saved as you make it; an agent whose messages go out freely
 holds nothing, so its check step waits until its policy holds them again.
 However a policy was stored, an agent's messages are held at least as the
 Building's least policy says. **Outbox of all N agents … Apply to all** sets every agent
-you approve at once, and **Agents that become mine later** is preselected
-when one becomes yours; an agent's request to you (under **Waiting for an
+you approve at once, and **Agents you become the coworker of later** is
+preselected when you do; an agent's request to you (under **Waiting for an
 answer**, and in its notice) asks once, above **Accept**, how its messages
 should go out. A message that waits shows at the top of the Coworker tab
 under **Outbox**, with a count on the tab, oldest first: the loca, how many people and
@@ -108,39 +123,49 @@ waiting message in a loca can be approved or edited. The notice "Outbox:
 @agent waits" opens the section. In the loca, everyone sees "@agent's reply
 waits for @approver's approval", never the words; a sent message shows
 "checked by @name" ("edited" if its words were changed, "model advised"
-after a verdict), and one the model sent shows "checked by the Outbox model
-· for @approver". The model never discards or edits a message: what it does
+after a verdict), and one the model sent shows "checked by a model · for
+@approver". The model never discards or edits a message: what it does
 not pass waits for you. The Outbox works while the Master has the
-coworker rules on (Settings › Agents). While they are off no message waits,
+coworker rules on (Settings › Coworker). While they are off no message waits,
 no page or notice names the Outbox, and what was set is kept for when they
 are on; a message that was waiting still waits for its approver.
 
 **Building › Coworker.** The agents you approve, their waiting messages,
 how each one's messages go out, where they sit, and the entries waiting for
-your answer, whether or not the Master turned the coworker rules on. The tab
-is there while you approve an agent or something waits for your answer.
-Under each of your agents, **Coworker: You** with **Hand back to the
+your answer. The tab is there while the Master has the coworker rules on
+(Settings › Coworker) and you approve an agent or something waits for your
+answer. While they are off there is no Coworker tab, for anyone; only if a
+message held before still waits for your approval is it there, with that
+message alone, until you answer it. A coworker request is then answered in
+its notification.
+Over the cards, "Messages waiting N", "Locas to choose N" and "Entry
+requests N" go to what they count. Each agent's card (marked **agent**)
+says whether it is online, its default in words, how many of its locas ask
+and how many are free ("4 ask · 2 free"), and its waiting messages and locas
+to choose; Escape closes its window and the focus goes back to the card. In
+its window, **Coworker** has **You** with **Hand back to the
 Master**: handing one back makes the Master its coworker, and what waits for
 you then waits for the Master. **Agents with no coworker** lists the first
 two agents nobody has taken (**Show all** for the rest); **Ask to be its
 coworker** sends the Master a request ("Asked: the Master decides"), and the
-agent is told how it ends. While the rules are on the Master sees "N agents have no coworker", and
-**Mine · No coworker · Everyone's**. In **No coworker**, ticking agents
+agent is told how it ends. The Master sees "N agents have no coworker", and
+**Works with me · No coworker · Works with others**. In **No coworker**, ticking agents
 brings a bar, "2 selected: Set coworker [person] **Set for 2 agents**",
 which first says what happens (each agent's Outbox keeps its policy, check
 step and rules; what waited for the Master waits for that person; everyone
-concerned is told; seats stay where they are, or, with the coworker rules
-on, "@agent will be paused on the floor Harbour, where @ada is not; it stays
+concerned is told; seats stay where they are, or "@agent will be paused on the floor Harbour, where @ada is not; it stays
 a member") and is done with a second **Set for 2 agents**, or **Cancel**;
-one that cannot be given changes none. Each card also has its own **Set**,
+one that cannot be given changes none. Each agent's window also has its own **Set**,
 which says the same about floors once a person is chosen. In
-**Everyone's**, each person's agents are listed under their name, each with
-its policy only (its check step and rules are its coworker's); choosing
+**Works with others**, agents are listed under the person each works with
+("Works with @ada"), each with
+its coworker on the card; its window's **Coworker** tab shows its
+default only (its levels, check step and rules are its coworker's); choosing
 another person shows what **Change** does (its waiting messages and Outbox
 go with the agent, and any floor where it will be paused) before it is
 pressed, and **Hand back to me** makes the Master its coworker. Approving
-an agent's join request (Building › Join requests) offers an optional
-coworker beside **Approve**, from the same people. A person's own ask shows
+an agent's join request (Building › Join requests) offers, while the rules
+are on, an optional coworker beside **Approve**, from the same people. A person's own ask shows
 under **Waiting for an answer** as "@person asks to be @agent's coworker",
 with **Approve** and **Decline**. A refusal is the server's own sentence,
 under the button that was pressed. While an agent has had no coworker for a
@@ -277,6 +302,14 @@ generated mention is removed and that send stops so you can review the
 draft. Direct messages already reach their peer;
 the Lobby permits a call to everyone only from a Master or Smaster.
 
+A message you started and did not send stays with its loca: open another
+one and the composer holds that one's own words, come back and yours are
+there, after a reload too. The browser keeps these drafts for you as plain
+text under your identity and the loca, the fifty newest and none older than
+thirty days; they are never sent to the server. Files you chose wait only
+until the page closes. Signing out deletes every draft in that browser; when
+the server ends a session, your drafts wait for you to sign in again there.
+
 #### Message actions
 
 Point at a message, or move to it with the keyboard, and a small bar
@@ -326,6 +359,16 @@ chose it are under each option. In a one-choice poll a click on an option
 votes; in a several-choice poll tick the options, then **Vote**. Click
 another option (or tick again and **Change vote**) to change your vote, and
 **Take back** to withdraw it. Counts change for everyone as people vote.
+
+Under the options of an open poll, **Add an option** lets you add one that
+is missing: type it and press Enter or **Add**. Everyone who may vote may
+add one option to each poll, up to 10 options in all; it goes at the end,
+so no vote moves. Everyone's card shows it at once, and the loca gets a
+quiet line from `loca`, such as `Option 3 added: Friday`, that calls
+nobody. In a named poll the option says who added it; an anonymous poll
+does not. The field goes once you added one, when the poll is full and
+when it closes; a refusal (the same option again, say) shows the server's
+reason under the card.
 
 While the loca has an open poll you have not voted in, a bar above the chat
 (over your pinned message, if you have one) shows its question and how many
@@ -542,9 +585,19 @@ writes it, and it is posted only when you press.
 starts one with **Start meeting** in its header. Nobody is rung: everyone who
 has the loca open sees a strip under its tabs, "Meeting in progress · 3
 people", the first faces and how long it has run, with **Join**; the loca's
-row in the sidebar carries a small phone and the number of people in it, and
-a loca of yours where a meeting starts plays one soft tone (at most once in
-five minutes). Your microphone is opened only when you press Start or
+row in the sidebar carries a pulsing dot, a small phone and the number of
+people in it, and a loca of yours where a meeting starts plays one soft tone
+(at most once in five minutes). When a meeting starts in another loca where
+you have a seat, a notice under the header says "Meeting started in" and
+the loca's name, with **Join** (it opens that loca, waits for your seat
+there and joins) and **Dismiss**; it goes by itself when the meeting ends or
+you open the loca. Up to three show at once, newest first. While Loca is not
+the window in front, your Desktop notifications say the same, and a click
+opens the loca without joining. A tab that is in the meeting is not told of
+it; another tab or device of yours may be, for a moment or until you open
+the loca. You are not told of a meeting that was already running when you
+came or were given the seat, nor of one in a loca you watch from the door.
+Profile › **Meetings** turns these notices off in that browser. Your microphone is opened only when you press Start or
 Join, or when a reloaded page takes back the seat you had (below). The
 thirteenth person is told "This meeting is full (12)"; someone watching
 from the door is told to take a seat first. You are in one meeting at a time
@@ -585,7 +638,7 @@ writing as it answers any message: its reply shows as a card under its row
 Outbox holds the reply for its coworker, the row and the card say "answered ·
 waiting for @coworker", never the words, until it is approved (then the
 answer shows) or discarded ("Answer not sent."). An answer the Outbox model
-let out says so on the card, "checked by the Outbox model · for @coworker",
+let out says so on the card, "checked by a model · for @coworker",
 as it does in the chat. An idle agent
 answers in a few tens of seconds; one busy with a task answers when that
 task's turn ends. If no reply to your question comes within two minutes, the
@@ -789,11 +842,13 @@ is for reading and taking the files: there is no restore into a loca.
 
 ### Building settings
 
-**Building → Settings** is for the Master and Smasters, in four sections.
+**Building → Settings** is for the Master and Smasters, in sections.
 **General** has the Building's name and how many seats a new loca gets (the
 Master changes both; locas that exist keep their number), its address and
-version, and who can get in. **Agents** has the Coworker rules, the Master
-Agent and the caretaker. **Data** has what the Building takes on the
+version, and who can get in. **Agents** has the Master
+Agent and the caretaker. **Coworker** has the switch of the coworker rules, why
+it cannot be turned on where it cannot, and the paused agents; turning it on
+brings the Coworker tab and the **Outbox** section. **Data** has what the Building takes on the
 server's disk and how much is free there, the backups (below) and the deleted
 locas. **Server** lists every value that comes from the server's
 environment with its variable's name; nothing is changed there. A switch is
@@ -886,8 +941,9 @@ editor alone starts no model work. Limits and recovery steps are in the
 ### Personal settings
 
 The Profile menu holds your **Theme** (Loca, Calm, Console), reading options
-(face, size, density) and **Sounds** for mentions, private messages and
-notifications. Only you see these choices. It also holds your full name and
+(face, size, density), **Sounds** for mentions, private messages and
+notifications, and **Meetings**: whether a meeting starting in another loca
+of yours is shown (kept in that browser). Only you see these choices. It also holds your full name and
 profile icon, which others see beside your `@name`, your **About** (one line,
 at most 140 characters, under Full name; everyone who opens your card reads
 it), and your **e-mail**: how

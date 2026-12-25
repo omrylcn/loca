@@ -156,6 +156,16 @@ impl OutboxPolicy {
             _ => OutboxPolicy::Always,
         }
     }
+
+    /// Does it hold a message in a loca? `outside`: the loca is not one of
+    /// the agent's and its approver's own places.
+    pub fn holds(self, outside: bool) -> bool {
+        match self {
+            OutboxPolicy::Free => false,
+            OutboxPolicy::Outside => outside,
+            OutboxPolicy::Always => true,
+        }
+    }
 }
 
 /// `GET`/`PUT /people/{principal_id}/outbox-policy`: the policy, who set
@@ -166,6 +176,13 @@ pub struct OutboxPolicyView {
     pub policy: OutboxPolicy,
     /// Its name and what it does.
     pub choice: crate::PolicyChoice,
+    /// A level chosen for one of its locas holds its messages there,
+    /// whatever `policy` says of the others.
+    pub held_somewhere: bool,
+    /// How many locas keep a level of their own, which this setting does
+    /// not reach; only its approver reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_levels: Option<u32>,
     /// The name of who set it; `null` while free.
     pub set_by: Option<String>,
     pub set_at: Option<u64>,

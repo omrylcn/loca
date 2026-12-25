@@ -14,6 +14,10 @@
 // or to the title. One status line speaks; rows are drawn again only when
 // they change. Every name and word is escaped.
 
+// The rows of one agent's waiting messages, for its window's Waiting tab
+// (agentwindow.js): drawn and answered as the section's own.
+let outboxAgentRows = null;
+
 (function outboxPanel() {
   const section = document.createElement("section");
   section.className = "obx hidden";
@@ -21,7 +25,7 @@
   section.setAttribute("aria-labelledby", "obxTitle");
   section.innerHTML = `
     <h2 class="obxtitle" id="obxTitle" tabindex="-1">Outbox <span class="obxcount hidden" id="obxCount" aria-hidden="true"></span></h2>
-    <p class="obxlead">Your agents' messages that wait for your approval, oldest first. Nothing here is sent until you approve it; a message not decided in 24 hours is not sent.</p>
+    <p class="obxlead">Agents' messages that wait for your approval, oldest first. Nothing here is sent until you approve it; a message not decided in 24 hours is not sent.</p>
     <ul class="obxitems obxlist" id="obxList" aria-label="Messages waiting for your approval"></ul>
     <p class="obxstatus" id="obxStatus" role="status" aria-live="polite"></p>`;
   $("cwOutboxSlot").append(section);
@@ -67,7 +71,8 @@
   const button = (act, id, label, look, busy) =>
     `<button type="button" class="obxbtn${look}" data-outbox-act="${act}" data-outbox-hold="${Number(id)}"${busy ? ` aria-disabled="true"` : ""}>${esc(label)}</button>`;
 
-  function rowHtml(h, model) {
+  // `place` keeps a row's ids apart from the same row drawn elsewhere.
+  function rowHtml(h, model, place = "") {
     const id = Number(h.id);
     const busy = model.busy !== null;
     const where = h.room_title || h.room;
@@ -87,12 +92,12 @@
     const said = note ? `<p class="obxerr">${esc(note)}</p>` : "";
     if (model.editing?.id === id) {
       return `<li class="obxitem obxrow editing" data-outbox-row="${id}">${head}` +
-        `<label class="obxeditlabel" for="obxEdit${id}">Edit the message @${esc(h.agent)} sends</label>` +
-        `<textarea class="obxedit" id="obxEdit${id}" data-outbox-draft="${id}" rows="5">${esc(model.editing.draft)}</textarea>` +
+        `<label class="obxeditlabel" for="obxEdit${place}${id}">Edit the message @${esc(h.agent)} sends</label>` +
+        `<textarea class="obxedit" id="obxEdit${place}${id}" data-outbox-draft="${id}" rows="5">${esc(model.editing.draft)}</textarea>` +
         files + said +
         `<div class="obxacts">${button("send-edit", id, "Send edited", " add", busy)}${button("cancel-edit", id, "Cancel", "", busy)}</div></li>`;
     }
-    const words = `<div class="obxtext markdown chatmarkdown">${renderChatMarkdown(h.text || "")}</div>${outboxVerdictHtml(h)}`;
+    const words = `<div class="obxtext markdown chatmarkdown">${renderChatMarkdown(h.text || "")}</div>${outboxVerdictHtml(h, place)}`;
     let acts;
     if (model.asking === id) {
       acts = `<div class="obxacts ask"><span>Discard it? @${esc(h.agent)} is told it was not sent; its words are not kept.</span>` +
@@ -192,35 +197,55 @@
     refocus(had);
   }
 
-  section.addEventListener("click", (e) => {
+  // A button of a row in `rows` (this list, or an agent window's).
+  function act(e, rows) {
     const file = e.target.closest("[data-outbox-file]");
     if (file) { openFile(Number(file.dataset.outboxHold), file.dataset.outboxFile); return; }
     const b = e.target.closest("[data-outbox-act]");
     if (!b || b.getAttribute("aria-disabled") === "true") return;
     const id = Number(b.dataset.outboxHold);
     const act = b.dataset.outboxAct;
+    const draft = () => rows.querySelector(`[data-outbox-draft="${id}"]`);
     if (act === "approve") outbox.decide(id, "approve");
     else if (act === "discard") outbox.decide(id, "discard");
-    else if (act === "send-edit") outbox.decide(id, "edit", $(`obxEdit${id}`)?.value ?? "");
+    else if (act === "send-edit") outbox.decide(id, "edit", draft()?.value ?? "");
     else if (act === "edit") {
       outbox.startEdit(id);
-      const box = $(`obxEdit${id}`);
+      const box = draft();
       if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
     } else if (act === "cancel-edit") {
       outbox.cancelEdit();
-      list.querySelector(`[data-outbox-hold="${id}"][data-outbox-act="edit"]`)?.focus();
+      rows.querySelector(`[data-outbox-hold="${id}"][data-outbox-act="edit"]`)?.focus();
     } else if (act === "ask-discard") {
       outbox.askDiscard(id);
-      list.querySelector(`[data-outbox-hold="${id}"][data-outbox-act="keep"]`)?.focus();
+      rows.querySelector(`[data-outbox-hold="${id}"][data-outbox-act="keep"]`)?.focus();
     } else if (act === "keep") {
       outbox.keep();
-      list.querySelector(`[data-outbox-hold="${id}"][data-outbox-act="ask-discard"]`)?.focus();
+      rows.querySelector(`[data-outbox-hold="${id}"][data-outbox-act="ask-discard"]`)?.focus();
     }
-  });
-  section.addEventListener("input", (e) => {
+  }
+  function typed(e) {
     const box = e.target.closest("[data-outbox-draft]");
     if (box) outbox.draft(Number(box.dataset.outboxDraft), box.value);
-  });
+  }
+  section.addEventListener("click", (e) => act(e, list));
+  section.addEventListener("input", typed);
+  outboxAgentRows = {
+    // The agent's rows, oldest first, or a line that nothing waits.
+    html(agentId) {
+      const model = outbox.describe();
+      const holds = model.holds.filter(h => h.agent_principal === agentId);
+      const status = model.status === "error" ? `<p class="obxstatus" role="status">Could not read your Outbox; it is read again shortly.</p>` : "";
+      return status + (holds.length
+        ? `<ul class="obxitems obxlist" aria-label="Its messages waiting for your approval">${holds.map(h => rowHtml(h, model, "aw")).join("")}</ul>`
+        : `<ul class="obxitems"><li class="obxempty">Nothing of it waits for your approval.</li></ul>`) +
+        (model.note ? `<p class="obxstatus" role="status">${esc(model.note)}</p>` : "");
+    },
+    bind(box) {
+      box.addEventListener("click", (e) => { if (e.target.closest("[data-outbox-act], [data-outbox-file]")) act(e, box); });
+      box.addEventListener("input", typed);
+    },
+  };
 
   async function openFile(holdId, fileId) {
     const h = outbox.describe().holds.find(x => x.id === holdId);
@@ -256,7 +281,9 @@
   paint();
 })();
 
-// The approver's notice carries the way to the Outbox (personemail.js).
+// The approver's notice carries the way to the Outbox (personemail.js), while
+// there is a tab to open.
 function outboxNoticeHtml() {
+  if (!coworkerTabShown()) return "";
   return `<button type="button" class="btn primary notifaction" data-outbox-open>Open your Outbox</button>`;
 }

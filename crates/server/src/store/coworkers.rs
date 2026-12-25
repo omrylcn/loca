@@ -17,6 +17,7 @@ pub(crate) mod manage;
 
 use rusqlite::{params, OptionalExtension, Transaction};
 
+use self::manage::Handover;
 use super::identity::parse_building_role;
 use super::notifications::{insert_notification, NewNotification, NotificationRow};
 use super::{BuildingRole, Store};
@@ -570,7 +571,7 @@ impl Store {
     /// declined, it is deleted. It is answered only for the human it
     /// names, only while it waits and only while its agent is active (not
     /// suspended): anything else is `NotFound`.
-    /// `notices(agent, agent's name, previous relation)` says what to tell
+    /// `notices(agent, agent's name, handover)` says what to tell
     /// whom, written here; it must not use the store. An accept writes the
     /// agent's Outbox with the relation (`outbox_on_accept`, `choice` the
     /// one made at this Accept), except for a person's own ask, where the
@@ -581,7 +582,7 @@ impl Store {
         (human, actor): (&str, &str),
         (accept, choice, available): (bool, Option<protocol::OutboxDefault>, bool),
         at: u64,
-        notices: impl FnOnce(&str, &str, Option<&CoworkerRow>) -> Vec<CoworkerNotice>,
+        notices: impl FnOnce(&str, &str, &Handover<'_>) -> Vec<CoworkerNotice>,
     ) -> rusqlite::Result<Option<Answered>> {
         let Some(mut c) = self.conn() else {
             return Ok(None);
@@ -655,7 +656,11 @@ impl Store {
             log(&tx, Some(id), &agent, Some(human), "declined", actor, at)?;
         }
         let mut told = Vec::new();
-        for notice in notices(&agent, &agent_name.unwrap_or_default(), previous.as_ref()) {
+        let handover = Handover {
+            previous: previous.as_ref(),
+            own_levels: super::outbox::locas::own_levels(&tx, &agent)?.count,
+        };
+        for notice in notices(&agent, &agent_name.unwrap_or_default(), &handover) {
             told.push((notice.to.clone(), tell(&tx, &notice, None, at)?));
         }
         tx.commit()?;
@@ -671,7 +676,7 @@ impl Store {
     /// `actor` (`set`), or nothing is (`cleared`: the Master again). Clearing
     /// an agent with no stored relation writes nothing: the Master already
     /// is its coworker, and a waiting request stays for its human to answer.
-    /// `notices(previous relation)` says what to tell whom, written here; it
+    /// `notices(handover)` says what to tell whom, written here; it
     /// must not use the store.
     pub fn set_coworker(
         &self,
@@ -679,7 +684,7 @@ impl Store {
         human: Option<&str>,
         actor: &str,
         at: u64,
-        notices: impl FnOnce(Option<&CoworkerRow>) -> Vec<CoworkerNotice>,
+        notices: impl FnOnce(&Handover<'_>) -> Vec<CoworkerNotice>,
     ) -> rusqlite::Result<Option<SetOutcome>> {
         let Some(mut c) = self.conn() else {
             return Ok(None);

@@ -1,5 +1,5 @@
 "use strict";
-// The Meeting's look: the strip, the panel or its pill, Start, the sidebar mark, the end line, the transcript; paint() alone writes them.
+// The Meeting's look: the strip, the panel or its pill, Start, the sidebar mark, starts elsewhere, the end line, the transcript.
 //
 // meeting.js says what is true (describe()); this file puts it on the page
 // and hands every press back through onPress, by name. It keeps only what a
@@ -88,6 +88,13 @@ const meetingPanel = (() => {
   const grid = part("meeting-grid"), keys = part("meeting-keys"), rank = part("meeting-rank"), hands = part("meeting-hands");
   const announce = make("p", { id: "meetingAnnounce", class: "meeting-sronly", role: "status", "aria-live": "polite" });
   document.body.append(announce);
+  // Meetings started in other locas where one sits (meetingstart.js), in the page's flow between the header and the
+  // strip, so a notice covers no control. Read out as they come: the empty region stays, or a reader misses the first.
+  const starts = make("div", { id: "meetingStarts", class: "meetingstarts", role: "status", "aria-live": "polite", "aria-label": "Meetings started" });
+  strip.before(starts);
+  // Where the focus was before it came to a notice: it goes back there when the last one goes.
+  let startsFrom = null;
+  starts.addEventListener("focusin", event => { if (!starts.contains(event.relatedTarget)) startsFrom = event.relatedTarget; });
   // An ended meeting's text, read-only, in the right column; put in the page only while it is open.
   const textView = make("aside", { id: "meetingTextView", class: "hidden", "aria-labelledby": "meetingTextTitle" });
   textView.innerHTML = `<div class="meeting-head"><h2 id="meetingTextTitle"></h2>${key("textViewClose", "Close the transcript", ICON.x, { cls: "meeting-fold" })}</div>`
@@ -137,6 +144,7 @@ const meetingPanel = (() => {
     if (event.key === "Escape" && summaryFor && event.target.closest?.(".meetingline")) { event.preventDefault(); const back = summaryFor; summaryFor = 0; repaint(); document.querySelector(`#feed .meetingline[data-meeting="${back}"] .meetingline-sum`)?.focus(); return; }
     if (event.key === "Escape" && textView.contains(document.activeElement)) { event.preventDefault(); textView.querySelector("[data-meeting=textViewClose]").click(); return; }
     if (event.key === "Escape" && strikeFor && event.target.closest?.(".meeting-strikeask")) { event.preventDefault(); panel.querySelector(".meeting-strikeask [data-meeting=strikeCancel]").click(); return; }
+    if (event.key === "Escape" && event.target.closest?.(".meetingstart")) { event.preventDefault(); pressed("startDismiss", event.target.closest(".meetingstart").dataset.room); return; }
     if (event.key !== "Escape" || !panel.contains(document.activeElement)) return;
     if (confirming) { event.preventDefault(); cancelConfirm(); return; }
     if (document.activeElement.closest(".meeting-askbox")) { event.preventDefault(); const id = document.activeElement.closest("[data-agent]").dataset.agent; pressed("askCancel"); panel.querySelector(`[data-meeting="ask"][data-arg="${CSS.escape(id)}"]`)?.focus(); return; }
@@ -195,8 +203,38 @@ const meetingPanel = (() => {
       const label = `Meeting in progress · ${people(mark.count)}${mark.mine ? " · you are in it" : ""}`;
       attr(el, "title", label); attr(el, "aria-label", label); attr(el, "role", "img");
       el.classList.toggle("mine", mark.mine);
-      html(el, `${ICON.phone}<span>${mark.count}</span>`);
+      html(el, `<span class="meeting-dot on" aria-hidden="true"></span>${ICON.phone}<span>${mark.count}</span>`);
     }
+  }
+
+  // ---- A meeting started in another loca: one notice a loca, newest on top ----
+  function startHtml(s) {
+    return `<span class="meeting-dot on" aria-hidden="true"></span><span class="meetingstart-text"><strong>Meeting started</strong> in <b>${esc(s.name)}</b></span>`
+      + `<span class="meetingstart-acts"><button type="button" class="btn meetingstrip-join" data-meeting="startJoin" data-arg="${esc(s.room)}" aria-label="Join the meeting in ${esc(s.name)}">${ICON.phone}Join</button>`
+      + `<button type="button" class="iconbtn meetingstart-x" data-meeting="startDismiss" data-arg="${esc(s.room)}" aria-label="Dismiss" title="Dismiss">${ICON.x}</button></span>`;
+  }
+  function paintStarts(list) {
+    if (list.length === starts.children.length && list.every((s, i) => starts.children[i].dataset.room === s.room)) return;
+    const want = new Set(list.map(s => s.room)), feed = $("feed");
+    const was = { at: feed.scrollTop, top: feed.getBoundingClientRect().top };
+    let lostFocus = false;
+    for (const el of [...starts.children]) {
+      if (want.has(el.dataset.room)) continue;
+      lostFocus = lostFocus || el.contains(document.activeElement);
+      el.remove();
+    }
+    list.forEach((s, i) => {
+      let el = [...starts.children].find(child => child.dataset.room === s.room);
+      if (!el) { el = make("div", { class: "meetingstart", "data-room": s.room }); html(el, startHtml(s)); }
+      if (starts.children[i] !== el) starts.insertBefore(el, starts.children[i] || null);
+    });
+    // The feed gave or got a row's height at its top: what is read stays where it is.
+    feed.scrollTop = was.at + feed.getBoundingClientRect().top - was.top;
+    // A notice that goes hands the focus it had to the next one, or back to where it came from.
+    if (!lostFocus) return;
+    const from = startsFrom, back = [starts.querySelector(".meetingstart-x"), from, document.querySelector(".main .tab.active"), $("sideToggle")];
+    back.find(el => el?.isConnected && el.getClientRects().length && !el.disabled)?.focus({ preventScroll: true });
+    startsFrom = from;   // the step to the next notice came from nowhere: the one that had the focus is gone
   }
 
   // ---- The panel: the right column, or folded, the pill at the top ----
@@ -549,6 +587,7 @@ const meetingPanel = (() => {
     attr(start, "title", s.title);
     paintStrip(model.strip);
     paintMarks(model.marks);
+    paintStarts(model.starts);
     paintPanel(model.panel);
     paintEndLines(model.transcript);
     paintView(model.transcript.view);

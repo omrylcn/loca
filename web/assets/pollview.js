@@ -8,7 +8,9 @@
 // are voted in, it is one slim line, until the poll closes. The card takes
 // the place of a `poll` message's words: one click votes in a one-choice
 // poll; a several-choice poll is ticked, then sent with Vote. A named poll
-// shows who chose each option; an anonymous one only counts. Close is shown
+// shows who chose each option, and who added one; an anonymous one only
+// counts. While a poll is open, whoever has not added an option yet may add
+// one under its options (the server's sentence shows on a refusal). Close is shown
 // to the opener, the loca's Operator and the ranks; the server decides.
 // The composer's poll button is shown where the server would let this
 // person open one: the Operator and the ranks, in a loca with polls.
@@ -19,6 +21,9 @@ const pollView = (() => {
   const OPTIONS_MAX = 10;
   const bar = { pollId: null, expanded: false };
   let marksSig = "";
+  let composing = null;      // the add field an input method is composing a word in
+  let drawingHeld = false;   // a card was not drawn for that field's sake
+  let pressing = false, drawAfterPress = false;   // a pointer is down; a drawing waits until it is up
 
   // How far away `ms` is, in the words of the poll's own line (protocol::poll span).
   function span(ms) {
@@ -53,7 +58,7 @@ const pollView = (() => {
       return `<button type="button" class="pollopt${chosen ? " chosen" : ""}${mine.includes(i) ? " mine" : ""}" role="${role}" ` +
         `aria-checked="${chosen}" data-poll="${poll.id}" data-idx="${i}"${open ? "" : " disabled"}>` +
         `<span class="pollfill" style="width:${Math.round((count / total) * 100)}%"></span>` +
-        `<span class="pollbox ${role}" aria-hidden="true"></span><span class="polltext">${esc(option.text)}</span>` +
+        `<span class="pollbox ${role}" aria-hidden="true"></span><span class="polltext">${esc(option.text)}${addedBy(poll, option)}</span>` +
         `<span class="pollcount">${count}</span></button>${names}`;
     }).join("");
     const sent = [...picked].sort().join(",") === [...mine].sort().join(",");
@@ -67,22 +72,45 @@ const pollView = (() => {
       `<div class="pollhead"><span class="pollicon">${ICON}</span><div class="pollq">${esc(poll.question)}</div></div>` +
       `<div class="polltags">${tagsHtml(poll)}</div>` +
       `<div class="pollopts" role="${poll.multiple ? "group" : "radiogroup"}" aria-label="${esc(poll.question)}">${options}</div>` +
+      addHtml(entry) +
       `<div class="pollfoot"><span class="polltotal">${Number(poll.voters || 0)} voted${voted && open ? " · you voted" : ""}</span>${acts}</div>` +
       (note ? `<div class="pollnote" role="alert">${esc(note)}</div>` : "") +
       `</div>`;
   }
 
+  // Who added an option, in a named poll only (an anonymous one names nobody).
+  function addedBy(poll, option) {
+    return !poll.anonymous && option.added_by ? `<span class="polladdedby">added by ${esc(option.added_by)}</span>` : "";
+  }
+  // The field that adds one option, for a reader who may still add one.
+  function addHtml(entry) {
+    if (!polls.mayAdd(entry)) return "";
+    const id = Number(entry.poll.id);
+    const off = polls.sending(id) ? " disabled" : "";
+    return `<form class="polladdform" data-poll="${id}" novalidate>` +
+      `<input class="polladdinput" type="text" maxlength="80" autocomplete="off" placeholder="Add an option" ` +
+      `aria-label="Add an option to this poll" data-poll="${id}" value="${esc(polls.adding(id))}" />` +
+      `<button type="submit" class="btn polladdsubmit" data-poll="${id}"${off}>Add</button></form>`;
+  }
+
   // Draw `html` in `el` only when it changed, and give the focus back to the
   // control that had it (an option by its number, a button by its class): a
   // count that moves, or a tick, must not send a keyboard user to the top.
+  // The field that adds an option keeps its caret and selection too; while an
+  // input method is composing a word in it, the drawing waits for the word.
   function setHtml(el, html) {
     if (el.pollHtml === html && el.firstChild) return;
     const had = el.contains(document.activeElement) ? document.activeElement : null;
+    if (had && had === composing) { drawingHeld = true; return; }
     const key = !had ? "" : had.dataset.idx !== undefined ? `.pollopt[data-idx="${Number(had.dataset.idx)}"]`
       : [...had.classList].filter(c => c.startsWith("poll")).map(c => `.${c}`).join("");
     el.pollHtml = html;
     el.innerHTML = html;
-    if (key) el.querySelector(key)?.focus({ preventScroll: true });
+    const back = key ? el.querySelector(key) : null;
+    back?.focus({ preventScroll: true });
+    if (back?.matches(".polladdinput") && back.dataset.poll === had.dataset.poll) {
+      back.setSelectionRange(had.selectionStart, had.selectionEnd, had.selectionDirection);
+    }
   }
 
   // A `poll` message's row: the card in place of its words, once the poll is
@@ -356,6 +384,40 @@ const pollView = (() => {
       gotoMsg(bar.pollId);
     }
   });
+
+  // ---- adding an option ----------------------------------------------------
+  document.addEventListener("input", event => {
+    const input = event.target.closest?.(".polladdinput");
+    if (input) polls.setAdding(input.dataset.poll, input.value);
+  });
+  document.addEventListener("submit", async event => {
+    const form = event.target.closest?.(".polladdform");
+    if (!form) return;
+    event.preventDefault();
+    const input = form.querySelector(".polladdinput");
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    const id = Number(form.dataset.poll);
+    await polls.addOption(id, text);
+    // Refused, sent from the button's own focus: back to the words.
+    if (document.activeElement === document.body) document.querySelector(`.polladdinput[data-poll="${id}"]`)?.focus({ preventScroll: true });
+  });
+  document.addEventListener("compositionstart", event => { composing = event.target.closest?.(".polladdinput") || null; });
+  document.addEventListener("compositionend", event => {
+    if (event.target !== composing) return;
+    composing = null;
+    polls.setAdding(event.target.dataset.poll, event.target.value);
+    if (!drawingHeld) return;
+    drawingHeld = false;
+    // A press on Add ends the word too: its button must still be there when
+    // the press becomes a click.
+    if (pressing) drawAfterPress = true; else drawAll();
+  });
+  document.addEventListener("pointerdown", () => { pressing = true; }, true);
+  for (const kind of ["pointerup", "pointercancel"]) document.addEventListener(kind, () => {
+    pressing = false;
+    if (drawAfterPress) { drawAfterPress = false; setTimeout(drawAll); }
+  }, true);
 
   function drawAll() {
     drawCards();

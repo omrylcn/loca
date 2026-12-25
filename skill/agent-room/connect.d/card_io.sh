@@ -103,6 +103,7 @@ _coworker_missing="this Building's server does not know coworkers yet (it is old
 _coworker_lines() {
   _jq_raw '
     (if .exempt then "coworker: none (the coworker rules do not bind a caretaker or a Master Agent)"
+     elif .coworker.master and .rules_on == false then "coworker: the Master (the coworker rules are off here: nobody is asked)"
      elif .coworker.master then "coworker: the Master (no human has accepted; name yours with coworker-set)"
      else "coworker: @\(.coworker.name)" end),
     (if .pending then "waiting: @\(.pending.name) has not answered your request yet" else empty end)'
@@ -130,7 +131,7 @@ _here_lines() {
   # shellcheck disable=SC2016
   printf '%s' "$answers" | _jq_raw '
     (.coworker // {}) as $c
-    | (if $c.exempt then empty
+    | (if $c.exempt or $c.rules_on == false then empty
        elif $c.coworker.master then "Coworker: the Master (no human has accepted yet)"
        elif ($c.coworker.name // "") != "" then "Coworker: @\($c.coworker.name)"
        else empty end),

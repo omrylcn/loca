@@ -12,6 +12,9 @@ use crate::{
 /// The Outbox's routes, merged whole into the public router before its fences
 /// (`router.rs`); the route tests read them here (`MERGED_ROUTERS`).
 pub(crate) fn routes() -> axum::Router<Hub> {
+    use super::outbox_locas::{
+        delete_outbox_loca, get_outbox_locas, keep_outbox_default, put_outbox_loca,
+    };
     use super::outbox_model::{
         check_outbox_again, delete_outbox_key, get_building_outbox, get_outbox_default,
         put_agent_outbox, put_building_outbox, put_my_agents_outbox, put_outbox_default,
@@ -31,6 +34,16 @@ pub(crate) fn routes() -> axum::Router<Hub> {
         )
         .route("/rooms/{id}/outbox", get(room_outbox))
         .route("/coworker/outbox", put(put_my_agents_outbox))
+        .route(
+            "/coworker/agents/{agent_id}/outbox/locas",
+            get(get_outbox_locas),
+        )
+        .route(
+            "/coworker/agents/{agent_id}/outbox/locas/{room}",
+            put(put_outbox_loca)
+                .delete(delete_outbox_loca)
+                .post(keep_outbox_default),
+        )
         .route(
             "/coworker/outbox-default",
             get(get_outbox_default).put(put_outbox_default),

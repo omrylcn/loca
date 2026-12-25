@@ -3,35 +3,35 @@
 //! its approver (the coworker, the Master while it has none) lets one out,
 //! from their own person session. Names are invented per test.
 use super::my_loca::{
-    ask_and_accept, building, home, member, principal_id, send, sess, session, turn_rules, ADMIN,
-    MASTER,
+    ask, ask_and_accept, building, home, member, principal_id, send, sess, session, turn_rules,
+    ADMIN, MASTER,
 };
 use super::*;
 use serde_json::json;
 
 /// A Building with a person, the agent whose coworker they are, another
 /// person, the Master's own session, and a Ground loca where all three sit.
-struct Cast {
-    base: String,
-    port: u16,
-    wren: String,
-    wren_name: String,
-    tern: String,
-    tern_key: String,
-    tern_id: String,
-    tern_name: String,
-    heron: String,
-    heron_key: String,
-    master: String,
-    ground: String,
+pub(super) struct Cast {
+    pub(super) base: String,
+    pub(super) port: u16,
+    pub(super) wren: String,
+    pub(super) wren_name: String,
+    pub(super) tern: String,
+    pub(super) tern_key: String,
+    pub(super) tern_id: String,
+    pub(super) tern_name: String,
+    pub(super) heron: String,
+    pub(super) heron_key: String,
+    pub(super) master: String,
+    pub(super) ground: String,
     /// A second Ground loca where the same three sit.
-    annex: String,
-    db: std::path::PathBuf,
+    pub(super) annex: String,
+    pub(super) db: std::path::PathBuf,
     _guard: ServerGuard,
     _dir: tempfile::TempDir,
 }
 
-async fn cast(tag: &str) -> Cast {
+pub(super) async fn cast(tag: &str) -> Cast {
     let dir = tempfile::tempdir().unwrap();
     let (port, guard) = building(&dir.path().join("outbox.db")).await;
     let base = format!("http://127.0.0.1:{port}");
@@ -80,7 +80,13 @@ async fn cast(tag: &str) -> Cast {
 
 impl Cast {
     /// `who` (a session) posts `text` in `room`, the body extended by `extra`.
-    async fn post(&self, room: &str, who: &str, text: &str, extra: Value) -> (u16, Value) {
+    pub(super) async fn post(
+        &self,
+        room: &str,
+        who: &str,
+        text: &str,
+        extra: Value,
+    ) -> (u16, Value) {
         let mut body = json!({ "sender": "x", "sender_type": "agent", "text": text });
         for (k, v) in extra.as_object().cloned().unwrap_or_default() {
             body[k] = v;
@@ -94,7 +100,7 @@ impl Cast {
         .await
     }
 
-    async fn policy(&self, who: &[(&str, &str)], policy: &str) -> (u16, Value) {
+    pub(super) async fn policy(&self, who: &[(&str, &str)], policy: &str) -> (u16, Value) {
         send(
             reqwest::Method::PUT,
             format!("{}/people/{}/outbox-policy", self.base, self.tern_id),
@@ -104,7 +110,7 @@ impl Cast {
         .await
     }
 
-    async fn holds(&self, who: &str) -> Vec<Value> {
+    pub(super) async fn holds(&self, who: &str) -> Vec<Value> {
         let (status, v) = send(
             reqwest::Method::GET,
             format!("{}/outbox", self.base),
@@ -116,7 +122,7 @@ impl Cast {
         v["holds"].as_array().cloned().unwrap()
     }
 
-    async fn decide(
+    pub(super) async fn decide(
         &self,
         who: &[(&str, &str)],
         id: &Value,
@@ -132,7 +138,7 @@ impl Cast {
         .await
     }
 
-    async fn texts(&self, room: &str, who: &str) -> Vec<Value> {
+    pub(super) async fn texts(&self, room: &str, who: &str) -> Vec<Value> {
         let (status, v) = send(
             reqwest::Method::GET,
             format!("{}/rooms/{room}/messages", self.base),
@@ -171,7 +177,7 @@ impl Cast {
     }
 
     /// The Birebir `opener` opens with `name`.
-    async fn birebir(&self, opener: &str, name: &str) -> String {
+    pub(super) async fn birebir(&self, opener: &str, name: &str) -> String {
         let (status, v) = send(
             reqwest::Method::POST,
             format!("{}/birebirs", self.base),
@@ -216,7 +222,7 @@ impl Cast {
         v["session_token"].as_str().unwrap().to_string()
     }
 
-    async fn notices(&self, who: &str) -> Vec<Value> {
+    pub(super) async fn notices(&self, who: &str) -> Vec<Value> {
         let (status, v) = send(
             reqwest::Method::GET,
             format!("{}/notifications", self.base),
@@ -899,25 +905,28 @@ async fn an_agent_admitted_while_the_rules_are_off_is_given_its_default() {
 }
 
 /// With the coworker rules off, an agent whose message still waits keeps
-/// the approver it waits for: it asks for another coworker only once the
-/// message is decided.
+/// the approver it waits for: a person it asked before becomes its coworker
+/// only once the message is decided.
 #[tokio::test]
 async fn an_agent_with_a_waiting_message_keeps_its_approver_while_the_rules_are_off() {
     let c = cast("ob16").await;
+    let (status, id) = ask(&c.base, &c.tern, "heron-ob16").await;
+    assert_eq!(status, 202);
+    let id = id.unwrap();
     assert_eq!(c.policy(&sess(&c.wren), "outside").await.0, 200);
     let (status, held) = c.post(&c.ground, &c.tern, "for wren", json!({})).await;
     assert_eq!(status, 202, "{held}");
     turn_rules(&c.base, false).await;
-    let ask = || async {
+    let accept = || async {
         send(
-            reqwest::Method::PUT,
-            format!("{}/profile/coworker", c.base),
-            &sess(&c.tern),
-            Some(json!({ "name": "heron-ob16" })),
+            reqwest::Method::POST,
+            format!("{}/coworker-requests/{id}/accept", c.base),
+            &sess(&c.heron),
+            None,
         )
         .await
     };
-    let (status, v) = ask().await;
+    let (status, v) = accept().await;
     assert_eq!(status, 409, "{v}");
     assert!(
         v.as_str()
@@ -929,8 +938,8 @@ async fn an_agent_with_a_waiting_message_keeps_its_approver_while_the_rules_are_
         .decide(&sess(&c.wren), &held["hold_id"], "approve", None)
         .await;
     assert_eq!(status, 200, "{v}");
-    let (status, v) = ask().await;
-    assert_eq!(status, 202, "{v}");
+    let (status, v) = accept().await;
+    assert_eq!(status, 200, "{v}");
 }
 
 #[tokio::test]

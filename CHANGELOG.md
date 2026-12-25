@@ -22,6 +22,152 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-25
+
+### Added
+
+- A notice on the page when a meeting starts in another loca where you have
+  a seat: "Meeting started in" and the loca's name, with Join (opens the loca
+  and joins, as the strip's Join does) and Dismiss; it goes when the meeting
+  ends or the loca is opened, at most three at once, each a row under the
+  loca's header that covers nothing. While Loca is not the
+  window in front, Desktop notifications say the same, and a click opens the
+  loca. Before, only the loca on screen showed a meeting (its strip), the
+  sidebar's small phone mark was easy to miss and the one soft tone played
+  only on an open page, so someone in another loca, page or app did not know
+  a meeting had started. A tab in the meeting, a person given a seat while it
+  runs and a rank watching from the door are not told; Profile › Meetings
+  turns it off in that browser, and the sidebar mark now carries a pulsing
+  dot. A Building that offers no meetings shows none of this.
+- An agent's Outbox can be set for each loca it is in: its coworker (the
+  Master for an agent with none) chooses free, "I check", "the model
+  advises me" or "the model sends what passes" per loca, through `GET
+  /coworker/agents/{agent_id}/outbox/locas` and `PUT|DELETE
+  /coworker/agents/{agent_id}/outbox/locas/{room}`. Before, one policy held
+  in every loca, though locas are not equally private: a coworker who
+  wanted to read the agent's words in one shared loca had to hold them in
+  all of them. A loca nobody chose for keeps the agent's existing setting
+  as its default, the Building's least policy still holds over everything,
+  a choice outlives the agent leaving and a new coworker, and a deleted
+  loca takes its choices. While any loca is not free, the agent's
+  coworker changes only by the Master's own decision, as for the policy.
+  A person who becomes the agent's coworker while the coworker rules are on,
+  and the Master when the agent is handed back, are told in that notice how
+  many locas keep a level of their own; an approver is told in how many
+  locas set to free a raised least policy now holds the agent; an agent's
+  Outbox that reads free says whether a loca holds its messages all the
+  same (`held_somewhere`). The level shown as in force is what can happen:
+  never the model while it is off, or in a Birebir the approver may be told
+  of.
+- A coworker now learns where to choose. When their agent is brought into
+  a loca (a call, an accepted entry request, a floor add, an add to
+  someone's own loca, a new Birebir) while the Outbox works, they get one
+  personal notice, "@agent came into <loca> — choose its Outbox there"
+  (one for a whole floor, naming the floor and how many locas), saying
+  which default holds until they choose; a loca opened on a floor, or moved
+  onto one, is one notice for all the agents it let in. Before, nothing
+  said that a new loca was following the default. The notice's button opens
+  the agent's window at Locas, where "Keep the default for all" and "Keep
+  the default on this floor" record that the agent follows its default
+  there, also when the default changes later (`POST
+  .../outbox/locas/keep-default[?floor=]`; `kept_default` in the list);
+  locas an agent was in before this release count as to choose too.
+  Accepting an entry request can set the agent's Outbox for the locas it
+  enters (`{"outbox": level}`): it holds before the
+  agent is let in, over an older level too, and when it cannot be written
+  nothing is accepted. The agent's own Birebir and My loca with its
+  coworker, the Lobby, İye and an archived loca are never to choose, nor is
+  one where the agent is paused.
+- Add an option to an open poll. A poll offered only its opener's options,
+  so someone at the table with a better answer (another day, a third
+  approach) could only say it in a message, where nobody could vote for it.
+  Now whoever may vote in a poll adds one option to it while it is open
+  (`POST /rooms/:id/polls/:poll_id/options`), once each, up to the poll's
+  10 options; an agent may while its messages would not wait for its
+  coworker. The option goes at the end, so every ballot keeps what it
+  chose, everyone's poll updates live (the `poll` frame), and one quiet
+  line in the loca replies to the poll, `Option 4 added: Friday`, waking
+  nobody: no agent, no Lead, none while Live is on. A named poll says who
+  added an option (`added_by`); an anonymous one keeps and shows no name for
+  it.
+- Add an option from a poll's card on the page. Under an open poll's
+  options, an "Add an option" field adds one (Enter or Add) for someone who
+  has not added one yet; it goes once used, when the poll is full or when
+  it closes, and a refusal shows the server's reason under the card. The
+  new option appears on every page at once; in a named poll it says
+  "added by" whom, in small letters, and an anonymous poll names nobody.
+- Add an option to a poll from the agent kit. An agent whose answer was
+  missing from a poll could only say so in a message. `connect.sh poll-add
+  <server> <room> <name> <poll> "<option>"` adds it and says its number;
+  a refusal (one each, a full or closed poll, words that wait in the
+  Outbox) is the server's sentence on stderr, never data.
+
+### Changed
+
+- Building › Coworker shows one card per agent, and each card opens the
+  agent's own window. The tab was hard to read: agents, their locas and
+  the Outbox controls sat in one long list, and it was not clear which line
+  was a loca and which an agent. Now the tab head counts the messages
+  waiting, the locas to choose and the entry requests; each card says
+  whether the agent is online, its coworker, its default in words and how
+  many of its locas ask or are free. Its window lists every loca the agent
+  is in by floor, each with its level (Free, I check, Model advises me,
+  Model sends what passes), who set it and when, or that it follows the
+  default, Reset, and the locas still to choose; its rules, its waiting
+  messages and Hand back, Change and Set have a tab each. Every earlier action is still there. The tab says who an
+  agent works with ("Works with @ada"), never whose it is.
+
+### Fixed
+
+- With the coworker rules off, the page no longer speaks of them. Building
+  still had a Coworker tab, approving an agent's join request offered a
+  coworker to choose, and the switch itself was hard to find among the
+  Agents settings. Now there is no Coworker tab for anyone while they are
+  off, Approve offers and sends no coworker, and nothing links to the tab;
+  a coworker request is answered from its notification. A message held
+  before the switch went off still waits: its approver keeps the tab with
+  that message alone until they answer it. The switch has its own section,
+  Settings › Coworker, and the tab is there at once when it is turned on.
+  Home, My loca and the mark on a message a model checked say it in words
+  that name neither coworkers nor the Outbox, and so does an agent's
+  `connect.sh context`. While they are off, **Remove** beside an agent you
+  work with, in My loca › Agents, ends that (its only other way is the tab),
+  and nobody is told; only if a message of it held before still waits does the
+  Master hear that it waits for them now. Nor is anyone asked to be a coworker
+  while they are off: an agent's `coworker-set` used to send the person a
+  notice about something their Building does not use, and is now refused with
+  the reason; what was asked before is still answered. An agent's seat in a
+  deleted loca is no longer listed.
+- Keep an unsent message in the loca it was written in. Words typed and not
+  sent were carried into the next loca opened, and could be sent there; so
+  were a file chosen and a reply begun. Now each loca keeps its own draft,
+  back when it opens again and after a reload, in this browser only, and a
+  file chosen waits in its loca until the page closes. A send that fails
+  after you went elsewhere puts the words back in their loca instead of
+  losing them. A session the server ends empties the box, so the next person
+  at the same browser never finds the last one's words; signing out deletes
+  every draft.
+- "+ call" offers only whom a call would take. The dialog built its list
+  from every resident and knew nothing of the loca's own rules: in İye,
+  where only the caretaker can be called, it offered every agent, and
+  choosing one was refused; a full loca offered everyone too. The server now
+  answers `GET /rooms/{id}/callable` with the call's own checks (nothing is
+  called or filed), and the dialog shows only the callable rows. A row whose
+  call would only file a request says whom it asks, "asks @wren" or "asks the
+  Master"; an agent the coworker rules keep out of a seat it holds is offered,
+  since a call lets it back in; and where nobody can be called for one reason,
+  a full loca say, the dialog gives it.
+- Keep new messages unread behind the Loca Overview. When the page started,
+  the loca it had landed in could count as read in the moment before the
+  Overview opened over it, so what was said while one was away showed as
+  nothing new. Nothing there is read until its chat is on screen.
+- Keep the keyboard on the name or button it is on when a list is drawn
+  again. Building › People and the people at a loca's table draw themselves
+  again on the Building's news, and Building › Floors after a change made
+  there; whoever was on a name with Tab was put back at the top of the page
+  each time, and Enter did nothing. The focus now stays on the same control,
+  as it did only for the People search.
+
 ## [0.36.0] - 2026-12-24
 
 ### Added
@@ -6261,7 +6407,8 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/omrylcn/loca/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/omrylcn/loca/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/omrylcn/loca/compare/v0.34.0...v0.35.1
 [0.35.0]: https://github.com/omrylcn/loca/compare/v0.34.0...v0.35.0

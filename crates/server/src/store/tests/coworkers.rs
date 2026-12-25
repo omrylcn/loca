@@ -121,9 +121,9 @@ fn a_request_waits_is_replaced_answered_and_every_change_is_logged() {
             (&wren, &wren),
             (true, None, false),
             16,
-            |_, _, previous| {
+            |_, _, handover| {
                 assert_eq!(
-                    previous.map(|p| p.human_principal.clone()),
+                    handover.previous.map(|p| p.human_principal.clone()),
                     Some(heron.clone())
                 );
                 Vec::new()

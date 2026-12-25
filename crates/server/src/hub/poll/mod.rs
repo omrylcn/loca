@@ -8,14 +8,15 @@
 //! Not in a Birebir, a person's own loca, the Lobby (`KindPolicy::polls`)
 //! or a mentat room, whose line decides who speaks.
 
+mod add;
 mod view;
 
 #[cfg(test)]
 mod tests;
 
 use protocol::{
-    poll_result_text, poll_text, Message, MessageKind, OpenPoll, OutboxPolicy, PollView,
-    SenderType, ServerFrame, UnvotedLoca, UnvotedPoll,
+    poll_result_text, poll_text, Message, MessageKind, OpenPoll, PollView, SenderType, ServerFrame,
+    UnvotedLoca, UnvotedPoll, POLL_OPTIONS_MAX,
 };
 
 use crate::hub::{Hub, OperationScope, PostRank, PostReject, Room, HISTORY_LIMIT};
@@ -97,6 +98,13 @@ pub enum PollReject {
     Waits,
     /// The loca holds `OPEN_POLLS_MAX` open polls.
     TooMany,
+    /// The poll holds `POLL_OPTIONS_MAX` options: none can be added.
+    Full,
+    /// The caller has added an option to this poll already (one each).
+    AddedAlready,
+    /// The agent's messages wait for its approver here; an option it adds
+    /// would be its words in the loca, and they cannot wait.
+    AddWaits,
     /// The loca refuses this caller's words now (a ban, a mute, its mode).
     Refused(PostReject),
     /// A Building without a database keeps no polls.
@@ -126,6 +134,15 @@ impl PollReject {
             PollReject::TooMany => {
                 format!("this loca already has {OPEN_POLLS_MAX} open polls; close one first")
             }
+            PollReject::Full => {
+                format!("this poll already has {POLL_OPTIONS_MAX} options, the most a poll holds")
+            }
+            PollReject::AddedAlready => {
+                "you have added an option to this poll already; each person adds one".into()
+            }
+            PollReject::AddWaits => "your messages wait for your coworker's approval here, and \
+                 an option added to a poll cannot wait: ask your coworker to add it"
+                .into(),
             PollReject::Refused(reject) => reject.message(),
             PollReject::NoStorage => "polls need the Building's database".into(),
             PollReject::Storage => "could not save the poll — try again".into(),
@@ -170,10 +187,11 @@ impl Hub {
             .outbox_head(agent, room)
             .map_err(|_| PollReject::Storage)?
             .is_some();
-        let policy = self
-            .outbox_policy_of(agent)
-            .map_err(|_| PollReject::Storage)?;
-        if behind || policy != OutboxPolicy::Free {
+        let held = self
+            .outbox_level_here(agent, room)
+            .map_err(|_| PollReject::Storage)?
+            .held;
+        if behind || held {
             return Err(PollReject::Waits);
         }
         Ok(())
@@ -254,6 +272,7 @@ impl Hub {
         let stored = StoredPoll {
             record,
             ballots: Vec::new(),
+            added: Vec::new(),
         };
         Self::show_poll_line(r, msg);
         let _ = r.tx.send(ServerFrame::Poll {

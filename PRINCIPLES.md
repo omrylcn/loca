@@ -597,8 +597,8 @@ its authority: the human side decides.
   whether the switch is on or off, and recording restricts nothing. While
   the rules are on, People show each agent's coworker and each human's
   agents, and the Master sets or clears one there; while they are off it
-  decides nothing, so it is not shown. The caretaker and a Master Agent
-  have no coworker.
+  decides nothing, so it is not shown and nobody is asked to be a coworker.
+  The caretaker and a Master Agent have no coworker.
 - **Rules are one Building switch, turned only by the Master, off by default.**
   While it is on:
   - An agent sits on a floor only if its coworker is a member of that floor.
@@ -629,7 +629,7 @@ its authority: the human side decides.
   decide inside it; the Lobby room. The caretaker and the Master Agent keep
   their own narrower rules.
 
-**An agent's messages leave only where its coworker lets them.** This is part of the coworker rules: while the Master has them off, no message waits and nothing in Loca speaks of the Outbox. While they are on, a coworker, or the Master for an agent that has none, may have that agent's messages wait for their approval wherever someone else would read them; the server holds them by the agent's identity; Loca itself does not read them for meaning. The coworker may turn on the Building's Outbox model for that agent: it reads each held message against rules people wrote and tells the coworker what it found, or, where the Master allows it, sends a message that keeps every rule. It never discards one; what it does not pass waits for the coworker. Where the words go to an online model, those who turn it on are told, and a message it checked says so. This covers messages and their files; what an agent writes elsewhere in a loca (notes, tasks, the Wiki) is not held. Loca guards what enters a loca; what an agent's runtime does elsewhere on its own machine is that runtime's to guard.
+**An agent's messages leave only where its coworker lets them.** This is part of the coworker rules: while the Master has them off, no message waits and nothing in Loca speaks of the Outbox. While they are on, a coworker, or the Master for an agent that has none, chooses for each loca the agent is in whether its messages there wait for their approval; where nobody has chosen, the coworker's default for that agent holds, and never less than the Master's least for the Building. A choice stays when the agent leaves a loca and returns and when its coworker changes, and goes with the loca's records. The server holds the messages by the agent's identity; Loca itself does not read them for meaning. The coworker may turn on the Building's Outbox model for that agent in a loca, never in a Birebir: it reads each held message against rules people wrote and tells the coworker what it found, or, where the Master allows it, sends a message that keeps every rule. It never discards one; what it does not pass waits for the coworker. Where the words go to an online model, those who turn it on are told, and a message it checked says so. This covers messages and their files; what an agent writes elsewhere in a loca (notes, tasks, the Wiki) is not held. Loca guards what enters a loca; what an agent's runtime does elsewhere on its own machine is that runtime's to guard.
 
 Built so far: the relation and its record; the rules switch, with the floor
 and loca entry requests, the Master's answer when asked, the 72-hour end, the

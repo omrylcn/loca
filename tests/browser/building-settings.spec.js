@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
 const MASTER = { "x-admin-token": "MASTER" };
 // Screenshots go to this test's own output directory (test-results/), never
 // to a path on somebody's machine.
@@ -20,10 +21,11 @@ async function signIn(browser, info, name, width) {
 // environment is in Server, read-only, under its variable's name; a Smaster
 // reads the same page and changes nothing.
 test("Building settings: the Master names the Building, the rest is the environment's, a Smaster only reads", async ({ browser, request }) => {
+  const deputyName = `settings-deputy-${Math.random().toString(36).slice(2, 7)}`;
   const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
   const master = await (await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } })).json();
-  const { token } = await (await request.post("/smasters", { headers: MASTER, data: { name: "settings-deputy" } })).json();
-  const deputy = await (await request.post("/sessions", { headers: { "x-admin-token": token }, data: { name: "settings-deputy", kind: "user" } })).json();
+  const { token } = await (await request.post("/smasters", { headers: MASTER, data: { name: deputyName } })).json();
+  const deputy = await (await request.post("/sessions", { headers: { "x-admin-token": token }, data: { name: deputyName, kind: "user" } })).json();
 
   for (const width of [1280, 390]) {
     const page = await signIn(browser, master, "Master", width);
@@ -35,7 +37,7 @@ test("Building settings: the Master names the Building, the rest is the environm
     const pane = page.locator("#buildingSettings");
     await expect(pane).toBeVisible();
     await expect(page.locator("#peopleList")).toBeHidden();
-    await expect(pane.locator(".stnav button")).toHaveText(["General", "Agents", "Outbox", "Data", "Server"]);
+    await expect(pane.locator(".stnav button")).toHaveText(["General", "Agents", "Coworker", "Outbox", "Data", "Server"]);
     await expect(pane.locator("#stTitle")).toHaveText("General");
     await expect(pane.locator(".bbtag")).toHaveCount(0);
     await expect(pane.locator("#bsAddressH")).toBeVisible();
@@ -64,6 +66,7 @@ test("Building settings: the Master names the Building, the rest is the environm
     // rules need invite-only entry, so the switch stays off and says why.
     await pane.locator('[data-st="agents"]').click();
     await expect(pane.locator("#stCare")).toContainText("loca-care looks after the Building from the loca iye.");
+    await pane.locator('[data-st="coworker"]').click();
     const rulesCard = pane.locator("#cwRulesCard");
     await expect(rulesCard.locator("#cwRules")).toBeDisabled();
     await expect(rulesCard.locator("#cwRules")).not.toBeChecked();
@@ -74,8 +77,8 @@ test("Building settings: the Master names the Building, the rest is the environm
       expect(await refused.text()).toContain("shared Building key");
     }
     // The section stays chosen when the settings are read again.
-    await page.evaluate(() => fetchBuildingSettings());
-    await expect(pane.locator("#stTitle")).toHaveText("Agents");
+    await finished(page, () => fetchBuildingSettings());
+    await expect(pane.locator("#stTitle")).toHaveText("Coworker");
     await expect(rulesCard).toBeVisible();
     await pane.locator('[data-st="general"]').click();
 
@@ -125,7 +128,7 @@ test("Building settings: the Master names the Building, the rest is the environm
 
   // A Smaster sees the same page with nothing to change; the server refuses
   // the change too.
-  const page = await signIn(browser, deputy, "settings-deputy", 1280);
+  const page = await signIn(browser, deputy, deputyName, 1280);
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("smaster");
   await page.locator("#btabSettings").click();
   const pane = page.locator("#buildingSettings");
@@ -144,7 +147,7 @@ test("Building settings: the Master names the Building, the rest is the environm
   await pane.locator('[data-st="general"]').click();
   await pane.locator("#bsRequests").click();
   await expect(page.locator("#btabRequests")).toHaveAttribute("aria-selected", "true");
-  const status = await page.evaluate(async () => (await fetch("/building/settings", {
+  const status = await finished(page, async () => (await fetch("/building/settings", {
     method: "PUT", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify({ name: "Deputy's" }),
   })).status);
   expect(status).toBe(403);
@@ -167,7 +170,7 @@ test("Building settings: an unsaved name survives another section and a fresh re
   const pane = page.locator("#buildingSettings");
   await pane.locator("#bsName").fill("Half typed");
   await pane.locator('[data-st="agents"]').click();
-  await page.evaluate(() => fetchBuildingSettings());
+  await finished(page, () => fetchBuildingSettings());
   await pane.locator('[data-st="general"]').click();
   await expect(pane.locator("#bsName")).toHaveValue("Half typed");
   // Nor does a number typed beside a name that was saved, on leaving the tab
@@ -213,14 +216,14 @@ test("Building settings: a name saved while the page was drawn again does not hi
   await sent;
   // Something else changed too, so General is drawn again, with a new field.
   expect((await put({ new_loca_seats: 11 })).ok()).toBe(true);
-  await page.evaluate(() => fetchBuildingSettings());
+  await finished(page, () => fetchBuildingSettings());
   await expect(pane.locator("#bsSeats")).toHaveValue("11");
   await expect(pane.locator("#bsName")).toHaveValue("Gull House");
   answer();
   await expect(pane.locator("#bsNameNote")).toHaveText("Saved.");
   // Renamed elsewhere, and read again: the page shows the newer name.
   expect((await put({ name: "Heron Yard", new_loca_seats: null })).ok()).toBe(true);
-  await page.evaluate(() => fetchBuildingSettings());
+  await finished(page, () => fetchBuildingSettings());
   await expect(pane.locator("#bsName")).toHaveValue("Heron Yard");
   await expect(pane.locator("#bsSeats")).toHaveValue("7");
   expect((await put({ name: null })).ok()).toBe(true);

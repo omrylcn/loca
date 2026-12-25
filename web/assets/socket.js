@@ -170,6 +170,7 @@ function joinRoom(room) {
   // names its room): the room and its transcript, still empty, then the tab.
   if (room !== state.room) { state.msgs = []; state.seen = new Set(); state.lastId = 0; lastDayKey = null; }
   state.room = room;
+  enterComposerDraft(room);   // each loca keeps its own unsent words (drafts.js)
   if (isBuildingView()) switchTab("chat");
   if (!isDm(room)) { rememberLoca(room); rememberLastLoca(room); }
   joinedRoomNeedsBottom = true;
@@ -497,7 +498,7 @@ function onHistory(f) {
   renderReminderHistory();
   // Read only where it is on screen: a (re)connect behind the Overview or
   // another tab reads nothing for the person (switchTab reads it on return).
-  if (state.tab === "chat" && !overviewPendingAtStart()) markRoomRead(state.room, state.lastId);
+  if (chatOnScreen()) markRoomRead(state.room, state.lastId);
   // Not under a reminder the projection above already put in the feed.
   if (!f.messages.length && !$("feed").querySelector(".row")) addSys(isDm(state.room)
     ? "nothing said yet — only the two of you will see what is said here."
@@ -522,7 +523,7 @@ function onFrame(f, from) {
     state.roomLatest[state.room] = Math.max(Number(state.roomLatest[state.room] || 0), mid);
     // A connected call's line (callSignals.talkedLine) records a conversation
     // both were in: it is no unread message.
-    if (mine || (state.tab === "chat" && !document.hidden)) {
+    if (mine || (chatOnScreen() && !document.hidden)) {
       markRoomRead(state.room, mid);
     } else if (mid > Number(state.readCursors[state.room] || 0) && !callSignals.talkedLine(f.message)) {
       countUnread(state.room, f.message);
@@ -533,7 +534,7 @@ function onFrame(f, from) {
     // the bottom, follow the new message — even a tall one. Only a reader
     // who had scrolled up into history stays put.
     const wasAtBottom = nearBottom();
-    if (!mine && (state.tab !== "chat" || document.hidden)) markUnreadBoundary();
+    if (!mine && (!chatOnScreen() || document.hidden)) markUnreadBoundary();
     addMsg(f.message, { live: true });
     const followed = mine || wasAtBottom;
     scrollFeed(followed);

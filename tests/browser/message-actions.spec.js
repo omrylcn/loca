@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { finished } = require("./support/finished");
 const MASTER = { "x-admin-token": "MASTER" };
 
 // A message's bar keeps react and reply; pin, Listen and Save to Notes live
@@ -339,7 +340,7 @@ test("Save to Notes is not offered with Notes off or in a closed loca; a direct 
   // A direct message has Notes, its one extension.
   const peer = `peer-${Date.now().toString(36)}`;
   expect((await request.post("/members", { headers: MASTER, data: { name: peer, kind: "agent" } })).ok()).toBeTruthy();
-  await page.evaluate(name => openDm(name), peer);
+  await finished(page, name => openDm(name), peer);
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   const dm = await page.evaluate(() => state.room);
   await say(page, { id: 8102, room: dm, sender: peer, sender_type: "agent", text: "said in private" });

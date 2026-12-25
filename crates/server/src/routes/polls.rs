@@ -22,6 +22,7 @@ pub(crate) fn routes() -> axum::Router<Hub> {
         )
         .route("/rooms/{id}/polls", get(list_polls).post(open_poll))
         .route("/rooms/{id}/polls/{poll_id}/vote", post(vote_poll))
+        .route("/rooms/{id}/polls/{poll_id}/options", post(add_poll_option))
         .route("/rooms/{id}/polls/{poll_id}/close", post(close_poll))
         .route("/polls/unvoted", get(unvoted_polls))
 }
@@ -82,9 +83,13 @@ fn refused(reject: PollReject) -> Response {
         PollReject::Refused(_) => StatusCode::FORBIDDEN,
         PollReject::Invalid(_) | PollReject::BadChoice(_) => StatusCode::BAD_REQUEST,
         PollReject::NotFound => StatusCode::NOT_FOUND,
-        PollReject::ReadOnly | PollReject::Closed | PollReject::Waits | PollReject::TooMany => {
-            StatusCode::CONFLICT
-        }
+        PollReject::ReadOnly
+        | PollReject::Closed
+        | PollReject::Waits
+        | PollReject::AddWaits
+        | PollReject::TooMany
+        | PollReject::Full
+        | PollReject::AddedAlready => StatusCode::CONFLICT,
     };
     (code, reject.message()).into_response()
 }
@@ -136,6 +141,24 @@ pub(crate) async fn vote_poll(
         None => return unknown(),
     };
     match hub.vote_poll(&access.room, poll_id, &caller, &vote.choices) {
+        Ok(poll) => Json(poll).into_response(),
+        Err(reject) => refused(reject),
+    }
+}
+
+/// `POST /rooms/:id/polls/:poll_id/options`: add one option to an open poll.
+pub(crate) async fn add_poll_option(
+    State(hub): State<Hub>,
+    access: RoomAccess,
+    Path((_id, poll_id)): Path<(String, u64)>,
+    headers: HeaderMap,
+    Json(asked): Json<protocol::AddPollOption>,
+) -> Response {
+    let caller = match caller(&hub, &access.room, &headers) {
+        Some(caller) => caller,
+        None => return unknown(),
+    };
+    match hub.add_poll_option(&access.room, poll_id, &caller, &asked) {
         Ok(poll) => Json(poll).into_response(),
         Err(reject) => refused(reject),
     }
