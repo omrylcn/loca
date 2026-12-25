@@ -153,7 +153,7 @@ test("a Smaster's row has New key too, and the person reads 'Your key was renewe
   await person.close();
 });
 
-const AGENT_SEATS_BACK = "If its owner puts the new key in and restarts it within 24 hours, it takes its seats back by itself; after that, call it into each loca again.";
+const AGENT_SEATS_BACK = "If whoever runs it puts the new key in and restarts it within 24 hours, it takes its seats back by itself; after that, call it into each loca again.";
 
 test("an agent's new key says how long its seats come back by themselves; a key shown once leaves with a tab switch", async ({ browser, request }) => {
   const name = unique("nk-tab");

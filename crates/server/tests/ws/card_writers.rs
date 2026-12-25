@@ -6,6 +6,7 @@
 //! is told.
 use serde_json::json;
 
+use super::my_loca::while_rules_on;
 use super::picture_bytes::png;
 use super::*;
 
@@ -19,16 +20,19 @@ struct Building {
 }
 
 async fn boot() -> Building {
+    boot_with(&[]).await
+}
+
+/// The same Building with `more` in its environment.
+async fn boot_with(more: &[(&'static str, String)]) -> Building {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("writers.db");
-    let (port, guard) = spawn_server_env(
-        ROOT,
-        &[
-            ("DB_PATH", db.to_string_lossy().to_string()),
-            ("REQUIRE_INVITE", "1".into()),
-        ],
-    )
-    .await;
+    let mut env = vec![
+        ("DB_PATH", db.to_string_lossy().to_string()),
+        ("REQUIRE_INVITE", "1".into()),
+    ];
+    env.extend_from_slice(more);
+    let (port, guard) = spawn_server_env(ROOT, &env).await;
     Building {
         db,
         base: format!("http://127.0.0.1:{port}"),
@@ -535,19 +539,20 @@ async fn a_write_that_changes_nothing_tells_no_one_and_the_masters_tells_the_cow
 
 #[tokio::test]
 async fn a_coworker_only_asked_for_writes_nothing() {
-    let building = boot().await;
+    // The coworker rules, on for the ask, need every writer proven.
+    let building = boot_with(&[("REQUIRE_SESSIONS", "1".into())]).await;
     let base = building.base.as_str();
     let ada = member_key(base, "cw4-ada", "user").await;
     let bot = member_key(base, "cw4-bot", "agent").await;
     let bot_id = id_of(base, &bot).await;
-    let (status, text) = call_json(
+    let asking = call_json(
         base,
         reqwest::Method::PUT,
         "/profile/coworker",
         &bot,
         json!({ "name": "cw4-ada" }),
-    )
-    .await;
+    );
+    let (status, text) = while_rules_on(base, ROOT, asking).await;
     assert!((200..300).contains(&status), "{text}");
     // Asked, not accepted: Ada has no hand on the card yet.
     assert_eq!(

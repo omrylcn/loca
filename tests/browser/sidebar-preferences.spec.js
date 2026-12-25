@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { finished } = require("./support/finished");
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
 // and its backdrop intercepts clicks. These specs drive the connected app, not
@@ -120,7 +121,7 @@ test("a restored session hides what its person hid before any loca is entered", 
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
 
   // A conversation is opened and then closed (hidden), and a loca is hidden.
-  await page.evaluate(() => openDm("rs-sb"));
+  await finished(page, () => openDm("rs-sb"));
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   await expect(page.locator("#dmList")).toContainText("rs-sb");
   await page.locator("#dmList .roompreftrigger").first().click();

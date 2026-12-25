@@ -4,7 +4,10 @@
 // does not know stays plain text, and no name sits inside a button, link,
 // <summary> or <label>, where the row has its own action.
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
+const { openAgentWindowOf, landed } = require("./support/agentwindow");
 const { doorEmail } = require("./support/door");
+const { askCoworker } = require("./support/rules");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const tagOf = () => Math.random().toString(36).replace(/[^a-z]/g, "").slice(0, 6) || "pr";
@@ -40,7 +43,7 @@ async function memberPage(browser, name, key, viewport = { width: 1500, height: 
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await landed(page);
   return page;
 }
 
@@ -284,6 +287,58 @@ test("names in the Building open their card: People, a floor and its founder, th
   }
 });
 
+test("a name keeps the keyboard focus when its list is drawn again, and Enter still opens its card", async ({ browser, request }) => {
+  test.setTimeout(60_000);
+  const t = tagOf();
+  const room = `pr-${t}`;
+  expect((await request.post("/rooms", { headers: MASTER, data: { name: room } })).ok()).toBeTruthy();
+  const kai = await seatAgent(request, room, `pr-kai-${t}`, "user");
+  const floor = await (await request.post("/groups", { headers: MASTER, data: { name: `pr-floor-${t}` } })).json();
+  expect((await request.put(`/groups/${floor.id}/members/${kai.id}`, { headers: MASTER })).ok()).toBeTruthy();
+  const page = await masterPage(browser, request, room);
+  // The name has the focus, its list is drawn again as the server's news
+  // does, and the key goes to the same name.
+  const keeps = async (name, redraw) => {
+    await expect(name).toHaveAttribute("role", "button");
+    await name.focus();
+    const drawnAgain = await name.evaluate((el, draw) => { window[draw](); return !el.isConnected; }, redraw);
+    expect(drawnAgain, `${redraw} draws the list again`).toBe(true);
+    await expect(name).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expectCard(page, kai);
+    await closeCard(page);
+  };
+  await keeps(page.locator("#onlineList .omem", { hasText: kai.name }).locator(".oname"), "renderMembers");
+  await page.evaluate(() => switchTab("people"));
+  // Typing goes on where the caret is.
+  const search = page.locator("#peopleSearch");
+  await search.fill(t);
+  await search.evaluate(el => { el.setSelectionRange(1, 2); renderPeople(); });
+  await expect(search).toBeFocused();
+  expect(await search.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([1, 2]);
+  await keeps(page.locator(`#peopleList [data-person-ref="${kai.id}"]`), "renderPeople");
+  await page.locator("#btabGroups").click();
+  await keeps(page.locator("#groupsPane .grpcard", { hasText: `pr-floor-${t}` }).locator(`.grpmember [data-person-ref="${kai.id}"]`), "renderGroupsPane");
+  // Gone from the list, the focus goes nowhere else in it.
+  expect(await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.innerHTML = '<button data-a="1">one</button><button data-a="2">two</button><button data-a="2">two again</button>';
+    document.body.append(box);
+    box.children[2].focus();
+    let held = heldFocus(box);
+    box.innerHTML = box.innerHTML; // the same list
+    const nth = [giveFocusBack(box, held), [...box.children].indexOf(document.activeElement)];
+    held = heldFocus(box);
+    box.innerHTML = '<button data-a="1">one</button>';
+    const gone = [giveFocusBack(box, held), box.contains(document.activeElement)];
+    box.remove();
+    return { nth, gone, elsewhere: heldFocus(document.getElementById("peopleList")) };
+  })).toEqual({ nth: [true, 2], gone: [false, false], elsewhere: null });
+  expect(page.errors).toEqual([]);
+  kai.socket.close();
+  await page.close();
+});
+
 test.describe("on an invite-only Building, where the coworker rules apply", () => {
   // The coworker rules need an invite-only door (coworker.spec.js).
   test.use({ baseURL: process.env.INVITE_ONLY_URL });
@@ -303,7 +358,7 @@ test.describe("on an invite-only Building, where the coworker rules apply", () =
     const humanH = await sessionOf(request, humanKey, human, "user");
     const agentH = await sessionOf(request, agentKey, agent, "agent");
     // The agent asks the person to be its coworker; the person accepts.
-    const asked = await request.put("/profile/coworker", { headers: agentH, data: { name: human } });
+    const asked = await askCoworker(request, agentH, human);
     expect(asked.status()).toBe(202);
     expect((await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: humanH })).ok()).toBeTruthy();
     const humanWho = { name: human, id: await principalOf(request, human) };
@@ -329,52 +384,55 @@ test.describe("on an invite-only Building, where the coworker rules apply", () =
     await expectCard(page, agentWho);
     await closeCard(page);
 
-    // The Coworker desk: an agent whose coworker is the Master.
-    await page.evaluate(() => fetchCoworkerDesk());
+    // The Coworker desk: an agent whose coworker is the Master, in its window.
+    await finished(page, () => fetchCoworkerDesk());
     await page.locator("#btabCoworker").click();
-    await opensBoth(page, page.locator(`#coworkerPane .cwagent [data-person-ref="${soloWho.id}"]`), soloWho);
+    await page.locator("[data-cw-filter=none]").click();
+    await openAgentWindowOf(page, solo);
+    await opensBoth(page, page.locator(`#agentWindowTitle [data-person-ref="${soloWho.id}"]`), soloWho);
+    await expect(page.locator("#agentWindow")).toBeVisible();
     await auditNesting(page);
     expect(page.errors).toEqual([]);
     await page.close();
   });
-});
 
-test("My loca's agents, its away agent at the table and a Birebir's other side open their card", async ({ browser, request }) => {
-  test.setTimeout(90_000);
-  const t = tagOf();
-  const person = `pr-wren-${t}`, agent = `pr-tern-${t}`;
-  const personKey = await admit(request, person, "user");
-  const agentKey = await admit(request, agent, "agent");
-  const personH = await sessionOf(request, personKey, person, "user");
-  const agentH = await sessionOf(request, agentKey, agent, "agent");
-  const asked = await request.put("/profile/coworker", { headers: agentH, data: { name: person } });
-  expect(asked.status()).toBe(202);
-  expect((await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: personH })).ok()).toBeTruthy();
-  const agentWho = { name: agent, id: await principalOf(request, agent) };
+  test("My loca's agents, its away agent at the table and a Birebir's other side open their card", async ({ browser, request }) => {
+    test.setTimeout(90_000);
+    const t = tagOf();
+    const person = `pr-wren-${t}`, agent = `pr-tern-${t}`;
+    const personKey = await admit(request, person, "user");
+    const agentKey = await admit(request, agent, "agent");
+    const personH = await sessionOf(request, personKey, person, "user");
+    const agentH = await sessionOf(request, agentKey, agent, "agent");
+    const asked = await askCoworker(request, agentH, person);
+    expect(asked.status()).toBe(202);
+    expect((await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: personH })).ok()).toBeTruthy();
+    const agentWho = { name: agent, id: await principalOf(request, agent) };
 
-  const page = await memberPage(browser, person, personKey);
-  await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
-  await page.locator("#homeLink").click();
-  await page.locator("#tabChat").click();
-  // The agent is not connected: it sits at the table away, and its name
-  // opens its card all the same.
-  const away = page.locator("#onlineList .omem.away", { hasText: agent });
-  await opensBoth(page, away.locator(".oname"), agentWho);
-  // The Agents tab.
-  await page.locator("#tabAgents").click();
-  await opensBoth(page, page.locator(`#mlAgentsHere [data-person-ref="${agentWho.id}"]`), agentWho);
-  await auditNesting(page);
+    const page = await memberPage(browser, person, personKey);
+    await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
+    await page.locator("#homeLink").click();
+    await page.locator("#tabChat").click();
+    // The agent is not connected: it sits at the table away, and its name
+    // opens its card all the same.
+    const away = page.locator("#onlineList .omem.away", { hasText: agent });
+    await opensBoth(page, away.locator(".oname"), agentWho);
+    // The Agents tab.
+    await page.locator("#tabAgents").click();
+    await opensBoth(page, page.locator(`#mlAgentsHere [data-person-ref="${agentWho.id}"]`), agentWho);
+    await auditNesting(page);
 
-  // A Birebir with the agent they sit with: "only you and <name> read this".
-  const opened = await request.post("/birebirs", { headers: personH, data: { name: agent } });
-  expect(opened.ok(), await opened.text()).toBeTruthy();
-  const dmRoom = (await opened.json()).birebir.room;
-  await page.evaluate(() => fetchDms());
-  await page.evaluate(room => joinRoom(room), dmRoom);
-  const note = page.locator("#roomNote");
-  await expect(note).toHaveText(`Private · only you and ${agent} read this`);
-  await opensBoth(page, note.locator(`[data-person-ref="${agentWho.id}"]`), agentWho);
-  await auditNesting(page);
-  expect(page.errors).toEqual([]);
-  await page.close();
+    // A Birebir with the agent they sit with: "only you and <name> read this".
+    const opened = await request.post("/birebirs", { headers: personH, data: { name: agent } });
+    expect(opened.ok(), await opened.text()).toBeTruthy();
+    const dmRoom = (await opened.json()).birebir.room;
+    await finished(page, () => fetchDms());
+    await page.evaluate(room => joinRoom(room), dmRoom);
+    const note = page.locator("#roomNote");
+    await expect(note).toHaveText(`Private · only you and ${agent} read this`);
+    await opensBoth(page, note.locator(`[data-person-ref="${agentWho.id}"]`), agentWho);
+    await auditNesting(page);
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
 });

@@ -31,13 +31,33 @@ pub(crate) fn pending(hub: &Hub, id: i64) -> Response {
     (StatusCode::ACCEPTED, Json(pending_answer(id, &waits_for))).into_response()
 }
 
-/// `POST /coworker/entry-requests/:id/accept`.
+/// What an Accept's body may carry.
+const ACCEPT_BODY: &str =
+    "the body is empty or {\"outbox\": free, me, advise or send}: the agent's Outbox there";
+
+/// `POST /coworker/entry-requests/:id/accept [{"outbox"}]`: with a level,
+/// the agent's approver chooses its Outbox in each loca the accept opens,
+/// from their own person session as for every level (`outbox::caller`).
 pub(crate) async fn accept_entry_request(
     State(hub): State<Hub>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Response {
-    answer(hub.answer_entry_request(&viewer(&hub, &headers), &id, true))
+    let accept: protocol::EntryAccept = if body.iter().all(u8::is_ascii_whitespace) {
+        protocol::EntryAccept::default()
+    } else {
+        match crate::hub::outbox::agent::body_as(&body, ACCEPT_BODY) {
+            Ok(accept) => accept,
+            Err(error) => return super::outbox::refused(error),
+        }
+    };
+    if accept.outbox.is_some() {
+        if let Err(error) = super::outbox::caller(&hub, &headers) {
+            return super::outbox::refused(error);
+        }
+    }
+    answer(hub.accept_entry_request(&viewer(&hub, &headers), &id, accept.outbox))
 }
 
 /// `POST /coworker/entry-requests/:id/decline`.

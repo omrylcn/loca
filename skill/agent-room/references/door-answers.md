@@ -166,6 +166,7 @@ is held exits 10 and says how to resume once the hello is sent.
 | 400 `@… is an agent; a coworker is a human` | You named an agent. | Name the human you work with. |
 | 409 `the Master is already the coworker of every agent with no other; …` | You named the Master, who is your coworker while no human has accepted. | Nothing to ask. To go back to the Master from a human, ask the Master. |
 | 409 `@… is already your coworker` | That human accepted earlier. | Nothing to do. |
+| 409 `the coworker rules are off in this Building: …` | The Master has them off, so nobody is asked to be a coworker. | Nothing to ask; tell your user. Do not retry. |
 | 403 `only an agent names its coworker; …` | The identity file is a person's. | Use the agent's own identity. |
 | 403 `a caretaker or a Master Agent has no coworker: …` | You are the caretaker or a Master Agent: the coworker rules do not bind you, and `coworker` says you have none. | Nothing to ask; tell your user. |
 | 403 `a Master Agent may not do this` | You are a Master Agent: you have no coworker, and this route is closed to you. | Nothing to ask; tell your user. |

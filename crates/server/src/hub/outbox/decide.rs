@@ -2,9 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use protocol::{
-    Checked, Hold, Message, OutboxCheck, OutboxLine, OutboxLineState, OutboxPolicyView, SenderType,
-};
+use protocol::{Checked, Hold, Message, OutboxLine, OutboxLineState, OutboxPolicyView, SenderType};
 
 use super::view::{held_attachments, held_body};
 use super::{Approver, OutboxError, DECIDING, OUTBOX_HOLD_MS, RELEASE_OP_PREFIX};
@@ -461,22 +459,20 @@ impl Hub {
         let stored = self.store.outbox_policy(agent).map_err(storage)?;
         let approves = reader.is_some() && reader == approver.map(|a| a.principal.as_str());
         let (check, rules) = if approves {
-            let check = self
-                .store
-                .outbox_check(agent)
-                .map_err(storage)?
-                .map_or(OutboxCheck::Me, |c| c.value);
             (
-                Some(check),
+                Some(self.outbox_default_check(agent)?),
                 Some(self.store.outbox_rules_of(agent).map_err(storage)?.0),
             )
         } else {
             (None, None)
         };
         let policy = self.outbox_policy_of(agent)?;
+        let own = self.outbox_own_levels(agent)?;
         Ok(OutboxPolicyView {
             policy,
             choice: policy.choice(),
+            held_somewhere: own.held,
+            own_levels: approves.then_some(own.count),
             set_by: stored.as_ref().map(|p| self.outbox_name(&p.set_by)),
             set_at: stored.as_ref().map(|p| p.set_at),
             approver: approver.map(|a| a.name.clone()),

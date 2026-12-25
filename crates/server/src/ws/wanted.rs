@@ -94,7 +94,7 @@ impl Wants<'_> {
     /// Mentions mode is normally low-noise. Two explicit room states widen
     /// it: live mode lets everybody hear the active discussion; the named
     /// lead hears the whole room because that overview is its actual job.
-    /// Neither carries Care's passive lines (`overview_hears`).
+    /// Neither carries a passive server line (`overview_hears`).
     fn mentioned(&self, frame: &ServerFrame) -> bool {
         match frame {
             ServerFrame::Care { signal } => match signal.owner_principal_id.as_deref() {

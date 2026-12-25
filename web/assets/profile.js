@@ -463,11 +463,11 @@ function profileSummaryHtml(principal) {
 const PROFILE_NAV = [
   ["profileSecYou", "You"], ["profileSecPlace", "Where you are"], ["profileSecAccess", "Session and access"],
   ["profileSecTheme", "Theme"], ["profileSecReading", "Reading"], ["profileSecSounds", "Sounds"],
-  ["profileSecDesktop", "Desktop notifications"], ["profileSecAbout", "About"],
+  ["profileSecDesktop", "Desktop notifications"], ["profileSecMeetings", "Meetings"], ["profileSecAbout", "About"],
 ];
 function profileNavHtml() {
   return `<nav class="profilenav" aria-label="Profile sections">` +
-    PROFILE_NAV.filter(([id]) => id !== "profileSecDesktop" || desktopSectionShown()).map(([id, label]) => `<button type="button" class="pnavbtn" data-profile-jump="${id}">${label}</button>`).join("") +
+    PROFILE_NAV.filter(([id]) => id !== "profileSecDesktop" || desktopSectionShown()).map(([id, label]) => `<button type="button" class="pnavbtn" data-profile-jump="${id}"${id === "profileSecMeetings" ? locaMeetingStart.sectionHidden() : ""}>${label}</button>`).join("") +
     `</nav>`;
 }
 
@@ -485,7 +485,7 @@ function renderProfile(now = false) {
   const principal = profile.principal;
   const body = profileNavHtml() + `<div class="profilebody"><div class="profilecol">` +
     profileYouHtml(profile, principal) + profilePlaceHtml(profile) + profileAccessHtml(profile) +
-    `</div><div class="profilecol">${profileAppearanceHtml()}${soundsSectionHtml()}${desktopSectionHtml()}${profileAboutHtml()}</div></div>`;
+    `</div><div class="profilecol">${profileAppearanceHtml()}${soundsSectionHtml()}${desktopSectionHtml()}${locaMeetingStart.sectionHtml()}${profileAboutHtml()}</div></div>`;
   box.innerHTML = profileShellHtml(profileSummaryHtml(principal), body);
   restoreAccountMenu(box, kept);
   box.classList.add("on");
@@ -975,7 +975,7 @@ async function fetchProfile(now = false) {
     // still in a room and the principal actually changed) so a pin stored under
     // the principal key reappears after a slow /profile.
     if (state.room && state.principalId && state.principalId !== priorPrincipal) {
-      loadPinned();
+      loadPinned(); draftPersonKnown();
     }
     if (state.profile.principal?.display_name) {
       state.name = state.profile.principal.display_name;

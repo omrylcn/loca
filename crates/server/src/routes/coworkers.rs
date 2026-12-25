@@ -34,7 +34,14 @@ pub(super) fn answer(result: Result<serde_json::Value, CoworkerError>) -> Respon
 /// reads their agent coworkers and the requests waiting for them.
 pub(crate) async fn own_coworker(State(hub): State<Hub>, headers: HeaderMap) -> Response {
     let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    answer(hub.own_coworker(&actor))
+    answer(hub.own_coworker(&actor).map(|view| with_rules(&hub, view)))
+}
+
+/// The relation beside whether the rules are on: a card, and an agent's kit,
+/// speak of it only then.
+fn with_rules(hub: &Hub, mut view: serde_json::Value) -> serde_json::Value {
+    view["rules_on"] = hub.coworker_rules_on().into();
+    view
 }
 
 /// `PUT /profile/coworker {"name": "<human>"}`: the calling agent asks that
@@ -110,12 +117,8 @@ pub(crate) async fn coworker_of(
     headers: HeaderMap,
 ) -> Response {
     let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    // Whether the rules are on, so the card shows the relation only then.
-    let view = hub.coworker_view(&actor, &principal_id).map(|mut view| {
-        view["rules_on"] = hub.coworker_rules_on().into();
-        view
-    });
-    answer(view)
+    let view = hub.coworker_view(&actor, &principal_id);
+    answer(view.map(|view| with_rules(&hub, view)))
 }
 
 /// `PUT /people/:principal_id/coworker {"principal_id": "<human>" | null}`:

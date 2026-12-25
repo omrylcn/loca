@@ -1,11 +1,14 @@
 "use strict";
-// My loca's Agents tab: the agents in the person's own loca, and the agents with no coworker they may add or remove.
+// My loca's Agents tab: the agents in the person's own loca, and the agents that work with no one yet, which they may add or remove.
 // The server decides who may be added and keeps the seats
 // (GET/POST/DELETE /profile/my-loca/agents): adding seats the agent here
 // through the ordinary invite, delivered over its Lobby line, and makes no
-// coworker relation; removing ends that seat. A coworker agent is always
-// here and has no button. The list is read when the tab is opened and after
-// each change; names reach the page only escaped.
+// coworker relation; removing ends that seat. An agent the person is the
+// coworker of is always here: while the coworker rules are on it is handed back
+// in Building › Coworker, and off, where there is no such tab, Remove here
+// hands it back (POST /coworker/agents/{id}/hand-back). The words hold in both
+// states: off, nothing in the page speaks of coworkers. The list is read when
+// the tab is opened and after each change; names reach the page only escaped.
 
 const myLocaAgentsView = { gen: null, status: "idle", data: null, busy: false, note: "" };
 
@@ -18,11 +21,11 @@ const myLocaAgentsView = { gen: null, status: "idle", data: null, busy: false, n
   panel.innerHTML = `
     <div class="mlagents">
       <h2 class="mlagentstitle">Agents in your loca</h2>
-      <p class="mlagentslead">Your coworker agents are always here. You may add an agent that waits in the Lobby with no coworker: it reads this loca and answers you here, and leaves when you remove it.</p>
+      <p class="mlagentslead">The agents you work with are always here. You may add an agent that waits in the Lobby and works with no one yet: it reads this loca and answers you here, and leaves when you remove it.</p>
       <ul class="mlagentslist" id="mlAgentsHere" aria-label="Agents in your loca"></ul>
-      <h3 class="mlagentssub">In the Lobby, with no coworker</h3>
+      <h3 class="mlagentssub">In the Lobby, free to add</h3>
       <ul class="mlagentslist" id="mlAgentsLobby" aria-label="Agents you may add"></ul>
-      <p class="mlagentsnote">Not listed: agents whose coworker is someone else, the Master Agent and loca-care.</p>
+      <p class="mlagentsnote">Not listed: agents that work with someone else, the Master Agent and loca-care.</p>
       <p class="mlagentsstatus" id="mlAgentsStatus" role="status" aria-live="polite"></p>
     </div>`;
   $("notesPanel").after(panel);
@@ -89,8 +92,8 @@ function myLocaAgentRow(agent, sub, action) {
   const name = esc(agent.name);
   const control = action === "add"
     ? `<button type="button" class="mlagentbtn add" data-ml-act="add" data-ml-agent="${esc(agent.principal_id)}" data-ml-name="${name}" aria-label="Add ${name}"${myLocaAgentsView.busy ? " disabled" : ""}>Add</button>`
-    : action === "remove"
-      ? `<button type="button" class="mlagentbtn" data-ml-act="remove" data-ml-agent="${esc(agent.principal_id)}" data-ml-name="${name}" aria-label="Remove ${name}"${myLocaAgentsView.busy ? " disabled" : ""}>Remove</button>`
+    : action
+      ? `<button type="button" class="mlagentbtn" data-ml-act="${action}" data-ml-agent="${esc(agent.principal_id)}" data-ml-name="${name}" aria-label="Remove ${name}"${myLocaAgentsView.busy ? " disabled" : ""}>Remove</button>`
       : `<span class="mlagentkeep">always here</span>`;
   return `<li class="mlagentrow" data-ml-row="${name}">` +
     `<span class="mlagentmark" aria-hidden="true">✱</span>` +
@@ -111,16 +114,17 @@ function renderMyLocaAgents() {
     return;
   }
   const seated = data.agents || [];
+  const handBack = data.rules_on === false ? "hand-back" : null;
   here.innerHTML = seated.length
     ? seated.map(agent => agent.source === "coworker"
-      ? myLocaAgentRow(agent, `your coworker · ${myLocaAgentPresence(agent)}`, null)
+      ? myLocaAgentRow(agent, `works with you · ${myLocaAgentPresence(agent)}`, handBack)
       : myLocaAgentRow(agent, `added by you · ${boardAgo(agent.added_at)} · ${myLocaAgentPresence(agent)}`, "remove")).join("")
     : `<li class="mlagentsempty">No agent is here yet.</li>`;
   const addable = data.addable || [];
   lobby.innerHTML = addable.length
     ? addable.map(agent => myLocaAgentRow(agent,
       [myLocaAgentPresence(agent), agent.kit_version ? `kit ${agent.kit_version}` : ""].filter(Boolean).join(" · "), "add")).join("")
-    : `<li class="mlagentsempty">No agent waits in the Lobby with no coworker.</li>`;
+    : `<li class="mlagentsempty">No agent in the Lobby is free to add.</li>`;
   $("mlAgentsStatus").textContent = view.note;
 }
 
@@ -133,7 +137,9 @@ async function changeMyLocaAgent(act, agent, name) {
   renderMyLocaAgents();
   let r;
   try {
-    r = await requestJson(act === "add" ? "POST" : "DELETE", `/profile/my-loca/agents/${encodeURIComponent(agent)}`);
+    const id = encodeURIComponent(agent);
+    r = act === "hand-back" ? await requestJson("POST", `/coworker/agents/${id}/hand-back`)
+      : await requestJson(act === "add" ? "POST" : "DELETE", `/profile/my-loca/agents/${id}`);
   } catch (error) {
     console.warn("my loca: an agent could not be changed", error);
   }
@@ -145,6 +151,8 @@ async function changeMyLocaAgent(act, agent, name) {
   } else {
     view.note = act === "add" ? `@${name} is in your loca now.` : `@${name} left your loca.`;
   }
+  // Its messages held before wait for the Master now, no longer for me.
+  if (act === "hand-back") outbox.load();
   await loadMyLocaAgents();
   // The header says who reads this loca: read it again.
   loadMyLoca(gen).catch(error => console.warn("my loca: its entry could not be read again", error));

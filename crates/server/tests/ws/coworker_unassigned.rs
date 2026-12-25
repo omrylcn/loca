@@ -7,6 +7,7 @@ use super::coworker_rules::{
     building, call, call_in, floor, loca, make_coworker, member, on_floor, pass, smaster, switch,
     titles, Who, MASTER,
 };
+use super::my_loca::while_rules_on;
 use super::*;
 use serde_json::json;
 
@@ -117,13 +118,13 @@ async fn d3_a_ranks_ground_call_of_an_unassigned_agent_goes_through_and_tells_th
 }
 
 async fn ask(base: &str, agent: &Who, human: &str) -> String {
-    let (status, asked) = call(
+    let asking = call(
         "PUT",
         format!("{base}/profile/coworker"),
         agent.h(),
         Some(json!({ "name": human })),
-    )
-    .await;
+    );
+    let (status, asked) = while_rules_on(base, MASTER.1, asking).await;
     assert_eq!(status, 202, "{asked}");
     asked["pending"]["id"].to_string()
 }
@@ -179,10 +180,9 @@ async fn d14_an_accept_waiting_for_the_master_is_listed_and_recorded_when_the_sw
     .await;
     assert_eq!(status, 200, "{view}");
     assert_eq!(view["coworker"]["name"], "wren-cu14", "{view}");
-    assert!(titles(base, human.h())
-        .await
-        .iter()
-        .any(|t| t == "You are @tern-cu14's coworker now"));
+    let told = titles(base, human.h()).await;
+    let now = "You are @tern-cu14's coworker now";
+    assert_eq!(told.iter().filter(|t| *t == now).count(), 1, "{told:?}");
     // The notices' buttons are stale: a sentence for both sides.
     for who in [MASTER, human.h()] {
         let (status, said) = answer(base, who, &id, "accept").await;

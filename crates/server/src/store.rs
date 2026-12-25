@@ -39,8 +39,8 @@ pub use coworker_rules::{
     Place, ENTRY_REQUEST_TTL_MS, MASTER_GRANT, UNASSIGNED_GRANT,
 };
 pub use coworkers::{
-    manage::PersonAsked, Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow,
-    SetOutcome, WaitingApproval,
+    manage::{Handover, PersonAsked},
+    Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, SetOutcome, WaitingApproval,
 };
 pub use credentials::{CredentialGrant, GivenKey, IssuedCredential, Reseat};
 pub use dm::Dm;

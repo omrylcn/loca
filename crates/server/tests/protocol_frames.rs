@@ -51,7 +51,7 @@ fn message() -> Value {
 fn poll() -> Value {
     json!({
         "id": 7, "room": "proto-room", "question": "Which day?",
-        "options": [{"text": "Monday", "count": 1, "voters": ["proto-ayse"]},
+        "options": [{"text": "Monday", "count": 1, "voters": ["proto-ayse"], "added_by": "proto-ayse"},
                     {"text": "Tuesday", "count": 0, "voters": []}],
         "multiple": false, "anonymous": false, "opened_by": "proto-bot", "opened_at": NOW_MS,
         "closes_at": NOW_MS + 1, "closed_at": NOW_MS + 1, "closed_by": "proto-ayse", "voters": 1

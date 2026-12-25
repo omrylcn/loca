@@ -7,7 +7,7 @@
 // and the meeting's card reads that line. The audio channel is the test's
 // (support/meeting.js); every name is invented per test.
 const { test, expect } = require("@playwright/test");
-const { setRules, rulesOffAfterEach } = require("./support/rules");
+const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
 const { MASTER, openAs, fakeChannel, fakeMedia, roster, joinAndConnect, principalOf } = require("./support/meeting");
 const { agentInvite } = require("./support/lobby");
 
@@ -38,7 +38,7 @@ async function stage(request) {
   const agentKey = await admit(request, names.agent, "agent");
   const approverH = { "x-session-token": (await sessionOf(request, approverKey, names.approver, "user")).session_token };
   const agentH = { "x-session-token": (await sessionOf(request, agentKey, names.agent, "agent")).session_token };
-  const asked = await request.put("/profile/coworker", { headers: agentH, data: { name: names.approver } });
+  const asked = await askCoworker(request, agentH, names.approver);
   expect(asked.status(), await asked.text()).toBe(202);
   const accepted = await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: approverH });
   expect(accepted.ok(), await accepted.text()).toBeTruthy();

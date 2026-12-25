@@ -40,6 +40,7 @@ pub(crate) const WEB_CALL_TONES: &str = include_str!("../../../../web/assets/cal
 pub(crate) const WEB_MEETING_CORE: &str = include_str!("../../../../web/assets/meetingcore.js");
 pub(crate) const WEB_MEETING: &str = include_str!("../../../../web/assets/meeting.js");
 pub(crate) const WEB_MEETING_PANEL: &str = include_str!("../../../../web/assets/meetingpanel.js");
+pub(crate) const WEB_MEETING_START: &str = include_str!("../../../../web/assets/meetingstart.js");
 pub(crate) const WEB_MEETING_TABLE: &str = include_str!("../../../../web/assets/meetingtable.js");
 pub(crate) const WEB_MEETING_TEXT: &str = include_str!("../../../../web/assets/meetingtext.js");
 pub(crate) const WEB_PERSON_KEYS: &str = include_str!("../../../../web/assets/personkeys.js");
@@ -56,6 +57,7 @@ pub(crate) const WEB_SPEECH: &str = include_str!("../../../../web/assets/speech.
 pub(crate) const WEB_SPEECH_TEXT: &str = include_str!("../../../../web/assets/speech-text.js");
 pub(crate) const WEB_SPEECH_STYLES: &str = include_str!("../../../../web/assets/speech.css");
 pub(crate) const WEB_PERSON_REF: &str = include_str!("../../../../web/assets/personref.js");
+pub(crate) const WEB_KEEP_FOCUS: &str = include_str!("../../../../web/assets/keepfocus.js");
 pub(crate) const WEB_PERSON_REF_STYLES: &str = include_str!("../../../../web/assets/personref.css");
 pub(crate) const WEB_POLLS: &str = include_str!("../../../../web/assets/polls.js");
 pub(crate) const WEB_POLL_VIEW: &str = include_str!("../../../../web/assets/pollview.js");
@@ -65,6 +67,8 @@ pub(crate) const WEB_OUTBOX_PANEL: &str = include_str!("../../../../web/assets/o
 pub(crate) const WEB_OUTBOX_MARKS: &str = include_str!("../../../../web/assets/outboxmarks.js");
 pub(crate) const WEB_OUTBOX_CORE: &str = include_str!("../../../../web/assets/outboxcore.js");
 pub(crate) const WEB_OUTBOX_POLICY: &str = include_str!("../../../../web/assets/outboxpolicy.js");
+pub(crate) const WEB_AGENT_LOCAS: &str = include_str!("../../../../web/assets/agentlocas.js");
+pub(crate) const WEB_AGENT_WINDOW: &str = include_str!("../../../../web/assets/agentwindow.js");
 pub(crate) const WEB_COWORKER_CORE: &str = include_str!("../../../../web/assets/coworkercore.js");
 pub(crate) const WEB_COWORKER_MANAGE: &str =
     include_str!("../../../../web/assets/coworkermanage.js");
@@ -86,6 +90,7 @@ pub(crate) const WEB_STATE: &str = include_str!("../../../../web/assets/state.js
 pub(crate) const WEB_SESSION: &str = include_str!("../../../../web/assets/session.js");
 pub(crate) const WEB_SEATS: &str = include_str!("../../../../web/assets/seats.js");
 pub(crate) const WEB_SOCKET: &str = include_str!("../../../../web/assets/socket.js");
+pub(crate) const WEB_DRAFTS: &str = include_str!("../../../../web/assets/drafts.js");
 pub(crate) const WEB_PEOPLE: &str = include_str!("../../../../web/assets/people.js");
 pub(crate) const WEB_CHAT: &str = include_str!("../../../../web/assets/chat.js");
 pub(crate) const WEB_ADMIN: &str = include_str!("../../../../web/assets/admin.js");
@@ -259,6 +264,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "meetingcore.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_CORE)),
         "meeting.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING)),
         "meetingpanel.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_PANEL)),
+        "meetingstart.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_START)),
         "meetingtable.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_TABLE)),
         "meetingtext.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_TEXT)),
         "personkeys.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_KEYS)),
@@ -271,6 +277,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "speech.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH)),
         "speech-text.js" => Some(("text/javascript; charset=utf-8", WEB_SPEECH_TEXT)),
         "personref.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_REF)),
+        "keepfocus.js" => Some(("text/javascript; charset=utf-8", WEB_KEEP_FOCUS)),
         "polls.js" => Some(("text/javascript; charset=utf-8", WEB_POLLS)),
         "pollview.js" => Some(("text/javascript; charset=utf-8", WEB_POLL_VIEW)),
         "outbox.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX)),
@@ -279,6 +286,8 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "outboxcore.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_CORE)),
         "outboxpolicy.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_POLICY)),
         "coworkercore.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER_CORE)),
+        "agentlocas.js" => Some(("text/javascript; charset=utf-8", WEB_AGENT_LOCAS)),
+        "agentwindow.js" => Some(("text/javascript; charset=utf-8", WEB_AGENT_WINDOW)),
         "coworkermanage.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER_MANAGE)),
         "boardmove.js" => Some(("text/javascript; charset=utf-8", WEB_BOARD_MOVE)),
         "msgactions.js" => Some(("text/javascript; charset=utf-8", WEB_MSG_ACTIONS)),
@@ -292,6 +301,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "session.js" => Some(("text/javascript; charset=utf-8", WEB_SESSION)),
         "seats.js" => Some(("text/javascript; charset=utf-8", WEB_SEATS)),
         "socket.js" => Some(("text/javascript; charset=utf-8", WEB_SOCKET)),
+        "drafts.js" => Some(("text/javascript; charset=utf-8", WEB_DRAFTS)),
         "people.js" => Some(("text/javascript; charset=utf-8", WEB_PEOPLE)),
         "chat.js" => Some(("text/javascript; charset=utf-8", WEB_CHAT)),
         "admin.js" => Some(("text/javascript; charset=utf-8", WEB_ADMIN)),

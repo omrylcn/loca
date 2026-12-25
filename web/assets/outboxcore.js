@@ -86,7 +86,7 @@ const outboxCore = (() => {
       case "queued":
         return { tone: "none", text: "The model is checking it…", small: "", again: false };
       case "pass":
-        return { tone: "pass", text: rules.length ? `The model passes it: keeps all ${plural(rules.length, "rule")}.` : "The model passes it.", small: about, again: false };
+        return { tone: "pass", text: rules.length > 1 ? `The model passes it: keeps all ${rules.length} rules.` : rules.length ? "The model passes it: keeps the rule." : "The model passes it.", small: about, again: false };
       case "hold":
         return { tone: "hold", text: lowest ? `The model left it for you: it may break "${lowest.text}"` : "The model left it for you.",
           small: [kept, about].filter(Boolean).join(" · "), again: false };
@@ -107,13 +107,21 @@ const outboxCore = (() => {
     if (!m?.checked_by) return null;
     const by = m.checked_by;
     if (m.checked_model) {
-      return { text: `checked by the Outbox model · for @${by}`, title: `The Outbox model (${m.checked_model}) sent it for @${by}` };
+      return { text: `checked by a model · for @${by}`, title: `A model (${m.checked_model}) checked it and sent it for @${by}` };
     }
     const edited = m.checked_edited ? " · edited" : "";
     if (m.checked_advised) {
-      return { text: `checked by @${by} · model advised${edited}`, title: `@${by} sent it after the Outbox model's verdict${m.checked_edited ? ", edited" : ""}` };
+      return { text: `checked by @${by} · model advised${edited}`, title: `@${by} sent it after a model's verdict${m.checked_edited ? ", edited" : ""}` };
     }
     return { text: `checked by @${by}${edited}`, title: m.checked_edited ? `Held for approval; @${by} edited and sent it` : `Held for approval; @${by} sent it as written` };
+  }
+
+  // What a policy does, said to the agent's approver; the server's sentence
+  // (`says`) tells it to anyone.
+  function saysToApprover(choice) {
+    if (choice?.value === "outside") return "Its messages wait for you, except in your Birebir with it and in your My loca.";
+    if (choice?.value === "always") return "Every message it writes waits for you, even in your Birebir with it and in your My loca.";
+    return choice?.says || "";
   }
 
   // An agent's card, read-only: its policy and what it does (the server's
@@ -168,5 +176,5 @@ const outboxCore = (() => {
   }
 
   return { CHECKS, KINDS, POLL_MS, LIST_MS, policyChoice, policyLabel, checkOf, policyOptions, checkOptions, checkOff,
-    onlineLine, seconds, verdict, pollWanted, pollEvery, mark, cardLine, keyLine, testLine, onlineSettingsLine, last24 };
+    onlineLine, seconds, verdict, pollWanted, pollEvery, mark, saysToApprover, cardLine, keyLine, testLine, onlineSettingsLine, last24 };
 })();

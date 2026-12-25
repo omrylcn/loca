@@ -120,7 +120,7 @@ function closeNewKey() {
 // are owed to its Lobby line: the server's invite delivery window
 // (INVITE_DELIVERY_WINDOW_MS). A person's browser has no such limit: a
 // session taken with the new key enters every seat.
-const AGENT_SEATS_BACK = "If its owner puts the new key in and restarts it within 24 hours, it takes its seats back by itself; after that, call it into each loca again.";
+const AGENT_SEATS_BACK = "If whoever runs it puts the new key in and restarts it within 24 hours, it takes its seats back by itself; after that, call it into each loca again.";
 
 // Where the person uses the key: the same place they used the one they lost.
 function newKeyUseHtml(k) {

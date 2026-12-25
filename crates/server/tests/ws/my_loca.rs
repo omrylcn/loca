@@ -126,16 +126,48 @@ async fn master_clears_coworker(base: &str, agent: &str) {
     assert_eq!(status, 200, "{v}");
 }
 
+/// Runs `asking` with the coworker rules on, for nobody is asked to be a
+/// coworker while they are off, and leaves the switch as it was. What was
+/// asked still waits then, and is answered with the rules off. `key`: the
+/// Building's ADMIN_TOKEN.
+pub(super) async fn while_rules_on<T>(
+    base: &str,
+    key: &str,
+    asking: impl std::future::Future<Output = T>,
+) -> T {
+    let master = [("x-admin-token", key)];
+    let settings = |method: reqwest::Method, body: Option<Value>| {
+        send(method, format!("{base}/building/settings"), &master, body)
+    };
+    let turn = async |on: bool| {
+        let body = serde_json::json!({ "coworker_rules": on });
+        let (status, v) = settings(reqwest::Method::PUT, Some(body)).await;
+        assert!(status < 300, "coworker rules {on}: {status} {v}");
+    };
+    let (status, now) = settings(reqwest::Method::GET, None).await;
+    assert_eq!(status, 200, "{now}");
+    let off = now["coworker_rules"] != true;
+    if off {
+        turn(true).await;
+    }
+    let asked = asking.await;
+    if off {
+        turn(false).await;
+    }
+    asked
+}
+
 /// The agent signed in as `agent` asks the person named `person` to be its
 /// coworker: the answer's status and the request's id, when one was made.
 pub(super) async fn ask(base: &str, agent: &str, person: &str) -> (u16, Option<String>) {
-    let (status, v) = send(
+    let headers = sess(agent);
+    let asking = send(
         reqwest::Method::PUT,
         format!("{base}/profile/coworker"),
-        &sess(agent),
+        &headers,
         Some(serde_json::json!({ "name": person })),
-    )
-    .await;
+    );
+    let (status, v) = while_rules_on(base, MASTER, asking).await;
     (status, v["pending"]["id"].as_i64().map(|id| id.to_string()))
 }
 

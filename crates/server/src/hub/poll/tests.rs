@@ -18,6 +18,8 @@ use crate::hub::{Hub, OperationScope};
 use crate::store::Store;
 use crate::sync::RecoverMutex;
 
+mod add_option;
+
 const ROOT: &str = "poll-fixture-root";
 const T0: u64 = 1_800_000_000_000;
 const HOUR: u64 = 60 * 60 * 1000;
@@ -437,6 +439,37 @@ fn an_agent_whose_words_wait_for_its_coworker_opens_no_poll() {
     assert!(f
         .open_in(ROOM, &f.tern(), asked(false, false, None))
         .is_ok());
+}
+
+/// A poll asks what holds in its own loca: a loca set to `me` refuses one
+/// though the agent's own setting is free, and a loca set free opens one
+/// though that setting is always.
+#[test]
+fn a_poll_asks_the_level_of_its_loca_not_the_agents_own_setting() {
+    use protocol::OutboxLevel;
+    let _clock = TEST_CLOCK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let f = fixture();
+    let master = f.hub.resolve_authority(Some(ROOT), None);
+    f.hub
+        .set_coworker(&master, &f.agent, Some(&f.human))
+        .unwrap();
+    turn_coworker_rules(&f.hub, ROOT, true);
+    let wren = OutboxCaller {
+        principal: f.human.clone(),
+    };
+    let level = |level| {
+        f.hub
+            .set_outbox_loca_level(&wren, &f.agent, ROOM, Some(level))
+            .unwrap();
+    };
+    let open = || f.open_in(ROOM, &f.tern(), asked(false, false, None));
+    level(OutboxLevel::Me);
+    assert_eq!(open(), Err(PollReject::Waits), "its default is free");
+    f.hub
+        .set_outbox_policy(&wren, &f.agent, OutboxPolicy::Always)
+        .unwrap();
+    level(OutboxLevel::Free);
+    assert!(open().is_ok(), "its default is always");
 }
 
 #[test]

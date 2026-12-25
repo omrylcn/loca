@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
 
 const MASTER = { "x-admin-token": "MASTER" };
 let sockets = [];
@@ -109,7 +110,7 @@ async function seat(page, who, room) {
 async function birebir(page, request, { connected = true } = {}) {
   await masterPage(page, request);
   const who = await agent(request);
-  await page.evaluate(name => openDm(name), who.name);
+  await finished(page, name => openDm(name), who.name);
   await expect.poll(() => page.evaluate(() => isDm(state.room) && dmOf(state.room)?.peer_kind)).toBe("agent");
   const room = await page.evaluate(() => state.room);
   if (connected) await seat(page, who, room);
@@ -436,7 +437,7 @@ test("an agent that is not connected is said before anything listens; a second t
   await installFakes(other);
   await other.goto("/");
   await expect.poll(() => other.evaluate(() => state.authStatus)).toBe("authenticated");
-  await other.evaluate(name => openDm(name), who.name);
+  await finished(other, name => openDm(name), who.name);
   await expect.poll(() => other.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(true);
   await other.locator("#audioCallBtn").click();
   await expect(other.locator("#audioCallStatus")).toHaveText(`You are already talking to @${who.name} in another tab.`);
@@ -742,7 +743,7 @@ test("the speaker shows only where there is something to read", async ({ page, r
   // A Birebir between two people.
   const person = unique("talk-person");
   await member(request, person, "user");
-  await page.evaluate(name => openDm(name), person);
+  await finished(page, name => openDm(name), person);
   await expect.poll(() => page.evaluate(() => isDm(state.room) && dmOf(state.room)?.peer_kind)).toBe("user");
   await expect(page.locator("#speechBtn")).toBeHidden();
   // A loca: only with an agent at its table.
@@ -825,7 +826,7 @@ test("with automatic read-aloud on for the agent, a talk reads each answer once,
   await installFakes(other);
   await other.goto("/");
   await expect.poll(() => other.evaluate(() => state.authStatus)).toBe("authenticated");
-  await other.evaluate(name => openDm(name), who.name);
+  await finished(other, name => openDm(name), who.name);
   await expect.poll(() => other.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(true);
   await enableAuto(other);
 
@@ -952,7 +953,7 @@ test("words that were not sent go to the message box when the talk ends, never s
   await expect(page.locator("#curRoom")).toHaveText(loca);
   await expect(page.locator("#audioCallPanel")).toBeHidden();
   await expect(page.locator("#msg")).toHaveValue("");
-  await page.evaluate(name => openDm(name), who.name);
+  await finished(page, name => openDm(name), who.name);
   await expect.poll(() => page.evaluate(room => state.room === room, who.room)).toBe(true);
   await expect(page.locator("#msg")).toHaveValue("tag the release");
   // The line is written once the Birebir's history is back in the feed.
@@ -988,7 +989,7 @@ test("kept words never land in another loca's message box: Birebir, then People,
   await expect(page.locator("#curRoom")).toHaveText(loca);
   await expect(page.locator("#msg")).toHaveValue("");
   await expect(page.locator("#feed .sysline", { hasText: KEPT_LINE })).toHaveCount(0);
-  await page.evaluate(name => openDm(name), who.name);
+  await finished(page, name => openDm(name), who.name);
   await expect.poll(() => page.evaluate(room => state.room === room, who.room)).toBe(true);
   await expect(page.locator("#msg")).toHaveValue("rotate the keys");
   await expect(page.locator("#feed .sysline", { hasText: KEPT_LINE })).toHaveCount(1);

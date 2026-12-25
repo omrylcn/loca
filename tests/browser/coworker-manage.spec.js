@@ -7,18 +7,23 @@
 // agent's join request names its coworker, and drops one who can no longer
 // be one. A refusal is the server's
 // own sentence where the button was. Runs on the suite's invite-only server
-// (playwright.config.js), whose door proves every writer. Every name is
-// invented per test; the coworker rules stay as other specs leave them (off),
-// and a test that turns them on turns them off again.
+// (playwright.config.js), whose door proves every writer, with the coworker
+// rules on: off there is no such tab (coworker-off.spec.js). They are turned
+// off again after each test, and a test that sets floors or agents' requests
+// first turns them off meanwhile. Every name is invented per test.
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
 const { doorEmail } = require("./support/door");
-const { setRules } = require("./support/rules");
+const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
+const { agentCard, openAgentWindowOf, landed } = require("./support/agentwindow");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const TICK = { timeout: 15_000 };
 const tag = () => Math.random().toString(36).slice(2, 7);
 
 test.use({ baseURL: process.env.INVITE_ONLY_URL });
+rulesOffAfterEach(test);
+test.beforeEach(async ({ request }) => { await setRules(request, true); });
 
 async function masterPage(browser, request) {
   const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
@@ -56,7 +61,7 @@ async function personPage(browser, request, name) {
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
   // Signed in, with a session of their own (the notices come on their own poll).
-  await expect.poll(() => page.evaluate(() => state.authStatus === "authenticated" && !!state.session), TICK).toBe(true);
+  await landed(page);
   page.h = { "x-session-token": await page.evaluate(() => state.session) };
   return page;
 }
@@ -98,25 +103,31 @@ async function coworkerOf(request, agentId) {
 // The Master's Building › Coworker, read again now.
 async function masterDesk(page) {
   await page.evaluate(() => switchTab("people"));
-  await page.evaluate(() => fetchPeople());
-  await page.evaluate(() => fetchCoworkerDesk());
+  await finished(page, () => fetchPeople());
+  await finished(page, () => fetchCoworkerDesk());
   await page.locator("#btabCoworker").click();
   await expect(page.locator("#cwDesk .cwfilters")).toBeVisible(TICK);
   return page.locator("#coworkerPane");
 }
 async function personDesk(page) {
-  await page.evaluate(() => fetchCoworkerDesk());
+  await finished(page, () => fetchCoworkerDesk());
   await page.locator("#tabPeople").click();
   await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true", TICK);
   return page.locator("#coworkerPane");
 }
 async function openCard(page, id) {
-  await page.evaluate(() => fetchGroups(false));
+  await finished(page, () => fetchGroups(false));
   await expect.poll(() => page.evaluate(id => !!personIdentityById(id), id)).toBe(true);
-  await page.evaluate(id => openPersonCardById(id), id);
+  await finished(page, id => openPersonCardById(id), id);
   await expect(page.locator("#personCard")).toBeVisible();
 }
-const card = (pane, name) => pane.locator(".cwagent", { has: pane.page().locator(".grpname", { hasText: new RegExp(`^@${name}`) }) });
+const card = (pane, name) => agentCard(pane.page(), name);
+// Set, Change and Hand back: in the agent's window, on its Coworker tab.
+const coworkerTab = (pane, name) => openAgentWindowOf(pane.page(), name, "Coworker");
+const closeWindow = async pane => {
+  await pane.page().keyboard.press("Escape");
+  await expect(pane.page().locator("#agentWindow")).toBeHidden();
+};
 
 test("the Master ticks agents with no coworker, is told what Set does, and gives them to one person at once", async ({ browser, request }) => {
   const t = tag();
@@ -129,7 +140,7 @@ test("the Master ticks agents with no coworker, is told what Set does, and gives
   try {
     const pane = await masterDesk(master);
     await expect(pane.locator("[data-cw-filter=none]")).toHaveAttribute("aria-pressed", "true");
-    await expect(pane.locator(".cwnudge"), "nobody is asked for while the rules are off").toHaveCount(0);
+    await expect(pane.locator(".cwnudge")).toContainText("no coworker");
     await expect(card(pane, build)).toBeVisible();
 
     await card(pane, build).locator("[data-cw-tick]").check();
@@ -144,6 +155,7 @@ test("the Master ticks agents with no coworker, is told what Set does, and gives
     const confirm = pane.locator(".cwconfirm");
     await expect(confirm.locator("b")).toHaveText(`@${ada} becomes the coworker of @${build} and @${docs}.`);
     await expect(confirm.locator("li")).toHaveText([
+      `Each agent's Outbox keeps its policy, check step and rules; what waits for you now waits for @${ada}.`,
       `@${ada} and both agents are told. Seats stay where they are.`,
     ]);
     expect((await coworkerOf(request, b.id)).master).toBe(true);
@@ -153,16 +165,25 @@ test("the Master ticks agents with no coworker, is told what Set does, and gives
     expect((await coworkerOf(request, b.id)).principal_id).toBe(adaId);
     expect((await coworkerOf(request, d.id)).principal_id).toBe(adaId);
 
-    // Everyone's lists them under the person.
+    // Works with others lists them under the person.
     await pane.locator("[data-cw-filter=everyone]").click();
-    const theirs = pane.locator(".cwlabel", { hasText: `@${ada}'s agents` });
+    const theirs = pane.locator(".cwlabel", { hasText: `Works with @${ada}` });
     await expect(theirs).toBeVisible();
-    await expect(theirs.locator("+ .grplist .cwagent")).toHaveCount(2);
+    await expect(theirs.locator("+ .awcards .cwagent")).toHaveCount(2);
     expect(master.errors).toEqual([]);
   } finally {
     await master.context().close();
   }
 });
+
+// The page keeps the list it has, whatever it reads, until it writes a
+// coworker: what changes meanwhile it learns from the write's answer.
+async function keepsItsList(page) {
+  let list = await page.evaluate(() => JSON.stringify(cwView));
+  await page.route(/\/coworker\/agents(\?|$)/, route => (list ? route.fulfill({ contentType: "application/json", body: list }) : route.continue()));
+  await page.route("**/coworker/assign", route => { list = null; return route.continue(); });
+  return async () => { list = await page.evaluate(() => JSON.stringify(cwView)); };
+}
 
 test("Set on one card, and a refusal is the server's own sentence there; one refusal in several changes none", async ({ browser, request }) => {
   const t = tag();
@@ -176,17 +197,22 @@ test("Set on one card, and a refusal is the server's own sentence there; one ref
   try {
     const pane = await masterDesk(master);
     // The person leaves after the page read the list: Set says why it did nothing.
+    const keepAgain = await keepsItsList(master);
     const residents = await (await request.get("/residents", { headers: MASTER })).json();
     const membership = residents.find(r => r.name === gone).membership_id;
     expect((await request.delete(`/members/${encodeURIComponent(membership)}`, { headers: MASTER })).ok()).toBeTruthy();
     const helpCard = card(pane, help);
-    await expect(helpCard.locator("[data-cw-set]")).toBeDisabled();
-    await helpCard.locator("[data-cw-pick]").selectOption({ label: `@${gone}` });
-    await helpCard.locator("[data-cw-set]").click();
-    await expect(helpCard.locator(".cwsaid.bad")).toHaveText("nobody in this Building has that principal id");
+    let win = await coworkerTab(pane, help);
+    await expect(win.locator("[data-cw-set]")).toBeDisabled();
+    await win.locator("[data-cw-pick]").selectOption({ label: `@${gone}` });
+    await win.locator("[data-cw-set]").click();
+    await expect(win.locator(".cwsaid.bad")).toHaveText("nobody in this Building has that principal id");
     expect((await coworkerOf(request, h.id)).master).toBe(true);
+    await closeWindow(pane);
 
     // Several at once, one of them suspended meanwhile: nothing changes.
+    await finished(master, () => fetchCoworkerDesk());
+    await keepAgain();
     await helpCard.locator("[data-cw-tick]").check();
     await card(pane, held).locator("[data-cw-tick]").check();
     await pane.locator("#cwBulkTo").selectOption({ label: `@${mert}` });
@@ -198,9 +224,10 @@ test("Set on one card, and a refusal is the server's own sentence there; one ref
     await expect(pane.locator("[data-cw-said=bulk]")).toHaveText(`@${held} is suspended: no coworker is set for it`);
     expect((await coworkerOf(request, h.id)).master).toBe(true);
 
-    // One card, one person: done.
-    await helpCard.locator("[data-cw-pick]").selectOption({ label: `@${mert}` });
-    await helpCard.locator("[data-cw-set]").click();
+    // One agent, one person: done.
+    win = await coworkerTab(pane, help);
+    await win.locator("[data-cw-pick]").selectOption({ label: `@${mert}` });
+    await win.locator("[data-cw-set]").click();
     await expect(pane.locator("#cwNotice")).toHaveText(`@${mert} is the coworker of @${help} now.`);
     expect((await coworkerOf(request, h.id)).principal_id).toBe(mertId);
     expect(master.errors).toEqual([]);
@@ -209,7 +236,7 @@ test("Set on one card, and a refusal is the server's own sentence there; one ref
   }
 });
 
-test("in Everyone's the Master changes a person's agent, after a line that says what goes with it, and takes one back", async ({ browser, request }) => {
+test("under Works with others the Master changes a person's agent, after a line that says what goes with it, and takes one back", async ({ browser, request }) => {
   const t = tag();
   const ada = `ada-${t}`, mert = `mert-${t}`, atlas = `atlas-${t}`;
   const adaPage = await personPage(browser, request, ada);
@@ -224,19 +251,22 @@ test("in Everyone's the Master changes a person's agent, after a line that says 
   try {
     const pane = await masterDesk(master);
     await pane.locator("[data-cw-filter=everyone]").click();
-    const atlasCard = card(pane, atlas);
+    await expect(card(pane, atlas).locator(".awfacts")).toContainText(`@${ada}`);
+    const atlasCard = await coworkerTab(pane, atlas);
     await expect(atlasCard.locator("[data-cw-pick]")).toHaveValue(adaId);
     await expect(atlasCard.locator("[data-cw-change]")).toBeDisabled();
     await atlasCard.locator("[data-cw-pick]").selectOption(mertId);
-    // The rules are off: no Outbox goes with it, and none is named.
-    await expect(atlasCard.locator(".cwfoot")).toHaveText(`Changing to @${mert}: @${ada}, @${mert} and @${atlas} are told; seats stay where they are.`);
+    // Another person's agent: the Master reads neither count, and the parts are named.
+    await expect(atlasCard.locator(".cwfoot")).toHaveText(`Changing to @${mert}: its waiting messages and its Outbox (policy, check step and rules) go with it to @${mert}; ` +
+      `@${ada}, @${mert} and @${atlas} are told; seats @${ada}'s pass gave end, other seats stay.`);
     await atlasCard.locator("[data-cw-change]").click();
     await expect(pane.locator("#cwNotice")).toHaveText(`@${mert} is the coworker of @${atlas} now.`);
-    await expect(pane.locator(".cwlabel", { hasText: `@${mert}'s agents` })).toBeVisible();
+    await expect(pane.locator(".cwlabel", { hasText: `Works with @${mert}` })).toBeVisible();
     expect((await coworkerOf(request, a.id)).principal_id).toBe(mertId);
 
-    await card(pane, atlas).locator("[data-cw-back]").click();
-    await expect(pane.locator("#cwNotice")).toHaveText(`@${atlas} has no coworker now.`);
+    await atlasCard.locator("[data-cw-back]").click();
+    await expect(pane.locator("#cwNotice")).toHaveText(`@${atlas} has no coworker now: you approve its Outbox.`);
+    await closeWindow(pane);
     expect((await coworkerOf(request, a.id)).master).toBe(true);
     // Its rules went with it, and came back: the Master approves it now.
     const own = { "x-session-token": await master.evaluate(() => state.session) };
@@ -269,9 +299,11 @@ test("a person hands an agent back, asks for one with no coworker, and the Maste
   try {
     const pane = await personDesk(page);
     const scoutCard = card(pane, scout);
-    await expect(scoutCard.locator(".cwcoworker .cwyou")).toHaveText("You");
-    await scoutCard.locator("[data-cw-hand-back]").click();
+    const scoutWin = await coworkerTab(pane, scout);
+    await expect(scoutWin.locator(".cwcoworker .cwyou")).toHaveText("You");
+    await scoutWin.locator("[data-cw-hand-back]").click();
     await expect(pane.locator("#cwNotice")).toHaveText(`@${scout} is back with the Master.`);
+    await expect(scoutWin).toBeHidden();
     await expect(scoutCard).toHaveCount(0);
     expect((await coworkerOf(request, s.id)).master).toBe(true);
 
@@ -290,13 +322,13 @@ test("a person hands an agent back, asks for one with no coworker, and the Maste
     await theirs.locator("[data-cw-ask]").click();
     await expect(theirs.locator(".cwsaid.bad")).toHaveText(`a coworker request for @${helper} waits already; ask again once it is answered`);
 
-    // The Master approves it, whatever the switch says.
+    // The Master approves it.
     const desk = await masterDesk(master);
     const row = desk.locator(".cwapproval", { hasText: `@${helper}` });
     await expect(row).toContainText(`@${selin} asks to be @${helper}'s coworker`);
     await row.locator("[data-cw-act=accept]").click();
     await expect.poll(async () => (await coworkerOf(request, hb.id)).principal_id).toBe(selinId);
-    await page.evaluate(() => fetchCoworkerDesk());
+    await finished(page, () => fetchCoworkerDesk());
     await expect(card(pane, helper)).toBeVisible();
     expect(page.errors).toEqual([]);
     expect(master.errors).toEqual([]);
@@ -310,11 +342,12 @@ test("a person hands an agent back, asks for one with no coworker, and the Maste
 test("the person an agent asks is asked once how its messages go out, in the tab and in the notice, and Accept keeps it", async ({ browser, request }) => {
   const t = tag();
   const lale = `lale-${t}`, lyra = `lyra-${t}`, vega = `vega-${t}`;
+  await setRules(request, false);
   const page = await personPage(browser, request, lale);
   const ly = await agent(request, lyra);
   const ve = await agent(request, vega);
   for (const a of [ly, ve]) {
-    const asked = await request.put("/profile/coworker", { headers: a.h, data: { name: lale } });
+    const asked = await askCoworker(request, a.h, lale);
     expect(asked.status(), await asked.text()).toBe(202);
   }
   // While the rules are on an accept waits for the Master, whose word keeps
@@ -340,15 +373,16 @@ test("the person an agent asks is asked once how its messages go out, in the tab
     await asked.locator("[data-cw-asked-act=accept]").click();
     await expect(pane.locator("#cwNotice")).toContainText("Master");
     await masterAccepts(lyra);
-    await page.evaluate(() => fetchCoworkerDesk());
-    const lyraCard = card(pane, lyra);
+    await finished(page, () => fetchCoworkerDesk());
+    const lyraCard = (await openAgentWindowOf(page, lyra)).locator(".awdefault");
     await expect(lyraCard.locator("[data-ob-part=policy]")).toHaveValue("outside");
     await expect(lyraCard.locator("[data-ob-part=check]")).toHaveValue("advise");
+    await closeWindow(pane);
     const kept = await (await request.get(`/people/${ly.id}/outbox-policy`, { headers: page.h })).json();
     expect([kept.policy, kept.check]).toEqual(["outside", "advise"]);
 
     // The same question in the notice.
-    await page.evaluate(() => openNotifPanel());
+    await finished(page, () => openNotifPanel());
     const notice = page.locator("#notifPanel .notifitem", { hasText: `@${vega} asks you to be its coworker` });
     await expect(notice.locator(".cwfirst p")).toHaveText(`If you accept, how should @${vega}'s messages go out?`);
     await notice.locator("[data-cw-first-part=policy]").selectOption("always");
@@ -385,7 +419,7 @@ test("an agent's card shows its coworker and Outbox read only, and its link open
     await expect(master.locator("#coworkerPane")).toBeVisible();
 
     // The approver's card (a Smaster here, who opens any card): the Outbox, read only.
-    await page.evaluate(() => fetchCoworkerDesk());
+    await finished(page, () => fetchCoworkerDesk());
     await openCard(page, a.id);
     const outbox = page.locator("#personCardOutbox");
     await expect(outbox.locator("#personCardOutboxPolicy")).toHaveText("Ask me outside our places · the model checks first; you decide");
@@ -405,6 +439,7 @@ test("an agent's card shows its coworker and Outbox read only, and its link open
 test("with the coworker rules on, Set, Set for several and Change say where an agent will be paused", async ({ browser, request }) => {
   const t = tag();
   const ada = `ada-${t}`, kerem = `kerem-${t}`, build = `build-${t}`, docs = `docs-${t}`, floorName = `Harbour ${t}`;
+  await setRules(request, false);
   await admit(request, ada, "user");
   await admit(request, kerem, "user");
   const keremId = await principalOf(request, kerem);
@@ -420,22 +455,23 @@ test("with the coworker rules on, Set, Set for several and Change say where an a
     const pane = await masterDesk(master);
     const paused = `@${build} will be paused on the floor ${floorName}, where @${ada} is not; it stays a member.`;
     // One card: the line comes with the person chosen, before Set.
-    const buildCard = card(pane, build);
-    await buildCard.locator("[data-cw-pick]").selectOption({ label: `@${ada}` });
-    await expect(buildCard.locator(".cwfoot", { hasText: "will be paused" })).toHaveText(paused);
-    await buildCard.locator("[data-cw-pick]").selectOption({ label: `@${kerem}` });
-    await expect(buildCard.locator(".cwfoot", { hasText: "will be paused" })).toHaveCount(0);
+    const buildWin = await coworkerTab(pane, build);
+    await buildWin.locator("[data-cw-pick]").selectOption({ label: `@${ada}` });
+    await expect(buildWin.locator(".cwfoot", { hasText: "will be paused" })).toHaveText(paused);
+    await buildWin.locator("[data-cw-pick]").selectOption({ label: `@${kerem}` });
+    await expect(buildWin.locator(".cwfoot", { hasText: "will be paused" })).toHaveCount(0);
+    await closeWindow(pane);
     // Several: the confirm says it instead of "Seats stay where they are".
-    await buildCard.locator("[data-cw-tick]").check();
+    await card(pane, build).locator("[data-cw-tick]").check();
     await card(pane, docs).locator("[data-cw-tick]").check();
     await pane.locator("#cwBulkTo").selectOption({ label: `@${ada}` });
     await pane.locator("[data-cw-bulk=ask]").click();
     await expect(pane.locator(".cwconfirm li").nth(1)).toHaveText(`@${ada} and both agents are told. ${paused}`);
     await pane.locator("[data-cw-bulk=set]").click();
     await expect(pane.locator("#cwNotice")).toContainText(`@${ada} is the coworker of`);
-    // Change in Everyone's: to kerem it pauses nothing; the pass seats end.
+    // Change under Works with others: to kerem it pauses nothing; the pass seats end.
     await pane.locator("[data-cw-filter=everyone]").click();
-    const theirs = card(pane, build);
+    const theirs = await coworkerTab(pane, build);
     await theirs.locator("[data-cw-pick]").selectOption({ label: `@${kerem}` });
     await expect(theirs.locator(".cwfoot")).toContainText(`seats @${ada}'s pass gave end, other seats stay.`);
     expect(master.errors).toEqual([]);
@@ -455,7 +491,7 @@ test("the Master's Approve of an agent's join request names its coworker, from t
   const master = await masterPage(browser, request);
   try {
     await masterDesk(master);
-    await master.evaluate(() => fetchPeople());
+    await finished(master, () => fetchPeople());
     await master.locator("#btabRequests").click();
     const row = master.locator(".jrrow", { hasText: scout });
     await expect(row.locator("[data-jr-coworker]")).toBeVisible(TICK);
@@ -482,7 +518,7 @@ test("Approve drops a chosen coworker who can no longer be one, and says so", as
   const master = await masterPage(browser, request);
   try {
     await masterDesk(master);
-    await master.evaluate(() => fetchPeople());
+    await finished(master, () => fetchPeople());
     await master.locator("#btabRequests").click();
     const row = master.locator(".jrrow", { hasText: scout });
     await row.locator("[data-jr-coworker]").selectOption({ label: `@${ada}` });
@@ -490,9 +526,9 @@ test("Approve drops a chosen coworker who can no longer be one, and says so", as
     const adaMember = (await (await request.get("/residents", { headers: MASTER })).json()).find(r => r.name === ada).membership_id;
     const suspended = await request.post(`/members/${encodeURIComponent(adaMember)}/suspension`, { headers: MASTER, data: { suspended: true } });
     expect(suspended.ok(), await suspended.text()).toBeTruthy();
-    await master.evaluate(() => fetchCoworkerDesk());
+    await finished(master, () => fetchCoworkerDesk());
     await expect.poll(() => master.evaluate(id => (cwView?.candidates || []).some(p => p.principal_id === id), adaId), TICK).toBe(false);
-    await master.evaluate(() => fetchPeople());
+    await finished(master, () => fetchPeople());
     await expect(row.locator("[data-jr-coworker]")).toHaveValue("", TICK);
     await row.locator("[data-jr-approve]").click();
     await expect(master.locator(".jrrow", { hasText: scout })).toHaveCount(0, TICK);

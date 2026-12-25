@@ -3,6 +3,8 @@
 //! sweep, and a held file that outlives the pending-upload sweep until its
 //! message is decided.
 
+mod locas;
+
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 

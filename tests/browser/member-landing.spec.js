@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { finished } = require("./support/finished");
 
 // The loca a socket of the page is for. A person's call channel (/audio/ws)
 // is no loca's socket: it opens with the session and seats nobody anywhere.
@@ -333,7 +334,7 @@ test("a Smaster whose loca is sealed still moves to Care", async ({ page, reques
 });
 
 async function openDmWith(page, peer) {
-  await page.evaluate(peer => openDm(peer), peer);
+  await finished(page, peer => openDm(peer), peer);
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   return page.evaluate(() => state.room);
@@ -550,7 +551,7 @@ test("a direct message is not remembered as the loca to land in", async ({ page,
   await signIn(page, "smaster", "last-bb-a", token);
   await expectSeatedIn(page, "iye");
   await openFromSidebar(page, "last-before-dm");
-  await page.evaluate(() => openDm("last-bb-b"));
+  await finished(page, () => openDm("last-bb-b"));
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   expect(await rememberedRoom(page)).toBe("last-before-dm");
   await page.reload();

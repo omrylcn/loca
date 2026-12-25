@@ -1,5 +1,5 @@
-// An agent's Outbox in Building › Coworker (outboxpolicy.js) and the Outbox
-// model's verdicts: each agent's row offers what the Building allows, saves
+// An agent's Outbox in its window in Building › Coworker (outboxpolicy.js) and
+// the Outbox model's verdicts: each agent's default offers what the Building allows, saves
 // as it is changed and keeps its rules; Apply to all and the choice for
 // later agents; with a model on this machine (a fake the test serves on
 // loopback), advise shows its verdict and still needs a person, send lets
@@ -9,11 +9,13 @@
 // invite-only server, whose door proves every writer; the Building's Outbox
 // is put back as it was after each test. Every name is invented per test.
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
 const { setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
 const { openAs, fakeChannel, fakeMedia, roster, joinAndConnect } = require("./support/meeting");
 const { startFakeModel, OUTBOX_RESTING } = require("./support/fakemodel");
+const { agentCard, openAgentWindowOf, landed } = require("./support/agentwindow");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const BASE = process.env.INVITE_ONLY_URL;
@@ -63,7 +65,7 @@ async function personPage(browser, name, key) {
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
   // Signed in, with a session of their own (the notices come on their own poll).
-  await expect.poll(() => page.evaluate(() => state.authStatus === "authenticated" && !!state.session), TICK).toBe(true);
+  await landed(page);
   page.h = { "x-session-token": await page.evaluate(() => state.session) };
   return page;
 }
@@ -102,12 +104,11 @@ async function says(request, s, agent, text) {
   return request.post(`/rooms/${s.names.room}/messages`, { headers: agent.h, data: { sender: agent.name, sender_type: "agent", text } });
 }
 async function desk(page) {
-  await page.evaluate(() => fetchCoworkerDesk());
+  await finished(page, () => fetchCoworkerDesk());
   await page.locator("#tabPeople").click();
   await expect(page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true", TICK);
   return page.locator("#coworkerPane");
 }
-const card = (pane, name) => pane.locator(".cwagent", { has: pane.page().locator(".grpname", { hasText: new RegExp(`^@${name}`) }) });
 const held = (page, text) => page.locator("#obxList .obxrow", { hasText: text });
 async function policyOf(request, s, id) {
   return (await request.get(`/people/${id}/outbox-policy`, { headers: s.page.h })).json();
@@ -119,8 +120,9 @@ test("an agent's Outbox row offers what the Building allows, saves as it changes
   await setRules(request, false);
   const s = await stage(browser, request, ["atlas"], "always");
   try {
-    const pane = await desk(s.page);
-    const row = card(pane, s.agents.atlas.name).locator(".cwoutbox");
+    await desk(s.page);
+    const w = await openAgentWindowOf(s.page, s.agents.atlas.name);
+    const row = w.locator(".awdefault");
     await expect(row.locator("[data-ob-part=policy] option")).toHaveText(["Ask me outside our places", "Ask me always"]);
     await expect(row.locator("[data-ob-part=policy]")).toHaveValue("always");
     await expect(row.locator("[data-ob-part=check] option")).toHaveText(["I check every message", "The model checks first; I decide"]);
@@ -128,16 +130,20 @@ test("an agent's Outbox row offers what the Building allows, saves as it changes
     await expect(row.locator(".cwsaid")).toHaveText("Saved.");
     expect((await policyOf(request, s, s.agents.atlas.id)).check).toBe("advise");
 
-    await row.locator("[data-ob-rules]").click();
-    await expect(row.locator(".cwfoot", { hasText: "And the Building's" })).toHaveText("And the Building's rule (Settings › Outbox).");
-    await row.locator("[data-ob-new]").fill("No promises of dates or prices.");
-    await row.locator("[data-ob-new]").press("Enter");
-    await expect(row.locator(".cwrules li")).toHaveText(["No promises of dates or prices.✕"]);
-    await expect(row.locator("[data-ob-rules]")).toHaveText("Rules (1) ▾");
+    // Its rules: in Check & rules.
+    await w.getByRole("tab", { name: "Check & rules" }).click();
+    const rules = w.locator(".awrules");
+    await expect(rules.locator(".cwfoot", { hasText: "And the Building's" })).toHaveText("And the Building's rule (Settings › Outbox).");
+    await rules.locator("[data-ob-new]").fill("No promises of dates or prices.");
+    await rules.locator("[data-ob-new]").press("Enter");
+    await expect(rules.locator(".cwrules li")).toHaveText(["No promises of dates or prices.✕"]);
+    await expect(rules.locator(".grplabel")).toHaveText("Its rules (1 of 8)");
+    await expect(rules.locator("[data-ob-new]")).toBeFocused();
     expect((await policyOf(request, s, s.agents.atlas.id)).rules).toEqual(["No promises of dates or prices."]);
-    await row.locator("[data-ob-remove]").click();
-    await expect(row.locator(".cwrules li")).toHaveCount(0);
+    await rules.locator("[data-ob-remove]").click();
+    await expect(rules.locator(".cwrules li")).toHaveCount(0);
     expect((await policyOf(request, s, s.agents.atlas.id)).rules).toEqual([]);
+    await w.getByRole("tab", { name: "Locas" }).click();
 
     // The Master raises the least policy after the page read it: the server's sentence, where it was chosen.
     await building(request, { least_policy: "always" });
@@ -154,8 +160,8 @@ test("a free agent's check step is kept and cannot be changed: nothing of its is
   const s = await stage(browser, request, ["atlas"], "always");
   try {
     expect((await request.put(`/people/${s.agents.atlas.id}/outbox-policy`, { headers: s.page.h, data: { check: "advise" } })).ok()).toBeTruthy();
-    const pane = await desk(s.page);
-    const row = card(pane, s.agents.atlas.name).locator(".cwoutbox");
+    await desk(s.page);
+    const row = (await openAgentWindowOf(s.page, s.agents.atlas.name)).locator(".awdefault");
     await expect(row.locator("[data-ob-part=check]")).toBeEnabled();
     await row.locator("[data-ob-part=policy]").selectOption("free");
     await expect(row.locator(".cwsaid")).toHaveText("Saved.");
@@ -184,9 +190,9 @@ test("a verdict on a message with files says the files were not checked", async 
     const r = await request.post(`/rooms/${s.names.room}/messages`, { headers: s.agents.atlas.h,
       data: { sender: s.agents.atlas.name, sender_type: "agent", text: words, attachments: [file.id] } });
     expect(r.status(), await r.text()).toBe(202);
-    await s.page.evaluate(() => outbox.load());
+    await finished(s.page, () => outbox.load());
     const verdict = held(s.page, words).locator(".obverdict");
-    await expect(verdict.locator("b")).toHaveText("The model passes it: keeps all 1 rule.", TICK);
+    await expect(verdict.locator("b")).toHaveText("The model passes it: keeps the rule.", TICK);
     await expect(verdict.locator(".obfiles")).toHaveText("files not checked");
     expect(s.page.errors).toEqual([]);
   } finally {
@@ -209,12 +215,15 @@ test("Apply to all sets every agent the person approves, and later agents start 
     for (const a of Object.values(s.agents)) {
       const kept = await policyOf(request, s, a.id);
       expect([kept.policy, kept.check]).toEqual(["always", "advise"]);
-      await expect(card(pane, a.name).locator("[data-ob-part=policy]")).toHaveValue("always");
+      await expect(agentCard(s.page, a.name).locator(".awfacts")).toContainText("Default: Model advises me");
     }
+    const w = await openAgentWindowOf(s.page, s.agents.atlas.name);
+    await expect(w.locator("[data-ob-part=policy]")).toHaveValue("always");
+    await s.page.keyboard.press("Escape");
 
     await pane.locator("#obLaterPolicy").selectOption("outside");
-    await expect(pane.locator(".cwbulk", { hasText: "Agents that become mine later:" }).locator(".cwsaid"))
-      .toHaveText("Saved: an agent that becomes yours starts with this.");
+    await expect(pane.locator(".cwbulk", { hasText: "Agents you become the coworker of later:" }).locator(".cwsaid"))
+      .toHaveText("Saved: an agent you become the coworker of starts with this.");
     const later = await (await request.get("/coworker/outbox-default", { headers: s.page.h })).json();
     expect(later).toEqual({ policy: "outside", check: "me", set: true });
     expect(s.page.errors).toEqual([]);
@@ -232,7 +241,7 @@ test("advise: the verdict comes after the message waits, the list is read again 
     await desk(s.page);
     const words = `The migration test passed ${tag()}.`;
     expect((await says(request, s, s.agents.atlas, words)).status()).toBe(202);
-    await s.page.evaluate(() => outbox.load());
+    await finished(s.page, () => outbox.load());
     const row = held(s.page, words);
     await expect(row.locator(".obverdict")).toHaveText("The model is checking it…", TICK);
     await expect.poll(() => s.page.evaluate(() => outbox.readsEvery())).toBe(2000);
@@ -260,7 +269,7 @@ test("a broken rule is named with its whole percent, and a fault waits with its 
     fake.mode = "broken";
     const promise = `We ship on Friday ${tag()}.`;
     expect((await says(request, s, s.agents.nova, promise)).status()).toBe(202);
-    await s.page.evaluate(() => outbox.load());
+    await finished(s.page, () => outbox.load());
     await expect(held(s.page, promise).locator(".obverdict b")).toHaveText("The model left it for you: it may break \"No promises of dates or prices.\"", TICK);
     await expect(held(s.page, promise).locator(".obverdict small")).toHaveText(/^kept: 4% · fake\/judge-1/);
     await held(s.page, promise).locator("[data-outbox-act=ask-discard]").click();
@@ -269,12 +278,12 @@ test("a broken rule is named with its whole percent, and a fault waits with its 
     fake.mode = "500";
     const words = `Status report ${tag()}.`;
     expect((await says(request, s, s.agents.nova, words)).status()).toBe(202);
-    await s.page.evaluate(() => outbox.load());
+    await finished(s.page, () => outbox.load());
     const row = held(s.page, words);
     await expect(row.locator(".obverdict b")).toHaveText("Not checked: the model answered HTTP 500", TICK);
     fake.mode = "kept";
     await row.locator("[data-ob-check]").click();
-    await expect(row.locator(".obverdict b")).toHaveText("The model passes it: keeps all 1 rule.", TICK);
+    await expect(row.locator(".obverdict b")).toHaveText("The model passes it: keeps the rule.", TICK);
     await expect(row.locator("[data-outbox-act=approve]")).toBeVisible();
     expect(s.page.errors).toEqual([]);
   } finally {
@@ -301,7 +310,7 @@ test("send: what keeps every rule goes out by itself, marked in the chat for its
     expect((await says(request, s, s.agents.kite, words)).status()).toBe(202);
     const line = page.locator("#feed .row", { hasText: words });
     await expect(line).toBeVisible(TICK);
-    await expect(line.locator(".outboxchecked")).toHaveText(`checked by the Outbox model · for @${s.names.approver}`);
+    await expect(line.locator(".outboxchecked")).toHaveText(`checked by a model · for @${s.names.approver}`);
     expect([...page.errors, ...s.page.errors]).toEqual([]);
   } finally {
     await page.context().close();
@@ -343,7 +352,7 @@ test("send: an agent's answer in a Meeting arrives on its card with the model's 
     expect(answered.status(), await answered.text()).toBe(202);
     const answer = row.locator(".meeting-answer");
     await expect(answer.locator(".meeting-answertext")).toHaveText(words, TICK);
-    await expect(answer.locator(".outboxchecked")).toHaveText(`checked by the Outbox model · for @${s.names.approver}`);
+    await expect(answer.locator(".outboxchecked")).toHaveText(`checked by a model · for @${s.names.approver}`);
   } finally {
     await s.page.context().close();
   }

@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { finished } = require("./support/finished");
 const MASTER = { "x-admin-token": "MASTER" };
 let room, otherRoom, sockets;
 
@@ -512,7 +513,7 @@ test("Listen in a direct message reads at once, and its automatic reading is rem
   await installSpeech(page);
   const who = await agent(request);
   await signIn(page, request);
-  await page.evaluate(name => openDm(name), who.name);
+  await finished(page, name => openDm(name), who.name);
   await expect.poll(() => page.evaluate(() => isDm(state.room))).toBe(true);
   const dm = await page.evaluate(() => state.room);
   const direct = { ...who, room: dm };

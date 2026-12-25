@@ -12,11 +12,13 @@
 //! coworker elsewhere, or is suspended, or whose person is, leaves. Removing
 //! ends that invite as the agent's own leave does, and its socket with it.
 //! Nobody but the loca's person adds or removes there; a coworker agent is
-//! always there and is not removed here (ARCHITECTURE AUTH-28).
+//! always there and is not removed here, only handed back
+//! (`coworker_hand_back`; ARCHITECTURE AUTH-28).
 
 use protocol::SenderType;
 use serde_json::{json, Value};
 
+use crate::hub::outbox::entered::Entry;
 use crate::hub::{Hub, InviteError, OwnSeat};
 use crate::store::InviteRecord;
 use crate::sync::RecoverMutex;
@@ -209,7 +211,14 @@ impl Hub {
                 })
             })
             .collect();
-        Some(json!({ "room": room, "agents": agents, "addable": addable }))
+        Some(json!({
+            "room": room,
+            "agents": agents,
+            "addable": addable,
+            // Off, the tab itself offers the hand-back of an agent whose
+            // coworker the person is: there is no Building › Coworker then.
+            "rules_on": self.coworker_rules_on(),
+        }))
     }
 
     /// `owner` adds `agent` to their own loca: the add rule, then the one
@@ -234,6 +243,7 @@ impl Hub {
         let member = self
             .member_id_of_principal(agent)
             .ok_or(MyLocaAgentError::NoSuchAgent)?;
+        let entering = self.outbox_entering(Some(agent), Entry::Loca(&room));
         let (invite, _) = self
             .invite_member_to_room_inner(&member, &room, OwnSeat::Added.issuer(), true)
             .map_err(|error| match error {
@@ -243,6 +253,7 @@ impl Hub {
                 InviteError::PrivatePair => MyLocaAgentError::HasCoworker,
                 _ => MyLocaAgentError::Storage,
             })?;
+        self.outbox_entered(entering);
         Ok(json!({
             "principal_id": agent,
             "name": invite.name,

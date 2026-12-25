@@ -16,6 +16,7 @@ use super::{
     log, stored_row_of, tell, window_full, AskLimit, CoworkerNotice, CoworkerRow, BOTH_ACTIVE,
 };
 use crate::store::notifications::NotificationRow;
+use crate::store::outbox::locas::own_levels;
 use crate::store::Store;
 
 /// New tables only.
@@ -63,6 +64,16 @@ pub struct AdmittedWith<'a> {
     pub outbox: Option<bool>,
 }
 
+/// What a change of an agent's coworker finds in its own transaction, for
+/// the notices it writes.
+pub struct Handover<'a> {
+    /// The relation it ends.
+    pub previous: Option<&'a CoworkerRow>,
+    /// How many locas keep a level of their own in the agent's Outbox
+    /// (`store/outbox/locas.rs`): the new approver finds them as they are.
+    pub own_levels: u32,
+}
+
 /// An agent with no coworker, for the weekly notice: id, name, and since when.
 pub type Unclaimed = (String, String, u64);
 
@@ -75,7 +86,7 @@ pub(in crate::store) fn set_coworker_in(
     (agent, human): (&str, Option<&str>),
     actor: &str,
     at: u64,
-    notices: impl FnOnce(Option<&CoworkerRow>) -> Vec<CoworkerNotice>,
+    notices: impl FnOnce(&Handover<'_>) -> Vec<CoworkerNotice>,
 ) -> rusqlite::Result<Option<Vec<(String, NotificationRow)>>> {
     let previous = stored_row_of(tx, agent, "accepted")?;
     if human.is_none() && previous.is_none() {
@@ -122,7 +133,11 @@ pub(in crate::store) fn set_coworker_in(
         log(tx, Some(id), agent, Some(human), "set", actor, at)?;
     }
     let mut told = Vec::new();
-    for notice in notices(previous.as_ref()) {
+    let handover = Handover {
+        previous: previous.as_ref(),
+        own_levels: own_levels(tx, agent)?.count,
+    };
+    for notice in notices(&handover) {
         told.push((notice.to.clone(), tell(tx, &notice, None, at)?));
     }
     Ok(Some(told))
@@ -139,7 +154,7 @@ impl Store {
         &self,
         (agent, human): (&str, &str),
         at: u64,
-        notices: impl FnOnce(Option<&CoworkerRow>) -> Vec<CoworkerNotice>,
+        notices: impl FnOnce(&Handover<'_>) -> Vec<CoworkerNotice>,
     ) -> rusqlite::Result<Option<Option<Vec<(String, NotificationRow)>>>> {
         let Some(mut c) = self.conn() else {
             return Ok(None);
@@ -160,8 +175,8 @@ impl Store {
     /// The Master sets `human` as the coworker of every agent in `agents`,
     /// in one transaction: `None` without a database, `Some(None)` when one
     /// of them (or the human) is no longer active and nothing was written,
-    /// else the notices given. `notices(agent, previous relation)` says what
-    /// to tell whom for each agent; it must not use the store.
+    /// else the notices given. `notices(agent, handover)` says what to tell
+    /// whom for each agent; it must not use the store.
     #[allow(clippy::type_complexity)]
     pub fn assign_coworkers(
         &self,
@@ -169,7 +184,7 @@ impl Store {
         human: &str,
         actor: &str,
         at: u64,
-        notices: impl Fn(&str, Option<&CoworkerRow>) -> Vec<CoworkerNotice>,
+        notices: impl Fn(&str, &Handover<'_>) -> Vec<CoworkerNotice>,
     ) -> rusqlite::Result<Option<Option<Vec<(String, NotificationRow)>>>> {
         let Some(mut c) = self.conn() else {
             return Ok(None);
@@ -182,8 +197,8 @@ impl Store {
             if same {
                 continue;
             }
-            let written = set_coworker_in(&tx, (agent, Some(human)), actor, at, |previous| {
-                notices(agent, previous)
+            let written = set_coworker_in(&tx, (agent, Some(human)), actor, at, |handover| {
+                notices(agent, handover)
             })?;
             match written {
                 Some(rows) => told.extend(rows),

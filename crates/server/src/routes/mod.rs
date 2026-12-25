@@ -37,6 +37,7 @@ mod my_loca_agents;
 mod notifications;
 mod operators;
 mod outbox;
+mod outbox_locas;
 mod outbox_model;
 mod polls;
 mod profile;
@@ -121,7 +122,7 @@ pub(crate) use join::{
 pub(crate) use keys::{
     give_new_key_route, issue_key, list_keys, rename_smaster_route, revoke_key_route,
 };
-pub(crate) use lobby::{call_into_loca, lobby_ws_handler, release_self_from_loca};
+pub(crate) use lobby::{call_routes, lobby_ws_handler, release_self_from_loca};
 pub(crate) use loca_files::list_loca_files;
 pub(crate) use loca_removal::copies::{
     deleted_loca_drop, deleted_loca_keep, deleted_loca_zip, deleted_locas_list,

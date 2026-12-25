@@ -9,6 +9,15 @@ use crate::{
 };
 use hub::invites::{CallRefusal, Called};
 
+/// The call's routes, merged whole into the public router: calling a member
+/// into a loca, and whom a call would take.
+pub(crate) fn call_routes() -> axum::Router<Hub> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/rooms/{id}/call", post(call_into_loca))
+        .route("/rooms/{id}/callable", get(callable_into_loca))
+}
+
 /// Call somebody who is already in the building into this loca.
 ///
 /// This is the lightweight everyday action: the master, looking at a loca,
@@ -157,53 +166,29 @@ pub(crate) fn issued_invite_answer(
 
 /// What a call (or a re-issue) answers when the invite cannot be issued.
 fn call_refused(error: hub::InviteError) -> axum::response::Response {
-    match error {
-        hub::InviteError::AlreadyInvited => {
-            (StatusCode::CONFLICT, "already holds a davet for this loca").into_response()
-        }
-        hub::InviteError::MemberNotFound => (
-            StatusCode::NOT_FOUND,
-            "not a building member — admit them first",
-        )
-            .into_response(),
-        hub::InviteError::Full => {
-            (StatusCode::CONFLICT, "this loca is full — no free seat").into_response()
-        }
-        hub::InviteError::Reserved => (
-            StatusCode::FORBIDDEN,
-            "iye is reserved for master, smaster and loca-care",
-        )
-            .into_response(),
-        hub::InviteError::Storage => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "could not save davet — try again",
-        )
-            .into_response(),
-        hub::InviteError::MissingRoom => (
-            StatusCode::NOT_FOUND,
-            "create the loca before issuing a davet",
-        )
-            .into_response(),
-        hub::InviteError::Sealed => {
-            (StatusCode::CONFLICT, "this loca is permanently sealed").into_response()
-        }
-        hub::InviteError::NotInGroup => (
-            StatusCode::FORBIDDEN,
-            "not a member of this loca's group — add them to the group first",
-        )
-            .into_response(),
-        hub::InviteError::PrivatePair => (
-            StatusCode::FORBIDDEN,
-            "a birebir admits only its two people",
-        )
-            .into_response(),
-        hub::InviteError::Lobby => (
-            StatusCode::CONFLICT,
-            "every member is already in the Lobby — it takes no davet",
-        )
-            .into_response(),
-    }
+    let (status, text) = error.refusal();
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (status, text).into_response()
 }
+
+/// Who a call by this rank would bring into this loca, and why not the
+/// rest: the call's own checks, nothing minted or filed (`Hub::callable`).
+/// Ranks only, as the call itself.
+pub(crate) async fn callable_into_loca(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if !is_admin_req(&hub, &headers) {
+        return (StatusCode::UNAUTHORIZED, "only the master calls someone in").into_response();
+    }
+    if let Some(refusal) = super::implicit_loca_refusal(&hub, &id) {
+        return refusal;
+    }
+    let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
+    (StatusCode::OK, Json(hub.callable(&id, &actor))).into_response()
+}
+
 /// Leave one's own loca without being kicked or banned. Identity is derived
 /// only from the session/invite at the door; there is deliberately no `name`
 /// body field to spoof. The invitation and live seat end, while building

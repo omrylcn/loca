@@ -131,7 +131,7 @@ function openThread(rootId) {
   if (!state.seen.has(root) && !threadCache.progress.has(root)) {
     threadCache.progress.set(root, { cursor: root - 1, stop: oldestLoadedId(), done: false, loading: false, failed: false });
   }
-  if (changed) $("threadMsg").value = "";
+  if (changed) { $("threadMsg").value = ""; forgetChangedSend(thread.room, "thread", ""); }
   placeThreadPanel();
   renderThread({ toEnd: true });
   $("threadMsg").focus({ preventScroll: true });
@@ -259,7 +259,7 @@ $("threadClose").addEventListener("click", closeThread);
 $("threadBackdrop").addEventListener("click", closeThread);
 $("threadLoadEarlier").addEventListener("click", loadThreadEarlier);
 $("threadReplyForm").addEventListener("submit", (e) => { e.preventDefault(); sendThreadReply(); });
-$("threadMsg").addEventListener("input", signalTyping);
+$("threadMsg").addEventListener("input", () => { forgetChangedSend(state.room, "thread", $("threadMsg").value); signalTyping(); });
 $("threadMsg").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendThreadReply(); }
 });

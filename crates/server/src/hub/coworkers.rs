@@ -33,9 +33,10 @@ pub(crate) mod rules;
 use protocol::SenderType;
 use serde_json::{json, Value};
 
+use super::outbox::locas::own_levels_say;
 use super::{BuildingRole, Hub, RequestAuthority};
 use crate::store::{
-    Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, CoworkerRow, PrincipalIdentity,
+    Answered, AskLimit, Asked, CoworkerNotice, CoworkerRecord, Handover, PrincipalIdentity,
     SetOutcome,
 };
 
@@ -112,6 +113,8 @@ pub enum CoworkerError {
     AgentSuspended(String),
     /// Only a person asks to be an agent's coworker.
     PeopleOnly,
+    /// The coworker rules are off: nobody is asked to be a coworker.
+    RulesOff,
     /// The Outbox chosen at Accept is outside the Building's bound, or the
     /// Outbox cannot work in this Building.
     OutboxChoice(super::outbox::OutboxError),
@@ -134,6 +137,7 @@ impl CoworkerError {
             | Self::HasCoworker(_)
             | Self::RequestWaits(_)
             | Self::MasterApproves
+            | Self::RulesOff
             | Self::AgentSuspended(_)
             | Self::Settled(_) => 409,
             Self::OutboxChoice(refused) => refused.status(),
@@ -151,6 +155,9 @@ impl CoworkerError {
                                  the request in their notifications"
                 .into(),
             Self::MasterOnly => "only the Master sets an agent's coworker directly".into(),
+            Self::RulesOff => "the coworker rules are off in this Building: nobody is asked to be \
+                               a coworker until the Master turns them on"
+                .into(),
             Self::OutboxOn {
                 agent,
                 approver,
@@ -161,7 +168,8 @@ impl CoworkerError {
             Self::OutboxOn {
                 agent, approver, ..
             } => format!(
-                "@{agent}'s Outbox is on: @{approver} or the Master must set it to Send freely first"
+                "@{agent}'s Outbox is on: @{approver} or the Master must set it to Send freely \
+                 first, and each loca whose own level holds its messages to free"
             ),
             Self::NoName => "say the human's @name: {\"name\": \"...\"}".into(),
             Self::NoSuchPerson(name) => format!("nobody in this Building is named @{name}"),
@@ -386,7 +394,8 @@ impl Hub {
     /// `PUT /profile/coworker {"name"}`: the calling agent asks the human of
     /// that @name to be its coworker. The answer is the agent's view and
     /// whether a new request was made (`false`: that human was already
-    /// asked and the request still waits).
+    /// asked and the request still waits). While the coworker rules are off
+    /// nobody is asked; what was asked before is still answered.
     pub fn ask_coworker(
         &self,
         viewer: &RequestAuthority,
@@ -404,6 +413,9 @@ impl Hub {
             .is_some_and(|agent| !self.rules_bind(&agent))
         {
             return Err(CoworkerError::Exempt);
+        }
+        if !self.coworker_rules_on() {
+            return Err(CoworkerError::RulesOff);
         }
         let name = name.trim().trim_start_matches('@').trim();
         if name.is_empty() {
@@ -644,7 +656,7 @@ impl Hub {
                 (me, actor),
                 (accept, choice, self.outbox_available()),
                 self.now(),
-                |agent, agent_name, previous| {
+                |agent, agent_name, handover| {
                     if !accept {
                         return declined_notices((me, human), (agent, agent_name), by);
                     }
@@ -657,7 +669,17 @@ impl Hub {
                             format!("@{human} accepted your request.")
                         },
                     )];
-                    if let Some(old) = previous.filter(|old| old.human_principal != me) {
+                    let moved = handover.previous.is_none_or(|p| p.human_principal != me);
+                    if let Some(kept) =
+                        own_levels_say(agent_name, handover.own_levels).filter(|_| moved)
+                    {
+                        told.push(notice(
+                            me,
+                            format!("You are @{agent_name}'s coworker now"),
+                            kept,
+                        ));
+                    }
+                    if let Some(old) = handover.previous.filter(|_| moved) {
                         told.push(notice(
                             &old.human_principal,
                             format!("You are no longer @{agent_name}'s coworker"),
@@ -763,9 +785,7 @@ impl Hub {
                 human.as_ref().map(|h| h.id.as_str()),
                 &actor,
                 self.now(),
-                |previous: Option<&CoworkerRow>| {
-                    master_set_notices(&agent_name, agent, human.as_ref(), previous)
-                },
+                |handover| master_set_notices(&agent_name, agent, human.as_ref(), handover),
             )
             .map_err(storage)?
             .ok_or(CoworkerError::Unavailable)?;
@@ -835,14 +855,17 @@ fn master_set_notices(
     agent_name: &str,
     agent: &str,
     human: Option<&PrincipalIdentity>,
-    previous: Option<&CoworkerRow>,
+    handover: &Handover<'_>,
 ) -> Vec<CoworkerNotice> {
+    let previous = handover.previous;
     let mut told = Vec::new();
     if let Some(h) = human {
+        let kept = own_levels_say(agent_name, handover.own_levels)
+            .map_or_else(String::new, |kept| format!(" {kept}"));
         told.push(notice(
             &h.id,
             format!("The Master made you @{agent_name}'s coworker"),
-            format!("The Master set this directly. It shows on @{agent_name}'s card."),
+            format!("The Master set this directly. It shows on @{agent_name}'s card.{kept}"),
         ));
     }
     if let Some(old) = previous.filter(|old| human.is_none_or(|h| h.id != old.human_principal)) {

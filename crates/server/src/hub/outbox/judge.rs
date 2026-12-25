@@ -1,7 +1,8 @@
 //! The Outbox model's check of a held message: queued after the hold is answered, run off every request path, its verdict and release.
 //!
 //! A hold is queued (`outbox_judge_soon`, one call after it is stored) only
-//! when its agent's check step is `advise` or `send`, the model is on, and
+//! when its agent's check step in its loca is `advise` or `send` (the
+//! loca's level, else the agent's own: `here.rs`), the model is on, and
 //! the loca is not a Birebir (never sent to any model). A worker runs at most
 //! [`IN_FLIGHT_MAX`] calls at once; [`QUEUE_MAX`] more may wait, and one that
 //! waited a minute is not checked. Each call is blocking, outside every lock
@@ -28,10 +29,11 @@ use serde_json::{json, Value};
 use self::client::{Address, Fault, Question};
 use self::verdict::{rules_hash, verdict, Verdict};
 use super::decide::Decider;
+use super::here::{step_now, StepBound};
 use super::settings::model_address;
 use super::view::held_body;
 use super::{OutboxError, DECIDING};
-use crate::hub::{Hub, LocaKind};
+use crate::hub::Hub;
 use crate::store::outbox::judge::JudgeRow;
 use crate::store::outbox::model::OutboxSettings;
 use crate::store::outbox::HoldRow;
@@ -99,16 +101,35 @@ pub(in crate::hub) fn may_check_again(judge: &JudgeRow, hash_now: &str) -> bool 
     }
 }
 
+/// The check step of one hold now.
+struct Step {
+    /// The one chosen: what a verdict is asked with (`rules_hash`).
+    chosen: OutboxCheck,
+    /// The one that can happen, and what keeps it below the one chosen.
+    now: OutboxCheck,
+    bound: Option<StepBound>,
+}
+
 impl Hub {
-    /// The agent's check step now; what cannot be read is `me` (no model).
-    fn outbox_check_of(&self, agent: &str) -> OutboxCheck {
-        match self.store.outbox_check(agent) {
-            Ok(found) => found.map_or(OutboxCheck::Me, |c| c.value),
+    /// The check step of `row`'s agent in its loca now (`outbox_check_here`);
+    /// what cannot be read is `me` (no model).
+    fn outbox_check_of(&self, row: &HoldRow) -> OutboxCheck {
+        match self.outbox_check_here(&row.agent_principal, &row.room) {
+            Ok(check) => check,
             Err(error) => {
-                tracing::warn!(%error, "an agent's check step was not read");
+                tracing::warn!(?error, "an agent's check step was not read");
                 OutboxCheck::Me
             }
         }
+    }
+
+    /// The check step chosen for `row` and the one that can happen now
+    /// (`step_now`).
+    fn outbox_step_of(&self, row: &HoldRow, settings: &OutboxSettings) -> Step {
+        let chosen = self.outbox_check_of(row);
+        let birebir = self.outbox_never_judged(&row.room);
+        let (now, bound) = step_now(chosen, birebir, self.outbox_model_now(settings));
+        Step { chosen, now, bound }
     }
 
     /// The rules a check of `agent`'s message keeps: the Building's, then
@@ -129,9 +150,6 @@ impl Hub {
     /// skipped once and never sent; with the model off or the check `me`
     /// nothing is marked, and the sweep asks again later.
     fn outbox_judge_queue(&self, row: &HoldRow, again: bool) {
-        if self.outbox_check_of(&row.agent_principal) == OutboxCheck::Me {
-            return;
-        }
         let settings = match self.outbox_settings() {
             Ok(settings) => settings,
             Err(error) => {
@@ -139,7 +157,9 @@ impl Hub {
                 return;
             }
         };
-        if !self.outbox_model_on(&settings) {
+        let step = self.outbox_step_of(row, &settings);
+        let birebir = step.bound == Some(StepBound::Birebir);
+        if step.now == OutboxCheck::Me && !birebir {
             return;
         }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
@@ -154,7 +174,7 @@ impl Hub {
                 return;
             }
         };
-        if self.loca_kind(&row.room) == LocaKind::Birebir {
+        if birebir {
             self.outbox_record_judge(claim, &skipped(SkipReason::Birebir, now));
             return;
         }
@@ -215,25 +235,20 @@ impl Hub {
         let Ok(settings) = self.outbox_settings() else {
             return self.outbox_judge_failed(claim, "the Building's Outbox could not be read");
         };
-        let check = self.outbox_check_of(&row.agent_principal);
-        let Some(address) = self.outbox_model_address(&settings) else {
+        // Asked where it was queued too: a Birebir's words never leave,
+        // whoever queued it and whatever changed since.
+        let step = self.outbox_step_of(&row, &settings);
+        if step.bound == Some(StepBound::Birebir) {
+            self.outbox_record_judge(claim, &skipped(SkipReason::Birebir, now));
+            return;
+        }
+        let address = model_address(&settings).filter(|_| step.now != OutboxCheck::Me);
+        let Some(address) = address else {
             if let Err(error) = self.store.unclaim_judge(id, claim.n) {
                 tracing::warn!(%error, hold = id, "an Outbox check was not given back");
             }
             return;
         };
-        if check == OutboxCheck::Me {
-            if let Err(error) = self.store.unclaim_judge(id, claim.n) {
-                tracing::warn!(%error, hold = id, "an Outbox check was not given back");
-            }
-            return;
-        }
-        // Checked where it was queued too: a Birebir's words never leave,
-        // whoever queued it and whatever changed since.
-        if self.loca_kind(&row.room) == LocaKind::Birebir {
-            self.outbox_record_judge(claim, &skipped(SkipReason::Birebir, now));
-            return;
-        }
         let Ok(rules) = self.outbox_rules_for(&row.agent_principal) else {
             return self.outbox_judge_failed(claim, "its rules could not be read");
         };
@@ -251,7 +266,12 @@ impl Hub {
             self.outbox_record_judge(claim, &skipped(SkipReason::OnlyFiles, now));
             return;
         }
-        self.outbox_ask_model((&row, claim), (&settings, &address), check, (&rules, &text));
+        self.outbox_ask_model(
+            (&row, claim),
+            (&settings, &address),
+            step.chosen,
+            (&rules, &text),
+        );
     }
 
     /// Ask the model about `row`'s words, record its verdict, and under
@@ -388,23 +408,19 @@ impl Hub {
         let (Ok(judge), Ok(rules), Ok(released)) = read else {
             return Some("its check could not be read");
         };
-        let check = self.outbox_check_of(&row.agent_principal);
+        let step = self.outbox_step_of(row, settings);
         if row.state != "pending" || judge.state != Some(JudgeState::Pass) {
             Some("not a pass that waits")
-        } else if !settings.may_send || !self.outbox_model_on(settings) {
-            Some("the Master does not allow the model to send")
-        } else if check != OutboxCheck::Send {
-            Some("its approver checks it")
+        } else if step.now != OutboxCheck::Send {
+            Some(step.bound.map_or("its approver checks it", StepBound::why))
         } else if judge.rules.as_deref()
-            != Some(rules_hash(&rules, check.word(), &settings.model).as_str())
+            != Some(rules_hash(&rules, step.chosen.word(), &settings.model).as_str())
         {
             Some("its rules, check step or model changed")
         } else if row.text_len > SEND_TEXT_MAX {
             Some("longer than 4,000 characters")
         } else if row.attachment_count > 0 {
             Some("it has files")
-        } else if self.loca_kind(&row.room) == LocaKind::Birebir {
-            Some("a Birebir")
         } else if released >= MODEL_RELEASES_PER_HOUR {
             Some("the model let 30 messages out this hour")
         } else {
@@ -505,13 +521,13 @@ impl Hub {
             let paused = settings.paused_until.is_some_and(|t| t > (self.now_ms)());
             return Err(OutboxError::ModelOff(paused));
         }
-        if self.outbox_check_of(&row.agent_principal) == OutboxCheck::Me {
+        if self.outbox_check_of(&row) == OutboxCheck::Me {
             return Err(OutboxError::BadRequest(
                 "this agent's check step is \"I check every message\"",
             ));
         }
         let judge = self.store.judge_of(row.id).map_err(storage)?;
-        let hash_now = self.outbox_hash_now(&row.agent_principal, &settings)?;
+        let hash_now = self.outbox_hash_now(&row, &settings)?;
         if !may_check_again(&judge, &hash_now) {
             return Err(OutboxError::Refused(
                 "its check is under way, or its verdict still holds for its rules".into(),
@@ -521,15 +537,15 @@ impl Hub {
         Ok(())
     }
 
-    /// The hash a check of `agent`'s message would be asked with now: the
-    /// rules, the check step and the model of now.
+    /// The hash a check of `row` would be asked with now: the rules, the
+    /// check step in its loca and the model of now.
     fn outbox_hash_now(
         &self,
-        agent: &str,
+        row: &HoldRow,
         settings: &OutboxSettings,
     ) -> Result<String, OutboxError> {
-        let rules = self.outbox_rules_for(agent)?;
-        let check = self.outbox_check_of(agent);
+        let rules = self.outbox_rules_for(&row.agent_principal)?;
+        let check = self.outbox_check_of(row);
         Ok(rules_hash(&rules, check.word(), &settings.model))
     }
 
@@ -559,7 +575,7 @@ impl Hub {
                 Vec::new()
             });
         // A verdict on other rules names none of today's.
-        let check = self.outbox_check_of(&row.agent_principal);
+        let check = self.outbox_check_of(row);
         let model = judge.model.clone().unwrap_or_default();
         if judge.rules.as_deref() != Some(rules_hash(&rules, check.word(), &model).as_str()) {
             rules.clear();
@@ -585,7 +601,7 @@ impl Hub {
             again: match self
                 .outbox_settings()
                 .map_err(storage)
-                .and_then(|settings| self.outbox_hash_now(&row.agent_principal, &settings))
+                .and_then(|settings| self.outbox_hash_now(row, &settings))
             {
                 Ok(hash_now) => may_check_again(&judge, &hash_now),
                 Err(error) => {
@@ -606,12 +622,5 @@ impl Hub {
         self.store
             .judge_day((self.now_ms)().saturating_sub(DAY_MS))
             .map_err(storage)
-    }
-
-    /// The model's address while it is on (`outbox_model_on`).
-    fn outbox_model_address(&self, settings: &OutboxSettings) -> Option<Address> {
-        self.outbox_model_on(settings)
-            .then(|| model_address(settings))
-            .flatten()
     }
 }

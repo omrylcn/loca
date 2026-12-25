@@ -138,6 +138,7 @@ async function signOutHere() {
   $("leaveConfirm")?.classList.add("hidden");
   const master = state.profile?.building_role === "master";
   try { localStorage.removeItem("loca-seat"); } catch (e) {}
+  forgetComposerDrafts();
   try {
     localStorage.removeItem("loca-admin-session");
     sessionStorage.removeItem("loca-admin-session");
@@ -645,7 +646,7 @@ async function deleteNote(key) {
 
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
-    if (state.tab === "chat") markRoomRead(state.room, state.lastId);
+    if (chatOnScreen()) markRoomRead(state.room, state.lastId);
     setTimeout(clearUnreadBoundary, 4000);
   }
 });
@@ -738,6 +739,7 @@ async function bootstrapIdentity() {
   // principal. Learn it now: otherwise everything one has hidden is listed,
   // in the default look, until a loca is entered.
   else {
+    expectOverviewAtStart(gen);
     await fetchProfile();
     // What a door sign-in starts (api.js doConnect): the Building's facts
     // (its caretakers, a new build to reload into), the loca list kept fresh

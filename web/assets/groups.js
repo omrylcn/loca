@@ -200,11 +200,15 @@ function renderGroupsPane() {
   const list = groups.length
     ? groups.map(groupCardHtml).join("")
     : `<div class="bbempty">${state.groupsLoaded ? "No floors yet. Everyone is on the Ground floor." : "Loading floors…"}</div>`;
+  // Not a text field: it is drawn empty, and the rest of a name typed into it
+  // could match someone else.
+  const held = document.activeElement?.tagName === "INPUT" ? null : heldFocus(box);
   box.innerHTML =
     `<div class="bbhead"><h2 class="bbtitle">Floors</h2>` +
     `<small>A floor is a team: its people see its locas and nobody else does. Everyone is on the Ground floor; its owners (or the Master) add and remove people.</small></div>` +
     form + `<div class="grpnotice" id="groupNotice" role="status">${esc(keepNotice)}</div>` +
     `<div class="grplist">${list}</div>`;
+  giveFocusBack(box, held);
 }
 
 /// `gen`: the generation the action began in; a notice from before a

@@ -6,7 +6,7 @@ let myLocaNone = false;
 let myLocaGen = state.buildingGen;
 
 // Home's Agents tab, after Notes, shown only in my loca: who sits there,
-// and the agents with no coworker the person may add (mylocaagents.js).
+// and the agents that work with no one yet, which the person may add (mylocaagents.js).
 (function buildAgentsTab() {
   const tab = document.createElement("button");
   tab.className = "tab hidden";
@@ -34,7 +34,7 @@ function myLocaWhoText() {
   const agents = myLoca?.agents || [];
   return agents.length
     ? `Private · only you and ${agents.map(a => "@" + a).join(", ")} read this.`
-    : "Only you read this. No agents yet: accept an agent's coworker request, or add one on the Agents tab.";
+    : "Only you read this. No agents yet: add one on the Agents tab.";
 }
 
 // The Home entry's count: my loca's unread words, as a loca row shows its own.

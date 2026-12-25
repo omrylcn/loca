@@ -9,6 +9,7 @@
 pub(crate) mod arrival;
 pub(crate) mod bound;
 pub(crate) mod judge;
+pub(crate) mod locas;
 pub(crate) mod model;
 
 use protocol::OutboxPolicy;
@@ -154,19 +155,23 @@ pub struct OutboxNotice<'a> {
 /// The page's action for a stored notice: `outbox` (open the Outbox) on
 /// the one that asks an approver to decide, `outbox-model` (read Building ›
 /// Settings › Outbox again) on the Master's notice that the Outbox model
-/// paused; `None` for any other.
+/// paused, `outbox-locas` (open the agent's Locas) on the notice that an
+/// agent came into locas to choose; `None` for any other.
 pub fn outbox_action(audience: &str) -> Option<&'static str> {
     let stored: serde_json::Value = serde_json::from_str(audience).ok()?;
     if stored.get("outbox_model").is_some() {
         return Some("outbox-model");
     }
+    if stored.get("outbox_locas").is_some() {
+        return Some("outbox-locas");
+    }
     (stored.get("outbox")?.as_str()? == "approve").then_some("outbox")
 }
 
-/// Is `agent`'s policy in force not free (its own row, or the Building's
-/// least policy where it holds: `OutboxSettings::least_holds`), read inside
-/// the caller's transaction? Asked of an agent in a coworker relation, which
-/// the rules bind. While the coworker rules are off the Outbox is off with
+/// Is `agent`'s policy in force not free anywhere (its own row, a loca's
+/// level that is not free, or the Building's least policy where it holds:
+/// `OutboxSettings::least_holds`), read inside the caller's transaction?
+/// Asked of an agent in a coworker relation, which the rules bind. While the coworker rules are off the Outbox is off with
 /// them, except for what already waits: a message is decided by the approver
 /// it waited for, so an agent with one keeps its coworker until then.
 pub(super) fn reviewed(
@@ -187,7 +192,9 @@ pub(super) fn reviewed(
         params![agent],
         |r| r.get(0),
     )?;
-    Ok(own || model::settings_in(tx, available)?.least_holds())
+    Ok(own
+        || locas::own_levels(tx, agent)?.held
+        || model::settings_in(tx, available)?.least_holds())
 }
 
 impl Store {
@@ -216,8 +223,9 @@ impl Store {
         found
     }
 
-    /// Is any agent's policy in force not free (a row, or the least policy
-    /// where it holds: `OutboxSettings::least_holds`)?
+    /// Is any agent's policy in force not free (a row, a loca's level that
+    /// is not free, or the least policy where it holds:
+    /// `OutboxSettings::least_holds`)?
     pub fn any_outbox_policy(&self, available: bool) -> rusqlite::Result<bool> {
         let Some(c) = self.conn() else {
             return Ok(false);
@@ -225,7 +233,7 @@ impl Store {
         let rows: bool = c
             .prepare_cached("SELECT EXISTS(SELECT 1 FROM outbox_policies)")?
             .query_row([], |r| r.get(0))?;
-        Ok(rows || model::settings_in(&c, available)?.least_holds())
+        Ok(rows || locas::any_held(&c)? || model::settings_in(&c, available)?.least_holds())
     }
 
     /// Write the agent's policy (`Some` word) or remove it (`None`, free):
@@ -478,29 +486,39 @@ impl Store {
 
     /// Write the Outbox's notice to one principal, from Loca.
     pub fn outbox_notice(&self, notice: &OutboxNotice<'_>) -> rusqlite::Result<NotificationRow> {
-        let Some(mut c) = self.conn() else {
-            return Err(rusqlite::Error::InvalidQuery);
-        };
-        let tx = c.transaction()?;
         let kind = if notice.for_approver {
             "approve"
         } else {
             "outcome"
         };
         let audience =
-            serde_json::json!({ "person": true, "outbox_hold": notice.hold_id, "outbox": kind })
-                .to_string();
+            serde_json::json!({ "person": true, "outbox_hold": notice.hold_id, "outbox": kind });
+        self.outbox_loca_notice(notice.to, &audience, (notice.title, notice.body), notice.at)
+    }
+
+    /// Write one personal notice from Loca to `to`, its audience as given.
+    pub(super) fn outbox_loca_notice(
+        &self,
+        to: &str,
+        audience: &serde_json::Value,
+        (title, body): (&str, &str),
+        at: u64,
+    ) -> rusqlite::Result<NotificationRow> {
+        let Some(mut c) = self.conn() else {
+            return Err(rusqlite::Error::InvalidQuery);
+        };
+        let tx = c.transaction()?;
         let row = insert_notification(
             &tx,
             &NewNotification {
                 sender_principal: "loca",
                 sender_name: "Loca",
-                audience: &audience,
-                title: notice.title,
-                body: notice.body,
-                created_at: notice.at,
+                audience: &audience.to_string(),
+                title,
+                body,
+                created_at: at,
             },
-            &[notice.to.to_string()],
+            &[to.to_string()],
         )?;
         tx.commit()?;
         Ok(row)

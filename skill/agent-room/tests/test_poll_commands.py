@@ -1,4 +1,4 @@
-"""connect.sh poll, vote and polls: the documented routes, the agent's own session, option numbers as the poll's
+"""connect.sh poll, vote, poll-add and polls: the documented routes, the agent's own session, option numbers as the poll's
 text shows them, a refusal that is never data, and the turn's hint for a poll (turn_marks.py)."""
 import json
 import os
@@ -187,6 +187,33 @@ class PollCommandTest(unittest.TestCase):
         self.assertEqual((call["method"], call["path"]), ("POST", "/rooms/sb-dev/polls/12/close"))
         self.assertIn("poll #12 closed", result.stdout)
         self.assertEqual(self.run_connect("poll-close", self.origin, "sb-dev", "reviewer", "x").returncode, 2)
+
+    def test_poll_add_adds_one_option_as_the_agent_and_says_its_number(self):
+        added = {**POLL, "added": True,
+                 "options": POLL["options"] + [{"text": "Next Friday", "count": 0, "added_by": "reviewer"}]}
+        self.answer = (200, json.dumps(added).encode())
+        result = self.run_connect("poll-add", self.origin, "sb-dev", "reviewer", "12", " Next Friday ")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.polls_calls()
+        self.assertEqual((call["method"], call["path"]), ("POST", "/rooms/sb-dev/polls/12/options"))
+        self.assertEqual(call["body"], {"text": " Next Friday "})
+        self.assertEqual(call["invite"], INVITE)
+        self.assertEqual(call["session"], SESSION)
+        self.assertIn("option 3 added to poll #12: Next Friday", result.stdout)
+        self.assert_no_secret(result)
+
+    def test_poll_add_needs_a_poll_number_and_words_and_a_refusal_is_not_data(self):
+        for args in (["x", "Friday"], ["12"], ["12", "   "]):
+            with self.subTest(args=args):
+                result = self.run_connect("poll-add", self.origin, "sb-dev", "reviewer", *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+        self.assertEqual(self.polls_calls(), [])
+        self.answer = (409, b"you have added an option to this poll already; each person adds one")
+        result = self.run_connect("poll-add", self.origin, "sb-dev", "reviewer", "12", "Friday")
+        self.assertEqual(result.returncode, 6)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("each person adds one", result.stderr)
 
     def test_vote_none_takes_the_ballot_back(self):
         self.answer = (200, json.dumps({**POLL, "voted": False, "mine": []}).encode())

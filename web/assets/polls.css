@@ -2,7 +2,8 @@
    Loaded after the page styles. The bar is the pinned bar's shape
    (feed.css .pinnedbar) in the accent colour, above it. The card replaces
    a poll message's words: each option a button with its count and a fill
-   for its share. The dialog is drawn like Call into (calldialog.css), whose
+   for its share, and under them the field that adds one. The dialog is
+   drawn like Call into (calldialog.css), whose
    head, body, foot and buttons it shares. Theme tokens only. */
 
 /* ── the bar ── */
@@ -59,6 +60,11 @@
 .polltext { min-width: 0; overflow-wrap: anywhere; }
 .pollcount { font: 600 12px var(--mono); color: var(--muted); }
 .pollopt.mine .pollcount { color: var(--accent); }
+.polladdedby { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
+.polladdform { display: flex; gap: 6px; }
+.polladdform .polladdinput { flex: 1 1 auto; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 10px;
+  border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--txt); font: 13px var(--font-sans, inherit); }
+.polladdform .polladdinput:focus { outline: none; border-style: solid; border-color: var(--accent); background: var(--panel); }
 .pollvoters { margin: -2px 0 2px; padding: 0 10px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .pollfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .polltotal { flex: 1 1 auto; color: var(--muted); font-size: 12px; }

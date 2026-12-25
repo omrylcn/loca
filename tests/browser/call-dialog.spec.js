@@ -114,6 +114,13 @@ test("an online agent says whether a call will wake it: ready, degraded or unver
       { name: b.person, kind: "user", online: true, locas: [], runtime: null },
     ]),
   }));
+  // Each of them a call would take.
+  await page.route(`**/rooms/${b.room}/callable`, route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([ready, degraded, unverified, `${tag}-away`, `${tag}-quiet`, b.person]
+      .map(name => ({ name, callable: true, asks: false }))),
+  }));
   await page.locator("#callBtn").click();
   await expect(dialog(page)).toBeVisible();
   await expect(row(page, ready).locator(".callwake")).toHaveText("ready");

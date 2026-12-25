@@ -304,6 +304,12 @@ const WORK_RECORDS: &[&str] = &[
     "outbox_rules",
     "outbox_defaults",
     "outbox_accept_choices",
+    // Its level in each loca: written only by its approver's PUT or DELETE
+    // /coworker/agents/:id/outbox/locas/:room, never by speech.
+    "outbox_loca_levels",
+    // That its approver keeps the default in a loca: written only by their
+    // DELETE of a level there and POST .../outbox/locas/keep-default.
+    "outbox_loca_kept",
     // When the Master was last told of agents with no coworker: the sweep.
     "coworker_weekly_notice",
     // The Building's own settings (its display name): written only by the
@@ -328,10 +334,13 @@ const WORK_RECORDS: &[&str] = &[
     // Master's switch. Words in a loca never ask for or grant an entry.
     "coworker_entry_requests",
     "coworker_pass_seats",
-    // A poll and its ballots: written only by POST /rooms/:id/polls, a
-    // vote, a close or the sweep. Words that ask a question open none.
+    // A poll, its ballots and who added its options: written only by POST
+    // /rooms/:id/polls, a vote, an added option, a close or the sweep.
+    // Words that ask a question open none, and words that name an answer
+    // add none.
     "polls",
     "poll_ballots",
+    "poll_added_options",
     // What the coworker rules' door admits an agent to, what agents held at
     // switch-on, and a coworker change waiting for the Master: written only
     // by the gates, the switch and an explicit answer, never by speech.
@@ -1593,6 +1602,8 @@ const CORE_LOCA_SEGMENTS: &[&str] = &[
     "attachments",
     "attentions",
     "call",
+    // Whom that call would take, read for "+ call": core as the call is.
+    "callable",
     "care",
     "extensions",
     "group",

@@ -109,10 +109,13 @@ function startReply(id) {
   const m = msgById.get(Number(id));
   // The server's line for an unanswered call is nothing to answer.
   if (!m || m.kind === "call") return;
-  state.replyTo = Number(id);
-  $("replyText").textContent = `↩ replying to ${m.sender}: ${m.text.slice(0, 60)}`;
-  $("replybar").classList.remove("hidden");
+  showReply(id, `↩ replying to ${m.sender}: ${m.text.slice(0, 60)}`);
   $("msg").focus();
+}
+function showReply(id, words) {
+  state.replyTo = Number(id);
+  $("replyText").textContent = words;
+  $("replybar").classList.remove("hidden");
   renderAddressLine();
 }
 function clearReply() {
@@ -137,7 +140,17 @@ let sendInFlight = false;
 // the POST may have landed and only its response may have been lost. Keep the
 // operation id with the restored draft so Enter retries the SAME operation
 // instead of creating a duplicate with a fresh UUID.
-let restoredSendOperation = null;
+// The message that did not surely go out from a loca, per box (`failedKey`):
+// { payload, replyText, left }. Sent again untouched it is the same operation,
+// also after a visit to another loca (`left`). Once its words were changed or
+// cleared, the next one is a new message, even in the same words: under the
+// old id the server would answer with the old one and post nothing.
+const failedSends = new Map();
+const failedKey = (room, box) => `${box ? "thread" : "composer"}:${room}`;
+function forgetChangedSend(room, box, text) {
+  const failed = failedSends.get(failedKey(room, box));
+  if (failed && failed.payload.text !== text.trim()) failedSends.delete(failedKey(room, box));
+}
 function setSendInFlight(on) {
   sendInFlight = on;
   $("sendBtn").disabled = on;
@@ -151,8 +164,12 @@ function setSendInFlight(on) {
 // and its reply link come back as usual; only the operation id is not kept.
 // `box`: the words came from a thread's reply box (threads.js) and go back
 // there; its reply link is the thread's, so the composer's is left alone.
-function restoreSendDraft(room, payload, error, { newOperation = false, box = null } = {}) {
+function restoreSendDraft(room, payload, error, { newOperation = false, box = null, replyText = "" } = {}) {
+  const failed = newOperation ? null : { payload: { ...payload }, replyText, left: false };
+  const keep = whole => { if (failed && whole) failedSends.set(failedKey(room, box), failed); else failedSends.delete(failedKey(room, box)); };
   if (state.room !== room) {
+    // The words are back when that loca opens.
+    if (!box) keep(addDraft(room, payload.text) === payload.text);
     alert(`${room}: ${error}`);
     return;
   }
@@ -165,26 +182,34 @@ function restoreSendDraft(room, payload, error, { newOperation = false, box = nu
     input.value = `${payload.text}\n${input.value}`;
     // The combined text is a new utterance, so it must not inherit the old
     // operation id.
-    restoredSendOperation = null;
+    keep(false);
   } else {
     input.value = payload.text;
     if (!box) {
       $("target").value = payload.target || "";
       if (payload.reply_to) startReply(payload.reply_to);
     }
-    restoredSendOperation = newOperation ? null : { room, payload: { ...payload } };
+    keep(true);
   }
+  if (!box) saveComposerDraft();
   autoGrow();
   addSys(error);
   input.focus();
 }
-function sameRestoredOperation(room, text, replyTo, target) {
-  const restored = restoredSendOperation;
-  const p = restored?.payload;
-  return restored?.room === room
-    && p?.text === text
-    && (p?.reply_to ?? null) === (replyTo ?? null)
-    && (p?.target ?? null) === (target ?? null);
+function sameFailedSend(room, box, { text, replyTo, target, files }) {
+  const failed = failedSends.get(failedKey(room, box));
+  const p = failed?.payload;
+  // The target select was drawn again for each loca on the way.
+  return p?.text === text && (p.reply_to ?? null) === (replyTo ?? null) && String(p.attachments || "") === String(files)
+    && ((p.target ?? null) === (target ?? null) || (failed.left && !target)) ? p : null;
+}
+// Back in a loca whose message did not surely go out, its words in the box:
+// what it answered comes back with them.
+function returnToFailedSend(room) {
+  const failed = failedSends.get(failedKey(room, null));
+  if (!failed) return;
+  failed.left = true;
+  if (failed.payload.reply_to != null && $("msg").value.trim() === failed.payload.text) showReply(failed.payload.reply_to, failed.replyText);
 }
 // The session each message request went out with: a 401 is about that one,
 // not about whichever session the page holds when the answer arrives.
@@ -249,7 +274,7 @@ function fmtBytes(n) {
 // Upload one file to the current room's attachment store; returns the stored
 // ref {id, sha256, name, mime, size} or null. The server sniffs+validates the
 // type, so a wrong-typed or oversize file is rejected here (not on send).
-async function uploadAttachment(file) {
+async function uploadAttachment(file, room) {
   if (!state.room) return null;
   // A header value cannot carry "ş", "ğ" or "ı" (fetch refuses to send it), so
   // the name travels percent-encoded and the server decodes it.
@@ -257,7 +282,7 @@ async function uploadAttachment(file) {
   // Let the browser's Blob type ride as content-type; the server matches it to
   // the sniff. An empty type means "no claim" and the server sniffs freely.
   const r = await fetch(
-    `${serverBase()}/rooms/${encodeURIComponent(state.room)}/attachments`,
+    `${serverBase()}/rooms/${encodeURIComponent(room)}/attachments`,
     { method: "POST", headers, body: file },
   );
   if (!r.ok) {
@@ -275,9 +300,10 @@ async function stageAttachments(files) {
   // The files are their chooser's: once that person has signed out, the rest
   // are not uploaded and none lands in the next person's composer.
   const gen = state.buildingGen;
+  const room = state.room;   // and this loca's, wherever they go meanwhile
   for (const file of files) {
     if (buildingStale(gen)) return;
-    if (state.pendingAttachments.length >= ATTACH_MAX_COUNT) {
+    if (draftFilesOf(room).length >= ATTACH_MAX_COUNT) {
       addSys(`at most ${ATTACH_MAX_COUNT} attachments per message`);
       break;
     }
@@ -285,12 +311,9 @@ async function stageAttachments(files) {
       addSys(`"${file.name}" is larger than 10 MB`);
       continue;
     }
-    const ref = await uploadAttachment(file);
+    const ref = await uploadAttachment(file, room);
     if (buildingStale(gen)) return;
-    if (ref && !state.pendingAttachments.some(a => a.id === ref.id)) {
-      state.pendingAttachments.push(ref);
-      renderAttachStrip();
-    }
+    if (ref) stageDraftFile(room, ref);
   }
 }
 
@@ -299,10 +322,11 @@ function removePendingAttachment(id) {
   renderAttachStrip();
 }
 
-function clearPendingAttachments() {
-  state.pendingAttachments = [];
+function setPendingAttachments(files) {
+  state.pendingAttachments = files;
   renderAttachStrip();
 }
+function clearPendingAttachments() { setPendingAttachments([]); }
 
 // Draw the staged-file chips above the composer (name + size + remove).
 function renderAttachStrip() {
@@ -357,6 +381,7 @@ async function sendFrom(box) {
       : "you are watching from the door — take a seat to speak");
     return;
   }
+  const from = state.room;   // a command may answer after its writer went elsewhere
   const leadCommand = parseLeadCommand(text);
   if (leadCommand) {
     if (!isAdmin()) {
@@ -372,9 +397,8 @@ async function sendFrom(box) {
     try {
       // The composer may be the next person's by the time this answers.
       if (await setLead(leadCommand.lead) && !buildingStale(gen)) {
-        input.value = "";
-        if (!box) window.locaVoiceRecipients?.forgetDraft();
-        autoGrow();
+        dropSentDraft(from, input, text);
+        if (!box && state.room === from) window.locaVoiceRecipients?.forgetDraft();
       }
     } catch (e) {
       if (!buildingStale(gen)) addSys("could not change lead — connection failed");
@@ -397,9 +421,8 @@ async function sendFrom(box) {
     const gen = state.buildingGen;
     try {
       if (await applyGoalCommand(goalCommand.outcome) && !buildingStale(gen)) {
-        input.value = "";
-        if (!box) window.locaVoiceRecipients?.forgetDraft();
-        autoGrow();
+        dropSentDraft(from, input, text);
+        if (!box && state.room === from) window.locaVoiceRecipients?.forgetDraft();
       }
     } catch (e) {
       if (!buildingStale(gen)) addSys("could not change the room goal — connection failed");
@@ -421,35 +444,37 @@ async function sendFrom(box) {
   // Where the list is not drawn (the redesign), a target exists only for the
   // one send it was restored for: it never sticks to the next message.
   if (!box && target && !$("target").offsetParent) $("target").value = "";
-  const opId = sameRestoredOperation(room, text, replyTo, target)
-    ? restoredSendOperation.payload.op_id
+  const files = hasAttachments ? state.pendingAttachments.map(a => a.id) : [];
+  const again = sameFailedSend(room, box, { text, replyTo, target, files });
+  const opId = again ? again.op_id
     : (globalThis.crypto?.randomUUID?.()
       || `web-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const payload = {
-    sender: state.name, sender_type: "user", target, text,
+    sender: state.name, sender_type: "user", target: again ? again.target : target, text,
     reply_to: replyTo, op_id: opId,
   };
   if (hasAttachments) {
-    payload.attachments = state.pendingAttachments.map(a => a.id);
+    payload.attachments = files;
   }
-  restoredSendOperation = null;
+  failedSends.delete(failedKey(room, box));
+  const replyText = replyTo == null ? "" : $("replyText").textContent;
   // Give immediate feedback and make repeated Enter presses harmless while
   // this exact operation is unresolved. The stable op_id below also makes the
   // one authorized retry idempotent at the server.
   input.value = "";
   autoGrow();
-  if (!box) { window.locaVoiceRecipients?.forgetDraft(); clearReply(); endTyping(); }
+  if (!box) { window.locaVoiceRecipients?.forgetDraft(); clearReply(); endTyping(); saveComposerDraft(); }
   setSendInFlight(true);
   // This message is its writer's. Once that person has signed out, nothing
   // here goes on for whoever sits down next: it is not sent again under their
   // session, and it is not put back into their composer. Checked after every
   // wait, because the sign-out can fall inside any of them.
   const gen = state.buildingGen;
-  const restore = (error, options = {}) => restoreSendDraft(room, payload, error, { ...options, box });
+  const restore = (error, options = {}) => restoreSendDraft(room, payload, error, { ...options, box, replyText });
   try {
     const sent = await deliverPost(room, payload, gen, restore);
     // The attachments waiting now may be the next person's.
-    if (sent.posted && !box && !buildingStale(gen)) clearPendingAttachments();
+    if (sent.posted && !box && !buildingStale(gen)) dropSentFiles(room, payload.attachments);
   } finally {
     setSendInFlight(false);
   }
@@ -538,6 +563,7 @@ async function doConnect(room, door = null) {
     renameRefused = await applyChosenName(typedName);
     if (buildingStale(gen)) return;
   }
+  expectOverviewAtStart(gen);
   startHealthPoll();
   $("adminbar").classList.toggle("on", isAdmin());
   $("adminToggle").classList.toggle("hidden", !isAdmin());

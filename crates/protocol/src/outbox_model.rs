@@ -311,6 +311,11 @@ pub struct AgentOutbox {
     pub policy: OutboxPolicy,
     /// That policy's name and what it does.
     pub choice: PolicyChoice,
+    /// A level chosen for one of its locas holds its messages there.
+    pub held_somewhere: bool,
+    /// How many locas keep a level of their own, which this setting does
+    /// not reach.
+    pub own_levels: u32,
     pub check: OutboxCheck,
     /// The agent's own rules; the Building's rules apply too.
     pub rules: Vec<String>,
@@ -328,11 +333,14 @@ pub struct AgentOutbox {
 }
 
 /// An agent's Outbox as someone who is not its approver reads it (the
-/// Master beside another person's agent, design §1): its policy alone.
+/// Master beside another person's agent, design §1): its policy, and
+/// whether a loca's own level holds it somewhere.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentPolicyOnly {
     pub policy: OutboxPolicy,
     pub choice: PolicyChoice,
+    /// A level chosen for one of its locas holds its messages there.
+    pub held_somewhere: bool,
 }
 
 /// An agent's Outbox as its reader may read it.

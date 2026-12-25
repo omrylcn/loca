@@ -1,4 +1,4 @@
-//! A poll in a loca's chat on the wire: what opening one asks, a ballot, the state the `poll` frame carries, and its two lines.
+//! A poll in a loca's chat on the wire: opening one, adding an option, a ballot, the state the `poll` frame carries, and its lines.
 //!
 //! A poll is a message of kind `poll` whose text reads as a plain question
 //! with numbered options, so a client that knows nothing of polls still
@@ -52,13 +52,7 @@ impl OpenPoll {
         }
         let mut options: Vec<String> = Vec::with_capacity(self.options.len());
         for option in &self.options {
-            let option = option.trim();
-            if option.is_empty() {
-                return Err("an option of a poll cannot be empty");
-            }
-            if option.chars().count() > POLL_OPTION_MAX {
-                return Err("an option of a poll is at most 80 characters");
-            }
+            let option = checked_option(option)?;
             let folded = option.to_lowercase();
             if options.iter().any(|kept| kept.to_lowercase() == folded) {
                 return Err("two options of a poll say the same");
@@ -83,6 +77,33 @@ impl OpenPoll {
     }
 }
 
+/// An option trimmed, or why it is refused: empty, or over `POLL_OPTION_MAX`.
+fn checked_option(option: &str) -> Result<&str, &'static str> {
+    let option = option.trim();
+    if option.is_empty() {
+        return Err("an option of a poll cannot be empty");
+    }
+    if option.chars().count() > POLL_OPTION_MAX {
+        return Err("an option of a poll is at most 80 characters");
+    }
+    Ok(option)
+}
+
+/// Body of `POST /rooms/{id}/polls/{poll_id}/options`: one option more, added
+/// to an open poll by whoever may vote in it, at the end of its list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddPollOption {
+    pub text: String,
+}
+
+impl AddPollOption {
+    /// The option as it is kept (trimmed), or why it is refused; whether the
+    /// poll has room for it, or has it already, is the poll's to say.
+    pub fn checked(&self) -> Result<String, &'static str> {
+        checked_option(&self.text).map(str::to_string)
+    }
+}
+
 /// Body of `POST /rooms/{id}/polls/{poll_id}/vote`: the indexes of the
 /// options chosen (from 0). It replaces the caller's ballot; an empty list
 /// takes it back.
@@ -99,6 +120,10 @@ pub struct PollOption {
     /// Who chose it, by name; only in a named poll (absent in an anonymous one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voters: Option<Vec<String>>,
+    /// Who added it after the poll opened, by name; only in a named poll
+    /// (absent in an anonymous one, and on the opener's own options).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<String>,
 }
 
 /// A poll as everyone in its loca sees it: the `poll` frame's state.
@@ -136,6 +161,9 @@ pub struct PollView {
     pub voted: bool,
     /// The options the reader chose (empty when not voted).
     pub mine: Vec<u32>,
+    /// The reader has added an option to it (one each).
+    #[serde(default)]
+    pub added: bool,
 }
 
 /// An open poll the reader has not voted in (`GET /polls/unvoted`).
@@ -189,6 +217,12 @@ pub fn poll_text(poll: &OpenPoll, closes_in: Option<u64>) -> String {
         text.push_str(&format!(" · closes in {}", span(left)));
     }
     text
+}
+
+/// The quiet line an option added to a poll leaves in its loca: its number
+/// from 1, as the poll's text numbers them, and its words. Never a name.
+pub fn poll_option_added_text(number: usize, option: &str) -> String {
+    format!("Option {number} added: {option}")
 }
 
 /// The line a poll leaves in its loca when it closes: the question, each
@@ -257,6 +291,19 @@ mod tests {
         assert!(timed.checked(NOW).is_err(), "closes after 30 days");
         timed.closes_at = Some(NOW + POLL_LONGEST_MS);
         assert!(timed.checked(NOW).is_ok(), "closes in 30 days");
+    }
+
+    #[test]
+    fn an_added_option_is_trimmed_and_held_to_an_options_bounds() {
+        let add = |text: &str| AddPollOption { text: text.into() }.checked();
+        assert_eq!(add("  Friday ").unwrap(), "Friday");
+        assert!(add("   ").is_err(), "empty");
+        assert!(add(&"x".repeat(81)).is_err(), "long");
+        assert!(add(&"x".repeat(80)).is_ok());
+        assert_eq!(
+            poll_option_added_text(4, "Friday"),
+            "Option 4 added: Friday"
+        );
     }
 
     #[test]

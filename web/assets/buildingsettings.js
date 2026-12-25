@@ -1,5 +1,5 @@
 "use strict";
-// Building settings: People's Settings tab in five sections (General, Agents, Outbox, Data, Server), for the Master and Smasters.
+// Building settings: People's Settings tab in six sections (General, Agents, Coworker, Outbox, Data, Server), for the Master and Smasters.
 //
 // This file owns the shell (the sections and which one is open), General and
 // Server. The rest draw into their own places here: the Coworker rules
@@ -11,7 +11,7 @@
 // name, with nothing to change. A Smaster reads the same page and changes
 // nothing, and gets none of what is the Master's alone.
 //
-// All four sections stay in the page and one is shown: what a person typed,
+// All of them stay in the page and one is shown: what a person typed,
 // or a key shown once, is still there when they come back to its section.
 // One rule for every redraw: it never takes what the person typed or ticked
 // and did not save (`redrawSetting`). A field holds that while its value is
@@ -27,12 +27,13 @@ state.buildingSettingsGen = null;
 const SETTINGS_SECTIONS = [
   ["general", "General", ""],
   ["agents", "Agents", ""],
+  ["coworker", "Coworker", "The person each agent works with. Turning the rules on adds the Coworker tab to Building."],
   ["outbox", "Outbox", "How agents' held messages are checked in this Building. Each person sets the Outbox of the agents they approve in Building › Coworker."],
   ["data", "Data", "Everything in this Building lives on your own server."],
   ["server", "Server", "For whoever runs the server. These are set in its environment and change when it restarts."],
 ];
 // The Outbox works with the coworker rules: while they are off (Settings ›
-// Agents) it has no section here.
+// Coworker) it has no section here.
 const settingsSections = () => SETTINGS_SECTIONS.filter(([id]) => id !== "outbox" || state.buildingSettings?.coworker_rules === true);
 let settingsSection = "general";
 const settingsDrawn = {}; // place id -> the html last put there
@@ -89,8 +90,9 @@ function settingsShell(master) {
     `<div class="sthead"><h2 id="stTitle"></h2>${master ? "" : `<span class="bbtag">Read only</span>`}<p id="stIntro"></p></div>` +
     `<div id="stStatus"></div>` +
     `<div class="stpane" data-st-pane="general" id="stGeneral"></div>` +
-    `<div class="stpane" data-st-pane="agents"><section id="cwRulesCard" aria-labelledby="cwRulesH"></section>` +
+    `<div class="stpane" data-st-pane="agents">` +
       (master ? `<section id="maCard" aria-labelledby="maH"></section>` : "") + `<section id="stCare"></section></div>` +
+    `<div class="stpane" data-st-pane="coworker"><section id="cwRulesCard" aria-labelledby="cwRulesH"></section></div>` +
     `<div class="stpane" data-st-pane="outbox"><section id="boCard" aria-labelledby="boModelH"></section></div>` +
     `<div class="stpane" data-st-pane="data">` + (master
       ? `<section id="spCard" aria-labelledby="spH"></section><section id="bkCard" aria-labelledby="bkH"></section><section id="dlCard" aria-labelledby="dlH"></section>`

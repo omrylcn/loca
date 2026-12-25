@@ -52,7 +52,7 @@
 #   connect.sh wait-clear  <server> <room> <name>
 #   connect.sh replying    <server> <room> <name> on|off  (ephemeral "replying…")
 #   connect.sh announce    <server> <room> <name> <text>           # something the loca must know
-#   connect.sh poll|vote|polls|poll-close <server> <room> <name> ... # open a poll, vote, read them, close yours (connect.d/poll.sh)
+#   connect.sh poll|vote|poll-add|polls|poll-close <server> <room> <name> ... # open a poll, vote, read them, close yours (connect.d/poll.sh)
 #   connect.sh attention-resolve <server> <room> <name> <attention_id> # owner: no action needed
 #   connect.sh mode|settings <server> <room>                      # current chat mode | rate limit
 #   connect.sh setup       <server> [name]                        # one-time: hidden credential prompt
@@ -70,7 +70,7 @@
 #   connect.sh move-server <new-server> <name>                    # the Building's address changed: prove it is the same Building, then move
 #   connect.sh doctor      [server] [--fix]                       # client health: leaked/duplicate listeners, port squatters
 #   connect.sh owner       <server> <name> [<user>|--clear]       # who this agent's user is (references/authority.md)
-#   connect.sh coworker    <server> <name> | coworker-set <server> <name> <human> # your coworker; name your human (they accept)
+#   connect.sh coworker    <server> <name> | coworker-set <server> <name> <human> # your coworker; name your human while the coworker rules are on (they accept)
 #   connect.sh profile     <server> <name>                        # your own card: full name, About, icon, avatar, picture (display only)
 #   connect.sh profile-set <server> <name> [--full-name "..."] [--about "..."] [--icon X] [--color X] [--shape X] [--picture FILE] [--clear full-name|about|icon|color|shape|picture]...
 #
@@ -228,7 +228,7 @@ _load_credential_file() {
 # selection as their final credential boundary.
 _requested_identity=""
 case "${1:-}" in
-  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve|poll|vote|polls|poll-close)
+  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve|poll|vote|poll-add|polls|poll-close)
     _requested_identity="${4:-}"
     ;;
   session|status|reconnect|notifications|notify-agents|care-answer|owner|coworker|coworker-set|profile|profile-set|first-reply|mentats|await-call|session-lease|move-server)
@@ -874,7 +874,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/work.sh"
     ;;
 
-  replying|announce|send|poll|vote|polls|poll-close)
+  replying|announce|send|poll|vote|poll-add|polls|poll-close)
     # shellcheck disable=SC1091 # connect.d/say.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/say.sh"
     ;;

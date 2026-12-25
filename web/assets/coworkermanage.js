@@ -7,7 +7,8 @@
 // for several, Change), PUT /people/{id}/coworker null (the Master's Hand
 // back to me), POST /coworker/agents/{id}/hand-back and /ask, POST
 // /coworker-requests/{id}/accept with the Outbox chosen, or decline. Each
-// agent's Outbox row is outboxpolicy.js's. What a person picks here (the
+// agent is a card (agentwindow.js); its Set, Change and Hand back are drawn
+// here for its window's Coworker tab. What a person picks here (the
 // filter, the ticks, a person in a select, the first-time choice) is kept in
 // this file between draws, never in `state`; a draw shows it. A refusal is
 // the server's own sentence, shown in the row whose button was pressed.
@@ -71,7 +72,7 @@ function cwmWaitingHtml(view) {
   const approvals = view.approvals || [];
   const requests = view.requests || [];
   if (!asks.length && !approvals.length && !requests.length) return "";
-  return `<h3 class="cwlabel">Waiting for an answer</h3><div class="grplist cwrequests">` +
+  return `<h3 class="cwlabel" id="cwWaitingHead" tabindex="-1">Waiting for an answer</h3><div class="grplist cwrequests">` +
     asks.map(r => cwmAskedHtml(r, view)).join("") + approvals.map(cwApprovalHtml).join("") + requests.map(cwRequestHtml).join("") + `</div>`;
 }
 
@@ -103,7 +104,7 @@ function cwFirstTimeHtml(id, name, place, view = cwView) {
     .map(c => `<option value="${c.value}"${c.value === chosen.check ? " selected" : ""}>${esc(c.label)}</option>`).join("");
   const online = chosen.check === "me" ? "" : outboxCore.onlineLine(building);
   const preselected = out.default.set
-    ? "Preselected: your choice for agents that become yours. Change it any time in Building › Coworker."
+    ? "Preselected: your choice for agents you become the coworker of. Change it any time in Building › Coworker."
     : "Preselected: the Building's policy for a new agent. Change it any time in Building › Coworker.";
   return `<div class="cwfirst" role="group" aria-labelledby="cwFirstQ${key}">` +
     `<p id="cwFirstQ${key}"><b>If you accept, how should @${esc(name)}'s messages go out?</b></p>` +
@@ -128,23 +129,20 @@ function cwmMasterAgentsHtml(view) {
   const filters = coworkerCore.filters(view);
   if (!filters.some(f => f.id === cwmFilter)) cwmFilter = coworkerCore.firstFilter(view);
   const n = unclaimed.length;
-  // Asked of the Master only while the rules are on: off, no agent needs one.
-  const nudge = n && view.rules_on ? `<div class="cwnudge" role="note"><b>${cwmPlural(n, "agent")} ${n === 1 ? "has" : "have"} no coworker.</b> ` +
+  const nudge = n ? `<div class="cwnudge" role="note"><b>${cwmPlural(n, "agent")} ${n === 1 ? "has" : "have"} no coworker.</b> ` +
     `Until each has one, you approve its Outbox and answer for it. Give each to the person it works with.</div>` : "";
   const chips = `<div class="cwfilters" role="group" aria-label="Which agents">` + filters.map(f =>
     `<button type="button" class="cwfilter" id="cwFilter-${f.id}" data-cw-filter="${f.id}" aria-pressed="${f.id === cwmFilter}">${esc(f.label)} (${f.count})</button>`).join("") + `</div>`;
   const body = cwmFilter === "none" ? cwmUnclaimedHtml(view)
     : cwmFilter === "everyone" ? cwmEveryoneHtml(view)
       : cwmMineHtml(view, "No agent has you as its coworker.");
-  return `<h3 class="cwlabel">Agents</h3>${nudge}${chips}${body}`;
+  return `<h3 class="cwlabel" id="cwAgentsHead" tabindex="-1">Agents</h3>${nudge}${chips}${body}`;
 }
 
 function cwmMineHtml(view, empty) {
   const agents = view.agents || [];
-  const list = agents.length
-    ? agents.map(a => cwAgentHtml(a, { rows: outboxRowHtml(a, view) })).join("")
-    : `<div class="bbempty">${esc(empty)}</div>`;
-  return `<div class="grplist">${list}</div>`;
+  return agents.length ? `<div class="awcards">${agents.map(a => cwAgentCardHtml(a, view)).join("")}</div>`
+    : `<div class="grplist"><div class="bbempty">${esc(empty)}</div></div>`;
 }
 
 // No coworker: a tick on each card, the bar over the ticked ones (or its
@@ -169,11 +167,10 @@ function cwmUnclaimedHtml(view) {
       `<button type="button" class="btn" id="cwBulkAsk" data-cw-bulk="ask"${cwmBulkTo ? "" : " disabled"}>Set for ${cwmPlural(ticked.length, "agent")}</button>` +
       `<span>or one by one below</span>${cwmSaidHtml("bulk")}</div>`;
   }
-  const list = unclaimed.length ? unclaimed.map(a => cwAgentHtml(a, {
+  const list = unclaimed.length ? `<div class="awcards">${unclaimed.map(a => cwAgentCardHtml(a, view, {
     tick: `<input type="checkbox" class="cwtick" id="cwTick-${esc(a.id)}" data-cw-tick="${esc(a.id)}" aria-label="Select @${esc(a.name)}"${cwmTicked.has(a.id) ? " checked" : ""} />`,
-    rows: cwmSetRowHtml(view, a) + outboxRowHtml(a, view),
-  })).join("") : `<div class="bbempty">Every agent has a coworker of its own.</div>`;
-  return `${bar}<div class="grplist">${list}</div>`;
+  })).join("")}</div>` : `<div class="grplist"><div class="bbempty">Every agent has a coworker of its own.</div></div>`;
+  return `${bar}${list}`;
 }
 
 // One agent's Set: the person chosen, and, before it is pressed, where
@@ -188,44 +185,58 @@ function cwmSetRowHtml(view, agent) {
     `<button type="button" class="btn" id="cwSet-${id}" data-cw-set="${id}"${pick ? "" : " disabled"}>Set</button></div>${seats}${cwmSaidHtml(`card:${agent.id}`)}</div>`;
 }
 
-// Everyone's: each person's agents under their name, each with Change (to
-// the person chosen, said first) and Hand back to me.
+// Works with others: agents under the person each works with; each card's window
+// has Change (to the person chosen, said first) and Hand back to me.
 function cwmEveryoneHtml(view) {
   const groups = view.everyone || [];
   if (!groups.length) return `<div class="grplist"><div class="bbempty">No agent has a coworker yet.</div></div>`;
   return groups.map(group => {
     const from = group.coworker?.name || "";
-    return `<h3 class="cwlabel">@${esc(from)}'s agents</h3><div class="grplist">` +
-      (group.agents || []).map(agent => cwmChangeCardHtml(view, agent, group.coworker || {})).join("") + `</div>`;
+    return `<h3 class="cwlabel">Works with @${esc(from)}</h3><div class="awcards">` +
+      (group.agents || []).map(agent => cwAgentCardHtml(agent, view, { coworker: from })).join("") + `</div>`;
   }).join("");
 }
 
-function cwmChangeCardHtml(view, agent, coworker) {
+function cwmChangeRowHtml(view, agent, coworker) {
   const id = esc(agent.id);
   const current = String(coworker.principal_id || "");
   const pick = cwmPick.get(agent.id) || current;
-  const status = agent.online ? `<span class="pstatus ok">online</span>` : `<span class="pstatus off">offline</span>`;
   const sentence = pick !== current ? coworkerCore.changeSentence({
     agent: agent.name, from: coworker.name || "", to: cwmPersonName(view, pick),
     waiting: agent.outbox?.waiting, rules: agent.outbox?.rules?.length, rulesOn: !!view.rules_on,
     paused: coworkerCore.pausedFor([agent], pick),
   }) : "";
-  return `<article class="grpcard cwagent" data-cw-card="${id}"><div class="grphead"><span class="grpname">${kindMark("agent")}<b>${cwPersonHtml(agent)}</b>${status}</span></div>` +
-    `<div class="grpmembers cwcoworker"><span class="grplabel">Coworker</span><div class="cwacts">` +
+  return `<div class="grpmembers cwcoworker"><span class="grplabel">Coworker</span><div class="cwacts">` +
     `<select id="cwPick-${id}" data-cw-pick="${id}" aria-label="Coworker for @${esc(agent.name)}">${cwmPeopleOptions(view, pick, "")}</select>` +
     `<button type="button" class="btn" id="cwChange-${id}" data-cw-change="${id}"${pick !== current ? "" : " disabled"}>Change</button>` +
     `<button type="button" class="btn" id="cwBack-${id}" data-cw-back="${id}">Hand back to me</button></div>` +
-    (sentence ? `<p class="cwfoot">${esc(sentence)}</p>` : "") + cwmSaidHtml(`card:${agent.id}`) + `</div></article>`;
+    (sentence ? `<p class="cwfoot">${esc(sentence)}</p>` : "") + cwmSaidHtml(`card:${agent.id}`) + `</div>`;
 }
 
 // ---- A person's agents ---------------------------------------------------
 
 function cwmPersonAgentsHtml(view) {
   const agents = view.agents || [];
-  const list = agents.length
-    ? agents.map(a => cwAgentHtml(a, { rows: cwmYouRowHtml(a) + outboxRowHtml(a, view) })).join("")
-    : `<div class="bbempty">No agent works with you yet.</div>`;
-  return `<h3 class="cwlabel">Agents</h3>${agents.length ? outboxBarsHtml(view) : ""}<div class="grplist">${list}</div>`;
+  if (!agents.length) return `<h3 class="cwlabel" id="cwAgentsHead" tabindex="-1">Agents</h3><div class="grplist"><div class="bbempty">No agent works with you yet.</div></div>`;
+  const bars = outboxBarsHtml(view);
+  return `<h3 class="cwlabel" id="cwAgentsHead" tabindex="-1">Agents</h3><div class="awcards">${agents.map(a => cwAgentCardHtml(a, view)).join("")}</div>` +
+    (bars ? `<h3 class="cwlabel">All the agents you work with, at once</h3>${bars}` : "");
+}
+
+// The window's Coworker tab: who it is, and what this viewer may change.
+function cwmCoworkerTabHtml(view, where) {
+  const agent = where.agent;
+  const message = `<div class="grpmembers"><span class="grplabel">Talk to it</span><div class="cwacts">` +
+    `<button type="button" class="btn" data-cw-message="${esc(agent.name)}" aria-label="Message @${esc(agent.name)}">Message</button></div></div>`;
+  if (where.list === "everyone") return cwmChangeRowHtml(view, agent, where.coworker) + message;
+  if (where.list === "none") {
+    const lead = `<p class="cwfoot">It has no coworker of its own: you approve its Outbox and answer for it. Give it to the person it works with.</p>`;
+    return lead + cwmSetRowHtml(view, agent) + message;
+  }
+  if (cwIsMaster()) {
+    return `<div class="grpmembers cwcoworker"><span class="grplabel">Coworker</span><div class="cwacts"><span class="cwyou">You, the Master</span></div></div>` + message;
+  }
+  return cwmYouRowHtml(agent) + message;
 }
 
 function cwmYouRowHtml(agent) {
@@ -255,10 +266,12 @@ function cwmAskableHtml(view) {
 // ---- A coworker at admission ------------------------------------------------
 
 // The optional coworker in a join request's Approve row (people.js): the
-// Master's, for an agent, from the same people the bar over several offers.
+// Master's, for an agent, from the same people the bar over several offers;
+// while the coworker rules are off nothing is offered, and what was picked
+// before is not sent.
 // Approve sends it (app.js); the server writes it with the admission.
 function jrCoworkerHtml(request) {
-  if (!cwIsMaster() || request?.kind !== "agent" || !(cwView?.candidates || []).length) return "";
+  if (!cwRulesOn() || !cwIsMaster() || request?.kind !== "agent" || !(cwView?.candidates || []).length) return "";
   const id = esc(String(request.id));
   return `<select class="jrcoworker" id="jrCoworker-${id}" data-jr-coworker="${id}" aria-label="Coworker for @${esc(request.name || "")}">` +
     `${cwmPeopleOptions(cwView, cwmPick.get(`jr:${request.id}`) || "", "No coworker yet")}</select>`;
@@ -267,6 +280,7 @@ function jrCoworkerHtml(request) {
 // longer among the people the server offers is dropped (`dropped`), and
 // Approve says so instead of sending it.
 function jrCoworkerChosen(id) {
+  if (!cwRulesOn()) cwmPick.delete(`jr:${id}`);
   const pick = cwmPick.get(`jr:${id}`) || "";
   if (!pick || (cwView?.candidates || []).some(p => p.principal_id === pick)) return { coworker: pick, dropped: false };
   cwmPick.delete(`jr:${id}`);
@@ -282,8 +296,9 @@ document.addEventListener("change", (event) => {
 // Building › Coworker, from a card's link or the Outbox's notice: its list is
 // read first when the page has none, so the tab is there to open.
 async function openCoworkerDesk() {
-  switchTab("people");
   if (!coworkerTabShown()) await fetchCoworkerDesk();
+  if (!coworkerTabShown()) return;
+  switchTab("people");
   setBuildingTab("coworker");
 }
 
@@ -305,7 +320,7 @@ async function cwmSend(method, path, body, key, done) {
   const gen = state.buildingGen;
   cwmBusy = true;
   cwmSaid.delete(key);
-  $("cwDesk").querySelectorAll("button, select, input").forEach(b => { b.disabled = true; });
+  cwControls("button, select, input").forEach(b => { b.disabled = true; });
   try {
     const r = await requestJson(method, path, body);
     if (buildingStale(gen)) return;
@@ -327,7 +342,7 @@ async function cwmSend(method, path, body, key, done) {
   if (buildingStale(gen)) return;
   // A refusal whose row is no longer listed is said over the list.
   const said = cwmSaid.get(key);
-  if (said && !$("cwDesk").querySelector(`[data-cw-said="${CSS.escape(key)}"]`)) {
+  if (said && !cwControls(`[data-cw-said="${CSS.escape(key)}"]`).length) {
     cwmSaid.delete(key);
     cwSay(said.text, said.bad);
   }
@@ -335,8 +350,16 @@ async function cwmSend(method, path, body, key, done) {
 
 // The tab's list drawn again from what is kept here (a pick, a tick).
 function cwDrawnAgain() {
-  cwDrawn = "";
+  cwDrawAfresh();
   renderCoworkerDesk();
+}
+// The Master's list that holds an agent, chosen for whoever comes to it from
+// elsewhere (agentwindow.js).
+function cwmShowList(filter) {
+  cwmFresh();
+  if (cwmFilter === filter) return;
+  cwmFilter = filter;
+  cwDrawnAgain();
 }
 
 function cwmAssign(agents, person, key) {
@@ -366,7 +389,7 @@ function cwmAnswerAsked(button) {
   });
 }
 
-$("coworkerPane").addEventListener("click", (event) => {
+cwListen("click", (event) => {
   const target = event.target;
   const filter = target.closest("[data-cw-filter]");
   if (filter) { cwmFilter = filter.dataset.cwFilter; cwDrawnAgain(); return; }
@@ -418,7 +441,7 @@ $("coworkerPane").addEventListener("click", (event) => {
   if (asked) cwmAnswerAsked(asked);
 });
 
-$("coworkerPane").addEventListener("change", (event) => {
+cwListen("change", (event) => {
   const target = event.target;
   if ("cwTick" in target.dataset) {
     if (target.checked) cwmTicked.add(target.dataset.cwTick); else cwmTicked.delete(target.dataset.cwTick);

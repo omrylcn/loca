@@ -550,7 +550,7 @@ async function updateUnreadCounts(rooms) {
       cursorChanged = true;
       return;
     }
-    if (room === state.room && state.tab === "chat" && !document.hidden) {
+    if (room === state.room && chatOnScreen() && !document.hidden) {
       if (Number(state.readCursors[room] || 0) !== latest) cursorChanged = true;
       state.readCursors[room] = latest;
       state.unreadChecked[room] = latest;

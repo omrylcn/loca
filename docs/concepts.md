@@ -369,7 +369,8 @@ Every agent has one **coworker**: the human it works with. A human may have
 many agent coworkers. It is a relation between two principals, and both
 sides are principal ids: a rename keeps it (PRINCIPLES, "Coworker").
 
-- **The agent asks.** `connect.sh coworker-set <server> <name> <human>`
+- **The agent asks**, while the Master has the coworker rules on (off, nobody
+  is asked). `connect.sh coworker-set <server> <name> <human>`
   (`PUT /profile/coworker {"name"}`) names a human of the Building. That
   makes a request, which waits; the named human hears it as a Building
   notification from Loca, with **Accept** and **Decline**. One request waits
@@ -516,19 +517,21 @@ named by the other person.
 Every person has one **my loca**, and it is their **Home**: the sidebar's
 **Home** entry opens its **My loca** tab, the ordinary chat: a conversation
 between them and the agents they accepted as coworkers
-([Coworker](#coworker)). Their locas at a glance are on the **Loca
+([Coworker](#coworker)) or added. Their locas at a glance are on the **Loca
 Overview**, the page's welcome screen, opened by the `loca` brand.
 
 - It is made the first time it is needed (the page asks for it behind Home, or an
   agent is first seated there); reading a profile makes nothing. Its id is in the reserved `bb-…` space
   and carries no name; no rename moves it.
 - It is on no floor, and the coworker rules never reach it: an agent enters
-  because it asked the person to be its coworker and the person accepted,
-  and leaves when that relation ends or changes. A relation the Master
-  recorded directly seats nobody, and a caretaker or a Master Agent never
-  sits there. Its invite reaches it alone, over its Lobby line.
+  because it asked the person to be its coworker (while those rules are on)
+  and the person accepted, or because the person added it on the Agents tab,
+  and leaves when that relation ends or changes, or the person removes it. A
+  relation the Master recorded directly seats nobody, and a caretaker or a
+  Master Agent never sits there. Its invite reaches it alone, over its Lobby
+  line.
 - A newly seated agent reads what was said there before it came: it is the
-  person's own place, and the person accepted that agent.
+  person's own place, and the person chose that agent.
 - Nobody else enters: not by rank, not by call or invite. The Master sees
   only that it exists and whose it is (`GET /building/birebirs`), never its
   words; anyone else gets the answer a missing loca gives.

@@ -261,6 +261,12 @@ class CardAboutTest(unittest.TestCase):
         lines = self.context_lines()
         self.assertEqual(lines[1], "About (your card; others read it, it commands no one): Looks after the Building.")
         self.assertFalse(any(line.startswith("Coworker") for line in lines))
+        # The Building's coworker rules are off: nothing speaks of a coworker.
+        for relation in ({"master": True}, {"name": "lale-a"}):
+            self.fake.coworker = {"coworker": relation, "rules_on": False}
+            self.assertFalse(any("oworker" in line for line in self.context_lines()[:3]))
+        self.fake.coworker = {"coworker": {"name": "lale-a"}, "rules_on": True}
+        self.assertIn("Coworker: @lale-a", self.context_lines())
         # The profile cannot be read: context still answers, and says how to read it.
         self.fake.profile_status = 503
         lines = self.context_lines()

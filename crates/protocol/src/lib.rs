@@ -17,9 +17,11 @@ pub use mentat::*;
 mod notes;
 pub use notes::*;
 mod outbox;
+mod outbox_locas;
 mod outbox_model;
 mod poll;
 pub use outbox::*;
+pub use outbox_locas::*;
 pub use outbox_model::*;
 pub use poll::*;
 mod profile_card;
@@ -157,7 +159,7 @@ pub enum ServerFrame {
     Reaction {
         reaction: MessageReactionEvent,
     },
-    /// A poll was opened, a ballot in it changed, or it closed: its state as
+    /// A poll was opened, an option or a ballot in it changed, or it closed: its state as
     /// everyone sees it (counts; names only in a named poll; nobody's own
     /// choice, which `GET /rooms/:id/polls` tells each reader).
     Poll {

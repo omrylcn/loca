@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use super::super::{authority_from_principal, EnterDecision, Hub, InviteError, RequestAuthority};
 use super::rules::{storage, RulesError};
 use super::{notice, CoworkerNotice};
+use crate::hub::outbox::entered::ChosenAtAccept;
 use crate::store::{EntryKind, EntryRequest, EntryState, PassSeat, Place, SettingsWritten};
 
 impl Hub {
@@ -81,7 +82,7 @@ impl Hub {
     /// The request `id` as `viewer` may answer it: the coworker, or the
     /// Master when the agent has no other or once someone asked for it.
     /// For anyone else it does not exist.
-    fn entry_for_answer(
+    pub(in crate::hub) fn entry_for_answer(
         &self,
         viewer: &RequestAuthority,
         id: &str,
@@ -107,12 +108,29 @@ impl Hub {
             .ok_or(RulesError::NoSuchRequest)
     }
 
-    /// `POST /coworker/entry-requests/:id/accept|decline`.
+    /// `POST /coworker/entry-requests/:id/accept|decline`, no Outbox level
+    /// chosen with it.
     pub fn answer_entry_request(
         &self,
         viewer: &RequestAuthority,
         id: &str,
         accept: bool,
+    ) -> Result<Value, RulesError> {
+        self.answer_entry(viewer, id, accept, None)
+    }
+
+    /// Accept or decline request `id`. The Outbox level an accept carries
+    /// (`chosen`) is written once it is claimed and before anyone is seated,
+    /// so the agent never speaks there without it; not written, nobody is
+    /// seated and the request waits again, as for a seat not given. A floor
+    /// request whose call's seat fails after this accept gave the floor leaves
+    /// the agent on the floor: the level then stays with it there.
+    pub(in crate::hub) fn answer_entry(
+        &self,
+        viewer: &RequestAuthority,
+        id: &str,
+        accept: bool,
+        chosen: Option<&ChosenAtAccept>,
     ) -> Result<Value, RulesError> {
         let (req, me) = self.entry_for_answer(viewer, id)?;
         if !self.coworker_rules_on() {
@@ -182,7 +200,17 @@ impl Hub {
                 RulesError::RulesOff
             });
         }
-        if let Err(error) = self.give_entry(&req, &me) {
+        let had_floor = self.entry_on_floor(&req);
+        let level = chosen.map(|chosen| self.write_entry_level(&req, chosen));
+        let given = level.transpose().and_then(|written| {
+            self.give_entry(&req, &me).inspect_err(|_| {
+                let gave_floor = !had_floor && self.entry_on_floor(&req);
+                if let Some(written) = written.as_ref().filter(|_| !gave_floor) {
+                    self.undo_entry_level(written);
+                }
+            })
+        });
+        if let Err(error) = given {
             // Off meanwhile: it stays accepted with nobody seated (nothing
             // may wait while the switch is off).
             if self.coworker_rules_on() {
@@ -269,6 +297,16 @@ impl Hub {
             self.grant_coworker_access(&req.agent, Place::Loca(room), &granter);
         }
         Ok(())
+    }
+
+    /// Does a floor request's floor hold its people? They come onto it in one
+    /// write, before the seat of the call that made the request; from then on
+    /// the agent speaks in the floor's locas, whatever becomes of that seat.
+    fn entry_on_floor(&self, req: &EntryRequest) -> bool {
+        req.kind == EntryKind::Floor
+            && std::iter::once(req.agent.as_str())
+                .chain(req.coworker.as_deref())
+                .all(|principal| self.on_floor(&req.target, principal))
     }
 
     fn seat_entry(&self, req: &EntryRequest, by: &str) -> Result<(), RulesError> {
@@ -541,7 +579,7 @@ impl Hub {
         let (title, body) = if on {
             (
                 "Coworker rules are on",
-                "Your agents now enter a floor or a loca only where you are; a call that \
+                "The agents you work with now enter a floor or a loca only where you are; a call that \
                  would seat one elsewhere asks you first.",
             )
         } else {

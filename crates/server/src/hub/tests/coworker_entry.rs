@@ -528,9 +528,9 @@ fn d14_an_accept_waiting_for_the_master_ends_after_72_hours() {
     let plover = hub.member_principal(&plover.id).unwrap();
     let plover = authority_from_principal(hub.store.active_principal(&plover)).unwrap();
     let agent = authority_from_principal(hub.store.active_principal(&f.agent)).unwrap();
+    assert!(turn(hub, &master, true).unwrap());
     let (asked, _) = hub.ask_coworker(&agent, "plover-entry").unwrap();
     let id = asked["pending"]["id"].to_string();
-    assert!(turn(hub, &master, true).unwrap());
     let said = hub.answer_coworker_request(&plover, &id, true).unwrap();
     assert_eq!(said["state"], "awaiting_master");
 
@@ -702,7 +702,7 @@ fn titles_of(hub: &Hub, principal: &str) -> Vec<String> {
     told.into_iter().map(|n| n.title).collect()
 }
 
-/// The agent asks a new human `name`, the switch turns on, and that human
+/// With the switch on, the agent asks a new human `name`, and that human
 /// accepts: the accept waits for the Master. Its request id and the human.
 fn waiting_accept(f: &Fixture, name: &str) -> (String, crate::hub::RequestAuthority) {
     let hub = &f.hub;
@@ -711,11 +711,11 @@ fn waiting_accept(f: &Fixture, name: &str) -> (String, crate::hub::RequestAuthor
     let person = hub.member_principal(&person.id).unwrap();
     let person = authority_from_principal(hub.store.active_principal(&person)).unwrap();
     let agent = authority_from_principal(hub.store.active_principal(&f.agent)).unwrap();
-    let (asked, _) = hub.ask_coworker(&agent, name).unwrap();
-    let id = asked["pending"]["id"].to_string();
     if !hub.coworker_rules_on() {
         assert!(turn(hub, &master, true).unwrap());
     }
+    let (asked, _) = hub.ask_coworker(&agent, name).unwrap();
+    let id = asked["pending"]["id"].to_string();
     let said = hub.answer_coworker_request(&person, &id, true).unwrap();
     assert_eq!(said["state"], "awaiting_master");
     (id, person)

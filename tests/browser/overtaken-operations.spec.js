@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { MASTER, smasterKey, freshDoor, signInWithKey, expectSignedInAs, switchTo, settle, expectStill } = require("./support/switch");
+const { finished } = require("./support/finished");
 
 // What one person started at this tab is theirs. Each test lets the first
 // person start something, switches to a second person, and only then lets the
@@ -14,7 +15,7 @@ async function firstPersonInADm(browser, request, tag) {
   const door = await freshDoor(browser);
   await signInWithKey(door.page, oldKey);
   await expectSignedInAs(door.page, `${tag}-old`);
-  await door.page.evaluate(peer => openDm(peer), `${tag}-peer`);
+  await finished(door.page, peer => openDm(peer), `${tag}-peer`);
   await expect.poll(() => door.page.evaluate(() => isDm(state.room))).toBe(true);
   await expect.poll(() => door.page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   return { ...door, nextKey, next: `${tag}-next` };

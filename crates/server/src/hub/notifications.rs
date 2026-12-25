@@ -148,14 +148,18 @@ pub struct NotificationView {
     /// check sent (`profile-email`: open Profile at the e-mail), a
     /// coworker request (`coworker-request`: Accept and Decline), an
     /// agent's first message waiting for its approver (`outbox`: open the
-    /// Outbox), or the Outbox model's pause (`outbox-model`: read Building ›
-    /// Settings › Outbox again).
+    /// Outbox), the Outbox model's pause (`outbox-model`: read Building ›
+    /// Settings › Outbox again), or an agent come into locas to choose
+    /// (`outbox-locas`: open its Locas).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<&'static str>,
     /// The coworker request the notice asks about, as it stands now
     /// (`Hub::coworker_notice`): `{id, agent, state}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coworker_request: Option<serde_json::Value>,
+    /// The agent a to-choose notice is about: `{"agent": {"id", "name"}}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outbox_locas: Option<serde_json::Value>,
 }
 
 /// One notification as its sender reviews it: how many received and read
@@ -658,6 +662,7 @@ impl Hub {
                     .or(coworker_request.as_ref().map(|_| "coworker-request"))
                     .or(crate::store::outbox::outbox_action(&row.audience));
                 NotificationView {
+                    outbox_locas: self.outbox_locas_notice(&row.audience),
                     coworker_request,
                     action,
                     audience: self.audience_for_reader(&row.audience, &visible),

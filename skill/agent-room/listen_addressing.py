@@ -47,6 +47,16 @@ def is_call_record(message):
     return isinstance(message, dict) and message.get("kind") == "call"
 
 
+def is_passive_line(message):
+    """Is ``message`` a server line that replies to a message and is addressed
+    to nobody (an option added to a poll)? It marks that message's change on
+    the page: the server gives it to no Lead and to no Live turn
+    (``overview_hears``). Care's other passive lines are the server's to
+    know: they depend on the loca's kind."""
+    return (message.get("sender") == "loca" and message.get("kind") == "announce"
+            and not message.get("target") and message.get("reply_to") is not None)
+
+
 def exact_mentions(message):
     return set(mentions(message.get("text")))
 
@@ -94,7 +104,8 @@ def hears(message, name, room=None, lead=False, mentat=False):
     """What the REST recovery after an outage keeps for ``name``: why the
     server would have given ``message`` to its mentions socket, or None.
 
-    The server rule (ws.rs): a call (``calls``), the Lead, and
+    The server rule (ws.rs): a call (``calls``), the Lead (but for a passive
+    line, ``is_passive_line``), and
     ``mentat_hears`` (the mentat hears its room; the server's own ``loca``
     lines are not part of that). ``lead`` and ``mentat`` are the loca's state
     as the listener read it on reconnecting. The Lobby room has none of them.
@@ -116,7 +127,7 @@ def hears(message, name, room=None, lead=False, mentat=False):
     reason = calls(message, name, all_in_text=not in_lobby)
     if reason or in_lobby:
         return reason
-    if lead:
+    if lead and not is_passive_line(message):
         return LEAD
     if mentat and message.get("sender") != "loca":
         return MENTAT
@@ -168,6 +179,9 @@ def delivery_priority(event, identity, is_lead=False, room=None, server_filtered
         return "broadcast"
     if any(reason == DIRECT for _, reason in reasons):
         return "addressed_agent"
+    # A passive line is nobody's turn, on a socket that carries everything too.
+    if messages and all(is_passive_line(message) for message in messages):
+        return "informational"
     if is_lead:
         # A lead remains reachable by other agents above; the rest of the
         # room is the overview that is the lead's job.

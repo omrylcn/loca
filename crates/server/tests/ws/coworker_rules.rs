@@ -178,15 +178,29 @@ pub(super) async fn agents(base: &str, who: &Who) -> Value {
 }
 
 pub(super) async fn titles(base: &str, who: (&str, &str)) -> Vec<String> {
+    let of = |n: &Value| n["title"].as_str().unwrap_or_default().to_string();
+    notices(base, who).await.iter().map(of).collect()
+}
+
+async fn notices(base: &str, who: (&str, &str)) -> Vec<Value> {
     let (status, page) = call("GET", format!("{base}/notifications"), who, None).await;
     assert_eq!(status, 200, "{page}");
     page["notifications"]
         .as_array()
         .cloned()
         .unwrap_or_default()
+}
+
+/// The body of the first notice whose title starts so.
+async fn body(base: &str, who: (&str, &str), title: &str) -> String {
+    let told = notices(base, who).await;
+    let one = told
         .iter()
-        .map(|n| n["title"].as_str().unwrap_or_default().to_string())
-        .collect()
+        .find(|n| n["title"].as_str().is_some_and(|t| t.starts_with(title)));
+    one.unwrap_or_else(|| panic!("no {title}: {told:?}"))["body"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
 }
 
 pub(super) async fn entry(base: &str, who: (&str, &str), id: &str, verb: &str) -> (u16, Value) {
@@ -273,6 +287,9 @@ async fn only_the_master_turns_the_switch_and_everyone_concerned_is_told() {
     assert!(!titles(base, deputy.h())
         .await
         .contains(&"Coworker rules are on".to_string()));
+    // Said as whom they work with, never as whose the agents are.
+    let on = body(base, human.h(), "Coworker rules are on").await;
+    assert!(on.starts_with("The agents you work with now enter"), "{on}");
     switch(base, false).await;
     assert!(titles(base, human.h())
         .await
@@ -338,6 +355,11 @@ async fn a_ground_loca_call_waits_for_the_coworker_who_then_sits_beside_its_agen
     assert_eq!(said["pending"], "coworker");
     let id = said["request"].as_str().unwrap().to_string();
     wait_for(&mut lobby, |v| v["t"] == "coworker_changed").await;
+    let asked = body(base, human.h(), "@kite-cr2 asks to bring @tern-cr2 into").await;
+    assert!(
+        asked.starts_with("You are @tern-cr2's coworker, and"),
+        "{asked}"
+    );
     // A second call finds the same request.
     let (status, again) = call_in(base, deputy.h(), "atelier-cr2", "tern-cr2").await;
     assert_eq!(

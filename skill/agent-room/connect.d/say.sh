@@ -26,7 +26,7 @@ _keep_reply_receipt() {
 }
 
 case "$cmd" in
-  poll|vote|polls|poll-close)
+  poll|vote|poll-add|polls|poll-close)
     # shellcheck disable=SC1091 # connect.d/poll.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/poll.sh"
     ;;

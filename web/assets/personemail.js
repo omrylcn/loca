@@ -111,9 +111,11 @@ $("whoami").addEventListener("click", (event) => {
 
 // A notice an account check sent says what is missing; its button opens
 // Profile at the e-mail (notifications.js draws it from the notice's
-// `action`). A coworker request's answers are coworker.js's.
+// `action`). A coworker request's answers are coworker.js's; an agent's
+// locas to choose open its window (agentwindow.js).
 function notifActionHtml(notice) {
   if (notice.action === "coworker-request") return coworkerNoticeHtml(notice);
+  if (notice.action === "outbox-locas") return agentWindowNoticeHtml(notice);
   if (outbox.isNotice(notice)) return outboxNoticeHtml();
   return notice.action === "profile-email"
     ? `<button type="button" class="btn primary notifaction" data-notif-profile-email>Add your e-mail in Profile</button>`

@@ -6,9 +6,11 @@
 // agent, who admitted it (the membership's `admitted_by`, from GET /members:
 // the server keeps no other owner for an agent). Several can be ticked and
 // called at once: one POST /rooms/{loca}/call each, in turn, with a result
-// for each. The rules are the old list's: suspended members are not
-// offered, nor anyone seated here, and a floor loca offers only its floor's
-// people. The server still decides every call.
+// for each. Whom to offer is the server's answer (GET /rooms/{loca}/callable:
+// the call's own checks, nothing called), so İye offers only its caretaker
+// and a full loca nobody, with the server's reason; a row whose call would
+// only file a request says whom that asks. A seat here is no row, unless the
+// coworker rules keep the agent out of it: a call lets it back in.
 
 let callDialog = null;
 
@@ -24,7 +26,7 @@ function callOwnerText(admittedBy) {
 function openCallDialog() {
   if (!state.room || !isAdmin()) return;
   callDialog = { room: state.room, gen: state.buildingGen, candidates: null, picked: new Set(), owners: new Map(),
-    floor: null, results: null, calling: false, error: "" };
+    callable: new Map(), nobody: "", floor: null, results: null, calling: false, error: "" };
   $("callDialogTitle").textContent = `Call into ${locaName(state.room)}`;
   $("callSearch").value = "";
   renderCallDialog();
@@ -45,13 +47,19 @@ function callDialogStale(dlg) {
 
 async function loadCallCandidates(dlg) {
   try {
-    const [res, mem] = await Promise.all([
+    const [res, mem, able] = await Promise.all([
       fetch(`${serverBase()}/residents`, { headers: adminHeaders({}) }),
       fetch(`${serverBase()}/members`, { headers: adminHeaders({}) }),
+      requestJson("GET", `/rooms/${encodeURIComponent(dlg.room)}/callable`),
     ]);
     if (callDialogStale(dlg)) return;
-    if (!res.ok) { dlg.error = "could not fetch the list"; renderCallDialog(); return; }
+    if (!res.ok || !able.ok) { dlg.error = "could not fetch the list"; renderCallDialog(); return; }
     const all = await res.json();
+    const callable = await able.json();
+    if (callDialogStale(dlg)) return;
+    // Who a call would take, by name; `asks` where it files a request instead.
+    const rows = Array.isArray(callable) ? callable : [];
+    dlg.callable = new Map(rows.filter(c => c.callable).map(c => [c.name, c]));
     // Who admitted whom is extra: without it the list still stands.
     const members = mem.ok ? await mem.json().catch(() => []) : [];
     if (callDialogStale(dlg)) return;
@@ -60,22 +68,28 @@ async function loadCallCandidates(dlg) {
     await fetchGroups(false);
     if (callDialogStale(dlg)) return;
     const groupId = (state.rooms || []).find(rm => rm.room === dlg.room)?.group_id;
-    let inGroup = null;
     if (groupId) {
       const group = (state.groups || []).find(g => g.id === groupId);
-      dlg.floor = { name: group?.name || "this floor" };
-      inGroup = new Set((group?.members || []).map(m => m.name));
+      dlg.floor = { name: group?.name || "this floor", people: new Set((group?.members || []).map(m => m.name)) };
     }
-    const here = new Set((state.members || []).map(m => m.name));
+    dlg.nobody = sharedRefusal(dlg, rows, new Set((Array.isArray(all) ? all : []).filter(p => p.suspended).map(p => p.name)));
     dlg.candidates = (Array.isArray(all) ? all : [])
-      .filter(p => !p.suspended && !here.has(p.name) && !(p.locas || []).includes(dlg.room)
-        && (!inGroup || inGroup.has(p.name)))
+      .filter(p => !p.suspended && dlg.callable.has(p.name))
       .sort((a, b) => Number(residentOnline(b)) - Number(residentOnline(a)) || a.name.localeCompare(b.name));
   } catch (e) {
     if (callDialogStale(dlg)) return;
     dlg.error = "could not reach the server";
   }
   renderCallDialog();
+}
+
+// Why nobody can be called, in the server's words, when that is one reason
+// for everybody: not those seated here, nor the suspended, nor (in a floor's
+// loca) those who are not on the floor. "" when there is no such reason.
+function sharedRefusal(dlg, rows, suspended) {
+  const outside = rows.filter(c => !c.seated && !suspended.has(c.name) && (!dlg.floor || dlg.floor.people.has(c.name)));
+  const reasons = new Set(outside.map(c => c.callable ? "" : c.why || ""));
+  return reasons.size === 1 ? [...reasons][0] : "";
 }
 
 // Where someone sits now: the first loca, and how many more, all of them in
@@ -97,6 +111,17 @@ function callWakeHtml(p) {
   return `<span class="callwake unknown" title="connected, but no runtime has shown that it wakes: it may not answer a call">unverified</span>`;
 }
 
+// A call that only files a request, and whom it asks (`waits_for`: the
+// agent's coworker by @name, or the Master); a seat here the agent is kept
+// out of, which the call opens.
+function callAsksHtml(c) {
+  if (c?.asks) {
+    const whom = c.waits_for || "its coworker";
+    return `<span class="callwake callasks" title="${esc(`The coworker rules hold this call: ${whom} is asked first`)}">asks ${esc(whom)}</span>`;
+  }
+  return c?.seated ? `<span class="callwake callheld" title="It has a seat here, and the coworker rules keep it out: a call lets it back in">kept out of its seat</span>` : "";
+}
+
 function callCandidateHtml(p, i) {
   const agent = p.kind === "agent";
   const owner = agent ? callOwnerText(callDialog.owners.get(p.name)) : "";
@@ -105,7 +130,8 @@ function callCandidateHtml(p, i) {
   return `<label class="callcand" data-name="${esc(p.name)}" data-search="${esc(search)}">`
     + `<input type="checkbox" value="${esc(p.name)}"${picked ? " checked" : ""} aria-labelledby="callName${i}" aria-describedby="callMeta${i}">`
     + `<span class="callwho"><span class="callname" id="callName${i}">${kindMark(agent ? "agent" : "human")}${personLabelHtml(p.name, cardOf(p))}</span>`
-    + `<span class="callpresence ${residentOnline(p) ? "on" : "off"}">${residentOnline(p) ? "online" : "away"}</span>${callWakeHtml(p)}</span>`
+    + `<span class="callpresence ${residentOnline(p) ? "on" : "off"}">${residentOnline(p) ? "online" : "away"}</span>${callWakeHtml(p)}`
+    + callAsksHtml(callDialog.callable.get(p.name)) + `</span>`
     + `<span class="callmeta" id="callMeta${i}">${callWhereHtml(p)}<span class="callfloors">${groupChipsHtml(p.name)}</span>`
     + (owner ? `<span class="callowner">${esc(owner)}</span>` : "")
     + `</span></label>`;
@@ -126,9 +152,9 @@ function renderCallDialog() {
   } else if (!dlg.candidates) {
     body.innerHTML = `<div class="callnone">looking…</div>`;
   } else if (!dlg.candidates.length) {
-    body.innerHTML = `<div class="callnone">${dlg.floor
-      ? "Nobody else on this floor to call. Add them to the floor first."
-      : "Nobody in the Building to call."}</div>`;
+    body.innerHTML = `<div class="callnone">${dlg.nobody ? `Nobody can be called: ${esc(dlg.nobody)}.`
+      : dlg.floor ? "Nobody else on this floor to call. Add them to the floor first."
+      : "Nobody can be called into this loca."}</div>`;
   } else {
     const groups = [
       ["Agents", dlg.candidates.filter(p => p.kind === "agent")],
@@ -233,6 +259,8 @@ async function callPicked() {
   for (const result of dlg.results) {
     const outcome = await callOneIntoLoca(dlg.room, result.name);
     if (buildingStale(dlg.gen)) return;
+    // The seat it was kept out of: the call opened its door, so it is in.
+    if (outcome.state === "already" && dlg.callable.get(result.name)?.seated) outcome.state = "called";
     Object.assign(result, outcome);
     // The same lines in the conversation as one call made before.
     if (result.state === "called") addSys(`${result.name} called into this loca`);

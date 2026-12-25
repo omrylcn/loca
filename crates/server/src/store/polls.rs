@@ -2,10 +2,12 @@
 //!
 //! A poll's id is its message's id. A ballot is kept under the voter's
 //! operation key (`OperationScope`), so each voter has one, in a named poll
-//! and an anonymous one alike; who voted for what leaves the store only as
-//! the hub's views allow. Both tables move with a renamed loca and go with a
-//! deleted one (`ROOM_KEYED_TABLES`); ballots are left out of a loca's
-//! archive (`NOT_ARCHIVED`), so an anonymous poll stays anonymous there too.
+//! and an anonymous one alike; so is an option added after the poll opened,
+//! one per person. Who voted for what, and who added what, leave the store
+//! only as the hub's views allow. The tables move with a renamed loca and go
+//! with a deleted one (`ROOM_KEYED_TABLES`); ballots and adders are left out
+//! of a loca's archive (`NOT_ARCHIVED`), so an anonymous poll stays
+//! anonymous there too.
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -37,6 +39,15 @@ pub(crate) const SCHEMA: &str = r#"
         choices TEXT NOT NULL,
         voted_at INTEGER NOT NULL,
         PRIMARY KEY (poll_id, voter_key)
+    );
+    CREATE TABLE IF NOT EXISTS poll_added_options (
+        room TEXT NOT NULL,
+        poll_id INTEGER NOT NULL,
+        option INTEGER NOT NULL,
+        adder_key TEXT NOT NULL,
+        adder TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (poll_id, adder_key)
     );
 "#;
 
@@ -70,11 +81,31 @@ pub(crate) struct Ballot {
     pub choices: Vec<u32>,
 }
 
-/// A poll with every ballot in it, in the order they were cast.
+/// An option to add to a poll: who adds it (operation key, name), its words, when.
+pub(crate) struct OptionAdded<'a> {
+    pub adder_key: &'a str,
+    pub adder: &'a str,
+    pub text: &'a str,
+    pub at: u64,
+}
+
+/// An option added after the poll opened, and by whom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AddedOption {
+    /// Its index among the poll's options (from 0).
+    pub option: u32,
+    pub adder_key: String,
+    /// The adder's name when they added it; empty in an anonymous poll.
+    pub adder: String,
+}
+
+/// A poll with every ballot in it, in the order they were cast, and the
+/// options added to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredPoll {
     pub record: PollRecord,
     pub ballots: Vec<Ballot>,
+    pub added: Vec<AddedOption>,
 }
 
 fn record_from(row: &Row<'_>) -> rusqlite::Result<PollRecord> {
@@ -112,7 +143,27 @@ fn read_poll(c: &Connection, room: &str, id: u64) -> rusqlite::Result<Option<Sto
         return Ok(None);
     };
     let ballots = read_ballots(c, id)?;
-    Ok(Some(StoredPoll { record, ballots }))
+    let added = read_added(c, id)?;
+    Ok(Some(StoredPoll {
+        record,
+        ballots,
+        added,
+    }))
+}
+
+fn read_added(c: &Connection, id: u64) -> rusqlite::Result<Vec<AddedOption>> {
+    let mut statement = c.prepare_cached(
+        "SELECT option, adder_key, adder FROM poll_added_options WHERE poll_id = ?1
+          ORDER BY option",
+    )?;
+    let rows = statement.query_map(params![id], |row| {
+        Ok(AddedOption {
+            option: row.get(0)?,
+            adder_key: row.get(1)?,
+            adder: row.get(2)?,
+        })
+    })?;
+    rows.collect()
 }
 
 fn read_ballots(c: &Connection, id: u64) -> rusqlite::Result<Vec<Ballot>> {
@@ -145,7 +196,12 @@ fn read_polls(
         .into_iter()
         .map(|record| {
             let ballots = read_ballots(c, record.id)?;
-            Ok(StoredPoll { record, ballots })
+            let added = read_added(c, record.id)?;
+            Ok(StoredPoll {
+                record,
+                ballots,
+                added,
+            })
         })
         .collect()
 }
@@ -304,6 +360,61 @@ impl Store {
         let changed = read_poll(&tx, room, id)?;
         tx.commit()?;
         Ok(changed.map(Ok))
+    }
+
+    /// Add an option at the end of poll `id` of `room`, after `check` accepts
+    /// the poll as it stands inside the same transaction, and write the line
+    /// `line` makes of it (the poll and the new option's index), as one
+    /// commit. `Ok(None)`: no such poll; `Ok(Some(Err(_)))`: `check` refused
+    /// and nothing changed.
+    pub(crate) fn add_poll_option<E>(
+        &self,
+        room: &str,
+        id: u64,
+        added: &OptionAdded<'_>,
+        check: impl FnOnce(&StoredPoll) -> Result<(), E>,
+        line: impl FnOnce(&StoredPoll, u32) -> Message,
+    ) -> rusqlite::Result<Option<Result<(StoredPoll, Message), E>>> {
+        let Some(mut c) = self.conn() else {
+            return Ok(None);
+        };
+        let tx = c.transaction()?;
+        Self::require_unsealed_room(&tx, room)?;
+        let Some(mut found) = read_poll(&tx, room, id)? else {
+            return Ok(None);
+        };
+        if let Err(refused) = check(&found) {
+            return Ok(Some(Err(refused)));
+        }
+        // An anonymous poll keeps no name with an added option, as with a ballot.
+        let adder = if found.record.anonymous {
+            ""
+        } else {
+            added.adder
+        };
+        found.record.options.push(added.text.to_string());
+        let index = (found.record.options.len() - 1) as u32;
+        // Appended only: a ballot's indexes keep naming the options they chose.
+        tx.execute(
+            "UPDATE polls SET options = ?3 WHERE room = ?1 AND id = ?2",
+            params![
+                room,
+                id,
+                serde_json::to_string(&found.record.options).unwrap_or_else(|_| "[]".into())
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO poll_added_options (room, poll_id, option, adder_key, adder, added_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![room, id, index, added.adder_key, adder, added.at],
+        )?;
+        let Some(poll) = read_poll(&tx, room, id)? else {
+            return Ok(None);
+        };
+        let message = line(&poll, index);
+        Self::write_message_row(&tx, &message, None)?;
+        tx.commit()?;
+        Ok(Some(Ok((poll, message))))
     }
 
     /// Close poll `id` of `room` at `at` (by `by`, or by its time when

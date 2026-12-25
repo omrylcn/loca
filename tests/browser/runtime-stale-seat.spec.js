@@ -2,6 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
+const { askCoworker } = require("./support/rules");
 
 // An agent whose socket is still open but whose runtime stopped reporting
 // (`runtime_stale` on its `Member`, docs/protocol.md "Runtime stale") sits
@@ -135,53 +136,58 @@ test("an agent connected with nothing running to answer is drawn away, and back 
   }
 });
 
-test("My loca's Agents tab says away for its agent when the table beside it does", async ({ browser, request }) => {
-  const person = `ss-wren-${tag}`, coworker = `ss-tern-${tag}`;
-  const admit = async (name, kind) => {
-    const r = await request.post("/members", { headers: MASTER, data: { name, kind } });
-    expect(r.ok(), await r.text()).toBeTruthy();
-    return (await r.json()).token;
-  };
-  const personKey = await admit(person, "user");
-  const coworkerKey = await admit(coworker, "agent");
-  const session = async (key, name, kind) => {
-    const r = await request.post("/sessions", { headers: { "x-room-token": key }, data: { name, kind } });
-    expect(r.ok(), await r.text()).toBeTruthy();
-    return (await r.json()).session_token;
-  };
-  const personSession = await session(personKey, person, "user");
-  const coworkerSession = await session(coworkerKey, coworker, "agent");
-  const asked = await request.put("/profile/coworker", { headers: { "x-session-token": coworkerSession }, data: { name: person } });
-  expect(asked.status()).toBe(202);
-  const accepted = await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: { "x-session-token": personSession } });
-  expect(accepted.ok(), await accepted.text()).toBeTruthy();
+test.describe("on an invite-only Building", () => {
+  // An agent asks a person only where the coworker rules can be on.
+  test.use({ baseURL: process.env.INVITE_ONLY_URL });
 
-  const roster = { room: "-" };
-  const { context, page } = await routedPage(browser, roster);
-  let socket = null;
-  try {
-    await signIn(page, person, personKey);
-    await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
-    roster.room = await page.evaluate(() => myLocaRoom());
-    // The coworker's runtime sits at the table of the person's own loca.
-    const base = new URL(test.info().project.use.baseURL);
-    socket = new WebSocket(`ws://${base.host}/ws?room=${encodeURIComponent(roster.room)}&name=${coworker}&type=agent`,
-      ["loca.v1", `loca.session.${coworkerSession}`]);
-    await page.locator("#homeLink").click();
-    await expect.poll(() => page.evaluate(name => state.members.some(m => m.name === name), coworker)).toBe(true);
-    await page.locator("#tabAgents").click();
-    const row = page.locator(`#mlAgentsHere [data-ml-row="${coworker}"]`);
-    await expect(row).toContainText("your coworker · online");
-    await expect.poll(() => roster.last?.members?.some(m => m.name === coworker)).toBe(true);
+  test("My loca's Agents tab says away for its agent when the table beside it does", async ({ browser, request }) => {
+    const person = `ss-wren-${tag}`, coworker = `ss-tern-${tag}`;
+    const admit = async (name, kind) => {
+      const r = await request.post("/members", { headers: MASTER, data: { name, kind } });
+      expect(r.ok(), await r.text()).toBeTruthy();
+      return (await r.json()).token;
+    };
+    const personKey = await admit(person, "user");
+    const coworkerKey = await admit(coworker, "agent");
+    const session = async (key, name, kind) => {
+      const r = await request.post("/sessions", { headers: { "x-room-token": key }, data: { name, kind } });
+      expect(r.ok(), await r.text()).toBeTruthy();
+      return (await r.json()).session_token;
+    };
+    const personSession = await session(personKey, person, "user");
+    const coworkerSession = await session(coworkerKey, coworker, "agent");
+    const asked = await askCoworker(request, { "x-session-token": coworkerSession }, person);
+    expect(asked.status()).toBe(202);
+    const accepted = await request.post(`/coworker-requests/${(await asked.json()).pending.id}/accept`, { headers: { "x-session-token": personSession } });
+    expect(accepted.ok(), await accepted.text()).toBeTruthy();
 
-    resend(roster, true, coworker);
-    await expect(row).toContainText("your coworker · away");
-    resend(roster, false, coworker);
-    await expect(row).toContainText("your coworker · online");
-  } finally {
-    socket?.close();
-    await context.close();
-  }
+    const roster = { room: "-" };
+    const { context, page } = await routedPage(browser, roster);
+    let socket = null;
+    try {
+      await signIn(page, person, personKey);
+      await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
+      roster.room = await page.evaluate(() => myLocaRoom());
+      // The coworker's runtime sits at the table of the person's own loca.
+      const base = new URL(process.env.INVITE_ONLY_URL);
+      socket = new WebSocket(`ws://${base.host}/ws?room=${encodeURIComponent(roster.room)}&name=${coworker}&type=agent`,
+        ["loca.v1", `loca.session.${coworkerSession}`]);
+      await page.locator("#homeLink").click();
+      await expect.poll(() => page.evaluate(name => state.members.some(m => m.name === name), coworker)).toBe(true);
+      await page.locator("#tabAgents").click();
+      const row = page.locator(`#mlAgentsHere [data-ml-row="${coworker}"]`);
+      await expect(row).toContainText("works with you · online");
+      await expect.poll(() => roster.last?.members?.some(m => m.name === coworker)).toBe(true);
+
+      resend(roster, true, coworker);
+      await expect(row).toContainText("works with you · away");
+      resend(roster, false, coworker);
+      await expect(row).toContainText("works with you · online");
+    } finally {
+      socket?.close();
+      await context.close();
+    }
+  });
 });
 
 // People's row and its header say what the table says: the server marks the

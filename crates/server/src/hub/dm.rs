@@ -14,6 +14,7 @@ mod my_loca_agents;
 
 pub use my_loca_agents::MyLocaAgentError;
 
+use super::outbox::entered::Entry;
 use super::{Hub, LocaKind, Room, SessionIdentity};
 use crate::store::Dm;
 use crate::sync::RecoverMutex;
@@ -307,6 +308,7 @@ impl Hub {
             history_a: false,
             history_b: false,
         };
+        let entering = self.outbox_entering(Some(&peer.id), Entry::Loca(&room));
         let saved = self
             .store
             .create_dm(&fresh, &settings)
@@ -319,6 +321,7 @@ impl Hub {
             .lock_or_recover()
             .insert(saved.room.clone(), saved.clone());
         self.ensure_agent_invite(&saved, peer);
+        self.outbox_entered(entering);
         Ok((saved, true))
     }
 

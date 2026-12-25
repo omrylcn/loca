@@ -124,6 +124,9 @@ feature page still matches the code, and what changed since.
   heading or its text is gone.
 - All web scripts share one global scope: a name may have one home (`make quick` checks),
   and a load-order mistake shows only at run time.
+- A browser spec that waits for one of the page's async functions (`openDm`) uses
+  `finished(page, name => openDm(name), name)` from `tests/browser/support/finished.js`:
+  Chromium may collect the promise an awaited `page.evaluate` waits on.
 - Browser specs that wait on the page's 5 s health tick need a longer timeout than
   the default; the suite raises `NOTIFICATION_RATE_LIMIT` for its one shared server.
 - `docs/code-map.md` is never merged by hand: take either side, run `make code-map`.

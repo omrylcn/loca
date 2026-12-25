@@ -1,7 +1,7 @@
 "use strict";
 // The Coworker rules in the page: the Master's switch in Building settings, and the People panel's Coworker tab.
 //
-// buildingsettings.js gives the switch its place in Settings › Agents; keys.js
+// buildingsettings.js gives the switch its place in Settings › Coworker; keys.js
 // syncBuildingTabs shows the tab while `coworkerTabShown()`.
 //
 // The switch is the Master's: one click turns it (PUT /building/settings
@@ -15,9 +15,11 @@
 //
 // The tab reads GET /coworker/agents (the Master's with `?all=1`): the
 // viewer's agents, where each sits (a seat outside the coworker's reach is
-// marked), and the entry requests waiting; coworkermanage.js draws the rest
-// of it (coworkerCore.tabShown says when it exists, whatever the switch
-// says). A human who is no rank gets the Building button for this tab alone.
+// marked), and the entry requests waiting (an approver's Accept may carry the
+// agent's Outbox level there); coworkermanage.js draws the rest
+// of it. The tab exists while the rules are on, and off only while a message
+// held before still waits for its approver, with that list alone
+// (coworkerCore.tabShown). A human who is no rank gets the Building button for this tab alone.
 // The Outbox's held messages sit in their own place under the head
 // (outboxpanel.js), which a redraw of the list never touches. The page opens no Lobby socket, so
 // the `coworker_changed` frame is not heard as such: the list is read again
@@ -52,9 +54,32 @@ function cwIsMaster() {
   return state.profile?.building_role === "master";
 }
 
+// The tab and the agent window (agentwindow.js) are one surface: each
+// handler of the tab's controls listens on both.
+const cwListeners = [];
+function cwListen(type, handler) {
+  cwListeners.push([type, handler]);
+  $("coworkerPane").addEventListener(type, handler);
+}
+function cwListenOn(box) {
+  for (const [type, handler] of cwListeners) box.addEventListener(type, handler);
+}
+// The controls of both, `selector` of them, as an action disables them: of
+// the window its section's alone, so its Close and its tabs always work.
+function cwControls(selector) {
+  return [$("cwDesk"), $("agentWindowBody")].filter(Boolean).flatMap(box => [...box.querySelectorAll(selector)]);
+}
+// Both are drawn at the next draw even where nothing in them changed: a
+// control an action disabled, or a select a refusal left on what was not
+// saved, shows the server's again.
+function cwDrawAfresh() {
+  cwDrawn = "";
+  agentWindowDrawAfresh();
+}
+
 // ---- The Building switch -------------------------------------------------
 
-// Drawn into its place in Settings › Agents (buildingsettings.js) each time
+// Drawn into its place in Settings › Coworker (buildingsettings.js) each time
 // the settings are. An older server, with no such setting, gets nothing.
 function renderCoworkerRulesCard() {
   const s = state.buildingSettings;
@@ -178,9 +203,21 @@ $("buildingSettings").addEventListener("click", (event) => {
 
 // ---- The Coworker tab ----------------------------------------------------
 
-function coworkerTabShown() {
-  return cwGen === state.buildingGen && coworkerCore.tabShown(cwView, cwIsMaster());
+// Whether the coworker rules are on, as the tab's list says: off, nothing in
+// the page speaks of them but their switch in Settings › Coworker.
+function cwRulesOn() {
+  return cwGen === state.buildingGen && cwView?.rules_on === true;
 }
+
+function coworkerTabShown() {
+  return cwGen === state.buildingGen && coworkerCore.tabShown(cwView, cwIsMaster(), outbox.describe().holds.length);
+}
+// Off, the tab goes with the last waiting message, and is there while one waits.
+document.addEventListener("loca-outbox", (event) => {
+  if (event.detail?.what === "lines" || coworkerTabShown() === !$("btabCoworker").classList.contains("hidden")) return;
+  syncBuildingTabs();
+  syncPeopleButton();
+});
 
 // The Building button: a rank's always; anyone else's while their Coworker
 // tab is there. Taken away from under them, the page goes back to Chat.
@@ -195,6 +232,7 @@ async function fetchCoworkerDesk() {
   if (!state.session && !isAdmin()) return;
   const gen = state.buildingGen;
   const sequence = ++cwFetchSequence;
+  const were = cwRulesOn();
   try {
     const r = await requestJson("GET", cwIsMaster() ? "/coworker/agents?all=1" : "/coworker/agents");
     if (buildingStale(gen) || sequence !== cwFetchSequence) return;
@@ -216,6 +254,8 @@ async function fetchCoworkerDesk() {
   syncBuildingTabs();
   syncPeopleButton();
   renderCoworkerDesk();
+  // The join requests offer a coworker, and the rows name one, only while they are on.
+  if (were !== cwRulesOn() && state.tab === "people") renderPeople();
 }
 
 function cwWhen(ms) {
@@ -248,6 +288,7 @@ function cwRequestHtml(request) {
     ? ` <span class="pkind">its coworker is the Master</span>` : "";
   const id = esc(request.id);
   const acts = [];
+  if (request.can_choose_outbox === true && outboxWorks(cwView)) acts.push(cwLevelSelectHtml(request.id, request.outbox_levels));
   if (request.can_answer) {
     acts.push(`<button type="button" class="btn primary" data-cw-request="${id}" data-cw-act="accept">Accept</button>`);
     acts.push(`<button type="button" class="btn" data-cw-request="${id}" data-cw-act="decline">Decline</button>`);
@@ -264,6 +305,18 @@ function cwRequestHtml(request) {
     (byCall ? ` <span class="pkind">on the floor ${esc(request.target?.name || "")}, which you are not on</span>` : "") + `${master}` +
     (meta ? `<small class="cwmeta">${meta}</small>` : "") + `</span></span>` +
     `<span class="pacts">${acts.join("")}</span></div>`;
+}
+
+// The agent's Outbox in the locas an Accept lets it into, chosen as its
+// approver accepts (`can_choose_outbox`); "later" sends none and its
+// default holds there. The levels offered are the server's (`outbox_levels`).
+// Accept sends what the select shows (cwAct); a draw shows what was chosen.
+const cwLevels = new Map();   // request id -> the level chosen for its Accept
+function cwLevelSelectHtml(id, allowed) {
+  const chosen = cwLevels.get(String(id)) || "";
+  const options = [{ value: "", label: "Outbox: later" }, ...coworkerCore.levelOptions(allowed, "").map(l => ({ value: l.value, label: `Outbox: ${l.label}` }))];
+  return `<select id="cwOutbox-${esc(id)}" data-cw-outbox="${esc(id)}" aria-label="Its Outbox where it enters: now, or later in its window" title="Its Outbox where it enters: now, or later in its window">` +
+    options.map(o => `<option value="${o.value}"${o.value === chosen ? " selected" : ""}>${esc(o.label)}</option>`).join("") + `</select>`;
 }
 
 // A human's accept, or a person's own ask (`asked`), that waits for the
@@ -283,74 +336,51 @@ function cwApprovalHtml(approval) {
     `<button type="button" class="btn" data-cw-approval="${id}" data-cw-act="decline">Decline</button></span></div>`;
 }
 
-// A loca the viewer may not enter is not named to them (the server sends
-// it unnamed): it says only that the agent sits where they are not.
-// Take out works by the seat's handle, which names no loca.
-function cwHiddenSeatHtml(agent, seat) {
-  const mark = seat.held ? cwPausedMark()
-    : seat.needs_attention
-    ? `<span class="pstatus warn" title="It sits where you are not and cannot go: take it out, or ask the Master.">Not with you</span>` : "";
-  const out = seat.seat
-    ? `<button type="button" class="btn danger" data-cw-agent="${esc(agent.id)}" data-cw-seat="${esc(seat.seat)}" data-cw-act="leave" aria-label="Take @${esc(agent.name)} out of a loca you cannot see">Take out</button>` : "";
-  return `<div class="grpmember cwseat cwhidden${seat.needs_attention ? " attention" : ""}">` +
-    `<span class="pname"><b>A loca you cannot see</b><span class="pkind">you cannot enter it</span>${mark}</span>` +
-    `<span class="pacts">${out}</span></div>`;
-}
-
 // A seat the coworker rules hold (`held`: the door refuses it there): the
 // agent neither reads nor writes in it until it is let in again.
 function cwPausedMark() {
   return `<span class="pstatus warn" title="It neither reads nor writes here until it is let in: someone there calls it in again, which asks its coworker; or take it out.">Paused</span>`;
 }
 
-function cwSeatHtml(agent, seat) {
-  if (seat.hidden) return cwHiddenSeatHtml(agent, seat);
-  const where = seat.floor ? (seat.floor_name || "a floor") : "Ground";
-  const mark = seat.held ? cwPausedMark()
-    : seat.needs_attention
-    ? `<span class="pstatus warn" title="It sits where you are not: join it here, or take it out.">Not with you</span>` : "";
-  // In it now: said so. Otherwise what the server offers this viewer:
-  // `can_open` (its door lets them in) or `can_join` (only the coworker pass
-  // does, which gives a seat there); neither in a mentat room they are not
-  // in (Take out only).
-  const here = seat.coworker_present ? `<span class="pkind">you are here</span>` : "";
+// One seat of an agent as a row of its window's Locas shows it (agentlocas.js):
+// its marks, and what the server offers this viewer there. A loca its
+// coworker may not enter is not named (the server sends it unnamed); Take out
+// works by the seat's handle, which names no loca. Otherwise `can_open` (the
+// door lets them in) or `can_join` (only the coworker pass does, which gives a
+// seat there); neither in a mentat room they are not in (Take out only).
+// `beside`: the coworker's name when the viewer is the Master beside them.
+// The seat is then told as the coworker's, and Join and Take out, which are
+// the coworker's alone, are left out.
+function cwSeatParts(agent, seat, beside = "") {
+  const name = esc(agent.name);
+  const who = beside ? `@${esc(beside)}` : "you";
+  const mark = seat.held ? cwPausedMark() : seat.needs_attention
+    ? `<span class="pstatus warn" title="${beside ? "It sits where its coworker is not." : seat.hidden ? "It sits where you are not and cannot go: take it out, or ask the Master."
+      : "It sits where you are not: join it here, or take it out."}">Not with ${who}</span>` : "";
+  if (seat.hidden) {
+    const out = seat.seat && !beside
+      ? `<button type="button" class="btn danger" data-cw-agent="${esc(agent.id)}" data-cw-seat="${esc(seat.seat)}" data-cw-act="leave" aria-label="Take @${name} out of a loca you cannot see">Take out</button>` : "";
+    return { marks: (beside ? "" : `<span class="pkind">you cannot enter it</span>`) + mark, acts: out };
+  }
+  const here = seat.coworker_present ? `<span class="pkind">${beside ? `${who} is here` : "you are here"}</span>` : "";
   const named = `#${esc(seat.loca_name || seat.loca)}`;
-  const join = seat.coworker_present ? ""
-    : seat.can_open ? `<button type="button" class="btn" data-cw-open="${esc(seat.loca)}" aria-label="Open ${named}">Open</button>`
-    : seat.can_join ? `<button type="button" class="btn" data-cw-agent="${esc(agent.id)}" data-cw-loca="${esc(seat.loca)}" data-cw-act="join" aria-label="Join @${esc(agent.name)} in ${named}">Join</button>` : "";
-  const out = `<button type="button" class="btn danger" data-cw-agent="${esc(agent.id)}" data-cw-loca="${esc(seat.loca)}" data-cw-act="leave" aria-label="Take @${esc(agent.name)} out of #${esc(seat.loca_name || seat.loca)}">Take out</button>`;
-  return `<div class="grpmember cwseat${seat.needs_attention ? " attention" : ""}">` +
-    `<span class="pname"><b>#${esc(seat.loca_name || seat.loca)}</b><span class="pkind">${esc(where)}</span>${mark}${here}</span>` +
-    `<span class="pacts">${join}${out}</span></div>`;
-}
-
-// An agent's card: `parts.tick` before its name (the Master's selection),
-// `parts.rows` between its head and its locas (its coworker, its Outbox).
-function cwAgentHtml(agent, parts = {}) {
-  const seats = agent.seats || [];
-  const status = agent.online
-    ? `<span class="pstatus ok">online</span>` : `<span class="pstatus off">offline</span>`;
-  const message = `<button type="button" class="btn" data-cw-message="${esc(agent.name)}" aria-label="Message @${esc(agent.name)}">Message</button>`;
-  const list = seats.length ? seats.map(seat => cwSeatHtml(agent, seat)).join("")
-    : `<div class="bbempty">Not in any loca now.</div>`;
-  return `<article class="grpcard cwagent" data-cw-card="${esc(agent.id)}">` +
-    `<div class="grphead"><span class="grpname">${parts.tick || ""}${kindMark("agent")}<b>${cwPersonHtml(agent)}</b>${status}</span>` +
-      `<span class="pacts grpacts">${message}</span></div>${parts.rows || ""}` +
-    `<div class="grpmembers"><span class="grplabel">Locas</span>${list}</div></article>`;
+  const open = `<button type="button" class="btn" data-cw-open="${esc(seat.loca)}" aria-label="Open ${named}">Open</button>`;
+  // The Master enters every loca by rank.
+  if (beside) return { marks: mark + here, acts: open };
+  const join = seat.coworker_present ? "" : seat.can_open ? open
+    : seat.can_join ? `<button type="button" class="btn" data-cw-agent="${esc(agent.id)}" data-cw-loca="${esc(seat.loca)}" data-cw-act="join" aria-label="Join @${name} in ${named}">Join</button>` : "";
+  const out = `<button type="button" class="btn danger" data-cw-agent="${esc(agent.id)}" data-cw-loca="${esc(seat.loca)}" data-cw-act="leave" aria-label="Take @${name} out of ${named}">Take out</button>`;
+  return { marks: mark + here, acts: join + out };
 }
 
 // Draw the list again only when it changed; the control that had the focus
-// (by its id) keeps it, with its caret.
+// keeps it (keepfocus.js).
 function setCoworkerHtml(box, html) {
   if (cwDrawn === html && box.innerHTML) return;
   cwDrawn = html;
-  const focused = box.contains(document.activeElement) ? document.activeElement : null;
-  const caret = focused?.selectionStart ?? null;
+  const held = heldFocus(box);
   box.innerHTML = html;
-  const again = focused?.id ? document.getElementById(focused.id) : null;
-  if (!again || !box.contains(again)) return;
-  again.focus({ preventScroll: true });
-  if (caret !== null && again.setSelectionRange) again.setSelectionRange(caret, caret);
+  giveFocusBack(box, held);
 }
 
 function renderCoworkerDesk() {
@@ -358,27 +388,37 @@ function renderCoworkerDesk() {
   if (!box) return;
   cwForgetAnother();
   const master = cwIsMaster();
+  // Off, the tab is there for the messages that still wait, and has them alone.
+  if (cwView && !cwRulesOn()) {
+    $("cwHead").innerHTML = "";
+    setCoworkerHtml(box, "");
+    document.dispatchEvent(new CustomEvent("loca-coworker-desk"));
+    return;
+  }
+  // One line, then what waits, counted (agentwindow.js); each agent is a card.
   const head = `<div class="bbhead"><h2 class="bbtitle">Coworker</h2>` +
-    `<small>${master
-      ? "The agents whose coworker you are: those with no other. Requests wait for you only where someone asked the Master."
-      : outboxWorks(cwView) ? "The agents you approve: their messages waiting for you, how each one's messages go out, where they sit, and the entries waiting for your answer."
-        : "Your agents: where they sit, and what waits for your answer."}</small></div>` +
+    `<small>${master ? "Each card is an agent. Open one to choose its Outbox in each loca, its rules, its waiting messages and its coworker."
+      : "Each card is an agent you work with. Open it to choose its Outbox in each loca, its rules and its waiting messages."}</small>${cwView ? cwChipsHtml(cwView) : ""}</div>` +
     `<div class="cwnotice${cwNoteBad ? " bad" : ""}" id="cwNotice" role="status" aria-live="polite">${esc(cwNote)}</div>`;
   if ($("cwHead").innerHTML !== head) $("cwHead").innerHTML = head;
   if (!cwView) {
     setCoworkerHtml(box, cwError
-      ? `<div class="bbempty" role="alert">Your agents could not be loaded. <button type="button" class="btn" data-cw-retry>Try again</button></div>`
+      ? `<div class="bbempty" role="alert">The agents could not be loaded. <button type="button" class="btn" data-cw-retry>Try again</button></div>`
       : `<div class="bbempty">Loading…</div>`);
     return;
   }
   const stale = cwError ? `<div class="bbempty" role="alert">This may be out of date: the list could not be read again.</div>` : "";
   setCoworkerHtml(box, stale + cwDeskHtml(cwView, master));
+  // An agent's window open over the tab is drawn from the same list.
+  document.dispatchEvent(new CustomEvent("loca-coworker-desk"));
 }
 
 function cwSay(text, bad = false) {
   cwNote = text || "";
   cwNoteBad = bad;
-  cwDrawn = "";
+  cwDrawAfresh();
+  // The agent window says it too, where the button was pressed.
+  document.dispatchEvent(new CustomEvent("loca-coworker-said", { detail: { text: cwNote, bad } }));
   const notice = $("cwNotice");
   if (!notice) return;
   notice.textContent = cwNote;
@@ -406,10 +446,12 @@ async function cwAct(button) {
     : button.dataset.cwRequest
     ? `/coworker/entry-requests/${encodeURIComponent(button.dataset.cwRequest)}/${act}`
     : `/coworker/agents/${encodeURIComponent(button.dataset.cwAgent)}/${act}`;
+  const level = act === "accept" && button.dataset.cwRequest ? $(`cwOutbox-${button.dataset.cwRequest}`)?.value : "";
   const body = button.dataset.cwSeat ? { seat: button.dataset.cwSeat }
-    : button.dataset.cwLoca ? { loca: button.dataset.cwLoca } : undefined;
+    : button.dataset.cwLoca ? { loca: button.dataset.cwLoca }
+    : level ? { outbox: level } : undefined;
   cwBusy = true;
-  $("cwDesk").querySelectorAll("button").forEach(b => { b.disabled = true; });
+  cwControls("button").forEach(b => { b.disabled = true; });
   try {
     const r = await requestJson("POST", path, body);
     if (buildingStale(gen)) return;
@@ -431,13 +473,17 @@ async function cwAct(button) {
   await fetchCoworkerDesk();
 }
 
-$("coworkerPane").addEventListener("click", (event) => {
+cwListen("change", (event) => {
+  const id = event.target.dataset.cwOutbox;
+  if (id) cwLevels.set(id, event.target.value);
+});
+cwListen("click", (event) => {
   const act = event.target.closest("[data-cw-act]");
   if (act) { cwAct(act); return; }
   const message = event.target.closest("[data-cw-message]");
-  if (message) { messagePerson(message.dataset.cwMessage); return; }
+  if (message) { closeAgentWindow(); messagePerson(message.dataset.cwMessage); return; }
   const open = event.target.closest("[data-cw-open]");
-  if (open) { joinRoom(open.dataset.cwOpen); return; }
+  if (open) { closeAgentWindow(); joinRoom(open.dataset.cwOpen); return; }
   if (event.target.closest("[data-cw-retry]")) fetchCoworkerDesk();
 });
 
@@ -452,6 +498,7 @@ document.addEventListener("loca-building-cleared", () => {
   cwSetting = false;
   cwBusy = false;
   cwDrawn = "";
+  cwLevels.clear();
   $("cwHead").innerHTML = "";
   $("cwDesk").innerHTML = "";
 });

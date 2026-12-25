@@ -365,6 +365,53 @@ pub(in crate::store) fn take_accept_choice(
     }))
 }
 
+/// What a raised least policy reaches, read and written in the raise's own
+/// transaction.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Raised {
+    /// The agents whose stored policy was below it.
+    pub agents: Vec<String>,
+    /// `(agent, loca)` for each loca chosen free for an agent the rules bind.
+    pub free: Vec<(String, String)>,
+    /// The least policy that held before.
+    pub from: OutboxPolicy,
+}
+
+/// Raise each agent of `ruled` whose policy is below `least` to it, logged,
+/// and name the locas chosen free where the least may hold from here on.
+fn raise_in(
+    tx: &Transaction<'_>,
+    (from, least): (OutboxPolicy, OutboxPolicy),
+    ruled: &[String],
+    (actor, at): (&str, u64),
+) -> rusqlite::Result<Raised> {
+    let mut raised = Raised {
+        from,
+        ..Raised::default()
+    };
+    for agent in ruled {
+        if least > from {
+            let free = super::locas::free_locas(tx, agent)?;
+            raised
+                .free
+                .extend(free.into_iter().map(|room| (agent.clone(), room)));
+        }
+        if policy_in(tx, agent)? >= least {
+            continue;
+        }
+        write_policy(tx, agent, least, actor, at)?;
+        log(
+            tx,
+            (actor, "least"),
+            Some(agent),
+            &format!("policy={}", least.word()),
+            at,
+        )?;
+        raised.agents.push(agent.clone());
+    }
+    Ok(raised)
+}
+
 pub(super) fn default_in(
     tx: &Transaction<'_>,
     principal: &str,
@@ -531,7 +578,8 @@ impl Store {
     /// new agent never below the least): refused, nothing is written. A
     /// least policy raised raises each agent of `ruled` (the agents the rules
     /// bind) whose policy, read in the same transaction, is below it: those
-    /// raised are returned; one it misses is held at the least all the same
+    /// raised are returned, with the locas chosen free for each of `ruled`
+    /// (`Raised`); one it misses is held at the least all the same
     /// (`OutboxSettings::in_force`). Each part that changed is logged, the
     /// rules by count.
     pub fn set_building_outbox(
@@ -540,13 +588,14 @@ impl Store {
         ruled: &[String],
         actor: &str,
         (at, available): (u64, bool),
-    ) -> rusqlite::Result<Result<Vec<String>, ChoiceRefused>> {
+    ) -> rusqlite::Result<Result<Raised, ChoiceRefused>> {
         let Some(mut c) = self.conn() else {
             return Err(no_database());
         };
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         ensure_row(&tx)?;
         let mut after = settings_in(&tx, available)?;
+        let from = after.least();
         after.least_policy = change.least_policy.unwrap_or(after.least_policy);
         if let Some(least) = change.least_policy {
             if !after.least_choices().contains(&least) {
@@ -617,23 +666,10 @@ impl Store {
                 at,
             )?;
         }
-        let mut raised = Vec::new();
-        if let Some(least) = change.least_policy {
-            for agent in ruled {
-                if policy_in(&tx, agent)? >= least {
-                    continue;
-                }
-                write_policy(&tx, agent, least, actor, at)?;
-                log(
-                    &tx,
-                    (actor, "least"),
-                    Some(agent),
-                    &format!("policy={}", least.word()),
-                    at,
-                )?;
-                raised.push(agent.clone());
-            }
-        }
+        let raised = match change.least_policy {
+            Some(least) => raise_in(&tx, (from, least), ruled, (actor, at))?,
+            None => Raised::default(),
+        };
         tx.execute(
             "UPDATE outbox_model SET updated_by = ?1, updated_at = ?2 WHERE id = 1",
             params![actor, at as i64],

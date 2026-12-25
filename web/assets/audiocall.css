@@ -260,11 +260,31 @@ body.audio-call-open #locaInfo { display: none !important; }
   .top #meetingStartBtn { width: auto; gap: 6px; padding: 0 10px; }
   #meetingStartBtn .meeting-startlabel { display: inline; font-size: 13px; }
 }
-/* The sidebar's mark: a phone and how many are in it. */
-.room .meetingmark { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 18px;
-  color: var(--human); background: color-mix(in srgb, var(--human) 14%, transparent); }
+/* The sidebar's mark: a live dot, a phone and how many are in it, in the meeting's colour. */
+.room .meetingmark { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px 0 6px; border-radius: 9px; font-size: 11px; font-weight: 600; line-height: 18px;
+  color: var(--human); background: color-mix(in srgb, var(--human) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--human) 50%, transparent); }
 .room .meetingmark svg { width: 11px; height: 11px; }
+.room .meetingmark .meeting-dot { width: 6px; height: 6px; animation: meeting-live 2s ease-in-out infinite; }
 .room .meetingmark.mine { color: var(--on-bad); background: var(--human); }
+.room .meetingmark.mine .meeting-dot { background: currentColor; }
+@keyframes meeting-live { 50% { opacity: .35; } }
+/* A meeting started in another loca (meetingstart.js): a row each, newest first, in the flow between the
+   header and the strip, so it covers neither the strip's Join nor the poll bar nor the composer. */
+.meetingstarts { flex: none; }
+.meetingstart { display: flex; align-items: center; gap: 10px; margin: 10px 16px 0; padding: 6px 6px 6px 14px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--human) 45%, var(--line)); background: color-mix(in srgb, var(--human) 12%, var(--panel2));
+  font-size: 13px; line-height: 18px; color: var(--txt); animation: tipin .16s ease-out; }
+.meetingstart-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.meetingstart-text strong { font-weight: 600; }
+.meetingstart-text b { font-weight: 600; }
+.meetingstart-acts { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.meetingstart .meetingstrip-join { min-height: 30px; padding: 0 12px; }
+.meetingstart .meetingstart-x svg { width: 14px; height: 14px; }
+@media (max-width: 600px) {
+  .meetingstart { margin: 8px 8px 0; }
+  .meetingstart .meetingstrip-join, .meetingstart .meetingstart-x { min-height: 36px; min-width: 36px; }
+}
+@media (prefers-reduced-motion: reduce) { .room .meetingmark .meeting-dot, .meetingstart { animation: none; } }
 #feed .meetingline > svg { width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; }
 .meeting-sronly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

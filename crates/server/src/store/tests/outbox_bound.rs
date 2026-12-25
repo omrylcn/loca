@@ -38,6 +38,7 @@ fn least(store: &Store, least: OutboxPolicy, ruled: &[String]) -> Vec<String> {
         .set_building_outbox(&change, ruled, "pr_master", (10, true))
         .unwrap()
         .unwrap()
+        .agents
 }
 
 fn policy(store: &Store, agent: &str) -> OutboxPolicy {
@@ -409,4 +410,291 @@ fn where_the_outbox_cannot_work_the_least_holds_nobody() {
     );
     let available = store.outbox_settings(true).unwrap();
     assert_eq!(available.in_force(OutboxPolicy::Free), OutboxPolicy::Always);
+}
+
+/// A loca's level that is not free reviews the agent's words for the writes
+/// that ask whether they are reviewed anywhere (a person's accept, an
+/// unproven writer); a level chosen free reviews nothing.
+#[test]
+fn a_loca_level_that_is_not_free_reviews_the_agent() {
+    use super::super::outbox::locas::LevelChange;
+    let (store, _dir) = self::store();
+    let agent = principal(&store, "tern", "agent");
+    let other = principal(&store, "kite", "agent");
+    let set = |who: &str, level: Option<protocol::OutboxLevel>| {
+        let change = LevelChange {
+            agent: who,
+            room: "ground",
+            level,
+            outside: true,
+        };
+        store
+            .set_outbox_loca_level(&change, "pr_wren", (5, true))
+            .unwrap()
+            .unwrap();
+    };
+    let reviewed = |who: &str| {
+        let mut conn = store.conn().unwrap();
+        let tx = conn.transaction().unwrap();
+        super::super::outbox::reviewed(&tx, who, true).unwrap()
+    };
+    set(&agent, Some(protocol::OutboxLevel::Free));
+    assert!(
+        !store.any_outbox_policy(true).unwrap(),
+        "free reviews nothing"
+    );
+    assert!(!reviewed(&agent));
+    set(&agent, Some(protocol::OutboxLevel::Me));
+    assert!(store.any_outbox_policy(true).unwrap(), "one loca reviews");
+    assert!(reviewed(&agent), "its own level");
+    assert!(!reviewed(&other), "not another agent's");
+    set(&agent, None);
+    assert!(
+        !store.any_outbox_policy(true).unwrap(),
+        "back to the default"
+    );
+    assert!(!reviewed(&agent));
+}
+
+/// A level is met with the Building's bound in its own transaction: free
+/// where the least holds, a model step the Master does not allow, and any
+/// level that holds where the Outbox cannot work are refused unwritten.
+#[test]
+fn a_loca_level_meets_the_buildings_bound() {
+    use super::super::outbox::locas::LevelChange;
+    use protocol::OutboxLevel::{Free, Me, Send};
+    let (store, _dir) = self::store();
+    let agent = principal(&store, "tern", "agent");
+    let set = |level, outside, available| {
+        let change = LevelChange {
+            agent: &agent,
+            room: "ground",
+            level: Some(level),
+            outside,
+        };
+        store
+            .set_outbox_loca_level(&change, "pr_wren", (5, available))
+            .unwrap()
+    };
+    assert_eq!(set(Send, true, true), Err(ChoiceRefused::SendNotAllowed));
+    assert_eq!(set(Me, true, false), Err(ChoiceRefused::Unavailable));
+    least(&store, OutboxPolicy::Outside, &[]);
+    assert_eq!(
+        set(Free, true, true),
+        Err(ChoiceRefused::BelowLeast(OutboxPolicy::Outside))
+    );
+    assert_eq!(
+        set(Free, false, true),
+        Ok(()),
+        "the least holds no place of theirs"
+    );
+    least(&store, OutboxPolicy::Always, &[]);
+    assert_eq!(
+        set(Free, false, true),
+        Err(ChoiceRefused::BelowLeast(OutboxPolicy::Always))
+    );
+    assert_eq!(store.outbox_loca_levels(&agent).unwrap().len(), 1);
+}
+
+/// The levels offered for a loca are the ones its write takes, for every
+/// least policy, in the approver's own places and outside them.
+#[test]
+fn the_levels_offered_are_the_ones_the_write_takes() {
+    use super::super::outbox::locas::LevelChange;
+    use protocol::OutboxLevel::{self, Advise, Free, Me};
+    let (store, _dir) = self::store();
+    let agent = principal(&store, "tern", "agent");
+    for (least_policy, outside, offered) in [
+        (OutboxPolicy::Free, true, vec![Free, Me, Advise]),
+        (OutboxPolicy::Outside, true, vec![Me, Advise]),
+        (OutboxPolicy::Outside, false, vec![Free, Me, Advise]),
+        (OutboxPolicy::Always, true, vec![Me, Advise]),
+        (OutboxPolicy::Always, false, vec![Me, Advise]),
+    ] {
+        least(&store, least_policy, &[]);
+        let settings = store.outbox_settings(true).unwrap();
+        assert_eq!(settings.levels(outside), offered, "{least_policy:?}");
+        for level in OutboxLevel::ALL {
+            let change = LevelChange {
+                agent: &agent,
+                room: "ground",
+                level: Some(level),
+                outside,
+            };
+            let taken = store
+                .set_outbox_loca_level(&change, "pr_wren", (5, true))
+                .unwrap()
+                .is_ok();
+            assert_eq!(
+                taken,
+                offered.contains(&level),
+                "{level:?} at least {least_policy:?}, outside {outside}"
+            );
+        }
+    }
+}
+
+/// A level written after its loca's records were deleted leaves no row: the
+/// write reads that the loca is gone in its own transaction. A row kept from
+/// before can still be taken away.
+#[test]
+fn a_level_for_a_loca_deleted_meanwhile_is_not_written() {
+    use super::super::outbox::locas::LevelChange;
+    let (store, _dir) = self::store();
+    let agent = principal(&store, "tern", "agent");
+    let set = |level| {
+        let change = LevelChange {
+            agent: &agent,
+            room: "ground",
+            level,
+            outside: true,
+        };
+        store
+            .set_outbox_loca_level(&change, "pr_wren", (5, true))
+            .unwrap()
+    };
+    assert_eq!(set(Some(protocol::OutboxLevel::Me)), Ok(()));
+    store.delete_loca_records("ground", 6, None).unwrap();
+    assert!(store.outbox_loca_levels(&agent).unwrap().is_empty());
+    assert_eq!(
+        set(Some(protocol::OutboxLevel::Me)),
+        Err(ChoiceRefused::NoSuchLoca)
+    );
+    assert!(store.outbox_loca_levels(&agent).unwrap().is_empty());
+    assert_eq!(set(None), Ok(()), "going back to the default stays free");
+}
+
+/// A sealed loca takes its levels with it, in the seal's own transaction,
+/// and none is written there after.
+#[test]
+fn a_sealed_loca_takes_its_levels_and_no_more_are_written() {
+    use super::super::outbox::locas::{LevelChange, OwnLevels};
+    use protocol::OutboxLevel::{Free, Me};
+    let (store, _dir) = self::store();
+    let agent = principal(&store, "tern", "agent");
+    let set = |room, level| {
+        let change = LevelChange {
+            agent: &agent,
+            room,
+            level: Some(level),
+            outside: true,
+        };
+        store
+            .set_outbox_loca_level(&change, "pr_wren", (5, true))
+            .unwrap()
+    };
+    assert_eq!(set("ground", Me), Ok(()));
+    assert_eq!(set("annex", Free), Ok(()));
+    let own = |count, held| OwnLevels { count, held };
+    assert_eq!(store.outbox_own_levels(&agent).unwrap(), own(2, true));
+    store.seal_room("ground", 6).unwrap();
+    assert_eq!(store.outbox_own_levels(&agent).unwrap(), own(1, false));
+    for level in [Me, Free] {
+        assert_eq!(set("ground", level), Err(ChoiceRefused::NoSuchLoca));
+    }
+    assert_eq!(store.outbox_loca_levels(&agent).unwrap().len(), 1);
+}
+
+/// Keeping the default is one write for all: a loca with a level and a
+/// sealed one are passed over, a second time finds nothing, and a sealed
+/// loca takes the record with it.
+#[test]
+fn a_kept_default_passes_over_a_chosen_and_a_sealed_loca() {
+    use super::super::outbox::locas::LevelChange;
+    let (store, _dir) = self::store();
+    let agent = principal(&store, "tern", "agent");
+    let change = LevelChange {
+        agent: &agent,
+        room: "chosen",
+        level: Some(protocol::OutboxLevel::Me),
+        outside: true,
+    };
+    assert_eq!(
+        store
+            .set_outbox_loca_level(&change, "pr_wren", (5, true))
+            .unwrap(),
+        Ok(())
+    );
+    store.seal_room("sealed", 5).unwrap();
+    let keep = || {
+        let rooms = ["chosen", "ground", "sealed"].map(str::to_string);
+        store
+            .keep_outbox_default(&agent, rooms, ("pr_wren", 6))
+            .unwrap()
+    };
+    let kept = || -> Vec<(String, u64)> {
+        let rows = store.outbox_loca_kept(&agent).unwrap();
+        rows.into_iter()
+            .map(|(room, by)| (room, by.set_at))
+            .collect()
+    };
+    assert_eq!(keep(), 1);
+    assert_eq!(kept(), vec![("ground".to_string(), 6)]);
+    assert_eq!(keep(), 0);
+    assert_eq!(store.outbox_loca_levels(&agent).unwrap().len(), 1);
+    // Back to the default in a sealed loca records nothing there.
+    let sealed = LevelChange {
+        room: "sealed",
+        level: None,
+        ..change
+    };
+    let _ = store
+        .set_outbox_loca_level(&sealed, "pr_wren", (7, true))
+        .unwrap();
+    assert_eq!(kept().len(), 1);
+    store.seal_room("ground", 8).unwrap();
+    assert!(kept().is_empty());
+}
+
+/// An accept that does not stand puts back what its level replaced, a level
+/// or a kept default or neither, but never over a choice made since.
+#[test]
+fn an_undone_accept_restores_each_loca_but_one_chosen_since() {
+    use super::super::outbox::locas::{EntryLevel, LevelChange};
+    use protocol::OutboxLevel::{Advise, Free, Me};
+    let (store, _dir) = self::store();
+    let agent = principal(&store, "tern", "agent");
+    let set = |room: &str, level, at| {
+        let change = LevelChange {
+            agent: &agent,
+            room,
+            level,
+            outside: true,
+        };
+        store
+            .set_outbox_loca_level(&change, "pr_wren", (at, true))
+            .unwrap()
+            .unwrap();
+    };
+    set("free", Some(Free), 1);
+    set("kept", None, 2);
+    let rooms = ["bare", "free", "kept", "since"].map(str::to_string);
+    let entry = EntryLevel {
+        agent: &agent,
+        rooms: &rooms,
+        level: Me,
+    };
+    let written = store
+        .set_outbox_entry_level(&entry, "pr_wren", (3, true))
+        .unwrap()
+        .unwrap();
+    assert_eq!(store.outbox_loca_levels(&agent).unwrap().len(), 4);
+    assert!(store.outbox_loca_kept(&agent).unwrap().is_empty());
+    set("since", Some(Advise), 4);
+    store.undo_outbox_entry_level(&written, 5).unwrap();
+    let levels: Vec<_> = store
+        .outbox_loca_levels(&agent)
+        .unwrap()
+        .into_iter()
+        .map(|(room, level)| (room, level.value, level.set_at))
+        .collect();
+    assert_eq!(
+        levels,
+        vec![
+            ("free".to_string(), Free, 1),
+            ("since".to_string(), Advise, 4)
+        ]
+    );
+    let kept = store.outbox_loca_kept(&agent).unwrap();
+    assert_eq!((kept.len(), kept[0].1.set_at), (1, 2));
 }

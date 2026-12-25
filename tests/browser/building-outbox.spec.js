@@ -120,11 +120,29 @@ test("the Master connects the model, tests it, and saves a key that is never sho
   }
 });
 
+test("a model reached online is named, and who is told of it, never as whose the agent is", async ({ browser, request }) => {
+  const page = await rankPage(browser, request);
+  try {
+    await page.route("**/building/outbox", async route => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...(await response.json()), online_host: "model.example" } });
+    });
+    const card = await openOutboxSettings(page);
+    const line = card.locator(".bsnote", { hasText: "Online:" });
+    await expect(line).toContainText("sent to model.example to be checked. People who choose a model check for an agent are told this");
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.context().close();
+  }
+});
+
 test("Building rules, the policy for a new agent and the least an approver may choose are the Master's", async ({ browser, request }) => {
   const page = await rankPage(browser, request);
   const reader = await rankPage(browser, request, `om-selin-${tag()}`);
   try {
     const card = await openOutboxSettings(page);
+    await expect(card.locator(".borules")).toContainText("Approvers add rules for the agents they approve;");
     await card.locator("#boRuleNew").fill("No keys, passwords or tokens.");
     await card.locator("#boRuleNew").press("Enter");
     await expect(card.locator(".borules li")).toHaveText(["No keys, passwords or tokens.✕"]);
