@@ -1,6 +1,8 @@
 const { test, expect } = require("@playwright/test");
 const fs = require("node:fs");
 const { provisionRooms } = require("./support/building");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 // The Master deletes a closed loca from its properties, by the real buttons:
 // Delete…, the loca's name typed, then one of two choices. "Download zip,

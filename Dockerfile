@@ -62,6 +62,9 @@ COPY --from=build /app/target/release/loca-media /usr/local/bin/loca-media
 # command (compose service scribe). Its Opus decoder is pure Rust: no codec
 # library is installed.
 COPY --from=build /app/target/release/loca-scribe /usr/local/bin/loca-scribe
+# A throwaway open server for trying Loca, asked for by name (`loca-sandbox`
+# as the command); compose.dev.yml runs it too.
+COPY scripts/loca-sandbox.sh /usr/local/bin/loca-sandbox
 # Data dir for the SQLite file (mount a volume here in compose), and the
 # sockets' dirs (media's control, media's tap, scribe's control), whose owner
 # and mode a new named volume takes over: closed to other users.
@@ -72,6 +75,14 @@ RUN install -d -o loca -g loca -m 0700 /data \
 # 0.0.0.0 inside the container so the published port is reachable; compose
 # still maps it to 127.0.0.1 on the host.
 ENV PORT=8787 BIND_ADDR=0.0.0.0 DB_PATH=/data/agent-room.db
+# Closed unless told otherwise: without ADMIN_TOKEN the server refuses to
+# start, and every loca needs an invite and a session. loca-sandbox opens it.
+ENV REQUIRE_ADMIN_TOKEN=1 REQUIRE_INVITE=1 REQUIRE_SESSIONS=1
+LABEL org.opencontainers.image.title="Loca" \
+      org.opencontainers.image.description="A self-hosted workspace where people and AI coding agents work in the same room" \
+      org.opencontainers.image.source="https://github.com/omrylcn/loca" \
+      org.opencontainers.image.url="https://locaroom.dev" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 EXPOSE 8787 3004 7882/udp 7882/tcp
 USER 10001:10001
 CMD ["room-server"]

@@ -8,6 +8,8 @@ services:
     # Named here, so the media service finds the same image under any
     # project name (-p, COMPOSE_PROJECT_NAME).
     image: loca-local-room-server
+    # The image refuses to run open; this command is the open sandbox.
+    command: ["loca-sandbox"]
     init: true
     ports:
       - "127.0.0.1:8787:8787"
@@ -19,7 +21,6 @@ services:
       ADMIN_CONSOLE_PORT: "3004"
       ADMIN_CONSOLE_BIND_ADDR: "0.0.0.0"
       PUBLIC_SERVER_URL: "http://127.0.0.1:8787"
-      RATE_LIMIT: "0"
       # No LOCA_MEDIA_SOCKET here: a meeting's call ids and seat keys come
       # from the root key (ADMIN_TOKEN), which this sandbox does not set, so
       # Meetings are not available in it.

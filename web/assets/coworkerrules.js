@@ -39,7 +39,7 @@ let cwFetchSequence = 0;
 let cwRulesNote = "";     // what the switch last said, for cwGen
 let cwRulesNoteBad = false;
 let cwSetting = false;     // one Set coworker or Let it stay at a time
-let cwDrawn = "";         // the pane's last html
+let cwDrawn = null;       // the pane's last html; null: draw it whatever it is
 
 function cwForgetAnother() {
   if (cwGen === state.buildingGen) return;
@@ -73,7 +73,7 @@ function cwControls(selector) {
 // control an action disabled, or a select a refusal left on what was not
 // saved, shows the server's again.
 function cwDrawAfresh() {
-  cwDrawn = "";
+  cwDrawn = null;
   agentWindowDrawAfresh();
 }
 
@@ -490,6 +490,12 @@ cwListen("click", (event) => {
 // Read again whenever something may have changed it.
 document.addEventListener("loca-notices", () => { fetchCoworkerDesk(); });
 document.addEventListener("loca:seat-taken", () => { fetchCoworkerDesk(); });
+document.addEventListener("loca-notices-read", () => { if (cwView) renderCoworkerDesk(); });
+// The Building opened on the tab as it was left (a person who is no rank has
+// no other): drawn with what the page knows now.
+document.addEventListener("loca-view", (event) => {
+  if (event.detail.tab === "people" && state.buildingTab === "coworker") renderCoworkerDesk();
+});
 document.addEventListener("loca-building-cleared", () => {
   cwView = null;
   cwError = false;
@@ -497,7 +503,7 @@ document.addEventListener("loca-building-cleared", () => {
   cwRulesNote = "";
   cwSetting = false;
   cwBusy = false;
-  cwDrawn = "";
+  cwDrawn = null;
   cwLevels.clear();
   $("cwHead").innerHTML = "";
   $("cwDesk").innerHTML = "";

@@ -6,8 +6,8 @@
 // Dismiss back through meeting.js by name. Only a start is told: never a
 // meeting already running when the channel opened or when a seat is given,
 // never one this person is known to be in, never one in a loca watched from
-// the door, never the loca on screen (its strip says it). Nobody is called
-// (PRINCIPLES "Meetings"): no sound here, nothing takes focus, and a notice
+// the door, never the loca on screen (its strip says it). A start rings
+// nobody (PRINCIPLES "Meetings"): no sound here, nothing takes focus, and a notice
 // goes when its meeting ends, when it is dismissed and when its loca is
 // opened. The switch is kept on this device, as Desktop notifications are:
 // the profile's preferences hold sounds. Where the Building offers no
@@ -18,7 +18,7 @@ const locaMeetingStart = (() => {
   const KEY = "loca-meeting-starts", MAX = 3, FRESH = 2 * 60e3, SEAT_WAIT = 15e3;
   // room → { room, desktop }, oldest first.
   const shown = new Map();
-  // What the meeting's model lends (wire): join(room), offered(), runs(room), say(room, text, action), render().
+  // What the meeting's model lends (wire): join(room, { called }), offered(), runs(room), say(room, text, action), render().
   let model = null;
   // The Join under way: its loca is open and has not seated this person yet.
   let going = null;
@@ -60,11 +60,15 @@ const locaMeetingStart = (() => {
   // The server takes a meeting's join only from someone the loca has seated,
   // and the seat is its socket's: Join opens the loca, waits for that, and
   // joins then. Another loca opened meanwhile is a change of mind.
-  function join(room) {
+  // `called`: a call into its meeting was accepted (meetingcall.js); the server
+  // says whether it still runs, as this person's list may not name it yet, and
+  // a rank watching from the door takes the seat, as Take a seat does.
+  function join(room, called = false) {
     letGo();
     open(room);
     if (room !== state.room) return;
-    going = { room, timer: setTimeout(() => stop("Loca did not give you your seat here in time. Try again."), SEAT_WAIT) };
+    if (called && isWatchingDoor()) setSeat(true);
+    going = { room, called, timer: setTimeout(() => stop("Loca did not give you your seat here in time. Try again."), SEAT_WAIT) };
     arrived();
   }
   function stop(text, action = "join") {
@@ -82,10 +86,10 @@ const locaMeetingStart = (() => {
     if (!seatedHere()) return;
     // A press on Join never starts a meeting: one that ended meanwhile is said to have.
     if (!model.offered()) { stop("The meeting service is not connected. Try again."); return; }
-    if (!model.runs(going.room)) { stop("The meeting ended.", ""); return; }
-    const { room } = going;
+    const { room, called } = going;
+    if (!called && !model.runs(room)) { stop("The meeting ended.", ""); return; }
     letGo();
-    model.join(room);
+    model.join(room, { called });
   }
   document.addEventListener("loca-members", () => { seatedSocket = state.ws; arrived(); });
   document.addEventListener("loca-view", () => { if (going && going.room !== state.room) letGo(); });

@@ -22,6 +22,7 @@ mod missed;
 mod people;
 mod read;
 mod resume;
+mod said;
 mod seen;
 use missed::{CallLine, Unanswered};
 pub(crate) use read::{yes, Read};
@@ -59,6 +60,8 @@ struct AudioCall {
     /// The last mute state each side's socket passed on: a repeat is not
     /// passed again, so the frame cannot be used to flood the other side.
     muted: HashMap<u64, bool>,
+    /// The side whose screen is shared (said.rs): one at a time.
+    screen: Option<u64>,
     /// Each side's key for `rejoin` (caller, callee), made with `accepted`.
     resume: [String; 2],
     /// Each side's key before its last `rejoin`, and until when it still
@@ -67,20 +70,6 @@ struct AudioCall {
     handover: [Option<(String, Instant)>; 2],
     /// The side whose page went away from the connected call (resume.rs).
     away: Option<resume::Away>,
-}
-
-impl AudioCall {
-    /// Who hears that `socket` muted or unmuted: the other side, and only
-    /// when it is a change. Before the call is accepted there is nobody to
-    /// tell and nothing is recorded: the caller says it again on `accepted`.
-    fn mute_heard_by(&mut self, socket: u64, caller: bool, muted: bool) -> Option<u64> {
-        let other = if caller {
-            self.callee_socket?
-        } else {
-            self.caller_socket
-        };
-        (self.muted.insert(socket, muted) != Some(muted)).then_some(other)
-    }
 }
 
 #[derive(Default)]
@@ -501,7 +490,8 @@ impl Hub {
         }
         times.push_back(now);
         let caller_busy = book.busy.contains_key(&caller.principal_id)
-            || book.meeting.holds(&caller.principal_id);
+            || book.meeting.holds(&caller.principal_id)
+            || book.meeting.rings.of(&caller.principal_id).is_some();
         if let Some(code) = book.engaged(&caller.principal_id, &callee.principal_id) {
             book.deliver(socket, AudioServerFrame::error(code, None));
             // Only the other person being in a call is a call they
@@ -573,6 +563,7 @@ impl Hub {
                 connected_at: None,
                 ice: HashMap::new(),
                 muted: HashMap::new(),
+                screen: None,
                 resume: Default::default(),
                 handover: Default::default(),
                 away: None,
@@ -581,7 +572,7 @@ impl Hub {
     }
     /// One frame, already counted against its socket's limit (`audio_text`).
     pub(crate) fn audio_frame(&self, socket: u64, frame: AudioClientFrame) {
-        if frame.meeting_room().is_some() {
+        if frame.meeting_t().is_some() {
             return self.meeting_frame_read_first(socket, frame);
         }
         let Some((token, seen)) = self.birebir_seen(socket, &frame) else {
@@ -713,15 +704,10 @@ impl Hub {
                 );
             }
             AudioClientFrame::Mute { muted, .. } if caller || callee => {
-                if let Some(target) = call.mute_heard_by(socket, caller, muted) {
-                    let call_id = id.clone();
-                    book.pass(
-                        self,
-                        &id,
-                        target,
-                        AudioServerFrame::PeerMuted { call_id, muted },
-                    );
-                }
+                book.said_muted(self, &id, socket, muted);
+            }
+            AudioClientFrame::Screen { on, .. } if caller || callee => {
+                book.said_screen(self, &id, socket, on);
             }
             // The audio connected on one side of the call. Passing the answer
             // on is not a connection (ICE can still fail): only this frame,
@@ -737,11 +723,13 @@ impl Hub {
     }
 }
 
+/// One audio section, and after it at most one video section, which carries
+/// a shared screen; nothing else (no data channel, no second line of either).
 fn valid_sdp(sdp: &str) -> bool {
-    sdp.len() <= 32 * 1024
-        && !sdp.contains('\0')
-        && sdp.lines().filter(|line| line.starts_with("m=")).count() == 1
-        && sdp.lines().any(|line| line.starts_with("m=audio "))
+    let media: Vec<_> = sdp.lines().filter(|line| line.starts_with("m=")).collect();
+    let audio = media.first().is_some_and(|m| m.starts_with("m=audio "));
+    let video = media.get(1).is_none_or(|m| m.starts_with("m=video "));
+    sdp.len() <= 32 * 1024 && !sdp.contains('\0') && audio && video && media.len() <= 2
 }
 fn valid_ice(candidate: Option<&IceCandidate>) -> bool {
     candidate.is_none_or(|c| {
@@ -877,9 +865,20 @@ mod tests {
     }
 
     #[test]
-    fn signals_have_audio_only_and_candidate_bounds() {
+    fn signals_have_one_audio_line_one_screen_line_at_most_and_candidate_bounds() {
+        let (audio, video) = ("m=audio 9 RTP/AVP 0\r\n", "m=video 9 RTP/AVP 0\r\n");
         assert!(valid_sdp("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"));
-        assert!(!valid_sdp("m=audio 9 RTP/AVP 0\r\nm=video 9 RTP/AVP 0\r\n"));
+        assert!(valid_sdp(&format!("{audio}{video}")));
+        for refused in [
+            String::new(),
+            video.to_string(),
+            format!("{video}{audio}"),
+            format!("{audio}{audio}"),
+            format!("{audio}{video}{video}"),
+            format!("{audio}m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"),
+        ] {
+            assert!(!valid_sdp(&refused), "{refused}");
+        }
         assert!(!valid_sdp(&format!("m=audio {}", "x".repeat(32 * 1024))));
         assert!(valid_ice(None));
         let mut candidate = IceCandidate {

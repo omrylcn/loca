@@ -91,6 +91,8 @@ pub struct WaitingRequest {
     pub agent_principal: String,
     pub agent_name: String,
     pub asked_at: u64,
+    /// `pending`, or `awaiting_master` once the human accepted it.
+    pub state: String,
 }
 
 /// One row of `coworker_log`: `(request_id, human, event, actor, at)`.
@@ -394,25 +396,36 @@ impl Store {
         rows.collect()
     }
 
-    /// The requests waiting for `human`, oldest first, from active agents;
-    /// not a person's own ask for an agent, which waits for the Master.
-    pub fn requests_waiting_for(&self, human: &str) -> rusqlite::Result<Vec<WaitingRequest>> {
+    /// The requests that name `human`, oldest first, from active agents;
+    /// not a person's own ask for an agent, which waits for the Master. One
+    /// the human accepted stays until the Master answers, for as long
+    /// as an accept waits (`awaiting_master`).
+    pub fn requests_waiting_for(
+        &self,
+        human: &str,
+        now: u64,
+    ) -> rusqlite::Result<Vec<WaitingRequest>> {
         let Some(c) = self.conn() else {
             return Ok(Vec::new());
         };
         let mut st = c.prepare(
-            "SELECT c.id, c.agent_principal, p.display_name, c.asked_at FROM coworkers c
+            "SELECT c.id, c.agent_principal, p.display_name, c.asked_at,
+                    IIF(EXISTS(SELECT 1 FROM coworker_change_approvals a
+                                WHERE a.request_id = c.id AND a.at > ?2), 'awaiting_master', 'pending')
+               FROM coworkers c
                JOIN principals p ON p.id = c.agent_principal
               WHERE c.human_principal = ?1 AND c.state = 'pending' AND p.disabled_at IS NULL
                 AND c.asked_by <> c.human_principal
               ORDER BY c.id",
         )?;
-        let rows = st.query_map(params![human], |r| {
+        let accepted_after = now.saturating_sub(super::ENTRY_REQUEST_TTL_MS) as i64;
+        let rows = st.query_map(params![human, accepted_after], |r| {
             Ok(WaitingRequest {
                 id: r.get(0)?,
                 agent_principal: r.get(1)?,
                 agent_name: r.get(2)?,
                 asked_at: r.get::<_, i64>(3)?.max(0) as u64,
+                state: r.get(4)?,
             })
         })?;
         rows.collect()

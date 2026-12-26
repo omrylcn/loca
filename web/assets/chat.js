@@ -124,20 +124,18 @@ function renderMarkdown(text, { breaks = false, linkHref } = {}) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   const html = [];
   let paragraph = [];
-  let listType = null;
+  let listType = null, listStart = 1;
   let listItems = [];
   let quote = [];
   let code = null;
 
+  const joined = part => breaks ? part.map(inline).join("<br>") : inline(part.join(" "));
   const flushParagraph = () => {
-    if (paragraph.length) {
-      const body = breaks ? paragraph.map(inline).join("<br>") : inline(paragraph.join(" "));
-      html.push(`<p>${body}</p>`);
-    }
+    if (paragraph.length) html.push(`<p>${joined(paragraph)}</p>`);
     paragraph = [];
   };
   const flushList = () => {
-    if (listType) html.push(`<${listType}>${listItems.map(item => `<li>${inline(item)}</li>`).join("")}</${listType}>`);
+    if (listType) html.push(`<${listType}${listStart === 1 ? "" : ` start="${listStart}"`}${listType === "ol" && listStart + listItems.length > 100 ? ` class="wide"` : ""}>${listItems.map(item => `<li>${joined(item)}</li>`).join("")}</${listType}>`);
     listType = null;
     listItems = [];
   };
@@ -208,15 +206,17 @@ function renderMarkdown(text, { breaks = false, linkHref } = {}) {
       continue;
     }
     const unordered = line.match(/^\s*[-+*]\s+(.+)$/);
-    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    const ordered = line.match(/^\s*(\d{1,9})[.)]\s+(.+)$/);   // the first item's number is the list's
     if (unordered || ordered) {
       flushParagraph(); flushQuote();
       const nextType = unordered ? "ul" : "ol";
-      if (listType && listType !== nextType) flushList();
+      if (listType !== nextType) { flushList(); listStart = ordered ? Number(ordered[1]) : 1; }
       listType = nextType;
-      listItems.push((unordered || ordered)[1]);
+      listItems.push([unordered ? unordered[1] : ordered[2]]);
       continue;
     }
+    // An indented line goes on with the list item above it.
+    if (listType && /^\s/.test(line)) { listItems.at(-1).push(line.trim()); continue; }
     flushList(); flushQuote();
     paragraph.push(line.trim());
   }
@@ -431,7 +431,7 @@ function addMsg(m, { live = false } = {}) {
     const q = msgById.get(m.reply_to);
     const at = state.seen.has(m.reply_to) ? "data-goto" : "data-thread";
     quote = q
-      ? `<div class="quote" ${at}="${Number(m.reply_to)}">↩ ${esc(q.sender)}: ${esc(q.text.slice(0, 70))}</div>`
+      ? `<div class="quote" ${at}="${Number(m.reply_to)}">↩ ${esc(q.sender)}: ${esc(messageExcerpt(q.text, 70))}</div>`
       : `<div class="quote earlier" data-thread="${Number(m.reply_to)}">↩ replying to an earlier message</div>`;
   }
   const addressed = messageAddressed(m, called);

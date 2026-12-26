@@ -644,6 +644,12 @@ async fn disabled_extensions_are_fenced_under_the_decoded_room_name() {
     for (name, encoded) in [("alpha", "%61lpha"), ("şirket", "%C5%9Firket")] {
         // Every route segment an extension owns, from the registry.
         for suffix in protocol::EXTENSIONS.iter().flat_map(|spec| spec.routes) {
+            // Meeting's one route lies a segment deeper (its agent's stage).
+            let suffix = if *suffix == "meeting" {
+                "meeting/stage"
+            } else {
+                suffix
+            };
             assert_eq!(
                 http(
                     "GET",

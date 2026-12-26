@@ -126,6 +126,7 @@ function renderDmList() {
       // Nothing said in either (or the same last word): by name, not by chance.
       || a.peer.localeCompare(b.peer));
   $("dmSection").classList.toggle("empty", !rows.length);
+  const held = heldLocaMenu(list);
   list.innerHTML = rows.length ? ""
     : shown.length ? `<div class="dmhint">No conversation matches “${esc(sidebarQueryText())}”.</div>`
     : `<div class="dmhint">Press + to write to someone privately.</div>`;
@@ -152,6 +153,7 @@ function renderDmList() {
     actions.innerHTML = `<summary class="roompreftrigger" aria-label="More options for ${esc(b.peer)}" title="More options">⋯</summary>`;
     const menu = document.createElement("div");
     menu.className = "roomprefmenu";
+    menu.dataset.room = b.room;
     menu.setAttribute("role", "menu");
     const del = document.createElement("button");
     del.type = "button";
@@ -166,6 +168,7 @@ function renderDmList() {
     item.append(el, actions);
     list.appendChild(item);
   }
+  restoreLocaMenu(held, list);
 }
 
 async function openDm(name) {
@@ -183,28 +186,47 @@ async function openDm(name) {
   }
   const { birebir: dm } = await r.json();
   if (buildingStale(gen)) return;
-  // Opening it again is a clear wish to see it: undo one's own Hide.
-  if (dm?.room && loadRoomPreferences().hidden.includes(dm.room)) {
-    updateRoomPreference("show", dm.room);
-  }
   await fetchDms();
   if (buildingStale(gen)) return;
   await refreshRooms();
   if (buildingStale(gen)) return;
-  if (dm?.room) joinRoom(dm.room);
+  if (dm?.room) enterDm(dm.room);
 }
 
-// The line under the name and the chip in the composer: Care says whose loca
-// it is and that the caretaker answers there; a private conversation says
-// who reads it (its placeholder already names who a word is said to, so no
-// chip). Words only: nothing here changes where a message goes.
+// Go to a conversation asked for by name or by its call: a clear wish to see
+// it, so one's own Hide is undone. The open tab stays (Files, Notes).
+function enterDm(room) {
+  if (loadRoomPreferences().hidden.includes(room)) updateRoomPreference("show", room);
+  joinRoom(room);
+}
+// Its call's way there (audiocall.js): the Messages themselves, whatever tab,
+// search or phone navigation was over them. Already in it, it is not joined anew.
+function showMessages(room) {
+  if (room !== state.room) enterDm(room);
+  else if (loadRoomPreferences().hidden.includes(room)) updateRoomPreference("show", room);
+  if (state.tab !== "chat") switchTab("chat");
+  closeSearchView();
+  setMobileSidebar(false);
+  showInMessages(room);
+}
+// The sidebar shows the conversation too: Messages unfolded and its row in view, for it stands under every floor.
+// A search there that leaves it out is cleared. A phone's sidebar is away then, and opens at its top as always.
+function showInMessages(room) {
+  const dm = dmOf(room);
+  if (dm && !sidebarMatches(dm.peer, dm.peer_full_name)) { $("sideSearch").value = ""; setSidebarQuery(""); }
+  revealRoomFloor(room);
+  renderDmList();
+  if (!matchMedia("(max-width: 760px)").matches) $("dmList").querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+}
+
+// The line under the name: Care says whose loca it is and how the caretaker
+// is asked there; a private conversation says who reads it. Whom a message
+// reaches is the address line's to say (addressing.js).
 function renderRoomNote(inside, care) {
   const note = $("roomNote");
-  const chip = $("composerChip");
-  if (!note || !chip) return;
+  if (!note) return;
   const caretaker = (state.locaAgents || [])[0] || "";
   let html = "";
-  let chipText = "";
   if (inside) {
     const dm = dmOf(state.room);
     // The one place that says who reads it: with the Master called in, the
@@ -215,14 +237,10 @@ function renderRoomNote(inside, care) {
   } else if (isMyLoca(state.room)) {
     html = esc(myLocaWhoText());
   } else if (care) {
-    html = esc(caretaker ? `The ranks' own loca; ${caretaker} answers here.` : "The ranks' own loca.");
-    chipText = caretaker ? `→ *${caretaker}` : "";
+    html = esc(caretaker ? `The ranks' own loca; @${caretaker} answers when named.` : "The ranks' own loca.");
   }
   if (note.innerHTML !== html) note.innerHTML = html;
   note.classList.toggle("hidden", !html);
-  chip.textContent = chipText;
-  chip.classList.toggle("hidden", !chipText);
-  chip.dataset.chip = inside ? "dm" : care ? "care" : "";
   // A Birebir has no "who it reaches" line; another loca has (addressing.js).
   renderAddressLine();
 }
@@ -320,6 +338,33 @@ async function dmMasterAction(action) {
 
 // ---- The Master's view: existence only ----------------------------------
 
+// The direct message the Master reads as a called-in witness (#bbWitness). It
+// stands beside the list, so drawing the list again leaves it alone. It ends
+// at Close, at another Read, with its tab or the Building view, and when the
+// list says the Master may no longer read it. An answer still on its way then
+// is for nobody: `witnessRead` has moved on.
+let witnessRead = 0;
+function endWitness() {
+  witnessRead++;
+  const panel = $("bbWitness");
+  if (!panel) return;
+  panel.classList.add("hidden");
+  panel.textContent = "";
+  delete panel.dataset.room; delete panel.dataset.history;
+}
+function witnessAllowed(rows) {
+  const { room, history } = $("bbWitness").dataset;
+  // The full history was allowed for one visit; a new one starts at its call.
+  return !room || rows.some(b => b.room === room && b.master_in && (!history || b.history_open));
+}
+
+function openDmOverview() {
+  endWitness();
+  return fetchDmOverview();
+}
+document.addEventListener("loca-view", event => { if (event.detail?.tab !== "people") endWitness(); });
+document.addEventListener("loca-building-tab-left", endWitness);
+
 async function fetchDmOverview() {
   const box = $("dmOverview");
   if (!box) return;
@@ -363,9 +408,10 @@ function renderDmOverview() {
         `<span class="bbwhen">${esc(last)}</span>${state_}<span class="pacts">${reading}${close}</span></div>`;
     }).join("")
     : `<div class="bbempty">No private messages yet.</div>`;
-  box.innerHTML = `<div class="bbhead"><b>Private messages</b> <span>${rows.length}</span>` +
-    `<small>You see only that they exist, never what is said. You can read one only when one of the two calls you in.</small></div>${body}` +
-    `<div class="bbwitness hidden" id="bbWitness"></div>`;
+  if (!$("bbWitness")) box.innerHTML = `<div data-bblist></div><div class="bbwitness hidden" id="bbWitness"></div>`;
+  box.querySelector("[data-bblist]").innerHTML = `<div class="bbhead"><b>Private messages</b> <span>${rows.length}</span>` +
+    `<small>You see only that they exist, never what is said. You can read one only when one of the two calls you in.</small></div>${body}`;
+  if (!witnessAllowed(rows)) endWitness();
 }
 
 async function dmOverviewClick(event) {
@@ -375,7 +421,11 @@ async function dmOverviewClick(event) {
   if (read) {
     const room = read.dataset.bbread;
     const gen = state.buildingGen;
+    endWitness();
     const panel = $("bbWitness");
+    panel.dataset.room = room;
+    const mine = witnessRead;
+    const left = () => buildingStale(gen) || mine !== witnessRead;
     // Page the durable archive from the start: the bare route answers only
     // the server's bounded hot tail and would cut a long conversation short.
     const pageSize = 1000;
@@ -385,20 +435,21 @@ async function dmOverviewClick(event) {
       const since = messages.length ? messages[messages.length - 1].id : 0;
       const r = await fetch(`${serverBase()}/building/birebirs/${encodeURIComponent(room)}/messages?since=${since}&limit=${pageSize}`, { headers: adminHeaders({}) });
       // Signed out meanwhile: the private text is not for whoever sits here now.
-      if (buildingStale(gen)) return;
+      if (left()) return;
       panel.classList.remove("hidden");
-      if (!r.ok) { const text = await r.text(); if (!buildingStale(gen)) panel.textContent = text; return; }
+      if (!r.ok) { const text = await r.text(); if (!left()) panel.textContent = text; return; }
       data = await r.json();
-      if (buildingStale(gen)) return;
+      if (left()) return;
       messages.push(...data.messages);
     } while (data.messages.length === pageSize);
     const lines = messages.map(m =>
       `<div class="bbline"><span class="bbtime">${esc(fmtTime(m.ts))}</span><b>${esc(m.sender)}</b> ${esc(m.text)}</div>`).join("");
+    if (data.history_open) panel.dataset.history = "open";
     panel.innerHTML = `<div class="bbwhead">${data.history_open ? "Full history (both allowed)" : "From the moment you were called in"}` +
       `<button type="button" class="btn" data-bbwclose>Close</button></div>${lines || '<div class="bbempty">Nothing said since you were called in.</div>'}`;
     return;
   }
-  if (event.target.closest("[data-bbwclose]")) { $("bbWitness").classList.add("hidden"); return; }
+  if (event.target.closest("[data-bbwclose]")) { endWitness(); return; }
   if (close) {
     await fetch(`${serverBase()}/building/birebirs/${encodeURIComponent(close.dataset.bbclose)}/close`, {
       method: "POST",

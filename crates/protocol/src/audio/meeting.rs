@@ -12,6 +12,8 @@ pub const MEETING_CAP: u8 = crate::media::MAX_CAP;
 pub const MAX_MEETING_SDP: usize = 16 * 1024;
 /// The feature `ready.features` carries while a media process is connected.
 pub const MEETING_FEATURE: &str = "meeting";
+/// Beside it, where the media process carries a shared screen.
+pub const MEETING_SCREEN_FEATURE: &str = "meeting_screen";
 
 /// One meeting in `meetings`: no names, only that one runs and how full it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -26,6 +28,19 @@ pub struct MeetingSummary {
     /// Its transcript is on, or a pause of it not confirmed yet: a newcomer
     /// is told before joining.
     pub transcript: bool,
+    /// People may be called into it: the loca's `meeting` extension is on.
+    pub calls: bool,
+}
+
+/// One person on `meeting_callable`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MeetingCallee {
+    pub principal_id: String,
+    pub name: String,
+    /// They hold a seat in the loca already.
+    pub seated: bool,
+    /// The asker's own call to them rings now.
+    pub calling: bool,
 }
 
 /// The most agents one meeting holds, outside the twelve seats.
@@ -81,6 +96,12 @@ pub struct MeetingPerson {
 pub fn meeting_line_text(peak: u32, minutes: u64) -> String {
     let people = if peak == 1 { "person" } else { "people" };
     format!("Meeting · {peak} {people} · {} min", minutes.max(1))
+}
+
+/// The line a call into a meeting leaves in the loca when it gave a seat:
+/// who has it, and at whose call.
+pub fn called_in_line_text(name: &str, by: &str) -> String {
+    format!("Meeting · @{name} has a seat, called in by @{by}")
 }
 
 /// Whether a `call` line's text is [`meeting_line_text`]'s.
@@ -139,6 +160,7 @@ mod tests {
             "Audio call · 3:12",
             "Meeting · 1 people · 1 min",
             "Meeting · 2 person · 1 min",
+            &called_in_line_text("ada", "deniz"),
         ] {
             assert!(!is_meeting_line_text(text), "{text}");
         }

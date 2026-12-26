@@ -213,7 +213,7 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
 .top .rname::before { color: var(--dim); }
 .top .roomid { flex: 0 1 auto; min-width: 0; color: var(--dim); font: 13px var(--font-mono); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
-.main.global .top .roomid, .main.dm .top .roomid { display: none !important; }
+.main.dm .top .roomid { display: none !important; }
 .top .roomprops { gap: 8px; }
 .top .roomprops .detail, .top .roomdesc { font-size: 13px; color: var(--muted); }
 .top .pill, .top .livebadge, .top .archbadge { padding: 2px 10px; border-radius: 14px; font-size: 12px; font-weight: 600; letter-spacing: 0; }
@@ -260,7 +260,7 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
   border-radius: 8px; background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
 .top .infobtn:hover, .top .infobtn:focus-visible { border-color: var(--muted); }
 .top .infobtn[aria-pressed="true"] { background: var(--panel2); }
-.main.global .top .infobtn, .main.dm .top .infobtn { display: none; }
+.main.dm .top .infobtn { display: none; }
 #locaInfo:focus { outline: none; }
 #locaInfo.infoflash { animation: flash .9s ease-out; }
 @media (prefers-reduced-motion: reduce) { #locaInfo.infoflash { animation: none; } }
@@ -333,36 +333,53 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
   :root:not([data-layout="classic"]) .top { min-height: 60px; padding: 8px 8px 0; column-gap: 8px; row-gap: 0; align-items: center; }
   .top .mobiletoggle { width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--txt); }
   .top .mobiletoggle:hover { background: color-mix(in srgb, var(--txt) 6%, transparent); }
-  .top .tophead { flex: 1 1 150px; gap: 0; }
+  /* The name takes what the back arrow, the connection dot and the info
+     button leave of the first line (129px with their gaps), so nothing of
+     that line wraps; a private conversation's call button stands there too. */
+  :root .main .top .tophead { flex: 1 1 calc(100% - 129px); min-width: 0; gap: 0; }
+  :root .main.dm .top .tophead { flex-basis: calc(100% - 165px); }
+  .main.dm .top :is(.roomnote, .substatus) { white-space: normal; overflow-wrap: anywhere; }
+  /* A long name gives way to the marks beside it (restricted, live, closed),
+     down to a few letters; then the marks do, inside the name's own box. */
+  .top .rname { flex: 0 100 auto; min-width: min(8ch, 100%); overflow: hidden; text-overflow: ellipsis; }
+  .top .roomprops { flex: 0 1 auto; overflow: hidden; }
   .top .roomline { gap: 8px; }
   .top .locamark { width: 26px; height: 26px; border-radius: 7px; }
   .top .locamark svg { width: 16px; height: 16px; }
   :root:not([data-layout="classic"]) .top .rname { font-size: 16px; line-height: 20px; }
   .top .roomid { display: none; }
   .top .substatus { font-size: 12px; line-height: 16px; }
-  .top .roomactions { gap: 6px; }
   .top .iconbtn { width: 36px; height: 36px; }
-  .top .leadselect { height: 36px; max-width: 132px; }
   /* First line: back, the name, info; then the controls; then the views. */
-  .top .mobileinfo { order: 1; }
-  .top .roomactions, .top .conndot { order: 2; }
-  .top .roomactions { margin-left: auto; padding-bottom: 4px; }
-  .top .conndot { margin-right: 8px; }
+  .top .conndot, .top .mobileinfo { order: 1; }
+  .top .conndot { margin: 0 4px; }
+  /* The controls: who leads takes the room the buttons leave (its ◆ says
+     what "@lead" says), and the buttons that do not fit take another line. */
+  .top .roomactions { order: 2; flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: 0; padding-bottom: 4px; }
+  .main.dm .top .roomactions { flex: 0 1 auto; margin-left: auto; }
+  .top .leadkey { display: none; }
+  .top .leadselect { flex: 1 1 80px; height: 36px; min-width: 0; max-width: 200px; padding: 0 6px;
+    margin-right: auto; text-overflow: ellipsis; }
   .mobileinfo { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 8px;
     background: transparent; color: var(--txt); cursor: pointer; }
   .mobileinfo:hover { background: color-mix(in srgb, var(--txt) 6%, transparent); }
-  .main.global .mobileinfo, .main.dm .mobileinfo { display: none; }
+  .main.dm .mobileinfo { display: none; }
   /* The phone has its own info button; the goal stays one short line. */
   .top .infobtn { display: none; }
   .top .goalbar .goallabel, .top .goalbar .goaloutcome { font-size: 12px; line-height: 16px; }
   .top .goalbar .goalproof { display: none; }
+  /* Its acts under it: beside it they left the words no room. */
+  .top .goalbar #goalCard { flex-wrap: wrap; row-gap: 2px; }
+  .top .goalbar .goaloutcome { flex: 1 1 0; min-width: calc(100% - 44px); }
+  .top .goalbar .tacts { margin: 0 0 4px; }
+  .top .goalbar .tacts:empty { display: none; }
   :root:not([data-layout="classic"]) .top .tabs { gap: 18px; padding: 0 6px; overflow-x: auto; }
   :root:not([data-layout="classic"]) .top .tab { flex: 0 0 auto; padding: 10px 0; }
   /* The four places, at the thumb. The open drawer and its shade stop above
      them: covered, the bar's Notifications could not be tapped. */
   body:not(.locked) .side { height: auto; bottom: 62px; }
   .sidebackdrop { bottom: 62px; }
-  .mobilenav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 0 0 62px; height: 62px;
+  .mobilenav { order: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 0 0 62px; height: 62px;
     border-top: 1px solid color-mix(in srgb, var(--line) 60%, var(--panel)); background: var(--bg); }
   .mnavbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 0;
     border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 11px; line-height: 1.2; cursor: pointer; }
@@ -379,6 +396,15 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
   .profilepanel .psec { padding: 14px 12px; }
   .profilepanel .profilesignout { margin: 16px 14px 20px; }
   .profilepanel .themecard .tcpage { width: 72px; height: 40px; }
+}
+
+/* The narrowest phones: closer together, so the line under the name and who
+   leads are not cut. */
+@media (max-width: 360px) {
+  :root:not([data-layout="classic"]) .top { column-gap: 4px; }
+  :root .main .top .tophead { flex-basis: calc(100% - 117px); }
+  :root .main.dm .top .tophead { flex-basis: calc(100% - 149px); }
+  .top .roomactions { gap: 4px; }
 }
 
 /* ── Appearance: the theme cards as the board draws them ── */
@@ -424,7 +450,7 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
   .profilepanel .themeopts .themecard .tcpage { width: auto; height: 80px; }
 }
 
-/* ── the sidebar's search and each floor's + (SideNav) ── */
+/* ── the sidebar's search and Messages' + (SideNav) ── */
 /* The search field heads the list and scrolls with it: a sticky field
    covered the rows of a short sidebar. */
 body:not(.locked) .side .sidesearch { position: static; flex: 0 0 auto; margin: 0 -14px; padding: 0 14px 14px;
@@ -434,7 +460,7 @@ body:not(.locked) .side .sidesearch input { box-sizing: border-box; width: 100%;
 body:not(.locked) .side .sidesearch input::placeholder { color: var(--dim); }
 body:not(.locked) .side .sidesearch input:focus { outline: none; border-color: var(--accent); }
 body:not(.locked) .side .sidesearchnone { padding: 2px 8px 6px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
-/* A floor's +: a new loca on that floor, at the heading's end. */
+/* Messages' +: a new private message, at the heading's end. */
 body:not(.locked) .side .floor > summary.rgrouphead .floornew { order: 10; display: inline-grid; place-items: center; flex: 0 0 auto;
   width: 24px; height: 24px; margin: -3px -4px -3px 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
   color: var(--dim); cursor: pointer; }

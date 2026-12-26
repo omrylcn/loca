@@ -171,7 +171,11 @@ impl Engine {
         match event {
             Event::Hello(hello) => {
                 let reply = self.hello_reply();
+                let link = hello.link;
                 self.control.hello(hello, reply);
+                if self.control.is_link(link) {
+                    self.tell_pauses(now);
+                }
             }
             Event::Control { link, msg } => self.command(link, msg, now),
             Event::ControlGone { link, why } => self.control.gone(link, &why, now),
@@ -307,6 +311,17 @@ impl Engine {
         }
     }
 
+    /// Tells a room-server that has just come how every viewer's shared screen stands.
+    fn tell_pauses(&mut self, now: Instant) {
+        let told = self.calls.iter_mut();
+        let told: Vec<_> = told
+            .map(|(id, call)| (id.clone(), call.screen_pauses_afresh()))
+            .collect();
+        for (call, out) in told {
+            self.report(&call, out, now);
+        }
+    }
+
     /// Tells room-server what a step of `call` changed, and hands the tap what it forwarded.
     pub(crate) fn report(&mut self, call: &CallId, out: Outcome, now: Instant) {
         if !out.copies.is_empty() {
@@ -317,6 +332,15 @@ impl Engine {
                 call: call.clone(),
                 seat,
                 state: SeatLink::Connected,
+            };
+            self.control.send(msg, now);
+        }
+        let heeded = self.control.speaks_screen();
+        for (seat, paused) in out.paused.into_iter().filter(|_| heeded) {
+            let msg = FromMedia::ScreenPaused {
+                call: call.clone(),
+                seat,
+                paused,
             };
             self.control.send(msg, now);
         }
@@ -394,6 +418,12 @@ impl Engine {
             send_failures: self.net.send_failures,
             receive_errors: self.receive_errors,
             slot_misses: self.counts.slot_misses,
+            screens: self.calls.values().filter(|c| c.sharer().is_some()).count(),
+            screen_drops: self.counts.screen_drops,
+            screen_holds: seats()
+                .filter_map(|(_, s)| s.screen.as_ref())
+                .map(|screen| screen.lane.holds)
+                .sum(),
             tapped_calls: self.calls.values().filter(|c| c.tapped).count(),
             tap_clients: usize::from(self.tap.connected()),
             tap_copies: self.tap.copies,

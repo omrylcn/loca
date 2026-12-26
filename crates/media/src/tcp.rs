@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, Interest};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -24,6 +24,19 @@ const MAX_UNCLAIMED_PER_IP: usize = 16;
 const UNCLAIMED_FOR: Duration = Duration::from_secs(5);
 /// Packets queued for one connection's writer; past this a packet is dropped.
 const WRITE_QUEUE: usize = 512;
+
+/// What the system may hold of one connection beyond what is already on its way, in bytes. Left to itself it
+/// takes megabytes: on a narrow line the screen's packets would fill it, and the sound would wait seconds
+/// behind them where nothing can overtake. What does not fit waits in the writer's queue, which `Net::crowded`
+/// watches.
+const UNSENT: u32 = 16 * 1024;
+
+/// Linux compares what is unsent with that limit only as it starts a buffer, and would put packets into one
+/// buffer up to 64 KiB of them (half a megabyte on loopback). `MSG_EOR` closes the buffer after each packet.
+#[cfg(target_os = "linux")]
+const EACH_ALONE: i32 = 0x80;
+#[cfg(not(target_os = "linux"))]
+const EACH_ALONE: i32 = 0;
 
 pub(crate) enum TcpEvent {
     Open {
@@ -147,9 +160,27 @@ impl TcpConns {
             .is_some_and(|c| c.tx.try_send(data.to_vec()).is_ok())
     }
 
+    /// How many packets wait for the connection to `dest`.
+    pub(crate) fn waiting(&self, dest: &SocketAddr) -> usize {
+        self.conns
+            .get(dest)
+            .map_or(0, |c| c.tx.max_capacity() - c.tx.capacity())
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.conns.len()
     }
+}
+
+#[cfg(target_os = "linux")]
+fn keep_unsent_short(stream: &tokio::net::TcpStream) -> std::io::Result<()> {
+    socket2::SockRef::from(stream).set_tcp_notsent_lowat(UNSENT)
+}
+
+/// Where the system has no such limit, its whole send buffer is kept short.
+#[cfg(not(target_os = "linux"))]
+fn keep_unsent_short(stream: &tokio::net::TcpStream) -> std::io::Result<()> {
+    socket2::SockRef::from(stream).set_send_buffer_size(4 * UNSENT as usize)
 }
 
 /// Accepts ICE-TCP connections for as long as the media loop runs.
@@ -166,6 +197,9 @@ pub(crate) async fn accept(listener: TcpListener, events: mpsc::Sender<TcpEvent>
         };
         if let Err(e) = stream.set_nodelay(true) {
             eprintln!("loca-media: ICE-TCP nodelay refused: {e}");
+        }
+        if let Err(e) = keep_unsent_short(&stream) {
+            eprintln!("loca-media: ICE-TCP send limit refused: {e}");
         }
         let (read, write) = stream.into_split();
         let (tx, rx) = mpsc::channel(WRITE_QUEUE);
@@ -187,7 +221,7 @@ pub(crate) async fn accept(listener: TcpListener, events: mpsc::Sender<TcpEvent>
     }
 }
 
-async fn write_frames(mut write: tokio::net::tcp::OwnedWriteHalf, mut rx: mpsc::Receiver<Vec<u8>>) {
+async fn write_frames(write: tokio::net::tcp::OwnedWriteHalf, mut rx: mpsc::Receiver<Vec<u8>>) {
     while let Some(packet) = rx.recv().await {
         let Ok(len) = u16::try_from(packet.len()) else {
             continue;
@@ -195,10 +229,21 @@ async fn write_frames(mut write: tokio::net::tcp::OwnedWriteHalf, mut rx: mpsc::
         let mut frame = Vec::with_capacity(packet.len() + 2);
         frame.extend_from_slice(&len.to_be_bytes());
         frame.extend_from_slice(&packet);
-        if write.write_all(&frame).await.is_err() {
+        if write_frame(write.as_ref(), &frame).await.is_err() {
             return;
         }
     }
+}
+
+async fn write_frame(stream: &tokio::net::TcpStream, mut frame: &[u8]) -> std::io::Result<()> {
+    while !frame.is_empty() {
+        let send = || socket2::SockRef::from(stream).send_with_flags(frame, EACH_ALONE);
+        match stream.async_io(Interest::WRITABLE, send).await? {
+            0 => return Err(std::io::ErrorKind::WriteZero.into()),
+            sent => frame = &frame[sent..],
+        }
+    }
+    Ok(())
 }
 
 async fn read_frames(
@@ -331,6 +376,45 @@ mod tests {
             matches!(ended, Ok(Err(e)) if e.is_cancelled()),
             "the writer was left running"
         );
+    }
+
+    /// What does not fit on the line waits in the writer's queue, where the screen can be held back for the
+    /// sound, not in the system, where nothing can overtake.
+    #[tokio::test]
+    async fn a_line_that_takes_nothing_leaves_little_in_the_system() {
+        const PACKETS: usize = 400;
+        const PACKET: usize = 1_200;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = listener.local_addr().unwrap();
+        let (events, mut opened) = mpsc::channel(4);
+        let accepting = tokio::spawn(accept(listener, events));
+        let client = tokio::net::TcpSocket::new_v4().unwrap();
+        client.set_recv_buffer_size(4 * 1024).unwrap();
+        let client = client.connect(to).await.unwrap();
+        let Some(TcpEvent::Open { peer, conn }) = opened.recv().await else {
+            panic!("no connection came");
+        };
+        let mut conns = TcpConns::default();
+        assert!(conns.open(peer, conn));
+        for _ in 0..PACKETS {
+            assert!(conns.send(peer, &[7; PACKET]));
+        }
+        // Until the system takes no more: the same number waits for a fifth of a second.
+        let (mut left, mut same) = (PACKETS, 0);
+        while same < 20 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let waiting = conns.waiting(&peer);
+            same = if waiting == left { same + 1 } else { 0 };
+            left = waiting;
+        }
+        let taken = (PACKETS - left) * PACKET;
+        assert!(taken > 0, "nothing was written");
+        assert!(
+            taken < 5 * UNSENT as usize,
+            "the system took {taken} bytes for a client that reads nothing"
+        );
+        accepting.abort();
+        drop(client);
     }
 
     #[tokio::test]

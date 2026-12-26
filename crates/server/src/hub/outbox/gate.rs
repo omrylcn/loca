@@ -79,17 +79,7 @@ impl Hub {
                 return Err(self.outbox_replay(&row, &body.sender)?);
             }
         }
-        // Off with the coworker rules: nothing new waits, not even behind a
-        // message that waited before (its approver still decides that one).
-        if self.outbox_switched_off() {
-            return Ok(());
-        }
-        let behind = self
-            .store
-            .outbox_head(agent, room)
-            .map_err(|_| PostReject::Storage)?
-            .is_some();
-        if !behind && !self.outbox_level_here(agent, room).map_err(storage)?.held {
+        if !self.outbox_holds(agent, room).map_err(storage)? {
             return Ok(());
         }
         let approver = self.outbox_approver(agent).map_err(storage)?;
@@ -107,6 +97,25 @@ impl Hub {
             attachments,
         };
         Err(self.outbox_hold_now(&new, approver.as_ref()))
+    }
+
+    /// Would what `agent` says in `room` now wait for its approver? Off with
+    /// the coworker rules: nothing new waits, not even behind a message that
+    /// waited before (its approver still decides that one).
+    pub(in crate::hub) fn outbox_holds(
+        &self,
+        agent: &str,
+        room: &str,
+    ) -> Result<bool, OutboxError> {
+        if self.outbox_switched_off() {
+            return Ok(false);
+        }
+        let behind = self
+            .store
+            .outbox_head(agent, room)
+            .map_err(|_| OutboxError::Storage)?
+            .is_some();
+        Ok(behind || self.outbox_level_here(agent, room)?.held)
     }
 
     /// A body naming `name` while `writer` (or nobody) is proven: refused

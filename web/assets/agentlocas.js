@@ -3,11 +3,14 @@
 //
 // Its approver (the coworker, else the Master) reads GET
 // /coworker/agents/{id}/outbox/locas: when the window opens on the agent,
-// when the tab's count of its locas to choose says the list changed, and for
-// the cards' summaries while Building › Coworker is on screen (read again
-// after a minute at most). A select saves as it is changed (PUT
-// .../outbox/locas/{loca, or a hidden loca's seat handle} {"level"}); the
-// default chosen there, and Reset, keep the default (DELETE); Keep the
+// when the tab's list says something its rows follow changed (awFollows: its
+// default, the Building's least policy, its seats; or its count of locas to
+// choose), and for the cards' summaries while Building › Coworker is on
+// screen (read again after a minute at most). Whoever changed it, and with
+// which button, the tab's list read after it is what tells. A select saves
+// as it is changed (PUT .../outbox/locas/{loca, or a hidden loca's seat
+// handle} {"level"}); the default chosen there, and Reset, keep the default
+// (DELETE); Keep the
 // default does it for each loca to choose, or for one floor's (POST
 // .../outbox/locas/keep-default[?floor=]). Every answer is the whole list,
 // kept here; which locas are to choose, what may be chosen, what holds, a
@@ -17,7 +20,9 @@
 // Open, Join, Take out. coworkerCore decides the words and the groups.
 
 let awLocasGen = null;
-const awLocas = new Map();      // agent id -> { data, error, at, reading, again, writes, view }
+// agent id -> { data, error, at, reading, again, writes, view, follows, under }:
+// `follows` what the last read was asked under (awFollows), `under` what `data` is of.
+const awLocas = new Map();
 const awLocaSaid = new Map();   // "agent|row" -> { text, bad }
 const awLocaBusy = new Set();   // "agent|row" of a Keep on its way: a second press sends nothing
 let awLocaQueue = Promise.resolve();   // writes go one after another
@@ -48,7 +53,7 @@ function awSaidForget(id) {
 
 function awEntry(id) {
   awLocasFresh();
-  if (!awLocas.has(id)) awLocas.set(id, { data: null, error: "", at: 0, reading: null, again: false, writes: 0, view: null });
+  if (!awLocas.has(id)) awLocas.set(id, { data: null, error: "", at: 0, reading: null, again: false, writes: 0, view: null, follows: "", under: "" });
   return awLocas.get(id);
 }
 
@@ -63,7 +68,7 @@ function awReadLocas(id, force = false) {
   entry.reading = (async () => {
     do {
       entry.again = false;
-      const writes = entry.writes;
+      const { writes, follows } = entry;
       let data = null, error = "";
       try {
         const r = await requestJson("GET", `/coworker/agents/${encodeURIComponent(id)}/outbox/locas`);
@@ -74,7 +79,7 @@ function awReadLocas(id, force = false) {
         error = "Its locas could not be read: the Building did not answer.";
       }
       if (buildingStale(gen)) return;
-      if (writes === entry.writes) { entry.data = data || entry.data; entry.error = error; }
+      if (writes === entry.writes) Object.assign(entry, { data: data || entry.data, error, under: data ? follows : entry.under });
     } while (entry.again);
     entry.at = Date.now();
     entry.reading = null;
@@ -83,29 +88,40 @@ function awReadLocas(id, force = false) {
   return entry.reading;
 }
 
+// What the tab's list says of all that decides the rows of an agent's list
+// but the levels chosen there: its default, what the Building lets hold, and
+// where it sits (a loca it is paused in is not in that list). A list read under other words is not the agent's any more.
+function awFollows(agent, view) {
+  const { least_policy, model_on, may_send } = view.outbox?.building || {};
+  const seats = (agent.seats || []).map(s => `${(s.hidden ? s.seat : s.loca) || ""}${s.held ? " held" : ""}`).sort();
+  return JSON.stringify([agent.outbox?.policy, agent.outbox?.check, least_policy, model_on, may_send, seats]);
+}
+
 // The lists the tab shows something of: every card's agent the viewer
-// approves while the tab is on screen, and the open window's. One whose
-// count of locas to choose is not the tab's any more is read now, once for
-// each time the tab is read.
+// approves while the tab is on screen, and the open window's. One the tab
+// says is behind (awFollows, or its count of locas to choose) is read now,
+// once for each time the tab is read. The list of an agent the viewer
+// approves no more is dropped: come back, it is read anew.
 function awReadShown(view) {
-  if (!outboxWorks(view)) return;
+  const approved = outboxWorks(view) ? [...(view.agents || []), ...(view.unclaimed || [])].filter(a => awApproves(a, view)) : [];
+  for (const id of [...awLocas.keys()]) if (!approved.some(a => a.id === id)) awLocas.delete(id);
   const shown = state.tab === "people" && state.buildingTab === "coworker";
-  for (const agent of [...(view.agents || []), ...(view.unclaimed || [])]) {
-    const open = awAt?.id === agent.id;
-    if (!awApproves(agent, view) || !(shown || open)) continue;
+  for (const agent of approved) {
+    if (!shown && awAt?.id !== agent.id) continue;
     const entry = awEntry(agent.id);
+    const follows = awFollows(agent, view);
     const counted = entry.data?.locas.filter(l => l.to_choose).length;
-    const changed = entry.data && counted !== agent.to_choose && entry.view !== view;
-    entry.view = view;
-    awReadLocas(agent.id, changed);
+    const behind = entry.follows !== follows || (entry.data && counted !== agent.to_choose && entry.view !== view);
+    Object.assign(entry, { view, follows });
+    awReadLocas(agent.id, behind);
   }
 }
 
-// How the agent's locas stand, for its card: null while not read (or not
-// the viewer's to read).
+// How the agent's locas stand, for its card: null while not read (or not the
+// viewer's to read), and while what was read is behind the tab's list.
 function awSummary(agent, view) {
-  const data = awApproves(agent, view) ? awEntry(agent.id).data : null;
-  return data ? coworkerCore.locaSummary(data.locas) : null;
+  const entry = awApproves(agent, view) ? awEntry(agent.id) : null;
+  return entry?.data && entry.under === awFollows(agent, view) ? coworkerCore.locaSummary(entry.data.locas) : null;
 }
 
 // The level chosen for a loca, for its waiting messages (outboxpolicy.js);
@@ -235,7 +251,7 @@ function awLocaWrite(agentId, method, rest, said, body = undefined, done = () =>
       if (r.ok) {
         const data = await r.json();
         if (buildingStale(gen)) return;
-        Object.assign(entry, { data, error: "", at: Date.now(), writes: entry.writes + 1 });
+        Object.assign(entry, { data, error: "", at: Date.now(), writes: entry.writes + 1, under: entry.follows });
         const line = done(data);
         if (line) awLocaSaid.set(key, { text: line, bad: false });
       } else {

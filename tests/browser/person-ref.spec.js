@@ -268,10 +268,12 @@ test("names in the Building open their card: People, a floor and its founder, th
 
     // Floors: a member and who founded the floor.
     await page.locator("#btabGroups").click();
-    const floorCard = page.locator("#groupsPane .grpcard", { hasText: `pr-floor-${t}` });
-    await opensBoth(page, floorCard.locator(`.grpmember [data-person-ref="${humanWho.id}"]`), humanWho);
-    await opensBoth(page, floorCard.locator(`.grpowner [data-person-ref="${deputyWho.id}"]`), deputyWho);
+    await page.locator("#groupsPane [data-floor-card]", { hasText: `pr-floor-${t}` }).click();
+    const floorWindow = page.locator("#floorWindow");
+    await opensBoth(page, floorWindow.locator(`.grpmember [data-person-ref="${humanWho.id}"]`), humanWho);
+    await opensBoth(page, floorWindow.locator(`#floorWindowSub [data-person-ref="${deputyWho.id}"]`), deputyWho);
     await auditNesting(page);
+    await page.locator("#floorWindowClose").click();
 
     // Building settings: the Master Agent's row.
     await page.locator("#btabSettings").click();
@@ -313,12 +315,18 @@ test("a name keeps the keyboard focus when its list is drawn again, and Enter st
   // Typing goes on where the caret is.
   const search = page.locator("#peopleSearch");
   await search.fill(t);
-  await search.evaluate(el => { el.setSelectionRange(1, 2); renderPeople(); });
+  // Found and used in one step: the tab's first news draws the list again, and a field found before that is gone.
+  await page.evaluate(() => { $("peopleSearch").setSelectionRange(1, 2); renderPeople(); });
   await expect(search).toBeFocused();
   expect(await search.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([1, 2]);
   await keeps(page.locator(`#peopleList [data-person-ref="${kai.id}"]`), "renderPeople");
   await page.locator("#btabGroups").click();
-  await keeps(page.locator("#groupsPane .grpcard", { hasText: `pr-floor-${t}` }).locator(`.grpmember [data-person-ref="${kai.id}"]`), "renderGroupsPane");
+  // A floor's card keeps it too.
+  const card = page.locator("#groupsPane [data-floor-card]", { hasText: `pr-floor-${t}` });
+  await expect(card).toBeVisible();
+  await card.focus();
+  expect(await card.evaluate(el => { renderGroupsPane(); return !el.isConnected; })).toBe(true);
+  await expect(card).toBeFocused();
   // Gone from the list, the focus goes nowhere else in it.
   expect(await page.evaluate(() => {
     const box = document.createElement("div");

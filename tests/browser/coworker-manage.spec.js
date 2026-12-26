@@ -3,10 +3,10 @@
 // says what happens, or one by one; changes a person's agent and takes it
 // back; a person hands an agent back and asks for one with no coworker,
 // which the Master approves; the person an agent asks is asked once how its
-// messages go out, in the tab and in the notice; the Master's Approve of an
-// agent's join request names its coworker, and drops one who can no longer
-// be one. A refusal is the server's
-// own sentence where the button was. Runs on the suite's invite-only server
+// messages go out, in the tab and in the notice, and a request answered in
+// the notice leaves the tab behind it; the Master's Approve of an agent's
+// join request names its coworker, and drops one who can no longer be one. A
+// refusal is the server's own sentence where the button was. Runs on the suite's invite-only server
 // (playwright.config.js), whose door proves every writer, with the coworker
 // rules on: off there is no such tab (coworker-off.spec.js). They are turned
 // off again after each test, and a test that sets floors or agents' requests
@@ -221,7 +221,7 @@ test("Set on one card, and a refusal is the server's own sentence there; one ref
     await pane.locator("[data-cw-bulk=ask]").click();
     await pane.locator("[data-cw-bulk=set]").click();
     // The server's answer for a suspended agent, in the bar the button was in.
-    await expect(pane.locator("[data-cw-said=bulk]")).toHaveText(`@${held} is suspended: no coworker is set for it`);
+    await expect(pane.locator("[data-cw-said=bulk]")).toHaveText(`@${held} is suspended: no coworker is set for it until it is back`);
     expect((await coworkerOf(request, h.id)).master).toBe(true);
 
     // One agent, one person: done.
@@ -398,6 +398,138 @@ test("the person an agent asks is asked once how its messages go out, in the tab
   }
 });
 
+test("a request answered from its notice, or found closed there, leaves the Coworker tab behind the panel", async ({ browser, request }) => {
+  test.setTimeout(60_000);
+  const t = tag();
+  const lale = `lale-${t}`;
+  const page = await personPage(browser, request, lale);
+  const names = {};
+  for (const first of ["decline", "accept", "elsewhere", "gone", "tab", "refused"]) {
+    names[first] = `${first}-${t}`;
+    const asked = await askCoworker(request, (await agent(request, names[first])).h, lale);
+    expect(asked.status(), await asked.text()).toBe(202);
+  }
+  try {
+    const pane = await personDesk(page);
+    const offered = first => pane.locator(".cwasked", { hasText: `@${names[first]}` });
+    await expect(pane.locator(".cwasked")).toHaveCount(6);
+    await finished(page, () => pollNotifications());
+    await finished(page, () => openNotifPanel());
+    const notice = first => page.locator("#notifPanel .notifitem", { hasText: `@${names[first]} asks you to be its coworker` });
+    const answer = (first, verb) => notice(first).locator(`[data-coworker-answer=${verb}]`).click();
+
+    await answer("decline", "decline");
+    await expect(notice("decline").locator(".notifcoworker")).toHaveText("You declined.");
+    await expect(offered("decline")).toHaveCount(0);
+    await expect(pane.locator(".cwasked")).toHaveCount(5);
+
+    await answer("accept", "accept");
+    await expect(notice("accept").locator(".notifcoworker")).toContainText("Master");
+    // It waits for the Master: said where it was asked, and not asked again.
+    await expect(offered("accept")).toContainText("You accepted.");
+    await expect(offered("accept").locator("button:not([data-person-ref]), select")).toHaveCount(0);
+
+    // Answered in another tab: 409, and the notice says how it stands.
+    const id = await notice("elsewhere").locator("[data-coworker-answer=accept]").getAttribute("data-coworker-request");
+    const elsewhere = await request.post(`/coworker-requests/${id}/decline`, { headers: page.h });
+    expect(elsewhere.ok(), await elsewhere.text()).toBeTruthy();
+    const closed = page.waitForResponse(r => r.url().endsWith(`/coworker-requests/${id}/accept`));
+    await answer("elsewhere", "accept");
+    expect((await closed).status()).toBe(409);
+    await expect(notice("elsewhere").locator("[data-coworker-answer]")).toHaveCount(0);
+    await expect(offered("elsewhere")).toHaveCount(0);
+
+    // Gone: 404 to the answer, and no longer in the list the tab reads.
+    const goneId = await notice("gone").locator("[data-coworker-answer=accept]").getAttribute("data-coworker-request");
+    await page.route(`**/coworker-requests/${goneId}/accept`, async (route) => {
+      await request.post(`/coworker-requests/${goneId}/decline`, { headers: page.h });
+      await route.fulfill({ status: 404, body: "no such request" });
+    });
+    await answer("gone", "accept");
+    await expect(notice("gone").locator(".notifcoworker")).toHaveText("This request is closed.");
+    await expect(offered("gone")).toHaveCount(0);
+
+    // Accepted in the tab: its notice says it too, and after a reload the tab does.
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#notifPanel")).toBeHidden();
+    await offered("tab").locator("[data-cw-asked-act=accept]").click();
+    await expect(offered("tab")).toContainText("You accepted.");
+    await finished(page, () => openNotifPanel());
+    await expect(notice("tab").locator(".notifcoworker")).toContainText("You accepted.");
+
+    // Refused for now: it waits in both places, and one request went out.
+    let sent = 0;
+    await page.route("**/coworker-requests/*/accept", route => { sent += 1; return route.fulfill({ status: 503, body: "Try again soon." }); });
+    await answer("refused", "accept");
+    await expect(notice("refused").locator(".notifcoworkererr")).toHaveText("Try again soon.");
+    await expect(notice("refused").locator("[data-coworker-answer=accept]")).toBeEnabled();
+    await expect(offered("refused").locator("[data-cw-asked-act=accept]")).toBeEnabled();
+    expect(sent).toBe(1);
+
+    await page.reload();
+    await landed(page);
+    await personDesk(page);
+    await expect(offered("refused").locator("[data-cw-asked-act=accept]")).toBeEnabled();
+    for (const first of ["accept", "tab"]) await expect(offered(first)).toContainText("You accepted.");
+    expect(page.errors).toEqual([]);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a request the Coworker tab finds closed is closed in its notice too", async ({ browser, request }) => {
+  const t = tag();
+  const lale = `lale-${t}`, name = `asks-${t}`;
+  const page = await personPage(browser, request, lale);
+  const asked = await askCoworker(request, (await agent(request, name)).h, lale);
+  expect(asked.status(), await asked.text()).toBe(202);
+  try {
+    const pane = await personDesk(page);
+    const offered = pane.locator(".cwasked", { hasText: `@${name}` });
+    await finished(page, () => pollNotifications());
+    const notice = page.locator("#notifPanel .notifitem", { hasText: `@${name} asks you to be its coworker` });
+    const answers = notice.locator("[data-coworker-answer]");
+    // Read with the panel open: a closed one is not drawn again.
+    const noticeWaits = async () => {
+      await finished(page, () => openNotifPanel());
+      await expect(notice).toBeVisible();
+      await expect(answers).toHaveCount(2);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#notifPanel")).toBeHidden();
+    };
+    await noticeWaits();
+
+    // Refused for now: it still waits, in the notice too.
+    await page.route("**/coworker-requests/*/accept", route => route.fulfill({ status: 503, body: "Try again soon." }));
+    await offered.locator("[data-cw-asked-act=accept]").click();
+    await expect(offered).toContainText("Try again soon.");
+    await noticeWaits();
+    await page.unroute("**/coworker-requests/*/accept");
+
+    // The Outbox chosen here is below the Building's least: 409, and it still waits.
+    const least = 'the Building\'s least policy is "always": choose it or a stricter one';
+    await page.route("**/coworker-requests/*/accept", route => route.fulfill({ status: 409, body: least }));
+    await offered.locator("[data-cw-asked-act=accept]").click();
+    await expect(offered).toContainText(least);
+    await expect(offered.locator("[data-cw-asked-act=accept]")).toBeEnabled();
+    await noticeWaits();
+    await page.unroute("**/coworker-requests/*/accept");
+
+    // Declined on another device, then accepted here.
+    const id = await offered.getAttribute("data-cw-asked");
+    const elsewhere = await request.post(`/coworker-requests/${id}/decline`, { headers: page.h });
+    expect(elsewhere.ok(), await elsewhere.text()).toBeTruthy();
+    await offered.locator("[data-cw-asked-act=accept]").click();
+    await expect(offered).toHaveCount(0);
+    await finished(page, () => openNotifPanel());
+    await expect(notice.locator(".notifcoworker")).toBeVisible();
+    await expect(answers).toHaveCount(0);
+    expect(page.errors).toEqual([]);
+  } finally {
+    await page.context().close();
+  }
+});
+
 // The card shows the relation only while the coworker rules are on.
 test("an agent's card shows its coworker and Outbox read only, and its link opens Building › Coworker", async ({ browser, request }) => {
   const t = tag();
@@ -496,6 +628,33 @@ test("the Master's Approve of an agent's join request names its coworker, from t
     const row = master.locator(".jrrow", { hasText: scout });
     await expect(row.locator("[data-jr-coworker]")).toBeVisible(TICK);
     await expect(row.locator("[data-jr-coworker] option").first()).toHaveText("No coworker yet");
+    // It looks as a select of the Coworker tab does, light and dark.
+    const looks = (name) => row.locator("[data-jr-coworker]").evaluate((el, theme) => {
+      applyAppearance({ ...cachedAppearance(), theme });
+      const other = document.createElement("select");
+      $("coworkerPane").append(other);
+      const said = [el, other].map(select => {
+        const s = getComputedStyle(select);
+        return [s.height, s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderTopLeftRadius, s.backgroundColor, s.color, s.fontSize, s.colorScheme].join(" ");
+      });
+      other.remove();
+      return said;
+    }, name);
+    for (const name of ["loca", "console"]) {
+      const [here, there] = await looks(name);
+      expect(here).toBe(there);
+      expect(here).toMatch(/^32px 1px solid /);
+    }
+    await master.evaluate(() => applyAppearance({ ...cachedAppearance(), theme: "loca" }));
+    // On the narrowest phone the row stays inside its card, Approve and Deny side by side.
+    const desk = master.viewportSize();
+    await master.setViewportSize({ width: 320, height: 700 });
+    await expect.poll(() => row.evaluate(el => {
+      const card = el.closest(".jrsection").getBoundingClientRect();
+      return [...el.querySelectorAll("select, button")].map(part => part.getBoundingClientRect()).every(r => r.width > 0 && r.left >= card.left && r.right <= card.right);
+    })).toBe(true);
+    expect(await row.evaluate(el => new Set([...el.querySelectorAll("button")].map(b => Math.round(b.getBoundingClientRect().top))).size)).toBe(1);
+    await master.setViewportSize(desk);
     await row.locator("[data-jr-coworker]").selectOption({ label: `@${ada}` });
     await row.locator("[data-jr-approve]").click();
     await expect(master.locator(".jrrow", { hasText: scout })).toHaveCount(0, TICK);

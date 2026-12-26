@@ -16,50 +16,14 @@
 # Options are numbered from 1, as the poll's message and `polls` show them;
 # `none` takes your vote back. `poll-add` adds one option at the end of an
 # open poll, once per poll. The server decides who may open a poll (the
-# loca's Operator, the ranks and the loca's agents) and who may vote: every
-# request is the agent's own session, taken from this loca's invite and
-# renewed once on 401. Only an accepted request writes to stdout. A refusal
-# says the server's sentence on stderr and exits 7 (401), 4 (403), 5 (429),
-# 6 (404, 409: no such poll, a closed poll or loca, too many open) or 8.
+# loca's Operator, the ranks and the loca's agents) and who may vote. The
+# request and its exit codes are connect.d/ask.sh; 6 (404, 409) is no such
+# poll, a closed poll or loca, or too many open.
 # Words from the loca (question, options, names) are printed on one line each.
 
-# The poll's JSON answer, or the refusal; $1.. are curl's arguments.
-_poll_request() {
-  local response code body said rc attempt
-  [ -n "${LOCA_SESSION:-}" ] || _renew_session "$room" "$name" || true
-  for attempt in 1 2; do
-    rc=0
-    response=$(_curl -sS -m 10 -H 'content-type: application/json' ${tok_args[@]+"${tok_args[@]}"} \
-      -w $'\n%{http_code}' "$@") || rc=$?
-    if [ "$rc" -ne 0 ]; then
-      echo "POLL REQUEST FAILED: no answer from the server (curl exit $rc). It may have been done all the same: run polls before trying again" >&2
-      return 8
-    fi
-    code=$(printf '%s' "$response" | tail -n1)
-    body=$(printf '%s' "$response" | sed '$d')
-    if [ "$code" = 401 ] && [ "$attempt" = 1 ]; then
-      _renew_session "$room" "$name" && continue
-    fi
-    break
-  done
-  if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
-    printf '%s' "$body"
-    return 0
-  fi
-  said=$(printf '%s' "$body" | tr '\r\n' '  ')
-  said="${said:0:300}"
-  case "$code" in
-    401) echo "UNAUTHORIZED (401): ${said:-no reason given}" >&2; return 7 ;;
-    403) echo "REFUSED (403): ${said:-no reason given}. Do not retry" >&2; return 4 ;;
-    429) echo "RATE-LIMITED (429): ${said:-no reason given}. Back off" >&2; return 5 ;;
-    404|409) echo "NOT DONE (HTTP $code): ${said:-no reason given}" >&2; return 6 ;;
-    *) echo "NOT DONE (HTTP $code): ${said:-no reason given}" >&2; return 8 ;;
-  esac
-}
-
-# One line, whatever line breaks the loca's words hold (jq: def flat).
-# shellcheck disable=SC2016 # jq's own variables and functions
-_poll_flat='def flat: tostring | gsub("[\\s]+"; " ") | ltrimstr(" ") | rtrimstr(" ");'
+# shellcheck disable=SC1091 # connect.d/ask.sh is checked on its own
+. "$SCRIPT_DIR/connect.d/ask.sh"
+_poll_request() { _ask_loca POLL polls "$@"; }
 
 server="$1"; room="$2"; name="$3"
 if [ -z "$room" ] || [ -z "$name" ]; then echo "$cmd: give <server> <room> <name>" >&2; exit 2; fi
@@ -100,7 +64,7 @@ case "$cmd" in
     use_loca "$room" write
     answer=$(_poll_request -X POST "$polls_path" -d "$payload") || exit $?
     # shellcheck disable=SC2016 # jq's own variables
-    printf '%s' "$answer" | _jq_raw --arg room "$room" "$_poll_flat"'
+    printf '%s' "$answer" | _jq_raw --arg room "$room" "$_jq_flat"'
       "poll #\(.id) opened in \($room), \(if .anonymous then "anonymous" else "names shown" end), \(if .multiple then "several choices" else "one choice" end): \(.question | flat)"'
     ;;
 
@@ -118,7 +82,7 @@ case "$cmd" in
     use_loca "$room" write
     answer=$(_poll_request -X POST "$polls_path/$poll_id/vote" -d "{\"choices\":$choices}") || exit $?
     # shellcheck disable=SC2016 # jq's own variables
-    printf '%s' "$answer" | _jq_raw "$_poll_flat"'
+    printf '%s' "$answer" | _jq_raw "$_jq_flat"'
       if (.mine | length) == 0 then "vote taken back in poll #\(.id)"
       else "voted in poll #\(.id): " + ([.mine[] as $i | "\($i + 1). \(.options[$i].text | flat)"] | join(", ")) end'
     ;;
@@ -131,7 +95,7 @@ case "$cmd" in
     use_loca "$room" write
     answer=$(_poll_request -X POST "$polls_path/$poll_id/options" -d "$(jq -n --arg t "$option" '{text:$t}')") || exit $?
     # shellcheck disable=SC2016 # jq's own variables
-    printf '%s' "$answer" | _jq_raw --arg t "$option" "$_poll_flat"'
+    printf '%s' "$answer" | _jq_raw --arg t "$option" "$_jq_flat"'
       ($t | gsub("^\\s+|\\s+$"; "") | ascii_downcase) as $want
       | ([.options[].text | ascii_downcase] | index($want)) as $i
       | if $i == null then "option added to poll #\(.id)"
@@ -144,14 +108,14 @@ case "$cmd" in
     use_loca "$room" write
     answer=$(_poll_request -X POST "$polls_path/$poll_id/close") || exit $?
     # shellcheck disable=SC2016 # jq's own variables
-    printf '%s' "$answer" | _jq_raw "$_poll_flat"' "poll #\(.id) closed: \(.voters) voted"'
+    printf '%s' "$answer" | _jq_raw "$_jq_flat"' "poll #\(.id) closed: \(.voters) voted"'
     ;;
 
   polls)
     use_loca "$room" write
     answer=$(_poll_request "$polls_path") || exit $?
     # shellcheck disable=SC2016 # jq's own variables
-    printf '%s' "$answer" | _jq_raw --arg room "$room" --arg name "$name" "$_poll_flat"'
+    printf '%s' "$answer" | _jq_raw --arg room "$room" --arg name "$name" "$_jq_flat"'
       if length == 0 then "no open poll in \($room), and none closed today" else
       (.[] |
         "poll #\(.id) · \(if .closed_at then "closed" else "open" end) · "

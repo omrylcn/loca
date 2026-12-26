@@ -19,6 +19,11 @@ impl Seat {
         Seat { invite, session }
     }
 
+    /// The invite this seat enters with.
+    pub(super) fn invite(&self) -> &str {
+        &self.invite
+    }
+
     /// The seat's session token.
     pub(super) fn session(&self) -> &str {
         &self.session
@@ -52,6 +57,31 @@ impl Loca {
             client: reqwest::Client::new(),
             _dir: dir,
             _guard: guard,
+        }
+    }
+
+    /// The same Building after a stop: `change` sees its database while no
+    /// server runs, then a new server opens on it. Credentials stay good,
+    /// sessions are taken again.
+    pub(super) async fn reopened(self, change: impl FnOnce(&rusqlite::Connection)) -> Loca {
+        let Loca {
+            client,
+            _dir,
+            _guard: guard,
+            ..
+        } = self;
+        let mut guard = guard;
+        guard._child.kill().await.unwrap();
+        drop(guard);
+        let db = _dir.path().join("lead-tasks.db");
+        change(&rusqlite::Connection::open(&db).unwrap());
+        let (port, _guard) =
+            spawn_server_env(ROOT, &[("DB_PATH", db.to_str().unwrap().into())]).await;
+        Loca {
+            base: format!("http://127.0.0.1:{port}"),
+            client,
+            _dir,
+            _guard,
         }
     }
 

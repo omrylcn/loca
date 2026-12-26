@@ -341,6 +341,9 @@ enum Rule {
     DmPair,
     /// The Master acting on a direct message it can see (close, seal).
     DmMaster,
+    /// The agent a person in a Meeting gave its stage to: nobody in this
+    /// matrix, where no meeting runs (`ws/meeting_stage.rs` has the holder).
+    Staged,
     /// Reading a direct message's words from outside it (the Master's witness view).
     DmWitness,
     /// A group's founder and the Master.
@@ -526,7 +529,7 @@ fn want_for(rule: Rule, route: &str, who: Who, kind: Option<Kind>) -> (Want, Opt
                 at_door(who, k, false)
             }
         }
-        (Rule::DmWitness, Some(k)) => at_door(who, k, false),
+        (Rule::DmWitness | Rule::Staged, Some(k)) => at_door(who, k, false),
         (Rule::Agent, Some(k)) => at_door(who, k, the_agent(k) == Some(who)),
         (Rule::AgentOrManage, Some(k)) => {
             at_door(who, k, the_agent(k) == Some(who) || manages(who, k))
@@ -1504,6 +1507,33 @@ const ROWS: &[Row] = &[
     // extension is on; a line struck by its own speaker only (on its merits).
     row("GET /rooms/:id/transcript", Rule::Feature, &[]),
     row("DELETE /rooms/:id/transcript", Rule::Feature, &[]).merits(),
+    // A Meeting's stage (MEET-12): only the agent it was given to, and no
+    // rank stands in for it.
+    row("POST /rooms/:id/meeting/stage", Rule::Staged, &[]),
+    row("DELETE /rooms/:id/meeting/stage", Rule::Staged, &[]),
+    // Routines: whoever may enter reads a loca's routines; its Operator,
+    // the Master and Smasters declare, change and pause them, the Lead
+    // not. The owner named here holds no seat, so a declaration is refused
+    // on its merits (400) and the routine named is not there; that one is
+    // declared and changed is `ws/routines`.
+    row("GET /rooms/:id/routines", Rule::Feature, &[]),
+    row("POST /rooms/:id/routines", Rule::Manage, &[]).merits(),
+    row("PATCH /rooms/:id/routines/:routine_id", Rule::Manage, &[]).absent(),
+    row("DELETE /rooms/:id/routines/:routine_id", Rule::Manage, &[]).absent(),
+    // Marking done is its owner's too (`ws/routine_flow`); nobody here owns
+    // the routine named.
+    row(
+        "POST /rooms/:id/routines/:routine_id/done",
+        Rule::Manage,
+        &[],
+    )
+    .absent(),
+    row(
+        "POST /rooms/:id/routines/:routine_id/undone",
+        Rule::Manage,
+        &[],
+    )
+    .absent(),
     row("GET /rooms/:id/vault", Rule::Feature, &[]),
     row("GET /rooms/:id/vault/history", Rule::Feature, &[]),
     row("PUT /rooms/:id/vault", Rule::Manage, &[]).merits(),
@@ -1680,8 +1710,18 @@ const MERGED_ROUTERS: &[(&str, &str, &str)] = &[
         "pub(crate) fn routes() -> axum::Router<Hub> {",
     ),
     (
+        ".merge(meeting_routes())",
+        include_str!("../../src/routes/meeting_stage.rs"),
+        "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
         ".merge(poll_routes())",
         include_str!("../../src/routes/polls.rs"),
+        "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
+        ".merge(routine_routes())",
+        include_str!("../../src/routes/routines.rs"),
         "pub(crate) fn routes() -> axum::Router<Hub> {",
     ),
     (
@@ -2839,6 +2879,12 @@ impl World {
                 Body::None,
             )
             .await;
+            // And Meeting, for its stage.
+            w.seed(Who::Master, "PUT", &at("/extensions/meeting"), Body::None)
+                .await;
+            // And Routines.
+            w.seed(Who::Master, "PUT", &at("/extensions/routines"), Body::None)
+                .await;
             // Lesson 1 of every loca, for the accept and dismiss rows.
             w.seed(
                 Who::Master,
@@ -3199,7 +3245,7 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":name" => w.waits.get(&k).cloned().unwrap_or_else(|| "envoy".into()),
             ":att_id" => w.attachments[&k].clone(),
             ":message_id" => w.messages[&k].to_string(),
-            ":poll_id" => "999999999".into(),
+            ":poll_id" | ":routine_id" => "999999999".into(),
             ":ext" => "notes".into(),
             ":slug" | ":key" => "seed".into(),
             ":lid" | ":rid" => "1".into(),
@@ -3327,10 +3373,23 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
             "description": format!("set by {t}"), "labels": ["probe"]
         })),
         "PUT /rooms/:id/extensions" => j(serde_json::json!({
-            "enabled": ["notes", "focus", "board", "journal", "wiki", "vault", "transcript"]
+            "enabled": [
+                "notes", "focus", "board", "journal", "wiki", "vault", "transcript", "routines",
+                "meeting"
+            ]
         })),
+        "POST /rooms/:id/routines" => j(serde_json::json!({
+            "title": format!("routine by {t}"), "owner": w.spare_principal, "cadence": "weekly",
+            "day": 1, "due_minute": 540, "utc_offset_min": 0
+        })),
+        "PATCH /rooms/:id/routines/:routine_id" => j(serde_json::json!({"paused": true})),
+        "POST /rooms/:id/routines/:routine_id/done" => j(serde_json::json!({})),
+        "POST /rooms/:id/routines/:routine_id/undone" => j(serde_json::json!({})),
         "PUT /rooms/:id/vault" => j(serde_json::json!({
             "body": format!("rules by {t}"), "base_rev": 0
+        })),
+        "POST /rooms/:id/meeting/stage" => j(serde_json::json!({
+            "kind": "text", "title": format!("view by {t}"), "body": "probe"
         })),
         "POST /rooms/:id/vault/lessons" => j(serde_json::json!({"text": format!("lesson by {t}")})),
         "PUT /rooms/:id/mentat" => j(serde_json::json!({"mentat": "sage"})),

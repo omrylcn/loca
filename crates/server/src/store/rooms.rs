@@ -83,6 +83,10 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     "polls",
     "poll_ballots",
     "poll_added_options",
+    // A routine, who it reminds and its periods stay the loca's under its new name.
+    "routines",
+    "routine_watchers",
+    "routine_periods",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id

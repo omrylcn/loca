@@ -1115,6 +1115,17 @@ class CodexAdapterV2Tests(unittest.TestCase):
         # The old contentless rendering must be gone.
         self.assertNotIn("(no text context)", prompt)
 
+    def test_a_routine_reminder_names_no_resolve_command(self):
+        # Marking the routine done ends it; resolving would only hide it.
+        event = care_event(subject="Routine due: \"Report\". run: connect.sh routine-done SERVER ROOM NAME 7@2026-W52",
+                           reason="routine_reminder")
+        prompt = attention_prompt("reviewer", care_attention(event), [])
+        self.assertIn("routine-done SERVER ROOM NAME 7@2026-W52", prompt)
+        self.assertNotIn("Owner resolve command", prompt)
+        self.assertNotIn("resolve this stable", prompt)
+        # The standing rules let the turn run the command the reminder gives.
+        self.assertIn("for a routine, routines, routine-done and routine-undone are", prompt)
+
     def test_care_prompt_omits_empty_source_room(self):
         event = care_event(source_room="")
         prompt = attention_prompt("reviewer", care_attention(event), [])

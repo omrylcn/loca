@@ -72,6 +72,7 @@ fn measure(calls: usize, talkers: usize, window: Duration) -> Measured {
                 call: call.clone(),
                 seat,
                 muted: false,
+                screen: false,
             });
             let (n, offer) = control.offer_in(&call, seat, by, &mut Vec::new());
             let (peer, answer) = Peer::answer_with(seat, &offer, media.addr(), PeerOpts::default());
@@ -194,6 +195,7 @@ fn what_waiting_seats_cost_at_rest() {
                 call: call.clone(),
                 seat,
                 muted: false,
+                screen: false,
             });
         }
         control.offer_in(&call, MAX_CAP, by, &mut Vec::new());

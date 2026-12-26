@@ -208,6 +208,7 @@ test("Apply to all sets every agent the person approves, and later agents start 
     await expect(pane.locator(".cwbulk", { hasText: "Outbox of all 2 agents:" })).toBeVisible();
     await expect(pane.locator("#obAllCheck option")).toHaveText(["I check every message", "The model checks first; I decide",
       "The model sends what passes; I check the rest"]);
+    for (const a of Object.values(s.agents)) await expect(agentCard(s.page, a.name).locator(".awfacts")).toContainText("0 ask ·");
     await pane.locator("#obAllPolicy").selectOption("always");
     await pane.locator("#obAllCheck").selectOption("advise");
     await pane.locator("#obAllApply").click();
@@ -216,6 +217,8 @@ test("Apply to all sets every agent the person approves, and later agents start 
       const kept = await policyOf(request, s, a.id);
       expect([kept.policy, kept.check]).toEqual(["always", "advise"]);
       await expect(agentCard(s.page, a.name).locator(".awfacts")).toContainText("Default: Model advises me");
+      // Every loca of each follows it at once.
+      await expect(agentCard(s.page, a.name).locator(".awfacts")).toContainText("· 0 free");
     }
     const w = await openAgentWindowOf(s.page, s.agents.atlas.name);
     await expect(w.locator("[data-ob-part=policy]")).toHaveValue("always");

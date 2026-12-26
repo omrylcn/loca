@@ -15,6 +15,7 @@ fn a_peer_with_credentials_no_seat_was_given_cannot_connect() {
         call: room.call.clone(),
         seat: 3,
         muted: false,
+        screen: false,
     });
     let by = deadline(Duration::from_secs(5));
     let (_, offer) = room.control.offer_in(&room.call, 3, by, &mut room.frames);
@@ -163,6 +164,7 @@ fn an_answer_to_an_older_offer_changes_nothing() {
         call: room.call.clone(),
         seat: 2,
         muted: false,
+        screen: false,
     });
     let (old_n, old_offer) = room
         .control
@@ -171,6 +173,7 @@ fn an_answer_to_an_older_offer_changes_nothing() {
         call: room.call.clone(),
         seat: 2,
         muted: false,
+        screen: false,
     });
     let (n, offer) = room
         .control
@@ -255,6 +258,7 @@ fn an_answer_from_an_earlier_call_of_the_same_id_does_not_match_its_offer() {
         call: room.call.clone(),
         seat: 2,
         muted: false,
+        screen: false,
     });
     let (old_n, old_offer) = room
         .control
@@ -271,6 +275,7 @@ fn an_answer_from_an_earlier_call_of_the_same_id_does_not_match_its_offer() {
         call: room.call.clone(),
         seat: 2,
         muted: false,
+        screen: false,
     });
     let (n, _) = room
         .control
@@ -311,6 +316,7 @@ fn calls_are_capped_and_a_call_id_must_be_short_printable_ascii() {
         call: past.clone(),
         seat: 1,
         muted: false,
+        screen: false,
     });
     let by = deadline(Duration::from_secs(10));
     let refused = FromMedia::SeatState {
@@ -330,6 +336,7 @@ fn calls_are_capped_and_a_call_id_must_be_short_printable_ascii() {
         call: CallId("c0".into()),
         seat: 1,
         muted: false,
+        screen: false,
     });
     control.offer_in(&CallId("c0".into()), 1, by, &mut Vec::new());
 }
@@ -349,6 +356,7 @@ fn a_seat_that_never_connects_is_lost_and_reported() {
         call: call.clone(),
         seat: 2,
         muted: false,
+        screen: false,
     });
     let admitted = Instant::now();
     let by = deadline(Duration::from_secs(5));
@@ -401,6 +409,7 @@ fn a_room_server_that_stops_reading_is_cut_off_both_ways() {
                 call: call.clone(),
                 seat,
                 muted: false,
+                screen: false,
             })
             .expect("admit");
         }
@@ -474,6 +483,7 @@ fn control_garbage_closes_that_connection_only() {
         call: protocol::media::CallId("c".into()),
         seat: 1,
         muted: false,
+        screen: false,
     });
     again.offer_in(&protocol::media::CallId("c".into()), 1, by, &mut Vec::new());
 }
@@ -527,6 +537,7 @@ fn a_frame_at_the_size_limit_is_taken_and_one_byte_more_ends_the_connection() {
         call: call.clone(),
         seat: 1,
         muted: false,
+        screen: false,
     });
     let by = deadline(Duration::from_secs(5));
     control.offer_in(&call, 1, by, &mut Vec::new());
@@ -551,6 +562,7 @@ fn an_admit_storm_on_one_seat_does_not_hold_up_the_call() {
             call: room.call.clone(),
             seat: 4,
             muted: false,
+            screen: false,
         });
     }
     let offers = |r: &Room| {
@@ -594,9 +606,10 @@ fn an_admit_storm_on_one_seat_does_not_hold_up_the_call() {
         "300 admits took {:?}; seat 2's longest gap hearing seat 3 was {gap:?}",
         calm - storm
     );
-    // Measured 0.15 to 0.21 s in a debug build: each admit builds an Rtc on the one thread.
+    // Each admit builds an Rtc on the one thread, and tokio lets the sound in after 128 of
+    // them: under half the storm, whatever the machine. Held up, the gap is the whole storm.
     assert!(
-        gap < Duration::from_millis(500),
+        gap < (calm - storm) * 3 / 4,
         "the storm held the call up for {gap:?}"
     );
     let status = room.media.status();
@@ -626,6 +639,7 @@ fn a_call_left_empty_is_closed_and_counted() {
         call: left.clone(),
         seat: 1,
         muted: false,
+        screen: false,
     });
     let by = deadline(Duration::from_secs(5));
     control.offer_in(&left, 1, by, &mut Vec::new());

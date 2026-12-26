@@ -3,7 +3,7 @@
 
 /// The schemas that are new tables only, run in this order after
 /// `CORE_SCHEMA` at every open: an older database simply gains them empty.
-pub(super) const NEW_TABLES: [&str; 25] = [
+pub(super) const NEW_TABLES: [&str; 26] = [
     // Groups (PRINCIPLES "Groups"): no loca belongs to a group, so every
     // loca stays default.
     super::groups::SCHEMA,
@@ -55,6 +55,8 @@ pub(super) const NEW_TABLES: [&str; 25] = [
     super::messages::polls::SCHEMA,
     // The Outbox per loca: the level an approver chose for an agent there.
     super::outbox::locas::SCHEMA,
+    // Routines: recurring jobs of a loca, who is reminded, one row per period.
+    super::routines::SCHEMA,
 ];
 
 /// The core tables and indexes, created when the store opens

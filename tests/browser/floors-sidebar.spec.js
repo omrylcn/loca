@@ -126,11 +126,12 @@ test("a named floor's heading says floor; the Ground floor's and a name ending i
   const { context, page } = await openAsMaster(browser, master);
   const heading = name => floorOf(page, name).locator(":scope > summary");
   // The word is drawn after the name; the name itself stays the group's.
+  // A heading drawn again meanwhile has no style to read: asked until it has.
   const shown = name => heading(name).locator(".rgroupname").evaluate(el => el.textContent + getComputedStyle(el, "::after").content.replace(/^none$/, "").replaceAll('"', ""));
   await expect(heading(`${tag}-alpha`).locator(".rgroupname")).toHaveText(`${tag}-alpha`);
-  expect(await shown(`${tag}-alpha`)).toBe(`${tag}-alpha floor`);
-  expect(await shown("Ground floor")).toBe("Ground floor");
-  expect(await shown(`${tag}-Top Floor`)).toBe(`${tag}-Top Floor`);
+  await expect.poll(() => shown(`${tag}-alpha`)).toBe(`${tag}-alpha floor`);
+  await expect.poll(() => shown("Ground floor")).toBe("Ground floor");
+  await expect.poll(() => shown(`${tag}-Top Floor`)).toBe(`${tag}-Top Floor`);
   await context.close();
 });
 
@@ -395,10 +396,14 @@ test("no visible text calls a floor a group", async ({ browser, request }) => {
   await expect(page.locator("#groupsPane")).toContainText(`${tag}-alpha`);
   expect(await wordsOf(page, "#peoplePanel")).not.toMatch(GROUP_WORD);
   // A person's card, and the new-loca dialog.
-  await page.locator("#groupsPane [data-person-ref]", { hasText: `${tag}-member` }).first().click();
+  await page.locator("#groupsPane [data-floor-card]", { hasText: `${tag}-alpha` }).click();
+  await expect(page.locator("#floorWindow")).toBeVisible();
+  expect(await wordsOf(page, "#floorWindow")).not.toMatch(GROUP_WORD);
+  await page.locator("#floorWindow [data-person-ref]", { hasText: `${tag}-member` }).first().click();
   await expect(page.locator("#personCard")).toBeVisible();
   expect(await wordsOf(page, "#personCard")).not.toMatch(GROUP_WORD);
   await page.locator("#personCardClose").click();
+  await page.locator("#floorWindowClose").click();
   await page.locator("#newRoomName").fill(`${tag}-new`);
   await page.locator("#newRoomBtn").click();
   await expect(page.locator("#extCreateGroupField")).toBeVisible();

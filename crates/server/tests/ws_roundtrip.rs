@@ -2007,6 +2007,8 @@ mod master_agent_promotion;
 mod meeting;
 #[path = "ws/meeting_agents.rs"]
 mod meeting_agents;
+#[path = "ws/meeting_calls.rs"]
+mod meeting_calls;
 #[path = "ws/meeting_kit.rs"]
 mod meeting_kit;
 #[path = "ws/meeting_mark.rs"]
@@ -2015,8 +2017,14 @@ mod meeting_mark;
 mod meeting_restart;
 #[path = "ws/meeting_rights.rs"]
 mod meeting_rights;
+#[path = "ws/meeting_screen.rs"]
+mod meeting_screen;
+#[path = "ws/meeting_stage.rs"]
+mod meeting_stage;
 #[path = "ws/meeting_transcript.rs"]
 mod meeting_transcript;
+#[path = "ws/meeting_voice.rs"]
+mod meeting_voice;
 #[path = "ws/member_keys.rs"]
 mod member_keys;
 #[path = "ws/membership.rs"]
@@ -2031,6 +2039,8 @@ mod my_loca;
 mod my_loca_agents;
 #[path = "ws/notifications.rs"]
 mod notifications;
+#[path = "ws/one_seat.rs"]
+mod one_seat;
 #[path = "ws/operator_handover.rs"]
 mod operator_handover;
 #[path = "ws/other_loca_session.rs"]
@@ -2077,12 +2087,18 @@ mod review_regressions;
 mod rooms;
 #[path = "ws/roster_runtime.rs"]
 mod roster_runtime;
+#[path = "ws/routine_flow.rs"]
+mod routine_flow;
+#[path = "ws/routines.rs"]
+mod routines;
 #[path = "ws/scribe_kit.rs"]
 mod scribe_kit;
 #[path = "ws/server.rs"]
 mod server;
 #[path = "ws/sessions.rs"]
 mod sessions;
+#[path = "ws/start_refusal.rs"]
+mod start_refusal;
 #[path = "ws/suspension.rs"]
 mod suspension;
 #[path = "ws/task_board.rs"]

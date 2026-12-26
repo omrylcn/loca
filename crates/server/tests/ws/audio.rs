@@ -173,7 +173,8 @@ async fn audio_is_private_explicit_and_first_accepting_device_owns_the_call() {
     assert_eq!(outgoing["callee"]["name"], "audio-bob");
     assert_eq!(next(&mut bob, "ringing").await["call_id"], id);
     assert_eq!(next(&mut bob_phone, "ringing").await["call_id"], id);
-    let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+    // The sound, and the line a shared screen travels on.
+    let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n";
     send(
         &mut alice,
         serde_json::json!({"t":"offer","call_id":id,"sdp":sdp}),
@@ -273,6 +274,22 @@ async fn audio_is_private_explicit_and_first_accepting_device_owns_the_call() {
     )
     .await;
     assert_eq!(next(&mut outsider, "error").await["code"], "forbidden_call");
+    // A screen: the other side is told, one at a time, and nobody else sets it.
+    let screen = |on: bool| serde_json::json!({"t":"screen","call_id":id,"on":on});
+    send(&mut alice, screen(true)).await;
+    let told = next(&mut bob, "peer_screen").await;
+    assert_eq!(
+        told,
+        serde_json::json!({"t":"peer_screen","call_id":id,"on":true})
+    );
+    send(&mut bob, screen(true)).await;
+    assert_eq!(next(&mut bob, "error").await["code"], "screen_taken");
+    for stranger in [&mut outsider, &mut bob_phone] {
+        send(stranger, screen(false)).await;
+        assert_eq!(next(stranger, "error").await["code"], "forbidden_call");
+    }
+    send(&mut alice, screen(false)).await;
+    assert_eq!(next(&mut bob, "peer_screen").await["on"], false);
     send(&mut alice, serde_json::json!({"t":"end","call_id":id})).await;
     assert_eq!(next(&mut bob, "ended").await["reason"], "ended");
     assert_eq!(next(&mut alice, "ended").await["reason"], "ended");

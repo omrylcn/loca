@@ -169,13 +169,14 @@
 #extCreateForm #locaIdentityFields { display: contents; }
 #extCreateForm #locaTitleField { order: 2; grid-column: auto; }
 #extCreateForm > label[for="extCreateName"] { order: 3; grid-column: auto; }
-#extCreateForm:has(#locaTitleField.hidden) > label[for="extCreateName"] { grid-column: 1 / -1; }
+/* Beside the name: its floor when one is opened, its title when it is edited. */
+#extCreateForm:has(#locaTitleField.hidden):has(#extCreateGroupField.hidden) > label[for="extCreateName"] { grid-column: 1 / -1; }
+#extCreateForm > #mentatCreateFields { order: 4; }
 #extCreateForm label[for="locaDesc"] { order: 4; grid-column: 1 / -1; }
 #extCreateForm #locaIconPick { order: 5; grid-column: auto; }
 #extCreateForm #locaColorPick { order: 6; grid-column: auto; }
-#extCreateForm > #extCreateGroupField { order: 7; grid-column: auto; margin-top: 0; }
-#extCreateForm .identrow { order: 8; grid-column: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-#extCreateForm:has(#extCreateGroupField.hidden) .identrow { grid-column: 1 / -1; grid-template-columns: 160px minmax(0, 1fr); }
+#extCreateForm > #extCreateGroupField { order: 3; grid-column: auto; margin-top: 0; }
+#extCreateForm .identrow { order: 8; grid-column: 1 / -1; grid-template-columns: 160px minmax(0, 1fr); }
 #extCreateForm #locaLabelsNote { order: 9; grid-column: 1 / -1; margin-top: -10px; }
 #extCreateForm > #extCreateExtensions { order: 10; }
 #extCreateForm > #extCreateTabs { order: 11; }
@@ -402,14 +403,8 @@
 .main.dm #dmBar .bbprivate summary { width: max-content; cursor: pointer; }
 .main.dm #dmBar .bbprivate summary:hover { color: var(--txt); }
 .main.dm #dmBar .btn { height: 30px; padding: 0 10px; font-size: 12px; }
-/* Under the name, what Care or a private conversation is; in the composer,
-   where the words go (dm.js renderRoomNote). */
+/* Under the name, what Care or a private conversation is (dm.js renderRoomNote). */
 .top .roomnote { font-size: 13px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.composer .composerchip { flex: 0 0 auto; align-self: center; padding: 3px 8px; border-radius: 5px; white-space: nowrap;
-  background: var(--panel2); color: var(--muted); font: 600 13px var(--mono); }
-.main.carehome .composer .composerchip { background: var(--iye-deep); color: var(--iye); }
-.main.dm .composer .composerchip { border-radius: 10px; font-family: inherit; font-weight: 500; font-size: 12px; }
-:root:not([data-layout="classic"]) .composer .composerchip { order: 2; }
 
 /* ── the kinds of message in the feed ─────────────────────────────────── */
 /* Reactions: chips with the mark and its count; yours is highlighted. */

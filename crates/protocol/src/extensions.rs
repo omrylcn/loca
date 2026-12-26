@@ -122,10 +122,12 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         summary: "A voice meeting at the loca's table, up to twelve people; sound is never kept.",
         default_on_new: false,
         tab_key: None,
-        // Its frames travel on the personal audio channel (`/audio/ws`),
-        // never on the loca's socket, and it owns no route.
-        routes: &[],
-        frames: &[],
+        // People's frames travel on the personal audio channel
+        // (`/audio/ws`). An agent shows its view at
+        // `/rooms/:id/meeting/stage`; the one loca-socket frame tells it
+        // that a person gave it the stage.
+        routes: &["meeting"],
+        frames: &["meeting_stage_given"],
     },
     ExtensionSpec {
         id: "transcript",
@@ -140,6 +142,18 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         // inert without it: nothing transcribes but a running meeting.
         routes: &["transcript"],
         frames: &["meeting_named"],
+    },
+    ExtensionSpec {
+        id: "routines",
+        name: "Routines",
+        tab: Some("Routines"),
+        summary: "Jobs that recur weekly or monthly: who does each, who is reminded, and each period done or not.",
+        default_on_new: false,
+        tab_key: Some("routines"),
+        // Each period is its own record, never a Loca Board task, so it
+        // needs neither the Board nor a Lead.
+        routes: &["routines"],
+        frames: &["routine", "routine_removed"],
     },
 ];
 

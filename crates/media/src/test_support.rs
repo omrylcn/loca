@@ -10,10 +10,17 @@ use std::time::{Duration, Instant};
 
 use protocol::media::slot_of;
 use str0m::change::SdpOffer;
+use str0m::media::MediaKind;
 use str0m::media::Mid;
 use str0m::net::{Protocol, Receive};
 use str0m::rtp::{ExtensionValues, RtpWrite, SeqNo};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
+
+mod screen;
+pub use screen::{Narrow, ScreenSide, Shown};
+
+/// The clock every peer's screen packets are stamped by.
+static BORN: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
 /// One packet every 20 ms, as Opus sends.
 pub const PACKET_EVERY: Duration = Duration::from_millis(20);
@@ -52,6 +59,8 @@ pub struct PeerOpts {
     pub udp_sockets: usize,
     /// Send from this socket (another peer's, cloned) instead of one of its own: a spoofed source.
     pub spoof_from: Option<UdpSocket>,
+    /// Its page takes screens: room-server admits it with the two video lines.
+    pub screen: bool,
 }
 
 impl Default for PeerOpts {
@@ -63,6 +72,7 @@ impl Default for PeerOpts {
             ts_start: 0,
             udp_sockets: 1,
             spoof_from: None,
+            screen: false,
         }
     }
 }
@@ -154,6 +164,10 @@ pub struct Peer {
     path: Path,
     mic: Mid,
     slots: Vec<Mid>,
+    pub screen: ScreenSide,
+    /// The narrow line it sits behind, if it does.
+    pub line: Option<Narrow>,
+    born: Instant,
     up: Pipe,
     down: Pipe,
     pub connected: bool,
@@ -227,12 +241,10 @@ impl Peer {
         }
         let offer = SdpOffer::from_sdp_string(offer).expect("offer SDP");
         let answer = rtc.sdp_api().accept_offer(offer).expect("accept offer");
-        let mids: Vec<Mid> = answer
-            .to_sdp_string()
-            .lines()
-            .filter_map(|l| l.strip_prefix("a=mid:"))
-            .map(|m| Mid::from(m.trim()))
-            .collect();
+        let (audio, video): (Vec<_>, Vec<_>) = screen::lines(&answer.to_sdp_string())
+            .into_iter()
+            .partition(|(kind, _)| *kind == MediaKind::Audio);
+        let mids: Vec<Mid> = audio.into_iter().map(|(_, mid)| mid).collect();
         let (mic, slots) = mids.split_first().expect("a microphone line");
         let peer = Peer {
             seat,
@@ -240,6 +252,9 @@ impl Peer {
             path,
             mic: *mic,
             slots: slots.to_vec(),
+            screen: ScreenSide::on(video.first(), video.get(1)),
+            line: None,
+            born: *BORN,
             up: Pipe::new(opts.impair, u64::from(seat) * 2),
             down: Pipe::new(opts.impair, u64::from(seat) * 2 + 1),
             connected: false,
@@ -282,9 +297,19 @@ impl Peer {
                 ..
             } => {
                 while !*closed {
-                    match stream.read(&mut buf) {
+                    let most = buf.len();
+                    let room = self.line.as_mut().map_or(most, |l| l.room(most));
+                    if room == 0 {
+                        break;
+                    }
+                    match stream.read(&mut buf[..room]) {
                         Ok(0) => *closed = true,
-                        Ok(len) => read.extend_from_slice(&buf[..len]),
+                        Ok(len) => {
+                            read.extend_from_slice(&buf[..len]);
+                            if let Some(line) = &mut self.line {
+                                line.took(len);
+                            }
+                        }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                         Err(e) if ended_by_peer(&e) => *closed = true,
                         Err(e) => panic!("peer ICE-TCP: {e}"),
@@ -323,7 +348,11 @@ impl Peer {
     /// Feeds every datagram waiting on the path, then the timer, draining the output after each: str0m
     /// keeps one input's events only until the next input.
     pub fn pump(&mut self) {
-        for (proto, source, destination, data) in self.receive_all() {
+        let mut came = self.receive_all();
+        if let (Some(line), Path::Udp(_)) = (&mut self.line, &self.path) {
+            came = line.pass(came);
+        }
+        for (proto, source, destination, data) in came {
             for packet in self.down.pass(data) {
                 let Ok(contents) = packet.as_slice().try_into() else {
                     continue;
@@ -348,6 +377,7 @@ impl Peer {
                 .expect("peer timer");
             self.drain();
         }
+        self.screen_due();
     }
 
     fn drain(&mut self) {
@@ -377,6 +407,10 @@ impl Peer {
                         .direct_api()
                         .stream_rx(&packet.header.ssrc)
                         .map(|s| s.mid());
+                    if mid.is_some() && mid == self.screen.from_media {
+                        self.take_shown(&packet);
+                        continue;
+                    }
                     let slot = mid
                         .and_then(|m| self.slots.iter().position(|s| *s == m))
                         .expect("a slot's packet");
@@ -394,6 +428,7 @@ impl Peer {
                         });
                     }
                 }
+                Output::Event(Event::KeyframeRequest(_)) => self.key_asked(),
                 Output::Event(_) => {}
             }
         }

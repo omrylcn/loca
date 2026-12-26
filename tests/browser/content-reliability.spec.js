@@ -1,5 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 // A member of `room` with an invite, seated on this page without loading it
 // again (a second person on the same tab comes in this way).
@@ -68,6 +70,58 @@ test("switching note editors does not transfer the previous note draft", async (
   await expect(page.locator("#ed-body")).toHaveValue("second original");
   await page.locator('[data-edit="first"]').click();
   await expect(page.locator("#ed-body")).toHaveValue("first unsaved");
+});
+
+// The number stands left of the words; the card cuts what leaves its edge.
+test("a list number of three digits or more is drawn whole, in a message and on a Note card", async ({ page, request }) => {
+  const t = `wide-${Date.now().toString(36)}`;
+  const { room, headers } = await ownerRoom(page, request, t);
+  const body = "2026. the year of the north field\n\n99. plums\n100. pears\n\n2. Tuesday\n\nthen\n\n88. figs";
+  expect((await request.post(`/rooms/${room}/messages`, { headers, data: { sender: `owner-${t}`, sender_type: "user", text: body } })).ok()).toBeTruthy();
+  expect((await request.post(`/rooms/${room}/notes`, { headers, data: { key: "years", body, by: "ignored" } })).ok()).toBeTruthy();
+  // The space between the edge of the box and the words, less the number's width.
+  const spare = (box) => box.locator("ol").evaluateAll(lists => lists.map(list => {
+    const words = document.createRange();
+    words.selectNodeContents(list.lastElementChild);
+    const typed = document.createElement("span");
+    typed.textContent = `${list.start + list.children.length - 1}.`;
+    typed.style.cssText = "position:absolute;visibility:hidden";
+    list.parentElement.append(typed);
+    const room = words.getClientRects()[0].left - list.parentElement.getBoundingClientRect().left;
+    const wide = typed.getBoundingClientRect().width;
+    typed.remove();
+    return Math.round(room - wide);
+  }));
+  for (const size of [{ width: 1280, height: 800 }, { width: 320, height: 700 }]) {
+    await page.setViewportSize(size);
+    await page.evaluate(() => switchTab("chat"));
+    const message = page.locator("#feed .row[data-id] .chatmarkdown", { hasText: "north field" });
+    await expect(message.locator("ol")).toHaveCount(4);
+    await expect(message).toBeVisible();
+    for (const left of await spare(message)) expect(left).toBeGreaterThanOrEqual(0);
+    await page.evaluate(() => switchTab("notes"));
+    const card = page.locator("#noteList .nbody", { hasText: "north field" });
+    await expect(card).toBeVisible();
+    await expect(card.locator("ol")).toHaveCount(4);
+    // The mark's own gap to the words; a card cuts what is short of it.
+    for (const left of await spare(card)) expect(left).toBeGreaterThanOrEqual(4);
+  }
+});
+
+test("a pinned message keeps the whole of a long list number in view", async ({ page, request }) => {
+  const t = `pin-${Date.now().toString(36)}`;
+  const { room, headers } = await ownerRoom(page, request, t);
+  expect((await request.post(`/rooms/${room}/messages`, { headers, data: { sender: `owner-${t}`, sender_type: "user", text: "20261225. the day of the north field" } })).ok()).toBeTruthy();
+  const row = page.locator("#feed .row[data-id]", { hasText: "north field" });
+  await expect(row).toBeVisible();
+  await row.hover();
+  await row.locator("[data-msg-more]").click();
+  await page.getByRole("menuitem", { name: /^Pin / }).click();
+  const list = page.locator("#pinnedBar .pintext ol");
+  await expect(list).toBeVisible();
+  // Inside its box the number belongs to the line, and nothing cuts it.
+  const inside = await list.evaluate(ol => [getComputedStyle(ol).listStylePosition, ol.getBoundingClientRect().left >= ol.closest(".pintext").getBoundingClientRect().left]);
+  expect(inside).toEqual(["inside", true]);
 });
 
 test("archived room rejects note save without destroying the typed draft", async ({ page, request }) => {

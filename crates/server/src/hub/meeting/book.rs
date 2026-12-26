@@ -27,7 +27,10 @@ mod claim;
 pub(crate) mod media;
 mod rate;
 mod roster;
+mod screen;
+pub(crate) mod stage;
 pub(crate) mod transcript;
+pub(crate) mod voice;
 use rate::{count_join, note_join, recent_joins};
 pub(crate) use rate::{JOINS_PER_MINUTE, JOIN_WINDOW_MS};
 
@@ -82,10 +85,10 @@ pub(super) enum Link {
     Admitting {
         since: u64,
     },
-    /// Offer `n` passed on; the answer must say `lines` media sections.
+    /// Offer `n` passed on; the answer must have its media lines exactly.
     Offered {
         n: u32,
-        lines: usize,
+        lines: media::Lines,
         since: u64,
     },
     /// The answer went to media at `since`; the connection is being made.
@@ -134,6 +137,7 @@ pub(super) struct Seat {
     /// Media's numbers of this occupant's offers, newest last: a transcript
     /// line names the seat and one of them (`book/transcript.rs`).
     pub(super) offers: Vec<u32>,
+    screen: screen::Side,
 }
 
 impl Seat {
@@ -177,6 +181,8 @@ pub(super) struct Ghost {
     pub(super) connected: bool,
     /// Media reports the seat muted: it stays muted when taken back.
     pub(super) muted: bool,
+    /// Media's word on the picture it is sent, as `screen::Side::paused`.
+    paused: Option<bool>,
     pub(super) until: u64,
 }
 
@@ -200,6 +206,12 @@ pub(super) struct Meeting {
     pub(super) agents: agents::Agents,
     /// Its transcript, memory only: `off` until a person turns it on.
     pub(super) transcript: transcript::Transcript,
+    /// The seat whose screen everyone sees (`screen.rs`).
+    pub(super) sharer: Option<u8>,
+    /// The stage while an agent has it (`stage.rs`); never beside a sharer.
+    stage: Option<stage::Stage>,
+    /// Its agents' answers read aloud (`voice.rs`).
+    voice: voice::Voice,
 }
 
 impl Meeting {
@@ -280,6 +292,8 @@ pub(crate) struct Book {
     pub(crate) key: super::callid::CallKey,
     /// Whether a transcriber can be reached, as the links last said.
     pub(super) reach: transcript::Reach,
+    /// Media carries a shared screen (control version 3).
+    pub(crate) screens: bool,
 }
 
 impl Book {
@@ -316,6 +330,7 @@ impl Book {
         index: usize,
     ) -> Result<Outcome, Refusal> {
         let room = request.room;
+        let screens = self.screens;
         let meeting = self.meetings.get_mut(room).ok_or(Refusal::Unavailable)?;
         let mut out = Outcome::default();
         meeting.note_presence(now);
@@ -342,10 +357,16 @@ impl Book {
             seat.muted = false;
             seat.muted_by = None;
             seat.link = Link::Lost { since: now.mono };
+            seat.screen = screen::Side::default();
+            // The page that captured the screen no longer has the seat.
+            let number = seat.seat;
+            meeting.unshare(number, &mut out);
         }
+        let seat = &mut meeting.seats[index];
         seat.endpoint = Endpoint::Here(request.socket);
         seat.name = request.name.to_string();
         seat.rank = request.rank;
+        seat.screen.takes = request.screen;
         let number = seat.seat;
         let proven = proven(&self.key, &meeting.call, number, request);
         if let Some(claim) = request.claim.as_ref().filter(|_| proven) {
@@ -365,11 +386,7 @@ impl Book {
         }
         if seat.link != Link::Connected {
             seat.link = Link::Admitting { since: now.mono };
-            out.media(ToMedia::Admit {
-                call: meeting.call.clone(),
-                seat: number,
-                muted: seat.muted,
-            });
+            screen::admit(&meeting.call, seat, meeting.sharer, screens, &mut out);
         }
         meeting.note_presence(now);
         Ok(self.joined(request, number, out))
@@ -412,6 +429,7 @@ impl Book {
             self.take_out(now, &other, request.principal, Going::Lost, &mut out);
             self.roster(&other, &mut out);
         }
+        let screens = self.screens;
         let meeting = self.meetings.entry(room.to_string()).or_insert_with(|| {
             out.media(ToMedia::Open {
                 call: request.call.clone(),
@@ -430,10 +448,13 @@ impl Book {
                 evictions_unread: false,
                 agents: Default::default(),
                 transcript: Default::default(),
+                sharer: None,
+                stage: None,
+                voice: Default::default(),
             }
         });
         meeting.note_presence(now);
-        meeting.insert(Seat {
+        let seat = Seat {
             seat: number,
             principal: request.principal.to_string(),
             name: request.name.to_string(),
@@ -447,12 +468,10 @@ impl Book {
             readmitted: None,
             failures: 0,
             offers: Vec::new(),
-        });
-        out.media(ToMedia::Admit {
-            call: meeting.call.clone(),
-            seat: number,
-            muted: false,
-        });
+            screen: screen::Side::of(request.screen),
+        };
+        screen::admit(&meeting.call, &seat, None, screens, &mut out);
+        meeting.insert(seat);
         note_join(&mut self.joins, request.principal, now);
         self.lost.remove(&(
             room.to_string(),
@@ -465,13 +484,15 @@ impl Book {
     /// The seat is held: the joining socket is told which, and everyone
     /// who sees the meeting gets its roster.
     fn joined(&mut self, request: &JoinRequest<'_>, number: u8, mut out: Outcome) -> Outcome {
-        let key = self
-            .meetings
-            .get(request.room)
-            .map_or_else(String::new, |meeting| {
-                self.key
-                    .seat_key(&meeting.call, number, request.principal, request.conn)
-            });
+        let meeting = self.meetings.get(request.room);
+        let key = meeting.map_or_else(String::new, |meeting| {
+            self.key
+                .seat_key(&meeting.call, number, request.principal, request.conn)
+        });
+        let screen = meeting.and_then(|m| Some(&m.seats[m.by_number(number)?].screen));
+        if let Some(stopped) = screen.and_then(|s| s.missed_stop(request.room)) {
+            out.send(request.socket, stopped);
+        }
         out.send(
             request.socket,
             AudioServerFrame::MeetingJoined {
@@ -481,6 +502,14 @@ impl Book {
                 key,
             },
         );
+        if let Some(pause) = screen.and_then(|s| s.missed_pause(request.room)) {
+            out.send(request.socket, pause);
+        }
+        // Before any roster, which so tells the page that no more comes.
+        let held = meeting.map(|m| [m.stage_frame(request.room), m.voice_frame(request.room)]);
+        for frame in held.into_iter().flatten().flatten() {
+            out.send(request.socket, frame);
+        }
         out.changed.insert(request.room.to_string());
         self.roster(request.room, &mut out);
         // The page that joined gets the list now, whether or not it changed
@@ -644,6 +673,7 @@ impl Book {
         };
         meeting.note_presence(now);
         let seat = meeting.seats.remove(index);
+        meeting.unshare(seat.seat, out);
         let reason = match going {
             Going::Left => LeftReason::Left,
             Going::Lost => {
@@ -761,6 +791,11 @@ impl Book {
         self.meetings
             .get(room)
             .map(|meeting| meeting.started_by_rank)
+    }
+
+    /// The seats taken in a loca's meeting.
+    pub(crate) fn held_in(&self, room: &str) -> usize {
+        self.meetings.get(room).map_or(0, Meeting::held)
     }
 
     /// The rooms with a meeting.

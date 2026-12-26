@@ -82,7 +82,7 @@ from listen_replying import (  # noqa: F401 — re-exported: `listen.X` names th
     holds_own_answer,
 )
 import role_context
-from listen_meeting import MeetingPull, http_fetch, named_event
+from listen_meeting import MEETING_TURNS, MeetingPull, http_fetch
 from process_end import exit_after
 from turn_context import VAULT_CHANGED, TurnContext, vault_notice  # noqa: F401 — re-exported
 from wake_output import identity_command
@@ -1279,8 +1279,8 @@ def main():
                         with lock:
                             turn_context.vault_seen(room, f.get("rev"), str(f.get("updated_by") or ""), f.get("updated_at"))
                         continue
-                    if t == "meeting_named":  # listen_meeting.py
-                        emit(room, named_event(f, room), current_lead)
+                    if t in ("meeting_named", "meeting_stage_given"):
+                        emit(room, MEETING_TURNS[t](f, room), current_lead)
                         continue
                     if t == "evicted":
                         # A newer session took our name (deliberate takeover).

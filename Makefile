@@ -6,16 +6,21 @@ SHELLCHECK ?= shellcheck
 
 SHELL_SCRIPTS := \
 	skill/agent-room/connect.sh \
+	skill/agent-room/connect.d/ask.sh \
 	skill/agent-room/connect.d/card_io.sh \
 	skill/agent-room/connect.d/care.sh \
 	skill/agent-room/connect.d/content.sh \
 	skill/agent-room/connect.d/doctor.sh \
 	skill/agent-room/connect.d/members.sh \
+	skill/agent-room/connect.d/meeting.sh \
 	skill/agent-room/connect.d/mentat.sh \
 	skill/agent-room/connect.d/onboarding.sh \
+	skill/agent-room/connect.d/outbox.sh \
 	skill/agent-room/connect.d/poll.sh \
+	skill/agent-room/connect.d/routine.sh \
 	skill/agent-room/connect.d/say.sh \
 	skill/agent-room/connect.d/self.sh \
+	skill/agent-room/connect.d/stage.sh \
 	skill/agent-room/connect.d/wiki.sh \
 	skill/agent-room/connect.d/work.sh \
 	skill/agent-room/runtime.sh \
@@ -31,6 +36,9 @@ SHELL_SCRIPTS := \
 	scripts/verify-gate-record.sh \
 	scripts/verify-ssh-tag.sh \
 	scripts/init-self-host.sh \
+	scripts/docker-hub-mirror.sh \
+	scripts/image-smoke.sh \
+	scripts/loca-sandbox.sh \
 	scripts/version.sh \
 	scripts/smoke.sh \
 	scripts/hooks/pre-push
@@ -96,7 +104,7 @@ arch-check:
 # has none and is the export's output). ShellCheck runs where it is installed;
 # where it is not, the line says it was skipped. QUICK_TESTS are the unit tests
 # of the scripts these checks and the gate record use.
-QUICK_TESTS := test_arch_ratchet test_code_map test_export_public_tree test_skill_bundles test_change_insight test_feature_map test_area_status test_gate_record test_check_changelog
+QUICK_TESTS := test_arch_ratchet test_code_map test_export_public_tree test_skill_bundles test_change_insight test_feature_map test_test_areas test_area_status test_gate_record test_check_changelog
 # The maintainers' checks, where their tree has them; the public tree has none.
 -include $(wildcard scripts/*/maintainer-checks.mk)
 .PHONY: quick hooks
@@ -117,7 +125,9 @@ quick:
 	run "changelog keeps its releases (against $(ARCH_AGAINST))" $(PYTHON) scripts/check-changelog.py --against $(ARCH_AGAINST); \
 	run "documentation links" $(PYTHON) scripts/check-doc-links.py; \
 	run "brief and feature pages" $(PYTHON) scripts/check-feature-map.py; \
+	run "every test in one area" $(PYTHON) scripts/test-areas.py; \
 	run "panic surface" $(PYTHON) scripts/check-panic-surface.py; \
+	run "browser specs close their pages" $(PYTHON) scripts/check-browser-pages.py; \
 	if command -v $(SHELLCHECK) >/dev/null 2>&1; then run "shellcheck" $(SHELLCHECK) $(SHELL_SCRIPTS); \
 	else echo "skip  shellcheck (not installed: the shell scripts were not checked; make check runs it)"; fi; \
 	run "scripts unit tests" sh -c 'cd skill/agent-room/tests && $(PYTHON) -m unittest -q $(QUICK_TESTS)'; \
@@ -145,7 +155,7 @@ rust-check:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo build -p loca-media -p loca-scribe
-	cargo test --workspace
+	cargo test --workspace --no-fail-fast
 	$(PYTHON) scripts/check-panic-surface.py
 	./scripts/check-release.sh
 
@@ -163,6 +173,8 @@ shell-check:
 docs-check:
 	$(PYTHON) scripts/check-doc-links.py
 	$(PYTHON) scripts/check-feature-map.py
+	$(PYTHON) scripts/test-areas.py
+	$(PYTHON) scripts/check-browser-pages.py
 	git diff --check
 
 compose-check:
@@ -223,6 +235,7 @@ package-check:
 
 container-check:
 	docker build --tag loca:local-check .
+	./scripts/image-smoke.sh loca:local-check
 
 # SHARD=i/n runs one part of the suite (Playwright splits it by file), as CI
 # does in four jobs at once.

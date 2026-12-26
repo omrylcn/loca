@@ -67,6 +67,7 @@ fn fill_with_waiting_calls(room: &mut Room, calls: usize) {
                 call: call.clone(),
                 seat,
                 muted: false,
+                screen: false,
             });
         }
         let by = super::harness::deadline(Duration::from_secs(20));
@@ -312,6 +313,7 @@ fn a_hostile_answer_is_refused_unparsed_over_the_limit_and_parsed_briefly_at_it(
             call: room.call.clone(),
             seat: 3,
             muted: false,
+            screen: false,
         });
         let by = super::harness::deadline(Duration::from_secs(5));
         let (n, offer) = room
@@ -396,6 +398,7 @@ fn strangers_flooding_every_kind_of_datagram_are_unanswered_and_learn_nothing() 
         call: room.call.clone(),
         seat: 4,
         muted: false,
+        screen: false,
     });
     let by = super::harness::deadline(Duration::from_secs(5));
     let (_, offer) = room
@@ -493,6 +496,7 @@ fn a_live_seats_address_is_not_moved_by_another_seats_checks() {
         call: room.call.clone(),
         seat: 4,
         muted: false,
+        screen: false,
     });
     let by = deadline(Duration::from_secs(5));
     let (n, offer) = room
@@ -550,6 +554,7 @@ fn junk_dtls_from_a_seats_address_during_its_handshake() {
         call: room.call.clone(),
         seat: 3,
         muted: false,
+        screen: false,
     });
     let by = deadline(Duration::from_secs(5));
     let (n, offer) = room

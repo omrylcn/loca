@@ -162,4 +162,8 @@ case "$cmd" in
     # shellcheck disable=SC1091 # connect.d/meeting.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/meeting.sh"
     ;;
+  meeting-show|meeting-show-end)
+    # shellcheck disable=SC1091 # connect.d/stage.sh is checked on its own
+    . "$SCRIPT_DIR/connect.d/stage.sh"
+    ;;
 esac

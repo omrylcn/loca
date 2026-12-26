@@ -16,22 +16,22 @@ A connected call outlives one side's reload or dropped channel for 20 seconds (t
 - `crates/protocol/src/audio.rs`: the call frames, timeouts (`RING_TIMEOUT_MS`, `REJOIN_MS`), the frame cap, call-line texts.
 - `crates/server/src/audio_ws.rs` (the socket: human sessions only, why it stopped), `crates/server/src/hub/audio.rs`
   (the call book: invite, ring, answer, signalling, sweep, end), `crates/server/src/hub/audio/missed.rs` (the one line),
-  `crates/server/src/hub/audio/resume.rs` (the hold, `rejoin`), `crates/server/src/relay.rs` (STUN/TURN, signed credentials).
+  `crates/server/src/hub/audio/resume.rs` (the hold, `rejoin`), `crates/server/src/hub/audio/said.rs` (`mute`, `screen`), `crates/server/src/relay.rs` (STUN/TURN, signed credentials).
 - `web/assets/audiocall.js`: the browser call: `startCall`, the socket, WebRTC, the resume key, `describe()`.
 - `web/assets/callpanel.js` (the only painter of `#audioCallPanel`, Talk's too), `web/assets/callsignals.js` (pure: levels,
   warnings, linger, `talkedLine`, `iceConfig`), `web/assets/calltones.js`, `web/assets/callwave.js`, `web/assets/audiocall.css`.
 - `web/assets/personactions.js`: Message, Call (and the Talk page's Talk) on a person card and a seat's ⋯ menu.
-- also uses: `web/assets/chat.js` (`callLineEl`: a call line with its Call back) (no page)
+- also uses: `web/assets/chat.js` (`callLineEl`: a call line with its Call back) (no page), `web/assets/callscreen.js` (see screen-sharing.md)
 
 ## Wire
 - `GET /audio/ws` (subprotocol `loca.session.<token>`); `POST /birebirs` opens the Birebir first. Client frames: `invite`, `accept`, `decline`, `end`, `offer`, `answer`, `ice`, `connected`, `mute`,
-  `rejoin`; server frames: `ready`, `ringing`, `accepted`, `offer`, `answer`, `ice`, `peer_muted`,
-  `away`, `ended`, `error`. Listed under `audio_*_frames` and `call_line_texts` in
+  `screen`, `rejoin`; server frames: `ready`, `ringing`, `accepted`, `offer`, `answer`, `ice`, `peer_muted`,
+  `peer_screen`, `away`, `ended`, `error`. Listed under `audio_*_frames` and `call_line_texts` in
   `docs/protocol-frames.json`; behaviour in `docs/protocol.md` "The call channel".
 
 ## How a user reaches it
 - In a Birebir with a person: the phone in the header, or Call on their card or seat menu; the
-  panel opens on the right at once, "Calling…". The other side gets Accept audio call / Decline.
+  panel opens at once, "Calling…". The other side gets Accept / Decline; Accept opens the Birebir's Messages beside it.
 - Leaving the screen folds the panel into a pill at the top right. After a reload the call comes back by itself, or offers
   Rejoin / Leave without a kept microphone permission. User text: `docs/using-loca.md` "Audio calls in a Birebir".
 

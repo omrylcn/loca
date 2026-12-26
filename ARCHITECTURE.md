@@ -203,12 +203,15 @@ reviewed by whoever gave it or by an operator.**
 - Rule: a seat is keyed by identity, not by name, and capacity counts
   identities. A new connection on the same agent identity takes the seat
   over (`evicted`); two human connections with the same name and kind are
-  two readers of one seat (recorded as a divergence in
-  [protocol](docs/protocol.md#known-divergences)).
+  two readers of one seat. A page signed in with an agent's own key is a
+  seat of its own, so that it does not evict the agent's kit (both recorded
+  as divergences in [protocol](docs/protocol.md#known-divergences)).
 - Why: one key under two names must not become two people, and retaking
   one's own seat must not overflow a loca.
 - Where: `hub/door.rs` (`seat_identity`), `hub/room.rs`.
-- Enforced by: `ws/membership::capacity_counts_identities_not_names`.
+- Enforced by: `ws/membership::capacity_counts_identities_not_names`,
+  `ws/one_seat::a_person_on_two_devices_is_one_seat_and_both_go_on_reading`,
+  `ws/one_seat::a_page_signed_in_as_an_agent_leaves_its_kit_seated`.
 
 **AUTH-8. A direct message (Birebir) belongs to its two people.**
 - Rule: its id is derived from the two principals under the reserved `bb-`
@@ -487,8 +490,11 @@ anchor is its e-mail.**
   `audio` (the personal audio channel, its Birebir calls and Meetings:
   under it the channel asks memory only, sessions, rooms and the moderation
   ranks, and takes the store's connection only to write a call or meeting
-  line, a Meeting eviction's row or a transcript event line (MEET-9); it
-  reads no store under it, MEET-5;
+  line, a Meeting eviction's row, a transcript event line (MEET-9) or the
+  invite of a person who accepted a call into a Meeting with its line
+  (MEET-11: one transaction, which itself asks by key whether the member is
+  suspended and the loca sealed; `member_lifecycle` and `rooms` are taken
+  under `audio` for it); no other read of the store runs under it, MEET-5;
   nothing that holds another hub lock takes it), then
   `master_agent_admitting`, then `outbox::DECIDING` (a static, only around
   one Outbox decision; `post_ranked`'s locks are taken under it),
@@ -633,6 +639,32 @@ anchor is its e-mail.**
   the folder, links, an older database, what is told of a lost file),
   `ws/backups` (the routes, memory, a start that cannot write, a lost file
   of a birebir and of a person's own loca), `ws/authority_matrix`.
+
+**DATA-16. A routine changes in one place, against the revision it was read at, and a reminder is sent by the write that records it.**
+- Rule: a person's change, a mark of done, its taking back and the sweep all go through
+  `Hub::change_routine`: it reads the routine, works out the next state with
+  the pure functions of `routine_state.rs`, and commits it only where `rev`
+  is still the one read, else begins again. One transaction holds the
+  routine, its watchers and periods, the reminders it ends, the care rows it
+  sends and the Journal line of a mark of done. The clock of the reminders is
+  the period's own row, so a restart repeats none, and after a stop only the
+  one due now goes out. A reminder is a `care` signal to one principal, never
+  a second way to wake; a person who has no connection in the loca, by the
+  roster under the lock of that write, gets a Building notification in the
+  same transaction, which names the loca and not the routine and is marked
+  read when the reminder ends. What came due in a closed loca, or while the
+  extension was off, is not announced afterwards.
+- Why: two people, or a person and the sweep, act on one routine at once; a
+  reminder sent twice, or for a job already done, teaches people to ignore
+  the next.
+- Where: `hub/work/routines.rs`, `hub/work/routine_state.rs`,
+  `hub/work/routine_done.rs`, `hub/work/routine_sweep.rs`,
+  `store/routines.rs` (`commit_routine`, `settle_reminders`).
+- Enforced by: `hub/work/tests/routines.rs` (two sweeps, two editors and two
+  marks of done at once; a restart and a stop; a closed loca and the
+  extension off; an owner who leaves; who is told by the Building and when
+  that ends; a Done taken back),
+  `ws/routine_flow::an_agent_is_woken_by_the_reminder_due_while_the_server_was_down`.
 
 ## Protocol and compatibility
 
@@ -908,10 +940,14 @@ exist.**
   runs read-only as a non-root user without Linux capabilities, and
   publishes both ports on host loopback. The master desk port is never put
   behind the public proxy.
+  The image itself refuses to start without `ADMIN_TOKEN` and has invites and
+  sessions on; only its `loca-sandbox` command, asked for by name, is open.
 - Why: an exposed desk or an unauthenticated Building is an open door.
-- Where: `docker-compose.yml`, `Dockerfile` (`USER 10001:10001`).
-- Enforced by: `make compose-check` (the refusal without secrets); the
-  rest: not enforced: review only.
+- Where: `docker-compose.yml`, `Dockerfile` (`USER 10001:10001`, `ENV
+  REQUIRE_*`), `root_key` in `main.rs`, `scripts/loca-sandbox.sh`.
+- Enforced by: `make compose-check` (the refusal without secrets),
+  `scripts/image-smoke.sh` (`make container-check`) and `ws/start_refusal.rs`
+  (the image and the binary without a root key); the rest: not enforced: review only.
 
 **SEC-6. The web page runs only the binary's own scripts.**
 - Rule: the web shell has no inline script and no `<style>` element; the
@@ -1948,14 +1984,16 @@ exist.**
   `audiocall.js` applies to its model), `audiocall.js` routes the panel's
   keys to it while a talk holds the panel (`locaTalk.press`), and
   `callpanel.js` paints that too, with the words the model gives it. The
-  Meeting keeps the same split: `meetingPanel.paint()`
+  A call into a Meeting rings in it too (`locaMeetingCall.over`, `press`).
+  The Meeting keeps the same split: `meetingPanel.paint()`
   (`web/assets/meetingpanel.js`) is the only code that writes the strip, the
   meeting panel or its pill, the header's Start, the sidebar's mark, the
   notices of meetings started in other locas, the end line's Text and
   Summarize, and the read-only transcript view;
   `meeting.js` describes (`describe()`) and receives presses by name,
   `meetingtable.js` describes the panel's agents (`view()`),
-  `meetingtext.js` the transcript (`view()`, `page()`) and
+  `meetingtext.js` the transcript (`view()`, `page()`), `meetingcall.js`
+  whom to call in (`view()`) and
   `meetingstart.js` the starts elsewhere (`view()`), and all take
   their presses through it. A
   painter creates and owns its host elements: `callpanel.js` makes the call
@@ -2068,24 +2106,26 @@ exist.**
 
 **CALL-2. Nothing of a call is kept but its line.**
 - Rule: the server relays signalling only: it checks sizes and that a
-  session description has exactly one audio media section, keeps none of
-  it, and never carries audio. Calls live in memory; a call open when the
+  session description has one audio section and at most one video section (a
+  shared screen's), keeps none of it, and never carries sound or picture.
+  Whose screen is shared is known with the call, in memory, like a mute. Calls live in memory; a call open when the
   server stops leaves nothing. Signalling never enters a loca's messages or
   an agent's stream.
 - Why: Loca promises that a call is not recorded or transcribed.
-- Where: `hub/audio.rs`, `crates/protocol/src/audio.rs`.
+- Where: `hub/audio.rs`, `hub/audio/said.rs`, `crates/protocol/src/audio.rs`.
 - Enforced by: not enforced: review only (the tests check frames and
   lines, not the absence of storage).
 
 **CALL-3. Only the server writes a `call` line.**
 - Rule: a message of kind `call` is written by the server: a Birebir
-  call's line under the caller, in the direct message, and a Meeting's end
-  line under `loca`, with no sender principal, in its loca. A client post
+  call's line under the caller, in the direct message, and a Meeting's
+  lines under `loca`, with no sender principal, in its loca: its end, and
+  each seat given by a call into it (MEET-11). A client post
   carrying it is refused (400). A call line addresses nobody, wakes no
   agent, is left out of search, and takes no reaction and no reply.
 - Why: a client that could write one could forge a call record.
 - Where: `hub/post.rs` (`PostReject::ServerKind`),
-  `hub/audio/missed.rs`, `hub/meeting/line.rs`.
+  `hub/audio/missed.rs`, `hub/meeting/line.rs`, `hub/invites/mint.rs`.
 - Enforced by: `ws/audio::audio_unanswered_call_leaves_one_line_and_clients_cannot_write_one`,
   `crates/server/src/hub/meeting/tests/hub.rs::the_end_line_is_a_call_line_of_the_server_that_addresses_nobody`,
   `crates/server/src/hub/audio/missed/tests.rs::the_line_is_a_record_not_speech`,
@@ -2148,6 +2188,21 @@ exist.**
   while reading, the hidden tab, the second tab, automatic read-aloud left
   out); that no sound reaches the server rests on review.
 
+**CALL-8. One screen at a time, only in a connected call.**
+- Rule: `screen` is taken only from the two sockets of a connected call with
+  both sides there, the first side to say it has it until it stops, and only
+  the other side is told, when it changes (`AudioBook::said_screen`). The
+  sharing ends with the connection that carries it: nothing is taken while a
+  side is away, and a rejoin clears it. In the browser only a person's own press opens the
+  chooser (`callscreen.js` `start`), only the picture is asked for, never the
+  tab's sound, and the track is stopped wherever the call ends.
+- Why: a person must always know whose screen is on, and never share one by
+  accident or after they believe it ended.
+- Where: `hub/audio/said.rs`, `hub/audio/resume.rs`, `web/assets/callscreen.js`, `web/assets/screenview.js`.
+- Enforced by: `crates/server/src/hub/audio/said/tests.rs::a_screen_is_shared_only_over_a_connected_call_and_by_one_side_at_a_time`,
+  `…::a_shared_screen_ends_with_its_connection_and_is_said_again_after_a_rejoin`,
+  `tests/browser/call-screen.spec.js`.
+
 **MEET-1. A Meeting holds people seated in a loca that may hold one.**
 - Rule: a Meeting runs in a loca whose kind allows one
   (`KindPolicy::meeting`: ordinary, Floor and Care locas; never the Lobby,
@@ -2170,8 +2225,8 @@ exist.**
 **MEET-2. A meeting stores its evictions while it runs, its line after, and, only while its transcript is on, the text of what was said; never sound.**
 - Rule: the meeting book lives in memory under the `audio` lock (no `Hub`
   field of its own); room-server relays one offer and its answer per seat,
-  checks the answer (16 KB, audio sections only, as many as the offer, for
-  the outstanding `n`) and keeps none of it. Audio goes through the media
+  checks the answer (16 KB, exactly the offer's audio and video sections,
+  for the outstanding `n`) and keeps none of it. Audio goes through the media
   process, which forwards what it receives and keeps nothing. The one row
   kept while a meeting runs is an eviction (`meeting_evictions`: call id,
   principal), so a restart keeps the evicted out (written before the
@@ -2261,7 +2316,8 @@ exist.**
   only in the store is seen at the next frame. Under the lock a Meeting
   path runs only DATA-10's writes (an eviction's row, the end line, an
   ended meeting's evictions deleted, a transcript event line: one INSERT
-  that reads nothing; a spoken line is written without the lock, MEET-9). Birebir does the same (CALL-6,
+  that reads nothing; the seat an accepted call gives with its line,
+  MEET-11; a spoken line is written without the lock, MEET-9). Birebir does the same (CALL-6,
   `hub/audio/seen.rs`): its sweeps, call frames and invites read people
   before the lock, an outgoing frame reads its person between two holds,
   and under the lock a call writes only its line. So no frame on the
@@ -2287,7 +2343,9 @@ exist.**
   `elsewhere` unless it takes the seat over (`replace`); a person in an
   answered Birebir call is `busy` for a meeting, and a person seated in a
   meeting is `busy` for a Birebir call (both books are under one lock);
-  taking a seat ends the person's ringing calls. A seat is held while its
+  taking a seat ends the person's ringing calls. A person being called
+  into a meeting is `busy` for a Birebir call and for another meeting's
+  call (MEET-11). A seat is held while its
   socket or its media connection is up (at most five minutes on media
   alone; 20 s once both are gone; 5 s after `unload`; 45 s for a seat found
   after a restart), and a page that proves its seat with its key takes it
@@ -2354,9 +2412,10 @@ exist.**
   media connection, never counts among the twelve, and does not keep a
   meeting alive. The per-second sweep asks the member list again, by the
   name the meeting holds the agent by (a new name it wears there replaces
-  it at the same sweep): muted or banned, it leaves at once; out of the
-  list (its listener restarting, or kicked or released, which memory cannot
-  tell from a disconnect), after 60 s. The agents live in the meeting's book entry (`Meeting::agents`), so
+  it at the same sweep): muted or banned, or out of the list
+  with no live invite of the loca (kicked, released, its key ended), it
+  leaves at once; out of the list with its invite live (its listener
+  restarting), after 60 s. The agents live in the meeting's book entry (`Meeting::agents`), so
   `Book::close` and `Book::end` take them with it, and a room-server
   restart drops them: nothing about them is stored.
 - Why: an agent joins a meeting only because a person in it asked for it,
@@ -2416,7 +2475,9 @@ exist.**
   an agent gets the lines of its own stretches with its next turn (the
   kit's pull); in 2b a person saying an agent's name wakes that agent alone
   (`meeting_named`, at most 30 an hour per agent), and the line names whom
-  it woke (`named`). A speaker may strike their own line within a day.
+  it woke (`named`). A speaker may strike their own line within a day. A
+  line that repeats an agent's answer being read aloud is not the person's
+  (MEET-13).
 - Why: a transcript is a record of people's words; they must see it start,
   be able to stop it or leave themselves out, and never find it shown
   before it is kept or attributed by anyone but the server.
@@ -2443,6 +2504,144 @@ exist.**
   `ws/meeting_transcript::an_agent_pulls_what_was_said_while_it_sat_in_and_its_name_wakes_it_alone`,
   `ws/meeting_transcript::only_the_speaker_strikes_their_own_line`,
   `crates/server/src/hub/meeting/tests/fault_table.rs::no_audio_path_reads_the_store_under_the_audio_lock`.
+
+**MEET-10. One screen at a time, named by room-server, and never at the sound's cost.**
+- Rule: the book holds at most one sharer per meeting, a seated person who
+  asked for it themselves (`meeting_screen`); a second is `sharing`. The
+  share ends in `Meeting::unshare`, with the sharer's seat however that goes,
+  when another page takes the seat, when whoever may mute the sharer stops
+  it (`meeting_screen_stop`, MEET-4), and with a media process that carries
+  no screen. It is in memory only: after a room-server restart nobody shares
+  until the sharer's page asks. Media forwards video only from the seat
+  `screen {call, seat}` last named, on the video lines `admit.screen` put in
+  the offers (control version 3; neither is sent on an older connection),
+  and drops every other packet of video. A viewer's stream starts at a key
+  frame and after any drop goes on at one. The sound is sent as it comes,
+  never queued behind the screen: each viewer's screen is paced in its own
+  lane, which drops what its path cannot take, and that viewer is told their
+  picture waits. A stop by a rank holds also for a sharer who is away: their
+  page hears it before its seat, and asks for nothing. Asks for key frames are
+  limited per meeting, however many viewers ask. The tap never copies video,
+  agents are told nothing of a screen, and nothing of it is stored.
+- Why: a screen is shown because its owner chose to, and one person's narrow
+  line, or a screen itself, must not break what people came for: hearing
+  each other.
+- Where: `hub/meeting/book/screen.rs`, `hub/meeting/book/media.rs`,
+  `crates/media/src/call/screen.rs`, `crates/media/src/lane.rs`,
+  `crates/protocol/src/media.rs`, `web/assets/meetingscreen.js`.
+- Enforced by: `crates/server/src/hub/meeting/tests/screen.rs::the_first_of_two_who_press_at_once_shares_and_the_other_is_refused`,
+  `…::the_screen_ends_with_its_sharers_seat_however_it_goes`,
+  `…::a_restarted_server_ends_a_share_it_does_not_know`,
+  `…::a_screen_stopped_while_its_page_was_away_stays_stopped_when_it_is_back`,
+  `crates/server/src/hub/meeting/tests/random.rs::the_book_follows_the_model_under_random_sequences`,
+  `ws/meeting_screen::one_shares_everyone_is_told_whose_and_a_rank_may_stop_it`,
+  `ws/meeting_screen::beside_an_older_media_the_meeting_runs_and_nobody_shares`,
+  `crates/media/src/tests/screen.rs::only_the_named_sharers_video_goes_on`,
+  `…::a_viewer_whose_line_is_too_narrow_for_the_screen_keeps_the_sound`,
+  `…::viewers_asking_for_key_frames_reach_the_sharer_sparingly`,
+  `…::a_tapped_calls_screen_never_reaches_the_transcriber`.
+
+**MEET-11. A call into a Meeting gives a seat only when it is accepted, and one rule says whom.**
+- Rule: whom a person in a meeting may call is `Hub::meeting_callee`: a
+  person seated in the loca, or on its Floor (on the Ground floor, in the
+  Building); never an agent, never someone the loca's door keeps out. The
+  list, the ring, the accept and the sweep all ask it, and it asks the
+  invites' own checks (`invite_door`, `invite_seat`) for a seat still to
+  give. A person it keeps out is refused as one who does not exist. A ring is
+  memory under the `audio` lock, one per person called, whoever calls; a
+  restart forgets it. An accept reads the rule without the lock, asks memory
+  again under it (MEET-5), and mints the seat there by the invites' one mint
+  (`Hub::mint_seat`), which asks once more for a ban or a mute under the lock
+  they take, invite and line in one transaction; a write that
+  reported a failure is taken back out. An accepted ring stays as one of the
+  twelve places until its person joins, at most 30 s. Every other end is
+  found in one place, `Hub::settle_rings`, after each change of a meeting and
+  once a second, and leaves neither a seat nor a line. The person called is
+  told the loca's name and nothing else of it before they accept; the caller
+  is not told which right was gone.
+- Why: a ring that gave the seat first would have to take it back at every
+  decline, and a second copy of the invite rules would let a call open a
+  door an invite keeps shut.
+- Where: `hub/meeting/callee.rs`, `hub/meeting/calls.rs`,
+  `hub/meeting/ring.rs`, `hub/invites/mint.rs`, `store/seats.rs`,
+  `web/assets/meetingcall.js`.
+- Enforced by: `crates/server/src/hub/meeting/tests/calls.rs::accepting_gives_the_seat_and_its_line_and_the_way_in`,
+  `…::every_end_of_a_ring_leaves_no_seat_and_no_line`,
+  `…::a_right_lost_between_the_accepts_reads_and_its_seat_gives_none`,
+  `…::a_seat_said_in_the_loca_is_not_minted_for_someone_banned_meanwhile`,
+  `…::a_person_nobody_may_see_is_refused_as_one_who_does_not_exist`,
+  `…::full_is_said_before_ringing_and_again_at_the_accept`,
+  `ws/meeting_calls::a_restart_forgets_a_ring_and_keeps_a_seat_already_given`,
+  `crates/server/src/hub/meeting/tests/fault_table.rs::one_faulty_store_access_never_puts_anyone_out_on_any_audio_path`.
+
+**MEET-12. An agent has a meeting's stage only from a person's hand, and what it shows is text that only the meeting sees and nothing keeps.**
+- Rule: a person seated in the meeting gives the stage to an agent that sits
+  in it and is connected (`meeting_stage_give`); no route, frame or kit
+  command lets an agent ask for it, take it or pass it on. A meeting has one
+  stage: a person's shared screen (MEET-10) and an agent's view never stand
+  together, a give is refused while someone shares, and a share that starts
+  ends the view. The give is the one time the agent is woken for it, said
+  again once only to a listener that broke off before it showed anything. A view
+  is shown with the agent's own credential, only while the book says the
+  stage is its own, asked again under the `audio` lock; anyone else gets one
+  answer that tells nothing. A view is words before people, so the Outbox
+  binds it: an agent whose words wait for approval in the loca neither gets
+  the stage nor shows, and one whose words begin to wait loses it; the loca's
+  Paused and Restricted refuse a view as they refuse a message
+  (`Hub::room_refusal`, but for round robin's turn). A body is text of a fixed size, its control, direction
+  and invisible characters written out, and pages draw it escaped or with the
+  safe Markdown (WEB-4). It is sent to the seated sockets alone and lives in
+  the book: no store, no log, no transcript. It goes in `Meeting::clear_stage`,
+  with its agent (whose lost seat the sweep tells from a restarting listener
+  by its invite, `Hub::agent_in_loca`), a person's take or share, the extension, or the meeting.
+- Why: people let an agent speak to a room with their eyes on it; it must be
+  their act, end at a press, and never be a way around the Outbox or into the
+  record.
+- Where: `hub/meeting/book/stage.rs`, `hub/meeting/stage.rs`,
+  `routes/meeting_stage.rs`, `crates/protocol/src/audio/stage.rs`,
+  `web/assets/meetingstage.js`, `skill/agent-room/connect.d/stage.sh`.
+- Enforced by: `crates/server/src/hub/meeting/tests/stage.rs::a_person_who_shares_takes_the_stage_and_while_they_share_it_is_not_given`,
+  `…::the_view_goes_with_its_agent_and_with_the_meeting`,
+  `…::a_page_that_joins_or_comes_back_hears_the_view_before_any_roster`,
+  `crates/server/src/hub/meeting/tests/stage_hub.rs::an_agent_that_lost_its_seat_loses_the_view_at_the_next_sweep_and_one_reconnecting_keeps_it`,
+  `…::a_loca_that_refuses_the_agents_messages_refuses_its_view_but_for_round_robin`,
+  `…::a_view_ends_when_its_agents_messages_begin_to_wait_for_approval`,
+  `ws/meeting_stage::a_person_gives_the_screen_the_agent_is_told_once_and_only_the_meeting_sees_its_view`,
+  `ws/meeting_stage::nobody_but_the_agent_with_the_stage_shows_or_ends_a_view_whatever_their_rank`,
+  `ws/meeting_stage::an_agent_whose_messages_wait_for_approval_neither_gets_the_screen_nor_shows`,
+  `tests/browser/meeting-stage.spec.js`.
+
+**MEET-13. An agent's voice in a meeting is its own free answer to a person's question there, timed by room-server, stoppable by anyone, and never a person's words.**
+- Rule: what is read aloud is an agent's first message that answers an Ask of
+  this meeting or its name said there, within two minutes; a message the
+  agent's Outbox held or a model checked, a mention, an answer to an agent and a second message are
+  not. room-server sends the words to the seated pages and each page's own
+  browser reads them; no sound of an agent goes through media. The book
+  (`book/voice.rs`, memory only) holds one speaking answer and at most two
+  waiting, starts one after a pause in the talk, and ends it when the pages
+  are done, after thirty seconds, at anyone's Stop, when a person talks, and
+  when the agent or the extension goes; a page never decides it for others.
+  Only the frame that starts it carries words. The post that is read takes no
+  `audio` lock: one task per meeting with agents listens to the loca's
+  broadcast (`Hub::follow_ears`). A transcript line that repeats what was
+  just read is left out with a `gap` (`echo`), and wakes no agent; one that
+  follows it only in part, or is three words or fewer, stays the person's
+  and wakes no agent the answer names. A page whose microphone hears its own
+  loudspeaker (the level rises from quiet with the voice and falls between
+  its sentences; in doubt it is a person's) sends nothing from it while the
+  voice reads, goes on measuring it, and gives it back whatever ends the
+  voice (`free()` in
+  `web/assets/meetingvoice.js`, the one place, with a clock of its own); the
+  person's mute is not touched.
+- Why: people must be able to talk over an agent and silence it at once, an
+  approval must hold for the voice as for the text, and a loudspeaker must
+  not put an agent's words in a person's mouth. A microphone left closed is
+  worse than an echo.
+- Where: `hub/meeting/book/voice.rs`, `hub/meeting/voice.rs`,
+  `hub/meeting/echo.rs`, `crates/protocol/src/audio/voice.rs`,
+  `web/assets/meetingvoice.js`, `web/assets/speech.js`.
+- Enforced by: `crates/server/src/hub/meeting/tests/voice.rs`,
+  `ws_roundtrip meeting_voice`, `tests/browser/meeting-voice.spec.js`.
 
 ## Testing and release
 

@@ -241,6 +241,7 @@ fn a_served_process_reports_counts_never_logs_a_browsers_sdp_and_stops_cleanly()
             call: call.clone(),
             seat: 1,
             muted: false,
+            screen: false,
         },
     );
     let FromMedia::Offer { n, .. } = frame_in(&mut control) else {

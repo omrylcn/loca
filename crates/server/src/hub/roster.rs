@@ -34,6 +34,18 @@ pub(in crate::hub) struct RosterView {
 }
 
 impl Room {
+    /// Is `principal` connected here right now: a seat of theirs with a
+    /// socket open?
+    pub(in crate::hub) fn connects(&self, principal: &str) -> bool {
+        self.seat_principals.iter().any(|(seat, who)| {
+            who == principal
+                && self
+                    .members
+                    .get(seat)
+                    .is_some_and(|(_, _, sockets)| !sockets.is_empty())
+        })
+    }
+
     /// The roster. A seat whose principal the door verified wears that
     /// person's card; an agent seat whose runtime is stale wears
     /// `runtime_stale`; every other seat is listed exactly as before.

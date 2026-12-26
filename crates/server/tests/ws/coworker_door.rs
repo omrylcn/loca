@@ -171,8 +171,14 @@ async fn a2_a_new_coworker_waits_for_the_master_and_the_old_access_ends() {
     .await;
     assert_eq!(status, 200, "{said}");
     assert_eq!(said["state"], "awaiting_master", "{said}");
-    // Not yet its coworker: no agents, no pass, no den.
-    assert_eq!(agents(base, &outsider).await["agents"], json!([]));
+    // Not yet its coworker: no agents, no pass, no den; its list says the
+    // request waits for the Master, so nothing is asked of them again.
+    let waiting = agents(base, &outsider).await;
+    assert_eq!(waiting["agents"], json!([]));
+    assert_eq!(
+        waiting["coworker_requests"][0]["state"], "awaiting_master",
+        "{waiting}"
+    );
     assert!(pass(base, &outsider, &agent, "join", "den-cd2").await.0 >= 400);
     assert_eq!(
         read(base, "den-cd2", agent.h()).await,
@@ -333,6 +339,53 @@ async fn a6_take_out_of_a_floor_loca_is_refused_with_a_reason() {
         "{said}"
     );
     assert_eq!(read(base, "attic-cd6", agent.h()).await, 200);
+}
+
+/// A request stands while the agent that asks is suspended: its human is
+/// told so (409, not that there is none), anyone else learns nothing, and
+/// once the agent is back the same request is answered.
+#[tokio::test]
+async fn a_request_outlives_its_agents_suspension() {
+    let b = building(&[]).await;
+    let base = b.base.as_str();
+    let agent = member(base, "tern-cd20", "agent").await;
+    let human = member(base, "wren-cd20", "user").await;
+    let other = member(base, "heron-cd20", "user").await;
+    assert_eq!(switch(base, true).await.0, 200);
+    let (status, asked) = call(
+        "PUT",
+        format!("{base}/profile/coworker"),
+        agent.h(),
+        Some(json!({ "name": "wren-cd20" })),
+    )
+    .await;
+    assert_eq!(status, 202, "{asked}");
+    let id = asked["pending"]["id"].to_string();
+    assert_eq!(
+        agents(base, &human).await["coworker_requests"][0]["state"],
+        "pending"
+    );
+    suspend(base, &agent, true).await;
+    for verb in ["accept", "decline"] {
+        let url = format!("{base}/coworker-requests/{id}/{verb}");
+        let (status, said) = call("POST", url.clone(), human.h(), None).await;
+        assert_eq!(status, 409, "{said}");
+        assert_eq!(
+            said,
+            "@tern-cd20 is suspended: no coworker is set for it until it is back"
+        );
+        assert_eq!(call("POST", url, other.h(), None).await.0, 404);
+    }
+    suspend(base, &agent, false).await;
+    let (status, said) = call(
+        "POST",
+        format!("{base}/coworker-requests/{id}/decline"),
+        human.h(),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(said["state"], "declined", "{said}");
 }
 
 /// A7. While its coworker is suspended the agent is the Master's: a

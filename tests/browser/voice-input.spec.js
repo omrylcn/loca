@@ -130,6 +130,8 @@ async function enter(page, room) {
 async function reloadInto(page, room = ROOM) {
   await page.reload();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  // The remembered choice is this person's: it is there once the page knows who that is.
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await enter(page, room);
 }
 const atTable = (page, who, present = true) =>

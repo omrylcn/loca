@@ -2,6 +2,8 @@ const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 const MASTER = { "x-admin-token": "MASTER" };
 let room, otherRoom, sockets;
 
@@ -227,6 +229,8 @@ test("automatic reading and its agents are remembered per person and loca, throu
   }));
   await page.reload();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  // The remembered choice is this person's: it is there once the page knows who that is.
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await page.evaluate(room => joinRoom(room), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
   await atTable(page, who);
@@ -288,6 +292,8 @@ async function unusedAfterLoad(page) {
 async function reloadInto(page, who) {
   await page.reload();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  // The remembered choice is this person's: it is there once the page knows who that is.
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await page.evaluate(room => joinRoom(room), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
   await atTable(page, who);
@@ -393,6 +399,8 @@ test("an agent that is away stays chosen: only unticking removes it, and a loca 
   await page.locator("#speechClose").click();
   await page.reload();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  // The remembered choice is this person's: it is there once the page knows who that is.
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await page.evaluate(room => joinRoom(room), room);
   await expect(page.locator("#curRoom")).toHaveText(room);
   await connect(a);
@@ -482,6 +490,8 @@ test("unavailable storage leaves read-aloud working and remembers nothing", asyn
   await finish(page);
   await page.reload();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  // The remembered choice is this person's: it is there once the page knows who that is.
+  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await page.evaluate(room => joinRoom(room), room);
   await atTable(page, who);
   await page.locator("#speechBtn").click();

@@ -12,7 +12,7 @@
 //   ring     a level as the width of the speaking ring around a face
 //   linger   how long an attempt that ended without connecting stays in view
 //   talkedLine whether a message is a connected call's line (no unread, no chime)
-//   meetingLine whether a message is the line a Meeting leaves (no Call back)
+//   meetingLine whether a message is a line a Meeting leaves (no Call back)
 //   endedText, refusedText why a call ended or was refused, in a sentence; phaseTexts what each phase says
 //   mediaFailure what to tell a person whose microphone would not open
 //   iceConfig  the connection services a server sent, checked, for RTCPeerConnection
@@ -136,10 +136,10 @@ const callSignals = (() => {
     return message?.kind === "call" && message.text === "Audio call · not answered";
   }
 
-  /// Whether a message is the one line a Meeting leaves in its loca (protocol's meeting_line_text, listed as
-  /// meeting_line_texts): written by the server as `loca`, with no person behind it, so nobody is called back.
+  /// Whether a message is a line a Meeting leaves in its loca (protocol's meeting_line_text and called_in_line_text,
+  /// listed as meeting_line_texts): written by the server as `loca`, with no person behind it, so nobody is called back.
   function meetingLine(message) {
-    return message?.kind === "call" && !message.sender_principal && /^Meeting · (?:1 person|(?:[2-9]|[1-9]\d+) people) · [1-9]\d* min$/.test(message.text || "");
+    return message?.kind === "call" && !message.sender_principal && /^Meeting · (?:(?:1 person|(?:[2-9]|[1-9]\d+) people) · [1-9]\d* min|@\S.* has a seat, called in by @\S.*)$/.test(message.text || "");
   }
 
   // Why a call ended (the `ended` frame's reason), and why one was refused
@@ -173,8 +173,9 @@ const callSignals = (() => {
       cancelling: "Cancelling…", away: `@${peer?.name || "They"} is reconnecting…`,
       rejoin: "This page was reloaded during the call.", rejoining: "Rejoining the call…" };
   }
-  // `in_meeting`: one side sits in a Meeting; which one this page knows.
-  function refusedText(code, message, { inMeeting = false } = {}) {
+  // `in_meeting`: one side sits in a Meeting; `busy` is also the one being called into a Meeting (`called`). Which side it is this page knows.
+  function refusedText(code, message, { inMeeting = false, called = false } = {}) {
+    if (code === "busy" && called) return "Answer the call into the Meeting first.";
     if (code === "in_meeting") return inMeeting ? "You are in a meeting. Leave it to call." : "They are in a meeting right now. Try again when it ends.";
     return REFUSED[code] || (typeof message === "string" ? message.slice(0, 240) : "Could not start the call. Try again.");
   }

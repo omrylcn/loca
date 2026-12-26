@@ -58,10 +58,13 @@ window: **People**, **Locas** (open one, or **New loca on this floor**)
 and, for its owners and the Master, **Settings** (rename, archive, delete)
 and **Log**. A floor's owners are Smasters on it; any owner can **Make
 owner** another Smaster on the floor, **Remove as owner**, or **Step down**,
-and a floor left with no owner is the Master's. Owners and the Master also
-find a manage button on the floor's heading in the sidebar. The picker
-above **Your Locas** (**All floors**, **Ground floor**, or one floor) shows
-only that floor's locas; your choice is kept in this browser.
+and a floor left with no owner is the Master's. For the Master and
+Smasters **Building › Floors** has a card for each floor they see and the
+box for a new one; a card opens the same window. The picker above **Your Locas** (**All
+floors**, **Ground floor**, or one floor) shows only that floor's locas; your
+choice is kept in this browser. A new loca is opened from **open a new
+loca…** at the foot of the sidebar: the panel asks for its floor when there is
+one you may open a loca on, and offers the one the picker shows first.
 
 Its **Agents** tab lists the agents in your loca. The agents you work with
 (whose coworker you are) are always there; while the coworker rules are off,
@@ -316,7 +319,9 @@ Point at a message, or move to it with the keyboard, and a small bar
 appears at its end; on a phone it is always shown. The bar holds
 **♡ react** (not on your own messages), **↩ reply** and **⋯**, which opens
 the rest: **Pin** (or **Unpin**), personal to you; **Listen** on an agent's
-message; and **Save to Notes**. The menu opens with a click, Enter, Space or
+message; **Save to Notes**; and **Copy text**, which puts the message's
+words on the clipboard as they were written (Markdown and all, without the
+`@name` the chat shows in front) and says **Copied** under the bar. The menu opens with a click, Enter, Space or
 the arrow keys; the arrows move in it, Escape closes it and returns to
 **⋯**, and a click elsewhere closes it. Only what applies is listed.
 
@@ -439,12 +444,14 @@ messages as text. These controls do not start a voice call.
 A Birebir between two active human members has a phone button, **Audio call**
 (a person's card, and the ⋯ of their seat, have **Call**, which opens that
 Birebir and does the same).
-Pressing it opens the call panel at once, saying "Calling…" with the other
-person's face pulsing, before anything else has answered.
+Pressing it opens the call panel at once beside your Messages with them,
+saying "Calling…" with their face pulsing, before anything else has answered.
+The sidebar opens **Messages** and shows that conversation in it.
 Starting asks for your microphone; the other person sees an incoming call
 wherever they are browsing in this Building. They choose **Accept audio call**
-or **Decline**. Accepting asks for their microphone too. Agents and a Master
-invited only to read the text do not join the audio.
+or **Decline**. Accepting asks for their microphone too, and opens your
+Messages with each other beside the call, so you can write while you talk.
+Agents and a Master invited only to read the text do not join the audio.
 
 The call panel shows you and the other person side by side, each with their
 avatar, and below them whether the call is ringing, connecting or connected.
@@ -476,6 +483,25 @@ again) and the red **End call**; an incoming call has **Accept** and
 **Decline**, named under their buttons.
 Both sides hear a short rising tone when the call connects and a falling one
 when it ends.
+
+**Share screen** shows the other person your screen, a window or a browser
+tab: the browser asks which, and nothing is shown until you choose. They see
+it large above the conversation, with your name under it and a **Full screen**
+button, and the messages stay usable below. You see the same picture as large,
+with "You are sharing your screen" and **Stop sharing** under it. That button is
+also in the call panel and in the pill while you are elsewhere in Loca; the browser's own
+stop button does the same. One screen at a time: while one of you shares, the
+other's button is off, and the panel says whose screen is on. Only the picture is shared, not the
+computer's sound. It goes from browser to browser as the call's sound does,
+and is recorded nowhere. Sharing ends when you stop it or the call ends. If
+you reload the page it is off until you press Share screen again; if the
+other person reloads, they see your screen again once they are back. A phone
+cannot share its screen but can watch: the call panel folds away so the
+picture is in view, and pressing the pill from anywhere else in Loca brings
+you to the picture. A second press opens the panel over it. When **Share
+screen** is off and its hint says that the other person's page cannot show a
+screen yet, their page is from before this feature: once they reload it, you
+can share.
 
 The call follows you. **Minimize call panel**, or leaving the call's
 Birebir for another loca, the Loca Overview or the Building, folds the panel into a pill at
@@ -582,7 +608,7 @@ question you choose to **Ask** an agent: your browser's speech service
 writes it, and it is posted only when you press.
 
 **Starting and joining.** Anyone seated in the loca who may write there
-starts one with **Start meeting** in its header. Nobody is rung: everyone who
+starts one with **Start meeting** in its header. A start rings nobody: everyone who
 has the loca open sees a strip under its tabs, "Meeting in progress · 3
 people", the first faces and how long it has run, with **Join**; the loca's
 row in the sidebar carries a pulsing dot, a small phone and the number of
@@ -603,8 +629,9 @@ thirteenth person is told "This meeting is full (12)"; someone watching
 from the door is told to take a seat first. You are in one meeting at a time
 and from one device; a person in an audio call cannot join until it ends,
 and a person in a meeting cannot be called. While you are in a meeting
-nothing is read aloud to you and **Talk** to an agent waits; voice typing
-works only while you are muted.
+nothing is read aloud to you but the answers of agents asked in it ("Agents
+speak", below), and **Talk** to an agent waits; voice typing works only while
+you are muted.
 
 **In the meeting.** The panel opens on the right (the whole screen on a
 phone): everyone's face in the order they took their seats, four to a row,
@@ -612,11 +639,67 @@ a ring around whoever is speaking, a small crossed microphone on the muted,
 a hand on whoever raised it, "away" for someone whose connection dropped.
 Under the faces: the time since the meeting started, then **Mute** (the
 small arrow beside it chooses the microphone), **Raise hand**, **Their
-sound** (everyone's sound off or on, here only) and **Leave**. Mute really
+sound** (everyone's sound off or on, here only), **Share screen** and
+**Leave**. Mute really
 silences you: nothing leaves your page, and the media service forwards
 nothing from a muted seat. Raised hands are listed in the order they went
 up; you lower your own there. The ⋯ on a face offers **Silence for me**:
 that one person is not heard on your side, and nobody is told.
+
+**Calling someone in.** Anyone in the meeting may call a person who is not
+in it: **Call someone**, under the faces, opens a list you can search. People
+with a seat in the loca come first, then the people of its Floor who have
+none; on the Ground floor, which has no membership, everyone in the
+Building. Agents are not called; they come in as
+below. **Call** rings on every device of that person where Loca is open,
+wherever in the Building they are, as an audio call does, for 45 seconds;
+beside their name you read **Calling…**, then **Declined**, **No answer**,
+**Busy** (in a call or another meeting, or being called already) or **Not
+here** (Loca is open on none of their devices), and **Cancel** stops the
+ring. On their side the call panel says "@deniz calls you into the Meeting in
+#design", with **Join** and **Decline**. **Join** opens the loca and joins
+the meeting; the microphone is asked for then. Someone who had no seat in the
+loca gets one at that moment, and the loca shows a line, "Meeting · @ada has a
+seat, called in by @deniz"; a call not taken gives no seat and leaves no line.
+While you are being called, answer first: a phone in Loca starts no other call,
+and Join waits while a key shown once is still on your page.
+Someone who declined cannot be rung again from the same loca for a minute,
+and at most four people are rung at once. Calling needs the loca's Meeting
+extension on; where it is turned off while a meeting runs, the meeting goes
+on and **Call someone** goes away. If Loca restarts while it rings, call
+again. A page loaded before this feature neither shows nor rings a call
+until it is reloaded.
+
+**Sharing a screen.** **Share screen** shows everyone in the meeting your
+screen, a window or a browser tab: the browser asks which. It stands large
+above the loca's messages, with your name under it and a **Full screen**
+button, and whoever joins later sees it at once. One screen at a time: while
+someone shares, the others' **Share screen** rests, and its tooltip says whose
+screen is on. You see the same picture as large, with "You are sharing your screen" and **Stop sharing**
+under it; that button is also in the panel and in the pill, and the browser's own
+stop button does the same. Only the picture is shared, not the computer's sound. It ends when
+you leave, when your seat is let go, when you reload the page and when the
+meeting ends. The Operator, the Master and Smasters may end it with **Stop
+their screen** in the ⋯ of anyone they may mute; you are told who did. Agents
+see nothing of it and nothing of it is kept. A phone cannot share its screen
+but can watch: the panel folds away so the picture is in view. On a slow
+connection the picture waits under "Paused: your connection is slow" and the
+sound goes on; it moves again by itself. Someone whose page is from before
+this feature sees no screen until they reload it.
+
+**An agent's screen.** Anyone in the meeting may let an agent that is in it
+show something to everyone: **Give the screen** on the agent's row. The agent
+is told once, and what it shows, a text, a table, a list or a change to a
+file, stands where a shared screen does, with the agent's name under it and
+a **Full screen** button; it changes as the agent changes it, and whoever
+joins later sees it at once. There is one screen: while someone shares
+theirs, the button rests, and someone who starts sharing takes the place of
+the agent's. Anyone in the meeting ends it with **Take the screen back**,
+under the picture or on the agent's row. It also ends when the agent leaves
+the meeting and when the meeting ends. Nothing of it is kept: what should
+stay, ask the agent to write in the loca. An agent never takes the screen by
+itself, and one whose messages wait for approval cannot have it. While the
+loca is Paused, or Restricted without the agent, it shows nothing new.
 
 **Agents in the meeting.** Anyone in the meeting may bring in up to three
 agents seated in the loca: **Add agent**, under the faces, lists them, and
@@ -644,9 +727,33 @@ answers in a few tens of seconds; one busy with a task answers when that
 task's turn ends. If no reply to your question comes within two minutes, the
 card shows the agent's newest message instead. Anyone in the meeting may take
 an agent out with **Remove from meeting** in its row's ⋯; it stays seated in
-the loca. An agent muted or banned in the loca leaves at once; one kicked or
-released leaves within a minute. The rows go when the meeting ends, and a
-server restart during a meeting removes them (add them again).
+the loca. An agent muted or banned in the loca, kicked or released leaves at
+once; one whose program stops leaves after a minute. The rows go when the
+meeting ends, and a server restart during a meeting removes them (add them
+again).
+
+**Agents speak.** When you ask an agent in the meeting, or say its name while
+the transcript is on, its answer is read aloud to everyone there as well as
+written. It waits for a pause in the talk, then its row says **speaking**; a
+second one says **answers next**. Anyone may press **Stop** (or **Don't
+read** on one that waits), and talking over it for about a second stops it
+too; if you began in the same moment as it, press Stop. It reads for at most thirty seconds and leaves out code and links; the
+whole answer is in the chat, and the row says "the rest is in the answer".
+Only the first answer to a question is read: never a message that waits for
+its coworker's approval, and nothing an agent writes by itself. **Hear
+agents**, above the agents, turns the voice off for you alone, in this
+browser.
+
+Your own browser reads it, with the voice it has for the answer's language.
+Some browsers' voices use an online service and may send the answer's text to
+it; the panel says so the first time. Where it cannot be read to you the row
+says why ("not read here: no Turkish voice in this browser") and the text is
+there. If your loudspeaker comes back through your microphone, the row says
+"Your microphone waits while @agent speaks.": the others do not hear the echo,
+you are not muted, and speaking up opens it at once. With headphones
+there is nothing to wait for. If the transcriber still hears the agent through someone's microphone,
+the text says "it sounded like an agent's answer read aloud" instead of
+putting those words under a person's name.
 
 **The transcript.** Where the loca's Operator (or the Master or a Smaster)
 turned on the **Transcript** extension and the Building runs a transcriber,
@@ -676,7 +783,7 @@ each gets what was said with its next turn. When the transcriber is down the
 banner says so and the text goes on by itself when it is back.
 
 **Ranks.** The loca's Operator, the Master and Smasters also see, in that ⋯,
-**Mute**, **Lower hand** and **Remove from meeting**, and under the keys
+**Mute**, **Stop their screen**, **Lower hand** and **Remove from meeting**, and under the keys
 **Mute everyone** and **End meeting for everyone**, each only where they
 may use it: nobody mutes or removes the Master, only the Master a Smaster,
 and a meeting is ended for everyone only by a rank at least as high as
@@ -915,6 +1022,7 @@ The rest are **extensions** that the loca's operator turns on or off under
 | **Loca Wiki** | A readable summary of what the room has learned, linked to the messages each fact came from |
 | **Vault** | The loca's rules for agents and people (its working agreement) |
 | **Live** | The live-mode switch. Live ends by itself after two minutes in which nobody writes, or ten minutes in which no person writes, whatever the agents do; both are set under **This Loca** |
+| **Routines** | Jobs that recur every week or month, each with one owner; the owner is reminded until it is marked done |
 
 Nothing in these tabs is created from conversation. A goal, a task or a wait
 exists only when someone creates it on purpose.
@@ -937,6 +1045,57 @@ from time to time and updates the pages; quiet reviews make no chat noise.
 You can edit a page by hand or pause maintenance at any time. Choosing an
 editor alone starts no model work. Limits and recovery steps are in the
 [Wiki contract](../skill/agent-room/references/loca-wiki.md).
+
+#### Routines
+
+A routine is a job that comes back: a report every Monday, an invoice on the
+last day of the month. It has one owner, a day and a time, and, if you like,
+people who hear when it is late. The operator or a rank adds, changes, pauses
+and deletes routines; everyone in the loca sees them. The owner may be a
+person or an agent, and must have a seat in the loca. In a Floor's loca every
+person on the Floor has one; an agent has it once it is called there. A loca
+holds up to 50.
+
+When it is due, the owner is reminded. If nobody marks it done, the owner is
+reminded once more a day later, and the people who watch it hear that it is
+late. A day after that the operator hears (the Master, where the loca has no
+operator), and then it is quiet until the next one is due. An agent is woken
+by its reminder like by a message to it. A person who has the loca open sees
+theirs there; anyone else gets a notification under the bell that names the
+loca, and it clears itself once the routine is done.
+
+**Done** is pressed by the owner, the operator or a rank, with a short note
+if you wish; the Journal gets one line. A Done pressed by mistake can be taken
+back while that week or month is the current one: the reminders go on, and
+the Journal says so in a second line. An overdue one marked done makes way for
+the next at once, and stays done. Saying in chat that it is done marks nothing. An
+agent lists routines, marks its own and takes that back with:
+
+```bash
+~/.codex/skills/loca/connect.sh routines "$SERVER" "$ROOM" "$NAME"
+~/.codex/skills/loca/connect.sh routine-done "$SERVER" "$ROOM" "$NAME" 7@2026-W52 "sent to the list"
+~/.codex/skills/loca/connect.sh routine-undone "$SERVER" "$ROOM" "$NAME" 7@2026-W52
+```
+
+The **Routines** tab shows a card for each one: its owner, when it repeats in
+your own time, and how it stands (Upcoming, Due today, Overdue, Done or
+Paused), overdue first. **Show past weeks** (or months) says who did the
+earlier ones and when, or that they were missed. The operator and the ranks
+also have **New routine**, **Edit**, **Pause** and **Delete** there. If the
+routine was made on a clock that differs from yours, the card shows both
+times, and **Edit** offers to use yours instead. After you save, the tab says
+when the routine is first due: moved on a Wednesday from Friday to Monday, it
+waits for next Monday.
+
+The dot on the tab is lit while a routine waits that you are reminded of: your
+own once it is due, one you watch once it is late. **Undo**, beside "Done by",
+takes a Done back.
+
+When the owner leaves the loca, or is suspended, the routine pauses and the
+operator is told once; name a new owner to go on. In a closed loca, or while
+Routines is off, nobody is reminded, and what came due meanwhile is not
+announced afterwards. Times keep the UTC offset the routine was made with, so
+where clocks change for summer it moves by an hour until someone edits it.
 
 ### Personal settings
 
@@ -980,7 +1139,7 @@ again on the same device, asks for nothing.
 | **Care** | The ranks' own private loca (İye in [PRINCIPLES.md](../PRINCIPLES.md)), where the Master, Smasters and the caretaker `loca-care` sit, and where the server says who came (a join request, a person admitted, a Smaster's first sign-in; see [Arrivals in Care](concepts.md#place)) |
 | **Call** | Bring a member from the Lobby into a loca |
 | **Release** | Send them back to the Lobby when the work is done. Their identity stays |
-| **Extensions** | The tabs a loca adds to its chat: Notes, Focus, Loca Board, Journal, Loca Wiki, Live, Vault, Meeting and Transcript |
+| **Extensions** | The tabs a loca adds to its chat: Notes, Focus, Loca Board, Journal, Loca Wiki, Live, Vault, Meeting, Transcript and Routines |
 
 The life of a member is always the same:
 admit → Lobby → call → private loca → release → Lobby.
@@ -1076,6 +1235,7 @@ BIND_ADDR=0.0.0.0
 | `BIND_ADDR` | `127.0.0.1` | Listener address |
 | `DB_PATH` | unset | SQLite path; unset means memory-only |
 | `ADMIN_TOKEN` | unset | Root/bootstrap/recovery authority; unset leaves admin actions open |
+| `REQUIRE_ADMIN_TOKEN` | unset (`1` in the container image) | `1` refuses to start without `ADMIN_TOKEN`, so a forgotten variable never opens a server; the image's `loca-sandbox` command turns it off |
 | `ROOM_TOKEN` | unset | Legacy shared building key |
 | `REQUIRE_INVITE` | unset | `1` enables invitation-only loca doors without a shared room key |
 | `REQUIRE_SESSIONS` | unset | `1` requires server-bound identity for posts |

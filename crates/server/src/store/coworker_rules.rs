@@ -759,7 +759,8 @@ impl Store {
     /// The human a pending coworker request names accepted it while the
     /// switch was on: it waits for the Master, who is told (`to_master`, a
     /// notice about this request), and the Outbox the human chose is kept
-    /// with it. `None` when no such request waits for that human;
+    /// with it. `None` when no such request waits for that human, or its agent
+    /// is suspended (the request stands, and is answered once it is back);
     /// `Some(None)` when it waited already (nothing written).
     pub fn await_master_for_coworker(
         &self,
@@ -773,8 +774,9 @@ impl Store {
         };
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let pending: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM coworkers
-                            WHERE id = ?1 AND state = 'pending' AND human_principal = ?2)",
+            "SELECT EXISTS(SELECT 1 FROM coworkers c
+                             JOIN principals p ON p.id = c.agent_principal AND p.disabled_at IS NULL
+                            WHERE c.id = ?1 AND c.state = 'pending' AND c.human_principal = ?2)",
             params![request, human],
             |r| r.get(0),
         )?;

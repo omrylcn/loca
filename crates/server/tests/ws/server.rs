@@ -144,7 +144,7 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
         headers
             .get("permissions-policy")
             .and_then(|value| value.to_str().ok()),
-        Some("camera=(), microphone=(self), geolocation=()")
+        Some("camera=(), microphone=(self), display-capture=(self), geolocation=()")
     );
     let csp = headers
         .get("content-security-policy")
@@ -199,6 +199,9 @@ async fn web_shell_has_security_headers_and_http_bodies_are_bounded() {
         ("voicemeter.js", "text/javascript", "wireVoiceMeter"),
         ("callpanel.js", "text/javascript", "const callPanel"),
         ("calltones.js", "text/javascript", "const callTones"),
+        ("callscreen.js", "text/javascript", "const callScreen"),
+        ("screenview.js", "text/javascript", "const screenView"),
+        ("screenview.css", "text/css", ".screenstage"),
         ("personkeys.js", "text/javascript", "function openNewKey"),
         (
             "personemail.js",

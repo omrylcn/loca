@@ -78,9 +78,30 @@ class SelfHostInitTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertFalse(output.exists())
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_initializer_names_a_published_image_only_by_a_fixed_version(self):
+        digest = "ghcr.io/omrylcn/loca@sha256:" + "a" * 64
+        for image, taken in (
+            ("ghcr.io/omrylcn/loca:0.38.0", True),
+            ("registry.example.com:5000/team/loca:1.2.3", True),
+            (digest, True),
+            ("ghcr.io/omrylcn/loca", False),
+            ("ghcr.io/omrylcn/loca:latest", False),
+            ("ghcr.io/omrylcn/loca:0.38", False),
+            ("ghcr.io/omrylcn/loca:0.38.0\nROOM_TOKEN=x", False),
+            ("", False),
+        ):
+            with self.subTest(image=image), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / ".env"
+                result = subprocess.run(
+                    [str(INIT), "--server-url", "https://loca.example.com",
+                     "--image", image, "--output", str(output)],
+                    text=True, capture_output=True, timeout=5, check=False,
+                )
+                self.assertEqual(result.returncode, 0 if taken else 2, result.stderr)
+                self.assertEqual(output.exists(), taken)
+                if taken:
+                    self.assertIn(f"LOCA_IMAGE={image}\n", output.read_text(encoding="utf-8"))
+                    self.assertIn("docker compose pull", result.stdout)
 
 
 class ComposeUpgradeSpaceTests(unittest.TestCase):
@@ -192,3 +213,36 @@ class ComposeTranscriptTests(unittest.TestCase):
         self.assertTrue(key_file and key_file.startswith("/run/secrets/"), key_file)
         self.assertNotRegex(self.scribe, r"(?m)^\s+LOCA_SCRIBE_STT_KEY:")
         self.assertRegex(self.compose, r"(?m)^\s+environment: LOCA_SCRIBE_STT_KEY\s*$")
+
+
+class PublishedImageTests(unittest.TestCase):
+    """The image people pull: closed by default, one for every service, out only after its release."""
+
+    def _read(self, name):
+        return (REPO_DIR / name).read_text(encoding="utf-8")
+
+    def test_the_image_is_closed_and_only_the_sandbox_command_opens_it(self):
+        closed = ("REQUIRE_ADMIN_TOKEN", "REQUIRE_INVITE", "REQUIRE_SESSIONS")
+        dockerfile, sandbox = self._read("Dockerfile"), self._read("scripts/loca-sandbox.sh")
+        for name in closed:
+            self.assertRegex(dockerfile, rf"(?m)^ENV .*\b{name}=1\b")
+            self.assertIn(f"{name}=0", sandbox)
+        self.assertIn('command: ["loca-sandbox"]', self._read("compose.dev.yml"))
+        self.assertNotIn("loca-sandbox", self._read("docker-compose.yml"))
+
+    def test_every_service_runs_the_image_the_environment_names(self):
+        images = re.findall(r"(?m)^    image: (.+)$", self._read("docker-compose.yml"))
+        self.assertEqual(images, ['"${LOCA_IMAGE:-loca-room-server}"'] * 3)
+
+    def test_the_image_is_published_only_from_a_published_release(self):
+        workflow = self._read(".github/workflows/image.yml")
+        triggers = workflow[workflow.index("\non:\n"):workflow.index("\npermissions:\n")]
+        self.assertEqual(re.findall(r"(?m)^  (\w+):", triggers), ["release", "workflow_dispatch"])
+        self.assertIn("types: [published]", triggers)
+        order = [workflow.index(step) for step in (
+            "verify-ssh-tag.sh", "image-smoke.sh", "docker push", "imagetools create")]
+        self.assertEqual(order, sorted(order))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,10 +8,12 @@
 //! which DATA-10 lets the channel take under `audio`): the agent connected
 //! now, neither muted nor banned there. The once-a-second sweep asks the
 //! same of every agent brought in, by the name the meeting knows it by:
-//! muted or banned, it leaves at once; out of the member list (its listener
-//! restarting, or kicked or released, which memory cannot tell apart), after
-//! [`super::book::agents::AGENT_AWAY_MS`]. A new name it wears in the loca
+//! muted, banned or without an invite of the loca (kicked, released, its key
+//! ended), it leaves at once; out of the member list with its invite live
+//! (its listener restarting), after [`super::book::agents::AGENT_AWAY_MS`]. A new name it wears in the loca
 //! replaces the meeting's at the same sweep.
+use std::collections::BTreeSet;
+
 use protocol::SenderType;
 
 use super::super::super::{secret_hash, BuildingRole, Hub, RecoverMutex};
@@ -23,8 +25,9 @@ use super::types::{Now, Outcome, Refusal};
 /// What the store says of an agent someone would bring in, read without
 /// the lock.
 pub(crate) struct AgentRead {
-    /// An active agent principal that is neither a Master Agent nor the
-    /// Building's caretaker.
+    /// To come in: an active agent principal that is neither a Master Agent
+    /// nor the Building's caretaker. To be given the stage: nothing it says
+    /// here waits for approval (`stage.rs`).
     pub(crate) may: bool,
 }
 
@@ -65,8 +68,28 @@ impl Hub {
     /// Where an agent stands in a loca now, from memory: connected,
     /// neither muted nor banned (with the name it wears there), away, or
     /// barred. `known`: the name the meeting holds it by; a ban takes that
-    /// name out of the member list at once, so it is asked first.
+    /// name out of the member list at once, so it is asked first. One that
+    /// is not connected is away only while it may come back: with its
+    /// invite gone (a kick, a release, its key ended) it is barred.
     pub(crate) fn agent_in_loca(
+        &self,
+        room: &str,
+        principal: &str,
+        known: Option<&str>,
+    ) -> (InLoca, Option<String>) {
+        let stands = self.agent_at_its_seat(room, principal, known);
+        // Where the Building asks for no invite, nobody holds one.
+        if stands.0 == InLoca::Away
+            && self.require_invite
+            && !self.principal_holds_invite(room, principal)
+        {
+            return (InLoca::Barred, None);
+        }
+        stands
+    }
+
+    /// `agent_in_loca` as the loca's member list alone says it.
+    fn agent_at_its_seat(
         &self,
         room: &str,
         principal: &str,
@@ -94,6 +117,20 @@ impl Hub {
             return (InLoca::Away, None);
         }
         (InLoca::Here, Some(name.clone()))
+    }
+
+    /// The connections `principal` has on `room` now.
+    pub(super) fn agent_connections(&self, room: &str, principal: &str) -> BTreeSet<u64> {
+        let rooms = self.rooms.lock_or_recover();
+        let Some(r) = rooms.get(room) else {
+            return BTreeSet::new();
+        };
+        r.seat_principals
+            .iter()
+            .filter(|(_, seated)| seated.as_str() == principal)
+            .filter_map(|(identity, _)| r.members.get(identity))
+            .flat_map(|(_, _, connections)| connections.iter().copied())
+            .collect()
     }
 
     /// Under the lock: bring an agent in or take it out. Only a person
@@ -163,6 +200,7 @@ impl Hub {
                 );
             }
         }
+        self.follow_ears(audio);
         Ok(out)
     }
 

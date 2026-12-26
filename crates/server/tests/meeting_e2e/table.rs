@@ -43,6 +43,8 @@ pub struct Person {
     /// The page keeps its connection after `meeting_left`, as a page that ignores it: what it still
     /// hears or sends shows what media does.
     pub keeps_connection: bool,
+    /// The page takes a shared screen: it says so as it joins, and is offered the two video lines.
+    pub screen: bool,
     /// The connection sends nothing (a muted page that stops its microphone).
     pub silent: bool,
     /// The page's microphone mute; a muted page sends `meeting_mute` before it answers an offer.
@@ -99,10 +101,13 @@ async fn try_connect(
 }
 
 /// The page's answer is a browser's: twelve audio lines, the first sending, the eleven others receiving.
-fn assert_browser_answer(answer: &str) {
-    let lines: Vec<&str> = answer.split("m=").skip(1).collect();
+fn assert_browser_answer(answer: &str, screen: bool) {
+    let mut lines: Vec<&str> = answer.split("m=").skip(1).collect();
+    let video = lines.split_off(lines.len().min(12));
     assert_eq!(lines.len(), 12, "{answer}");
     assert!(lines.iter().all(|l| l.starts_with("audio ")), "{answer}");
+    assert_eq!(video.len(), if screen { 2 } else { 0 }, "{answer}");
+    assert!(video.iter().all(|l| l.starts_with("video ")), "{answer}");
     assert!(
         lines[0].contains("a=sendonly") || lines[0].contains("a=sendrecv"),
         "the first line sends: {answer}"
@@ -181,6 +186,7 @@ impl Table {
             transport: Transport::Udp,
             answers: true,
             keeps_connection: false,
+            screen: false,
             silent: false,
             muted: false,
             hand: false,
@@ -318,6 +324,9 @@ impl Table {
     pub async fn join(&mut self, me: usize) {
         let p = &self.people[me];
         let mut join = serde_json::json!({"t": "meeting_join", "room": p.room, "conn": p.conn});
+        if p.screen {
+            join["screen"] = true.into();
+        }
         if let (Some(seat), Some(key)) = (p.seat, &p.seat_key) {
             join["seat"] = seat.into();
             join["key"] = key.clone().into();
@@ -430,6 +439,7 @@ impl Table {
                 let seat = p.seat.expect("an offer comes after meeting_joined");
                 let opts = PeerOpts {
                     transport: p.transport,
+                    screen: p.screen,
                     ..PeerOpts::default()
                 };
                 let (peer, answer) = Peer::answer_with(
@@ -438,7 +448,7 @@ impl Table {
                     self.media_addr,
                     opts,
                 );
-                assert_browser_answer(&answer);
+                assert_browser_answer(&answer, p.screen);
                 let (silent, muted) = (p.silent, p.muted);
                 self.voices.remove(me);
                 self.voices.put(me, peer);

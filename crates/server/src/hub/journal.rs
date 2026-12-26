@@ -1,6 +1,6 @@
 //! The Journal: the append-only record of what landed in a loca.
 
-use super::{Hub, RecoverMutex, SenderType, ServerFrame};
+use super::{Hub, RecoverMutex, Room, SenderType, ServerFrame};
 
 impl Hub {
     /// Everything recorded in this loca's journal, oldest first.
@@ -34,17 +34,19 @@ impl Hub {
         };
         self.store.append_journal(&entry)?;
         let r = Self::room_mut(&mut rooms, room, &self.default_settings);
-        r.next_journal_id = id + 1;
-        r.journal.push(entry.clone());
-        // Written always; pushed to open sockets only while the Journal is on
-        // in this loca (a line the server writes itself, such as a group
-        // move, can land while it is off).
-        if r.settings.extension_enabled("journal") {
-            let _ = r.tx.send(ServerFrame::Journal {
-                entry: entry.clone(),
-            });
-        }
+        Self::show_journal_entry(r, entry.clone());
         Ok(entry)
+    }
+
+    /// Keep a written entry on the loca and push it to open sockets, only
+    /// while the Journal is on there (a line the server writes itself, such
+    /// as a group move, can land while it is off).
+    pub(in crate::hub) fn show_journal_entry(r: &mut Room, entry: protocol::JournalEntry) {
+        r.next_journal_id = entry.id + 1;
+        r.journal.push(entry.clone());
+        if r.settings.extension_enabled("journal") {
+            let _ = r.tx.send(ServerFrame::Journal { entry });
+        }
     }
 
     // ---- notes (living, keyed project state) ----

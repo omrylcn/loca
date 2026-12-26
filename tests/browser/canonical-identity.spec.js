@@ -1021,9 +1021,14 @@ test("reminders with no room lead are visibly unavailable", async ({ page, reque
   await page.locator("#pairingCode").fill(pairingCode);
   await page.evaluate(() => window.doConnect("reminder-no-lead"));
   await expect(page.locator("#whoami")).toContainText("MASTER");
-  // Opening a loca only watches it; the Master sits down to speak.
+  // Opening a loca only watches it; the Master sits down to speak. The seat's own socket clears the feed and
+  // says the history again: words of the page written before that would go with it.
+  await page.evaluate(() => {
+    document.addEventListener("loca-history", () => { if (!/[?&]watch=1/.test(state.ws.url)) window.seatedHistory = true; });
+  });
   await page.locator("#doorTakeSeat").click();
   await expect(page.locator("#msg")).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => window.seatedHistory === true)).toBe(true);
 
   await page.locator("#msg").fill('@goal "release is verified"');
   await page.locator("#msg").press("Enter");

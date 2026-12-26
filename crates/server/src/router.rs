@@ -19,8 +19,8 @@ use crate::routes::{
     PICTURE_BODY_LIMIT,
 };
 use crate::routes::{
-    call_routes, coworker_manage_routes, group_person_routes, outbox_routes, poll_routes,
-    read_text, strike,
+    call_routes, coworker_manage_routes, group_person_routes, meeting_routes, outbox_routes,
+    poll_routes, routine_routes,
 };
 use crate::{
     accept_lesson, ack_care, ack_join_request_route, ack_membership_claim_route, add_extension,
@@ -158,9 +158,11 @@ pub(crate) fn router(hub: Hub) -> Router {
             "/people/{principal_id}/coworker",
             get(coworker_of).put(set_coworker_of),
         )
-        // The Outbox: an agent's held messages, decided by its approver alone.
+        // Merged whole: the Outbox (held messages, their approver's), reactions, polls, Routines.
         .merge(outbox_routes())
-        .route("/rooms/{id}/transcript", get(read_text).delete(strike))
+        .merge(meeting_routes())
+        .merge(poll_routes())
+        .merge(routine_routes())
         .route("/coworker-requests/{id}/accept", post(accept_coworker))
         .route("/coworker-requests/{id}/decline", post(decline_coworker))
         .merge(coworker_manage_routes())
@@ -268,8 +270,6 @@ pub(crate) fn router(hub: Hub) -> Router {
         .route("/search", get(search_building))
         .route("/mentats", get(list_mentats))
         .route("/rooms/{id}/messages", get(get_messages).post(post_message))
-        // A message's reactions, and polls (`routes/polls.rs`).
-        .merge(poll_routes())
         .route("/rooms/{id}/attachments", get(list_loca_files))
         .route(
             "/rooms/{id}/attachments",

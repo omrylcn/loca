@@ -53,9 +53,8 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await expect(meaning).toHaveJSProperty("open", true);
   await sa.evaluate(() => renderDmBar());
   await expect(meaning).toHaveJSProperty("open", true);
-  // Every word is said to the other side: no "who it reaches" line, no chip.
+  // Every word is said to the other side: no "who it reaches" line.
   await expect(sa.locator("#addressLine")).toBeHidden();
-  await expect(sa.locator("#composerChip")).toBeHidden();
   // Its tabs are Chat, Files and Notes, its one extension.
   await expect.poll(() => sa.locator(".tabs [role=tab]:visible").allTextContents()).toEqual(["Chat", "Files", "Notes"]);
   await expect(sa.locator("#seatToggle")).toBeHidden();
@@ -106,6 +105,33 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await overview.locator("[data-bbread]").click();
   await expect(master.locator("#bbWitness")).toContainText("after the call");
   await expect(master.locator("#bbWitness")).not.toContainText("before the call");
+  // A redraw of the list (people come and go) keeps it open.
+  const witness = master.locator("#bbWitness");
+  const redraw = () => finished(master, () => fetchDmOverview());
+  await redraw();
+  await expect(witness).toContainText("after the call");
+  // Another Read takes the old text away before its own answer: one that never
+  // comes leaves nothing that could be taken for it.
+  const answer = /\/building\/birebirs\/[^/]+\/messages/;
+  await master.route(answer, route => route.abort());
+  await overview.locator("[data-bbread]").click();
+  await expect(witness).toBeEmpty();
+  await master.unroute(answer);
+  // Close, the tab opened anew, another tab and leaving the view each end it.
+  for (const end of [
+    () => witness.locator("[data-bbwclose]").click(),
+    () => master.locator("#btabPrivate").click(),
+    () => master.locator("#btabKeys").click(),
+    () => master.evaluate(() => { switchTab("home"); switchTab("people"); }),
+  ]) {
+    await master.locator("#btabPrivate").click();
+    await overview.locator("[data-bbread]").click();
+    await expect(witness).toContainText("after the call");
+    await end();
+    await expect(witness).toBeEmpty();
+    await redraw();
+    await expect(witness).toBeEmpty();
+  }
 
   // Both allow history; then it opens.
   await sa.locator("#dmBar [data-bb=history]").click();
@@ -118,6 +144,9 @@ test("a direct message is seen by its two only; the Master sees that it exists a
   await sb.locator("#dmBar [data-bb=dismiss]").click();
   await expect(sb.locator("#dmBar")).toContainText("Private · not encrypted");
   await expect(sb.locator("#dmBar [data-bb=call]")).toBeVisible();
+  // Sent out: what was read leaves the Master's screen with the next redraw.
+  await redraw();
+  await expect(witness).toBeEmpty();
 
   // The Master's own birebir: the Master is a side, so nobody can be called
   // in; neither side is offered the call.
@@ -187,6 +216,45 @@ test("a Messages row menu is visible and Close asks yes/no, then removes it from
   await expect(sa.locator("#dmList")).not.toContainText(n("cl-sb"));
   await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(false);
   await sa.close();
+});
+
+test("a word that arrives while a Messages row's menu is open leaves the menu and its focus alone", async ({ browser, request }) => {
+  const sa = await openAs(browser, await rankSession(request, n("om-sa")), n("om-sa"));
+  const sb = await openAs(browser, await rankSession(request, n("om-sb")), n("om-sb"));
+  await finished(sa, name => openDm(name), n("om-sb"));
+  await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(true);
+  const room = await sa.evaluate(() => state.room);
+  await finished(sb, name => openDm(name), n("om-sa"));
+  await expect.poll(() => sb.evaluate(() => state.room)).toBe(room);
+  await expect.poll(() => sb.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+
+  // Read elsewhere, so that the word raises the row's unread count.
+  await sa.evaluate(() => joinRoom(state.homeRoom));
+  await expect.poll(() => sa.evaluate(() => isDm(state.room))).toBe(false);
+  await sa.locator("#dmList .roompreftrigger").click();
+  const close = sa.locator("#dmList [data-dm-delete]");
+  await close.focus();
+  await sb.fill("#msg", "a word meanwhile");
+  await sb.keyboard.press("Enter");
+  await expect(sb.locator("#feed")).toContainText("a word meanwhile");
+  await sa.evaluate(() => refreshRooms());
+  await expect(sa.locator("#dmList .unreadbadge")).toHaveText("1");
+  await expect(close).toBeVisible();
+  await expect(close).toBeFocused();
+
+  // Escape closes it and gives the focus back to the row; a press elsewhere
+  // closes it too. Closed, it stays so when the list is drawn again.
+  await sa.keyboard.press("Escape");
+  await expect(close).toBeHidden();
+  await expect(sa.locator("#dmList .roompreftrigger")).toBeFocused();
+  await sa.locator("#dmList .roompreftrigger").click();
+  await expect(close).toBeVisible();
+  await sa.locator("#curRoom").click();
+  await expect(close).toBeHidden();
+  await sa.evaluate(() => renderDmList());
+  await expect(close).toBeHidden();
+  await sa.close();
+  await sb.close();
 });
 
 test("a closed conversation returns with a new word and stays after it is read", async ({ browser, request }) => {

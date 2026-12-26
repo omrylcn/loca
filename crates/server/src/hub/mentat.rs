@@ -49,7 +49,7 @@ const MENTAT_SILENT_PAUSE: u8 = 2;
 /// The extensions a mentat room is born with, and the ones it never takes:
 /// it is a place to consult, not to hand out work.
 const MENTAT_EXTENSIONS: [&str; 2] = ["wiki", "vault"];
-pub const MENTAT_NO_EXTENSIONS: [&str; 4] = ["board", "focus", "live", "meeting"];
+pub const MENTAT_NO_EXTENSIONS: [&str; 5] = ["board", "focus", "live", "meeting", "routines"];
 
 /// A mentat room as the hub keeps it, on its `Room`.
 #[derive(Debug, Clone)]

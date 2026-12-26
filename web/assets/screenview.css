@@ -1,0 +1,71 @@
+/* The stage of a shared screen above the conversation (screenview.js), in a Birebir call or a Meeting. The
+   picture is whole, never cropped, with whose it is under it. The person sharing sees what they share as the others
+   do, on a tinted ground. Every colour is a theme token but the picture's own ground, which is black in every theme. */
+.screenstage { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; margin: 10px 16px 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--txt); }
+.screenstage.hidden { display: none; }
+/* As wide as the conversation, in the picture's own shape (--shape, from screenview.js); where that is too tall it
+   gives way, bars at its sides, before the last messages under it do. */
+.screenstage-picture { position: relative; flex: 0 1 auto; display: grid; place-items: center; min-height: 0; overflow: hidden;
+  aspect-ratio: var(--shape, 16 / 9); max-height: 62vh; max-height: 62dvh; background: #000; }
+.screenstage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.screenstage:not(.hidden) ~ .feed { min-height: 128px; }
+.screenstage-wait { position: absolute; margin: 0; font-size: 13px; color: #c8c8c8; }
+.screenstage.arrived .screenstage-wait { display: none; }
+/* Paused for this viewer alone: the last picture stays, darker, with the reason on it. */
+.screenstage-paused { position: absolute; margin: 0; padding: 6px 12px; border-radius: 8px; background: rgba(0, 0, 0, .78); color: #fff; font-size: 13px; font-weight: 600; }
+.screenstage-paused:empty, .screenstage.mine .screenstage-paused { display: none; }
+.screenstage.paused video { opacity: .45; }
+.screenstage.paused .screenstage-wait { display: none; }
+.screenstage-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; box-sizing: border-box; padding: 4px 6px 4px 12px; font-size: 13px; line-height: 18px; }
+.screenstage-mark { display: grid; flex: none; color: var(--human); }
+.screenstage-mark svg { width: 16px; height: 16px; }
+.screenstage-who { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.screenstage .btn { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 32px; padding: 4px 12px; font-size: 12px; }
+.screenstage .btn svg { width: 14px; height: 14px; }
+.screenstage .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.screenstage:not(.mine, .view) .screenstage-stop, .screenstage.mine .screenstage-full, .screenstage.nofull .screenstage-full { display: none; }
+.screenstage-stop { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+/* One's own: as large, told apart by its ground. */
+.screenstage.mine { border-color: color-mix(in srgb, var(--human) 45%, var(--line)); background: color-mix(in srgb, var(--human) 12%, var(--panel)); }
+.screenstage.mine .screenstage-who { white-space: normal; }
+/* An agent's view (meetingstage.js) in the picture's place: text on the page's own ground, as tall as it needs up to
+   the picture's limit, and scrolled inside. */
+.screenstage.view .screenstage-picture { display: flex; place-items: stretch; aspect-ratio: auto; background: var(--panel); }
+.screenstage.view :is(video, .screenstage-wait) { display: none; }
+.screenstage.view .screenstage-bar { border-top: 1px solid var(--line); }
+.screenstage.view .screenstage-stop { border-color: var(--line); color: var(--txt); }
+.agentview { flex: 1 1 auto; box-sizing: border-box; min-width: 0; min-height: 96px; padding: 12px 16px; overflow: auto; overscroll-behavior: contain;
+  font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.agentview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.agentview.waiting { display: grid; place-items: center; color: var(--muted); }
+.agentview-title { margin: 0 0 8px; font-size: 15px; line-height: 1.35; }
+.agentview-text { width: max-content; min-width: 100%; margin: 0; font: 12.5px/1.55 var(--font-mono, monospace); white-space: pre; overflow-wrap: normal; tab-size: 4; }
+.agentview-line { display: block; }
+.agentview-line.add { background: color-mix(in srgb, var(--human) 16%, transparent); }
+.agentview-line.del { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.agentview-line.hunk { color: var(--muted); }
+.agentview-line.file { font-weight: 700; }
+.agentview-table { width: max-content; max-width: none; }
+.agentview-table table { border-collapse: collapse; font-size: 13px; }
+.agentview-table :is(th, td) { max-width: 420px; padding: 6px 12px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.agentview-table th { background: var(--panel2); font-weight: 600; }
+.agentview-more { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+/* The whole screen: the picture takes all but the line under it. */
+.screenstage:fullscreen { margin: 0; border: 0; border-radius: 0; }
+.screenstage:fullscreen .screenstage-picture { flex: 1 1 auto; max-height: none; aspect-ratio: auto; }
+@media (max-width: 600px) {
+  .screenstage { margin: 8px 8px 0; }
+  .screenstage-picture { max-height: 42vh; max-height: 42dvh; }
+  .agentview { padding: 10px 12px; }
+  /* The name under the view needs the width: Full screen keeps its picture there, and its words for a reader. */
+  .screenstage.view .screenstage-full { gap: 0; min-width: 44px; justify-content: center; font-size: 0; }
+  .screenstage .btn { min-height: 44px; }
+}
+/* A phone on its side is turned for the picture: under the call's pill, two rows high there, it takes the whole width,
+   over the page, until the phone is upright. The call panel (88) opens over it as it does upright. */
+@media (max-height: 500px) and (min-width: 560px) and (pointer: coarse) {
+  .screenstage:not(.hidden, .mine, :fullscreen) { position: fixed; z-index: 60; inset: 98px 0 0; margin: 0; border-width: 1px 0 0; border-radius: 0;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .screenstage:not(.mine) .screenstage-picture { flex: 1 1 auto; aspect-ratio: auto; max-height: none; }
+}

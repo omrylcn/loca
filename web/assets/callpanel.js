@@ -38,6 +38,7 @@ const callPanel = (() => {
     </div>
   </div>
   <p class="audio-call-line" id="audioCallLine"><span class="audio-call-dot" id="audioCallDot" aria-hidden="true"></span><bdi class="audio-call-strip-peer" id="audioCallStripPeer"></bdi><span class="audio-call-status" id="audioCallStatus" role="status" aria-live="polite"></span><span class="audio-call-elapsed" id="audioCallElapsed"></span><canvas class="call-wave small" id="audioCallStripWave" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"></canvas><span class="call-bars small" id="audioCallStripBars" role="meter" aria-label="Their sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="silent"><i></i><i></i><i></i><i></i><i></i></span></p>
+  <p class="audio-call-screen" id="audioCallScreen" role="status"></p>
   <p class="audio-call-warning" id="audioCallWarning" role="status"></p>
   <!-- An answer or a rare remedy is spelled out; the call's own controls are round. -->
   <div class="audio-call-asks" id="audioCallAsks">
@@ -49,6 +50,7 @@ const callPanel = (() => {
     <button type="button" class="audio-call-key stop hidden" id="audioCallReject" aria-label="Decline" title="Decline"><span class="audio-call-disc"><svg class="hangup" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" aria-hidden="true">Decline</span></button>
     <button type="button" class="audio-call-key hidden" id="audioCallMute" aria-pressed="false" aria-label="Mute microphone" title="Mute microphone"><span class="audio-call-disc"><svg class="mic-live" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg><svg class="mic-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg></span><span class="audio-call-caption" id="audioCallMuteCaption" aria-hidden="true">Mute</span></button>
     <button type="button" class="audio-call-key hidden" id="audioCallHear" aria-pressed="false" aria-label="Turn their sound off" title="Turn their sound off"><span class="audio-call-disc"><svg class="sound-on" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><svg class="sound-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></span><span class="audio-call-caption" id="audioCallHearCaption" aria-hidden="true">Their sound</span></button>
+    <button type="button" class="audio-call-key hidden" id="audioCallShare" aria-pressed="false" aria-label="Share screen" title="Share screen"><span class="audio-call-disc"><svg class="share-on" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M12 13V7M9 9.5 12 7l3 2.5"/></svg><svg class="share-off" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M9.5 7.5l5 5M14.5 7.5l-5 5"/></svg></span><span class="audio-call-caption" id="audioCallShareCaption" aria-hidden="true">Share screen</span></button>
     <button type="button" class="audio-call-key stop hidden" id="audioCallEnd" aria-label="End call" title="End call"><span class="audio-call-disc"><svg class="hangup" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" id="audioCallEndCaption" aria-hidden="true">End</span></button>
     <button type="button" class="audio-call-key" id="audioCallRestore" aria-label="Show call panel" title="Show call panel"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></button>
     <button type="button" class="audio-call-key go hidden" id="audioCallAgain" aria-label="Call again" title="Call again"><span class="audio-call-disc"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><span class="audio-call-caption" id="audioCallAgainCaption" aria-hidden="true">Call again</span></button>
@@ -61,7 +63,7 @@ const callPanel = (() => {
     <details class="audio-call-details" id="audioCallAbout">
       <summary>Call information</summary>
       <p>Only the two people in this Birebir join the audio. A Master invited to read the text does not join the call.</p>
-      <p>Microphone access starts only after Start or Accept. Loca creates no recording or transcription of a call. A call that is not answered leaves one line in this Birebir saying who called and when; a call whose audio connected leaves one line with how long it lasted, and one that never connected leaves none. The two browsers connect to each other: as in any direct call, each side learns the other's network address once the call is accepted.</p>
+      <p>Microphone access starts only after Start or Accept. Loca creates no recording or transcription of a call. A call that is not answered leaves one line in this Birebir saying who called and when; a call whose audio connected leaves one line with how long it lasted, and one that never connected leaves none. A shared screen is shown to the other person only, and only until you stop; it goes the way the sound goes and is recorded nowhere. The two browsers connect to each other: as in any direct call, each side learns the other's network address once the call is accepted.</p>
       <p id="audioCallConnectivity"></p>
       <p>With browser notifications allowed, an incoming call is announced even while Loca is in the background.</p>
       <p>The call stays visible while you browse. End it to release the microphone; signing out or leaving the page also ends it. A call nobody is on ends by itself: after ten minutes without a sound from either side, and every two hours, it asks "Still there?" and ends a minute later if nobody answers.</p>
@@ -177,8 +179,9 @@ const callPanel = (() => {
     // Their @name opens their card (personref.js), as anywhere a name shows.
     setPersonRef($("audioCallPeer"), them.id, them.name);
     $("audioCallPeer").classList.toggle("alone", !fullName);
-    // The pill names them as people know them: the full name, else @name.
-    put($("audioCallStripPeer"), fullName || handle || "Audio call");
+    // The pill names them as people know them: the full name, else @name. A
+    // call into a Meeting names the caller in its own line.
+    put($("audioCallStripPeer"), model.about === false ? "" : fullName || handle || "Audio call");
     for (const [id, history] of [["audioCallMineBars", mine], ["audioCallTheirsBars", theirs], ["audioCallStripBars", theirs]]) {
       shown($(id), !wave && !!history);
       if (!wave && history) paintBars($(id), history);
@@ -233,6 +236,7 @@ const callPanel = (() => {
     attr(hear, "aria-label", hearLabel);
     attr(hear, "title", hearLabel);
     attr(hear, "aria-pressed", String(model.theirsOff));
+    paintShare(model.screen);
     // An ended call's Call again (Call back, when they had called you).
     const again = $("audioCallAgain");
     shown(again, !!model.again);
@@ -251,9 +255,24 @@ const callPanel = (() => {
     paintTalk(model.talk);
     // What is wrong stays in view; the rest is one click away.
     put($("audioCallSupport"), model.support);
+    // Call information speaks of a call between two: a call into a Meeting has none (meetingcall.js).
+    shown($("audioCallAbout"), model.about !== false);
     put($("audioCallDirect"), model.relay ? "" : model.connectivity);
     put($("audioCallConnectivity"), model.relay ? model.connectivity : "");
     place(panel, model);
+  }
+
+  // Share screen, Stop sharing, or whose screen is on; what is shared, in words, in the panel and the pill.
+  function paintShare(screen) {
+    const share = $("audioCallShare");
+    shown(share, !!screen?.shown);
+    put($("audioCallScreen"), screen?.text || "");
+    if (!screen) return;
+    share.disabled = screen.disabled;
+    attr(share, "aria-pressed", String(screen.sharing));
+    attr(share, "aria-label", screen.name);
+    attr(share, "title", screen.title);
+    put($("audioCallShareCaption"), screen.caption);
   }
 
   // Talking to an agent: the words (settled, still heard, sent, the answer

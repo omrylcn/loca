@@ -32,7 +32,8 @@ pub(crate) struct Asked {
     pub(super) reads: Reads,
     /// The call of the loca's meeting when read: an act lands only on it.
     pub(super) call: Option<protocol::media::CallId>,
-    /// What the store says of an agent being brought in (`meeting_agent`).
+    /// What the store says of an agent being brought in (`meeting_agent`)
+    /// or given the stage (`meeting_stage_give`).
     pub(super) agent: Option<Read<super::agents::AgentRead>>,
 }
 
@@ -78,6 +79,9 @@ impl Hub {
     /// A Meeting frame: its reads of people and rights first, without the
     /// lock, then the lock and the book (MEET-5).
     pub(crate) fn meeting_frame_read_first(&self, socket: u64, frame: AudioClientFrame) {
+        if frame.calls_a_person() {
+            return self.meeting_call_frame(socket, frame);
+        }
         let Some(asked) = self.meeting_ask(socket, &frame) else {
             return;
         };
@@ -141,6 +145,9 @@ impl Hub {
             AudioClientFrame::MeetingMutePerson {
                 principal: target, ..
             }
+            | AudioClientFrame::MeetingScreenStop {
+                principal: target, ..
+            }
             | AudioClientFrame::MeetingEvict {
                 principal: target, ..
             } => Reads::Act {
@@ -155,6 +162,9 @@ impl Hub {
                 seated: true,
                 ..
             } => Some(self.meeting_agent_read(agent)),
+            AudioClientFrame::MeetingStageGive { agent, .. } => {
+                Some(self.stage_agent_read(&room, agent))
+            }
             _ => None,
         };
         Some(Asked {

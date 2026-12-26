@@ -440,9 +440,10 @@ message system and not a meeting room:
   nor is called; a Master called in to read a birebir does not join its
   audio. The right to call ends with the right to the birebir, during a
   call too.
-- **Direct.** The voice goes from one browser to the other. The server
-  carries only the signals that connect them; where no direct path exists,
-  a relay the Building's operator runs may carry the encrypted audio.
+- **Direct.** The voice, and a screen one of the two chooses to share, go
+  from one browser to the other. The server carries only the signals that
+  connect them; where no direct path exists, a relay the Building's operator
+  runs may carry them, encrypted.
 - **Nothing is recorded or transcribed.** The one trace of a call is a line
   the server writes in the birebir: that it was not answered or was
   declined, or how long the two talked. Nobody else can write that line; it
@@ -450,14 +451,22 @@ message system and not a meeting room:
 
 ### Meetings—the people of a loca, together
 
-A loca may hold one meeting at a time. Nobody is called: the loca shows that
-a meeting is on, and whoever wants to join does.
+A loca may hold one meeting at a time. The loca shows that a meeting is on,
+and whoever has a seat there may join. A person in the meeting may also call
+another person: someone with a seat in the loca, or someone without one who
+is on the same Floor. Nobody outside the Floor can be called. On the Ground
+floor, which has no membership, that is anyone in the Building. Accepting
+takes them to the loca, gives them a seat if they had none, and joins them to
+the meeting; declining or not answering changes nothing. Whoever the loca's
+door keeps out cannot be called.
 
 Only people with a seat in that loca join with sound, at most twelve. A
 person in the meeting may bring in an agent seated in that loca, at most
 three, as a visible seat; never one from elsewhere, and an agent never brings
-itself or another agent in. An agent hears no sound and does not speak in a
-meeting today: it is written to, and answers in writing, as in the loca. Any
+itself or another agent in. An agent hears no sound: it is written to, and
+answers in writing, as in the loca. It speaks in a meeting only when called
+by its name or given the word: each person's own browser reads its answer
+aloud, for at most thirty seconds, and anyone in the meeting may stop it. Any
 person in the meeting may take it out; it stays seated in the loca.
 
 Asking an agent in a meeting is a message. What a person says to it is turned

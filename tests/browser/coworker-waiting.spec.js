@@ -123,6 +123,12 @@ test("D14: an accept that waits for the Master is in its Coworker tab, and Appro
     await setRules(request, true);
     const said = await page.evaluate(async id => (await requestJson("POST", `/coworker-requests/${id}/accept`)).json(), id);
     expect(said.state).toBe("awaiting_master");
+    // Its own tab asks nothing again, with no notice left to tell it.
+    await page.evaluate(() => { state.notif.items = []; switchTab("people"); return fetchCoworkerDesk(); });
+    await page.locator("#btabCoworker").click();
+    const mine = page.locator("#coworkerPane .cwasked", { hasText: name });
+    await expect(mine).toContainText("the Master approves a new coworker");
+    await expect(mine.locator("button[data-cw-asked-act]")).toHaveCount(0);
 
     await master.evaluate(() => switchTab("people"));
     await master.evaluate(() => fetchCoworkerDesk());

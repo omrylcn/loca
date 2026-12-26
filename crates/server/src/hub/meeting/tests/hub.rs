@@ -141,6 +141,7 @@ pub(super) fn join(room: &str) -> AudioClientFrame {
         muted: false,
         hand: false,
         rejoin: false,
+        screen: false,
     }
 }
 
@@ -226,11 +227,24 @@ fn without_media_the_feature_is_absent_and_a_join_is_unavailable() {
     hub.audio_frame(id, join("desk"));
     assert_eq!(error_code(&drain(&mut rx)), Some("unavailable"));
     let mut media = media_up(&hub, Vec::new());
-    assert_eq!(hub.audio_features(), vec!["meeting"]);
+    assert_eq!(
+        hub.audio_features(),
+        vec![
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ]
+    );
     let told = drain(&mut rx);
     assert!(
-        told.iter()
-            .any(|f| matches!(f, AudioServerFrame::MeetingAvailable { available: true })),
+        told.iter().any(|f| matches!(
+            f,
+            AudioServerFrame::MeetingAvailable {
+                available: true,
+                ..
+            }
+        )),
         "an open page hears that Meeting came"
     );
     hub.audio_frame(id, join("loft"));
@@ -254,7 +268,12 @@ fn without_media_the_feature_is_absent_and_a_join_is_unavailable() {
     hub.media_link_down();
     assert_eq!(
         hub.audio_features(),
-        vec!["meeting"],
+        vec![
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ],
         "what was last announced, inside the window"
     );
     let announce = || hub.announce_media(&mut hub.audio.lock_or_recover());
@@ -268,12 +287,58 @@ fn without_media_the_feature_is_absent_and_a_join_is_unavailable() {
     hub.audio.lock_or_recover().meeting.skew += super::super::AVAILABLE_SETTLE_MS;
     announce();
     let told = drain(&mut rx);
-    assert!(told
-        .iter()
-        .any(|f| matches!(f, AudioServerFrame::MeetingAvailable { available: false })));
+    assert!(told.iter().any(|f| matches!(
+        f,
+        AudioServerFrame::MeetingAvailable {
+            available: false,
+            ..
+        }
+    )));
     assert!(hub.audio_features().is_empty());
     announce();
     assert!(drain(&mut rx).is_empty(), "told once");
+}
+
+/// A media process from before screens takes the place of one that carries
+/// them: open pages hear the features anew, though Meeting never went.
+#[test]
+fn the_features_follow_the_media_process_that_came() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = hub(&dir);
+    let session = master_session(&hub);
+    let (_id, mut rx) = socket(&hub, &session);
+    let come = |version: u32| {
+        let (tx, _rx) = mpsc::channel(256);
+        hub.media_link_up((7, version), Vec::new(), tx, Default::default());
+    };
+    let mut told = || {
+        let frames = drain(&mut rx).into_iter();
+        let of = frames.filter_map(|f| match f {
+            AudioServerFrame::MeetingAvailable { features, .. } => Some(features),
+            _ => None,
+        });
+        of.collect::<Vec<_>>()
+    };
+    come(2);
+    assert_eq!(told(), [["meeting", "meeting_stage", "meeting_voice"]]);
+    come(3);
+    assert_eq!(
+        told(),
+        [[
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ]]
+    );
+    come(3);
+    assert!(told().is_empty(), "nothing changed");
+    come(2);
+    assert_eq!(told(), [["meeting", "meeting_stage", "meeting_voice"]]);
+    assert_eq!(
+        hub.audio_features(),
+        ["meeting", "meeting_stage", "meeting_voice"]
+    );
 }
 
 /// Review 2, S3; contract item 13. A page opened while the link is down but
@@ -285,16 +350,37 @@ fn a_page_opened_inside_the_window_hears_what_everyone_else_was_told() {
     let dir = tempfile::tempdir().unwrap();
     let hub = hub(&dir);
     let _media = media_up(&hub, Vec::new());
-    assert_eq!(hub.audio_features(), vec!["meeting"]);
+    assert_eq!(
+        hub.audio_features(),
+        vec![
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ]
+    );
     hub.media_link_down();
     hub.audio.lock_or_recover().meeting.skew += super::super::AVAILABLE_SETTLE_MS / 2;
     assert_eq!(
         hub.audio_features(),
-        vec!["meeting"],
+        vec![
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ],
         "opened inside the window"
     );
     let _back = media_up(&hub, Vec::new());
-    assert_eq!(hub.audio_features(), vec!["meeting"]);
+    assert_eq!(
+        hub.audio_features(),
+        vec![
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ]
+    );
 
     hub.media_link_down();
     hub.audio.lock_or_recover().meeting.skew += super::super::AVAILABLE_SETTLE_MS;
@@ -1683,6 +1769,7 @@ fn claim_seat_three(key: &str) -> AudioClientFrame {
         muted: false,
         hand: false,
         rejoin: false,
+        screen: false,
     }
 }
 
@@ -1938,8 +2025,13 @@ fn a_join_or_an_act_the_store_cannot_read_is_unavailable_and_puts_nobody_out() {
             muted: false,
             hand: false,
             rejoin: false,
+            screen: false,
         },
         AudioClientFrame::MeetingMutePerson {
+            room: "hall-0".into(),
+            principal: target.clone(),
+        },
+        AudioClientFrame::MeetingScreenStop {
             room: "hall-0".into(),
             principal: target.clone(),
         },
@@ -2054,6 +2146,10 @@ fn no_frame_reads_the_store_under_the_audio_lock() {
             room: room(),
             principal: people[1].clone(),
         },
+        AudioClientFrame::MeetingScreenStop {
+            room: room(),
+            principal: people[1].clone(),
+        },
         AudioClientFrame::MeetingEvict {
             room: room(),
             principal: people[2].clone(),
@@ -2067,6 +2163,7 @@ fn no_frame_reads_the_store_under_the_audio_lock() {
             muted: false,
             hand: false,
             rejoin: false,
+            screen: false,
         },
         AudioClientFrame::MeetingMuteAll { room: room() },
         AudioClientFrame::MeetingEnd { room: room() },
@@ -2078,6 +2175,7 @@ fn no_frame_reads_the_store_under_the_audio_lock() {
             AudioClientFrame::MeetingJoin { .. } => "meeting_join",
             AudioClientFrame::MeetingMuteAll { .. } => "meeting_mute_all",
             AudioClientFrame::MeetingMutePerson { .. } => "meeting_mute_person",
+            AudioClientFrame::MeetingScreenStop { .. } => "meeting_screen_stop",
             _ => "meeting_hand_lower",
         };
         let what = frame_name.to_string();
@@ -2198,6 +2296,7 @@ fn proving_a_held_seat_while_seated_in_the_same_meeting_drops_it() {
             muted: false,
             hand: false,
             rejoin: false,
+            screen: false,
         },
     );
     media.pump(&hub);
@@ -2368,6 +2467,7 @@ fn the_roster_carries_each_persons_rank_and_follows_a_change() {
             muted: false,
             hand: false,
             rejoin: false,
+            screen: false,
         },
     );
     media.pump(&hub);
@@ -2554,6 +2654,7 @@ fn a_rejoin_never_starts_a_meeting() {
         muted: false,
         hand: false,
         rejoin: true,
+        screen: false,
     };
     for seat in [None, Some(1)] {
         hub.audio_frame(id, rejoin(seat));

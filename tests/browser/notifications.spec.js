@@ -1,3 +1,5 @@
+const fs = require("node:fs");
+const path = require("node:path");
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 
@@ -546,11 +548,50 @@ test("release notes render their links: docs at that version's public tree, http
   await page.context().close();
 });
 
+test("release notes keep an entry's lines in its bullet, and the version and Close stay in view however far one reads", async ({ browser, request }) => {
+  const entries = Array.from({ length: 40 }, (_, i) => `- Entry ${i} begins here\n  and goes on in the next line.`).join("\n");
+  for (const width of [1280, 390]) {
+    const { page } = await openMember(browser, request, `release-scroll-${width}-${Date.now()}`);
+    await page.setViewportSize({ width, height: 780 });
+    const title = `Loca scroll ${width} ${Date.now()}`;
+    await notify(request, MASTER, title, { all: true }, "Read https://github.com/omrylcn/loca/releases/tag/v0.32.2");
+    await page.route("**/assets/changelog.md", route => route.fulfill({ status: 200, contentType: "text/markdown", body: `## [0.32.2] - 2026-12-01\n\n${entries}\n` }));
+    await page.evaluate(() => openNotifPanel());
+    await page.locator(".notifitem").filter({ hasText: title }).getByRole("button", { name: title, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Loca 0.32.2 — Release notes" });
+    await expect(dialog.locator(".markdown li")).toHaveCount(40);
+    await expect(dialog.locator(".markdown li").first()).toHaveText("Entry 0 begins here and goes on in the next line.");
+    await expect(dialog.locator(".markdown p")).toHaveCount(0);
+
+    await dialog.getByRole("link", { name: "View release on GitHub" }).scrollIntoViewIfNeeded();
+    expect(await dialog.evaluate(el => el.scrollTop)).toBeGreaterThan(200);
+    // Nothing of the text shows above or through the header, to its corners.
+    const covered = await dialog.evaluate(el => {
+      const head = el.querySelector("header").getBoundingClientRect(), box = el.getBoundingClientRect();
+      const at = [box.top + 3, head.top + head.height / 2, head.bottom - 3].flatMap(y => [box.left + 30, box.left + box.width / 2].map(x => document.elementFromPoint(x, y)));
+      return { top: Math.round(head.top - box.top), inHeader: at.every(hit => !!hit?.closest("header")) };
+    });
+    expect(covered).toEqual({ top: 1, inHeader: true });
+    await expect(dialog.getByRole("heading", { level: 2, name: "Loca 0.32.2 Release notes" })).toBeInViewport({ ratio: 1 });
+    // An entry brought to the top stands below the header, not under it.
+    expect(await dialog.evaluate(el => {
+      const entry = el.querySelectorAll(".markdown li")[4];
+      entry.scrollIntoView({ block: "start", behavior: "instant" });
+      return entry.getBoundingClientRect().top - el.querySelector("header").getBoundingClientRect().bottom;
+    })).toBeGreaterThanOrEqual(0);
+    await dialog.getByRole("button", { name: "Close release notes" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.context().close();
+  }
+});
+
 test("release notes document is local Markdown and a failed load is visible without rendering announcement HTML", async ({ browser, request }) => {
   const response = await request.get("/assets/changelog.md");
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toContain("text/markdown");
   expect(await response.text()).toContain("## [0.32.3]");
+  // The page reads the release notes this version was built with, all of them.
+  expect(await response.text()).toBe(fs.readFileSync(path.join(__dirname, "../../CHANGELOG.md"), "utf8"));
   const { page } = await openMember(browser, request, `release-error-${Date.now()}`);
   const title = `Loca release ${Date.now()}`;
   await notify(request, MASTER, title, { all: true }, '<img src=x onerror="window.badNotice=true"> https://github.com/omrylcn/loca/releases/tag/v0.32.2');

@@ -27,11 +27,10 @@ body.locked .side h1 button.brandlink { cursor: default; }
 .side h1 button.brandlink.active { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px;
   text-decoration-color: var(--brand, var(--accent)); }
 
-/* ---- the header while the Overview is open: no loca's status line or goal ------ */
-.main.homeview .top .substatus,
-.main.homeview .top .goalbar,
-.main.homeview .top .roomnote,
-.main.homeview .top .ravatar { display: none !important; }
+/* ---- the header while the Overview is open -------------------------------- */
+/* What belongs to a loca is hidden for the Building page and the Overview at
+   once (room.css); the line that sums up the Building is the Building page's. */
+.main.homeview .top .substatus { display: none !important; }
 
 /* ---- the page ---------------------------------------------------------- */
 #homePanel { padding: 40px max(24px, 5%); font-size: 14px; color: var(--txt); background: var(--bg); }
@@ -88,7 +87,7 @@ body.locked .side h1 button.brandlink { cursor: default; }
 #homePanel .homename .locamark { width: 26px; height: 26px; border-radius: 7px; font-size: 13px; }
 #homePanel .homename .locamark svg { width: 15px; height: 15px; }
 #homePanel .homenametext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#homePanel .homeclosed { flex: 0 0 auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px;
+:is(#homePanel, #groupsPane) .homeclosed { flex: 0 0 auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px;
   color: var(--muted); font-size: 11px; font-weight: 400; }
 #homePanel .homewho { font-size: 13px; color: var(--muted); }
 #homePanel .homelast { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;

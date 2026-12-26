@@ -2,7 +2,7 @@
 
 use super::{
     secret_hash, BuildingRole, EnterDecision, Hub, LegacyOwner, LocaKind, Message, OperationScope,
-    PrivateDoor, RequestAuthority, SenderType, SessionIdentity,
+    PrincipalIdentity, PrivateDoor, RequestAuthority, SenderType, SessionIdentity,
 };
 
 impl Hub {
@@ -310,8 +310,12 @@ impl Hub {
     /// key: never stored, only shown to the door. It carries no building key
     /// and is confined to no loca. `None` when they are not active.
     fn as_signed_in(&self, principal: &str) -> Option<SessionIdentity> {
-        let person = self.store.active_principal(principal)?;
-        Some(SessionIdentity {
+        self.store.active_principal(principal).map(Hub::signed_in)
+    }
+
+    /// `as_signed_in` for a person already read.
+    pub(in crate::hub) fn signed_in(person: PrincipalIdentity) -> SessionIdentity {
+        SessionIdentity {
             principal_id: Some(person.id),
             building_role: person.role,
             name: person.display_name,
@@ -322,7 +326,7 @@ impl Hub {
             building_key: false,
             admin: matches!(person.role, BuildingRole::Master | BuildingRole::Smaster),
             expires_at: u64::MAX,
-        })
+        }
     }
 
     /// Is the caller kept out of `room` by a ban? The door's ban step alone,
@@ -618,7 +622,7 @@ impl Hub {
     ///
     /// Precedence mirrors `enter_decision`: rank first (the master is the
     /// master even if they also hold an invite), then the invite's member, then
-    /// the session, then the bare name.
+    /// the session's member, then the session, then the bare name.
     ///
     /// In open dev mode (no ADMIN_TOKEN) rank identifies nobody, so identity
     /// falls through to the name — two differently-named anons stay distinct,
@@ -678,7 +682,20 @@ impl Hub {
                 // while taking the session.
                 return "@master".into();
             }
-            if let Some(m) = &s.member {
+            // A session taken with a member's own key is bound to the
+            // principal (a stored Building). A person's is the membership's
+            // seat too: two devices are two readers of it. An agent's is
+            // not: a page opened with its key would take the seat over from
+            // its kit, which exits when evicted and stays offline.
+            let person = s
+                .principal_id
+                .as_deref()
+                .filter(|_| s.kind == SenderType::User);
+            let member = s
+                .member
+                .clone()
+                .or_else(|| self.member_id_of_principal(person?));
+            if let Some(m) = member {
                 return format!("mb:{m}");
             }
             if let Some(t) = session_tok {

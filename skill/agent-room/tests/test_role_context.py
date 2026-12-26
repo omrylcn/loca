@@ -24,15 +24,13 @@ class RoleContextTests(unittest.TestCase):
             self.assertTrue(text.strip(), card["id"])
             self.assertLess(len(text), 1200, f"{card['id']} is a card, not a manual")
             self.assertTrue(card.get("title") and card.get("lost"), card["id"])
-        # Every extension of the server's catalog has a card, but Meeting: only
-        # people join a meeting, so an agent has nothing to be told about it.
+        # Every extension of the server's catalog has a card.
         catalog = (SKILL_DIR.parents[1] / "crates/protocol/src/extensions.rs").read_text(encoding="utf-8")
         catalog = catalog.split("pub const EXTENSIONS", 1)[1].split("];", 1)[0]
         extensions = re.findall(r'\bid: "([^"]+)"', catalog)
         self.assertIn("meeting", extensions)
         for extension in extensions:
-            if extension != "meeting":
-                self.assertIn(extension, ids)
+            self.assertIn(extension, ids)
 
     def test_a_mentat_room_waiting_for_its_mentat_gives_everyone_the_askers_card(self):
         settings = {"extensions": [], "mentat_room": True}

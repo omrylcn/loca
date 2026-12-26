@@ -225,7 +225,6 @@ const REMINDER_RULES = [
   ["careWaitOn", "careWait", "care_wait_secs", 2, "Declared wait"],
   ["careSilenceOn", "careSilence", "care_silence_secs", 30, "Room silence"],
 ];
-const CARE_REASONS = new Set(["goal_reminder", "task_reminder", "wait_overdue", "wait_cycle", "room_silence"]);
 function minutesValue(seconds, fallback) {
   if (!seconds) return fallback;
   return Math.round((seconds / 60) * 10) / 10;
@@ -309,8 +308,7 @@ function renderReminderSettings() {
     : "No signals selected.";
   $("reminderActiveSummary").title = enabled.join(" · ");
 
-  const latest = Object.values(state.attentions)
-    .filter(attention => CARE_REASONS.has(attention.reason))
+  const latest = shownReminders()
     .sort((a, b) => b.created_at - a.created_at)[0];
   if (!latest) {
     $("reminderLastDelivery").textContent = `No reminder has fired yet. Saving a rule does not fire it immediately; its timer starts from real ${reminderTimerSources()}.`;

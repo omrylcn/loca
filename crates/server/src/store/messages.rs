@@ -252,7 +252,7 @@ impl Store {
     }
     /// The one INSERT of a message row, with the operation that posted it
     /// (its principal and op id), inside the caller's transaction.
-    fn write_message_row(
+    pub(super) fn write_message_row(
         tx: &rusqlite::Transaction<'_>,
         m: &Message,
         operation: Option<(&str, &str)>,

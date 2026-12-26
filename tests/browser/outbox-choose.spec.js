@@ -11,6 +11,8 @@ const { finished } = require("./support/finished");
 const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
 const { openAgentWindowOf, landed } = require("./support/agentwindow");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
 // The Outbox works only on the suite's invite-only server.

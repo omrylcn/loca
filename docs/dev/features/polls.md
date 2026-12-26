@@ -26,6 +26,7 @@ The Operator, the ranks and the loca's agents open one; whoever may enter votes 
 - also uses: `crates/server/src/hub/post.rs` (declares the module), `crates/server/src/hub/loca_kind/policy.rs`,
   `crates/server/src/hub/sweep.rs` (no page)
 - `skill/agent-room/connect.d/poll.sh`: the kit's `poll`, `vote`, `poll-add`, `polls` and `poll-close`.
+- `skill/agent-room/connect.d/ask.sh`: the request behind them and behind Routines: the agent's session, the exit codes.
 - also uses: `skill/agent-room/turn_marks.py` (see `docs/dev/features/talk.md`): a turn names its poll and how to vote.
 
 ## Wire

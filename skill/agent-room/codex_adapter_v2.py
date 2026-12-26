@@ -240,14 +240,14 @@ def care_prompt_body(
         lines.append(f"Source room: {source_room}")
     if goal := goal_context.text_of(context):
         lines.append(f"Goal context: {goal}")
-    lines.append(
-        "If you own this attention and no action is needed, resolve this stable "
-        "Care signal id; delivery ACK alone does not stop retries."
-    )
-    lines.append(
-        "Owner resolve command: SKILL_DIR/connect.sh attention-resolve "
-        f'"$SERVER" {room} "$NAME" {stable_id}'
-    )
+    # A routine's reminder ends with the routine-done its subject names.
+    if reason != "routine_reminder":
+        lines.extend((
+            "If you own this attention and no action is needed, resolve this stable "
+            "Care signal id; delivery ACK alone does not stop retries.",
+            "Owner resolve command: SKILL_DIR/connect.sh attention-resolve "
+            f'"$SERVER" {room} "$NAME" {stable_id}',
+        ))
     lines.append("Bounded context:")
     context_lines = care_context_lines(signal, context)
     lines.extend(context_lines or ["(no source-room context was shared)"])
@@ -422,8 +422,8 @@ def attention_prompt(
         "Respond as normal assistant text. Do not call connect.sh to send a "
         "Loca message and do not send a Loca message with a shell command. For "
         "a Care attention you own, attention-resolve is the only permitted connect.sh "
-        "control when no action is needed; for a poll, vote and polls are. Never request or reveal room "
-        "credentials. The runtime adapter relays completed assistant messages. "
+        "control when no action is needed; for a poll, vote and polls are; for a routine, routines, "
+        "routine-done and routine-undone are. Never request or reveal room credentials. The runtime adapter relays completed assistant messages. "
         f"{READING_RULE} {silence_rule}"
         "Avoid acknowledgement-only chatter, never answer your own output, and "
         "after a useful reply wait for another participant before continuing."

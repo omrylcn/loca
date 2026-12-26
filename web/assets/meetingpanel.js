@@ -20,6 +20,8 @@ const meetingPanel = (() => {
     soundOff: svg('<path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'),
     up: svg('<path d="m18 15-6-6-6 6"/>'), down: svg('<path d="m6 9 6 6 6-6"/>'),
     more: svg('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+    screen: svg('<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 14V8M9 10.5 12 7.5l3 3"/>'),
+    screenOff: svg('<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M9.5 8l5 5M14.5 8l-5 5"/>'),
     check: svg('<path d="M20 6 9 17l-5-5"/>'), x: svg('<path d="M18 6 6 18M6 6l12 12"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'),
     pencil: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
   };
@@ -47,9 +49,9 @@ const meetingPanel = (() => {
   }
   const people = n => `${n} ${n === 1 ? "person" : "people"}`;
   const agentsWord = n => `${n} ${n === 1 ? "agent" : "agents"}`;
-  const key = (action, label, icon, { cls = "", caption = label, pressedState = null, arg = "" } = {}) =>
+  const key = (action, label, icon, { cls = "", caption = label, title = label, pressedState = null, arg = "", off = false } = {}) =>
     `<button type="button" class="meeting-key${cls ? ` ${cls}` : ""}" data-meeting="${action}"${arg ? ` data-arg="${esc(arg)}"` : ""}`
-    + ` aria-label="${esc(label)}" title="${esc(label)}"${pressedState === null ? "" : ` aria-pressed="${pressedState}"`}>`
+    + ` aria-label="${esc(label)}" title="${esc(title)}"${pressedState === null ? "" : ` aria-pressed="${pressedState}"`}${off ? ` aria-disabled="true"` : ""}>`
     + `<span class="meeting-disc">${icon}</span><span class="meeting-caption" aria-hidden="true">${esc(caption)}</span></button>`;
   const face = (p, size) => `<span class="meeting-face">${avatarHtml(p.card, p.name || "?", size)}</span>`;
 
@@ -63,14 +65,19 @@ const meetingPanel = (() => {
   document.querySelector(".main").prepend(barHost);
   const panel = make("aside", { id: "meetingPanel", class: "hidden", "aria-labelledby": "meetingTitle" });
   panel.innerHTML = `<div class="meeting-head"><h2 id="meetingTitle"></h2>${key("minimize", "Minimize meeting panel", ICON.up, { cls: "meeting-fold" })}</div>`
-    + `<p class="meeting-line meeting-pillline" data-meeting="show"><span class="meeting-dot" aria-hidden="true"></span><span class="meeting-pillname"></span><span class="meeting-pillcount"></span><span class="meeting-pilltime"></span></p>`
+    + `<p class="meeting-line meeting-pillline" data-meeting="show"><span class="meeting-dot" aria-hidden="true"></span><span class="meeting-pillname"></span><span class="meeting-pillcount"></span><span class="meeting-pilltime"></span>`
+    + `<span class="meeting-pillvoice hidden"><span class="meeting-pillsays"></span><button type="button" class="btn meeting-voicestop" data-meeting="voiceStop">Stop</button></span></p>`
     + `<div class="meeting-middle"><section class="meeting-transcript hidden" aria-label="Transcript"></section>`
     + `<div class="meeting-tabs hidden" role="tablist" aria-label="Meeting"><button type="button" role="tab" id="meetingTabPeople" aria-controls="meetingPeople" data-meeting="textTab" data-arg="people">People</button>`
     + `<button type="button" role="tab" id="meetingTabText" aria-controls="meetingText" data-meeting="textTab" data-arg="text">Text</button></div>`
     + `<div class="meeting-people" id="meetingPeople" role="tabpanel" aria-labelledby="meetingTabPeople">`
     + `<div class="meeting-grid" role="list" aria-label="People in the meeting"></div><p class="meeting-mutednote hidden" role="note"></p>`
+    + `<section class="meeting-call hidden" aria-label="Call someone"><button type="button" class="btn meeting-callkey" data-meeting="callMenu" aria-expanded="false">${ICON.phone}Call someone</button>`
+    + `<input type="search" class="meeting-callfind hidden" placeholder="Find a person" aria-label="Find a person" autocomplete="off" /><p class="meeting-callwarn" role="status"></p>`
+    + `<ul class="meeting-calllist"></ul><p class="meeting-callnote"></p></section>`
     + `<section class="meeting-agents hidden" aria-labelledby="meetingAgentsTitle"><div class="meeting-agentshead"><h3 id="meetingAgentsTitle">Agents</h3>`
     + `<button type="button" class="btn meeting-addagent" data-meeting="agentMenu" aria-haspopup="menu" aria-expanded="false">${ICON.plus}Add agent</button></div>`
+    + `<label class="meeting-hear hidden"><input type="checkbox" role="switch" data-meeting="voiceHear" /> Hear agents</label><p class="meeting-voicenote hidden"></p>`
     + `<div class="meeting-menu meeting-addmenu hidden" role="menu" aria-label="Add agent"></div><p class="meeting-agentwarn" role="status"></p><ul class="meeting-agentlist"></ul></section></div>`
     + `<div class="meeting-text hidden" id="meetingText" role="tabpanel" aria-labelledby="meetingTabText"><ol class="meeting-textlist" aria-label="What was said"></ol><p class="meeting-textempty"></p></div></div>`
     + `<p class="meeting-elapsed"></p><p class="meeting-status"></p>`
@@ -80,9 +87,9 @@ const meetingPanel = (() => {
     + `<div class="meeting-keys"></div><div class="meeting-menu meeting-micmenu hidden" role="menu" aria-label="Microphone"></div>`
     + `<div class="meeting-rank"></div>`
     + `<div class="meeting-foot"><details class="meeting-details"><summary>Call information</summary>`
-    + `<p>Up to 12 people seated at this loca, with sound. People may bring in up to 3 agents seated here; agents hear no sound and answer in writing. Nobody is rung: the loca shows the meeting, and whoever wants joins.</p>`
-    + `<p>Your voice goes through this Building's media service, which passes it on to the others in the meeting. Sound is never kept. If someone turns on the transcript, speech is turned into text by a speech service the Building's operator runs, kept 30 days for everyone in this loca (the Master and Smasters read it as they read messages, and backups hold it until they roll over), and anyone can pause it or leave themselves out. Agents in the meeting keep what they read of it. A question you Ask an agent is written by your browser's speech service and posted only when you press. Whoever runs this Building's server could change that.</p>`
-    + `<p>The microphone is asked for only when you join. Mute and Their sound act at once; a person muted by an Operator or a rank can unmute themselves.</p>`
+    + `<p>Up to 12 people seated at this loca, with sound. People may bring in up to 3 agents seated here; agents hear no sound and answer in writing; your own browser reads the answer aloud. The loca shows the meeting, and whoever wants joins<span class="meeting-aboutcall hidden">; a person in it may call another in</span>.</p>`
+    + `<p>Your voice, and a screen you share, go through this Building's media service, which passes them on to the others in the meeting. A shared screen is never kept, and no agent sees it. An agent someone gives the screen shows text on it, seen by everyone in the meeting and never kept. Sound is never kept. If someone turns on the transcript, speech is turned into text by a speech service the Building's operator runs, kept 30 days for everyone in this loca (the Master and Smasters read it as they read messages, and backups hold it until they roll over), and anyone can pause it or leave themselves out. Agents in the meeting keep what they read of it. A question you Ask an agent is written by your browser's speech service and posted only when you press. Whoever runs this Building's server could change that.</p>`
+    + `<p>The microphone is asked for only when you join. While an agent's answer is read from your loudspeaker your microphone may wait, so the others do not hear it twice; it is sent again as soon as you talk. Mute and Their sound act at once; a person muted by an Operator or a rank can unmute themselves.</p>`
     + `</details></div>`;
   const part = cls => panel.querySelector(`.${cls}`);
   const grid = part("meeting-grid"), keys = part("meeting-keys"), rank = part("meeting-rank"), hands = part("meeting-hands");
@@ -148,12 +155,21 @@ const meetingPanel = (() => {
     if (event.key !== "Escape" || !panel.contains(document.activeElement)) return;
     if (confirming) { event.preventDefault(); cancelConfirm(); return; }
     if (document.activeElement.closest(".meeting-askbox")) { event.preventDefault(); const id = document.activeElement.closest("[data-agent]").dataset.agent; pressed("askCancel"); panel.querySelector(`[data-meeting="ask"][data-arg="${CSS.escape(id)}"]`)?.focus(); return; }
+    if (lastModel?.panel?.calls.open && document.activeElement.closest(".meeting-call")) { event.preventDefault(); pressed("callClose"); part("meeting-callkey").focus(); return; }
     if (addMenu || agentMenuFor) { const back = addMenu ? ".meeting-addagent" : `[data-meeting="agentMore"][data-arg="${CSS.escape(agentMenuFor)}"]`; addMenu = false; agentMenuFor = ""; repaint(); panel.querySelector(back)?.focus(); return; }
     if (menuFor || micMenu) { const back = micMenu ? '[data-meeting="micmenu"]' : `[data-meeting="menu"][data-arg="${CSS.escape(menuFor)}"]`; menuFor = ""; micMenu = false; repaint(); panel.querySelector(back)?.focus(); return; }
     if (!panel.classList.contains("minimized")) { event.preventDefault(); pressed("minimize"); barHost.querySelector('[data-meeting="show"]')?.focus(); }
   });
-  document.addEventListener("input", event => { if (event.target.classList?.contains("meeting-askfield")) pressed("askText", event.target.value); });
-  function focusMenu() { panel.querySelector(".meeting-menu:not(.hidden) [role=menuitem], .meeting-menu:not(.hidden) [role=menuitemradio]")?.focus(); }
+  document.addEventListener("input", event => {
+    if (event.target.classList?.contains("meeting-askfield")) pressed("askText", event.target.value);
+    if (event.target.classList?.contains("meeting-callfind")) pressed("callFind", event.target.value);
+  });
+  // The whole menu in view, not only its first item: the people's part of the panel scrolls.
+  function focusMenu() {
+    const menu = panel.querySelector(".meeting-menu:not(.hidden)");
+    menu?.querySelector("[role=menuitem], [role=menuitemradio]")?.focus();
+    menu?.scrollIntoView({ block: "nearest" });
+  }
   function repaint() { if (lastModel) paint(lastModel); }
 
   // ---- The strip on the loca in front of the person ----
@@ -269,17 +285,17 @@ const meetingPanel = (() => {
     show(muted, p.muted);
     attr(muted, "title", p.muted ? (p.mutedBy && !p.you ? `Muted by @${p.mutedBy}` : "Muted") : null);
     const more = el.querySelector(".meeting-more");
-    show(more, p.actions.mute || p.actions.evict || p.actions.lower || p.actions.silence);
+    show(more, p.actions.mute || p.actions.stopScreen || p.actions.evict || p.actions.lower || p.actions.silence);
     more.dataset.arg = p.id;
     attr(more, "aria-expanded", String(menuFor === p.id));
     attr(more, "aria-label", `Actions for @${p.name}`); attr(more, "title", `Actions for @${p.name}`);
     html(el.querySelector(".meeting-name"), p.you ? "<strong>You</strong>" : personRefHtml(p.id, p.name));
-    html(el.querySelector(".meeting-badges"), [p.away && "away", p.connecting && "joining…", p.silenced && "silenced for you", p.out && "not transcribed"].filter(Boolean).map(w => `<span>${w}</span>`).join(""));
+    html(el.querySelector(".meeting-badges"), [p.sharing && "sharing screen", p.away && "away", p.connecting && "joining…", p.silenced && "silenced for you", p.out && "not transcribed"].filter(Boolean).map(w => `<span>${w}</span>`).join(""));
     el.classList.toggle("speaking", p.speaking);
     el.classList.toggle("muted", p.muted);
     el.classList.toggle("away", p.away || p.connecting);
     el.classList.toggle("you", p.you);
-    attr(el, "aria-label", [p.you ? "You" : `@${p.name}`, p.speaking && "speaking", p.muted && "muted", p.hand && "hand raised", p.away && "away", p.silenced && "silenced for you", p.out && "not transcribed"].filter(Boolean).join(", "));
+    attr(el, "aria-label", [p.you ? "You" : `@${p.name}`, p.speaking && "speaking", p.muted && "muted", p.hand && "hand raised", p.sharing && "sharing their screen", p.away && "away", p.silenced && "silenced for you", p.out && "not transcribed"].filter(Boolean).join(", "));
   }
   function confirmHtml(question, act) {
     return `<div class="meeting-confirm" role="group" aria-label="${esc(question)}"><p>${esc(question)}</p>`
@@ -290,6 +306,7 @@ const meetingPanel = (() => {
     const item = (action, label, cls = "") => `<button type="button" role="menuitem" class="meeting-menuitem${cls}" data-meeting="${action}" data-arg="${esc(p.id)}">${label}</button>`;
     return `<p class="meeting-menuhead">@${esc(p.name)}</p>`
       + (p.actions.mute ? item("mutePerson", `${ICON.micOff}Mute`) : "")
+      + (p.actions.stopScreen ? item("stopScreen", `${ICON.screenOff}Stop their screen`) : "")
       + (p.actions.lower ? item("lower", `${ICON.hand}Lower hand`) : "")
       + (p.actions.silence ? item("silence", p.silenced ? `${ICON.sound}Hear again` : `${ICON.soundOff}Silence for me`) : "")
       + (p.actions.evict ? item("evict", `${ICON.x}Remove from meeting`, " danger") : "");
@@ -327,6 +344,49 @@ const meetingPanel = (() => {
     const host = grid.querySelector(`[data-person="${CSS.escape(chosen.id)}"] .meeting-facebox`);
     if (menu.parentElement !== host) host.append(menu);
   }
+  // ---- Call someone: the key, the list to search, and each call's state (meetingcall.js) ----
+  // Rows are keyed by person and their one button is kept, so the focus
+  // stays on it as Call becomes Cancel.
+  function callRow(p) {
+    const el = make("li", { class: "meeting-callrow", "data-call": p.id });
+    el.innerHTML = `<span class="meeting-callface"></span><span class="meeting-callwho"><span class="meeting-callname"></span><span class="meeting-callseat hidden">seated here</span></span>`
+      + `<span class="meeting-callstate" role="status"></span><button type="button" class="btn meeting-callbtn"></button>`;
+    return el;
+  }
+  function paintCallRow(el, p) {
+    html(el.querySelector(".meeting-callface"), avatarHtml(p.card, p.name || "?", "agent"));
+    html(el.querySelector(".meeting-callname"), personRefHtml(p.id, p.name, `@${esc(p.name)}`));
+    show(el.querySelector(".meeting-callseat"), p.seated);
+    put(el.querySelector(".meeting-callstate"), p.state);
+    el.classList.toggle("going", p.going);
+    const button = el.querySelector(".meeting-callbtn");
+    show(button, !p.going || p.stop);
+    put(button, p.going ? "Cancel" : "Call");
+    attr(button, "aria-label", p.going ? `Cancel the call to @${p.name}` : `Call @${p.name}`);
+    button.dataset.meeting = p.going ? "callStop" : "callPerson"; button.dataset.arg = p.id;
+  }
+  function paintCalls(c) {
+    const box = part("meeting-call"), list = part("meeting-calllist"), field = part("meeting-callfind"), callKey = part("meeting-callkey");
+    show(box, c.shown); show(part("meeting-aboutcall"), c.shown);
+    if (!c.shown) { list.replaceChildren(); field.value = ""; return; }
+    attr(callKey, "aria-expanded", String(c.open));
+    const opened = c.open && field.classList.contains("hidden");
+    show(field, c.open);
+    if (field.value !== c.query) field.value = c.query;
+    const focused = list.contains(document.activeElement);
+    const ids = new Set(c.rows.map(p => p.id));
+    for (const el of [...list.children]) if (!ids.has(el.dataset.call)) el.remove();
+    c.rows.forEach((p, index) => {
+      const el = [...list.children].find(row => row.dataset.call === p.id) || callRow(p);
+      if (list.children[index] !== el) list.insertBefore(el, list.children[index] || null);
+      paintCallRow(el, p);
+    });
+    put(part("meeting-callwarn"), c.warning);
+    put(part("meeting-callnote"), c.note);
+    // The person who pressed Call joined, or their button went: the focus stays in this part.
+    const lost = focused && (!list.contains(document.activeElement) || !document.activeElement.getClientRects().length);
+    if (opened) { field.focus(); box.scrollIntoView({ block: "nearest" }); } else if (lost) (c.open ? field : callKey).focus();
+  }
   // ---- The agents in the meeting: a row each, its Ask box and its answer card ----
   // Rows are keyed by agent, as tiles are; the Ask box is built again only
   // when its form changes, so the words being typed and the focus stay.
@@ -335,6 +395,8 @@ const meetingPanel = (() => {
     el.innerHTML = `<div class="meeting-agentrow"><span class="meeting-agentface"></span><span class="meeting-agentwho"><span class="meeting-agentname"></span>`
       + `<span class="meeting-agentstate"></span><span class="meeting-agentreads hidden">reads the transcript</span></span><button type="button" class="btn meeting-askbtn" data-meeting="ask">${ICON.mic}Ask</button>`
       + `<button type="button" class="meeting-agentmore" data-meeting="agentMore" aria-haspopup="menu">${ICON.more}</button></div>`
+      + `<p class="meeting-agentstage hidden"><span></span><button type="button" class="btn"></button></p>`
+      + `<p class="meeting-agentvoice hidden"><span></span><button type="button" class="btn meeting-voicestop" data-meeting="voiceStop"></button></p><p class="meeting-agenthold"></p>`
       + `<div class="meeting-menu meeting-agentmenu hidden" role="menu"></div><div class="meeting-askbox hidden"></div><div class="meeting-answer hidden"></div>`;
     return el;
   }
@@ -374,11 +436,54 @@ const meetingPanel = (() => {
       + (answer.ts ? `<time datetime="${new Date(answer.ts).toISOString()}" title="${esc(fmtFull(answer.ts))}">${esc(fmtMessageTime(answer.ts))}</time>` : "")
       + `</p>${answer.checked?.checked_by ? `<p class="meeting-answerchecked">${outboxCheckedHtml(answer.checked)}</p>` : ""}<p class="meeting-answertext">${esc(answer.text)}</p><button type="button" class="btn" data-meeting="openAnswer" data-arg="${answer.id}">Open in chat</button>` : "");
   }
+  // The meeting's screen on an agent's row (meetingstage.js): one button, so the focus stays on it through a change.
+  function paintStage(el, stage) {
+    show(el, !!stage);
+    if (!stage) return;
+    const [has, button] = el.children;
+    put(has, stage.mine ? "Has the screen" : "");
+    put(button, stage.mine ? "Take the screen back" : "Give the screen");
+    attr(button, "data-meeting", stage.mine ? "stageTake" : "stageGive");
+    attr(button, "title", stage.title);
+    button.disabled = stage.off;
+  }
+  // Its answer read aloud (meetingvoice.js): what is read is not announced, or a screen reader would talk over it.
+  function paintVoice(el, voice) {
+    const box = el.querySelector(".meeting-agentvoice"), [text, button] = box.children;
+    show(box, !!voice);
+    box.classList.toggle("on", !!voice?.on);
+    put(text, voice?.text || "");
+    show(button, !!voice?.stop);
+    button.dataset.arg = voice?.stop || "";
+    put(button, voice?.label || "");
+    attr(button, "aria-label", voice?.title || null);
+    put(el.querySelector(".meeting-agenthold"), voice?.hold || "");
+  }
+  // Hear agents and the note on online voices, over the rows; the pill says who speaks in place of the loca's name.
+  function paintVoices(v) {
+    const hear = part("meeting-hear"), note = part("meeting-voicenote");
+    show(hear, !!v?.shown);
+    hear.firstElementChild.checked = !!v?.on;
+    show(note, !!v?.notice); put(note, v?.notice || "");
+    const pill = part("meeting-pillvoice");
+    show(pill, !!v?.pill);
+    part("meeting-pillline").classList.toggle("speaks", !!v?.pill);
+    if (!v?.pill) return;
+    put(pill.firstElementChild, `@${v.pill.name} is speaking${v.pill.held ? " · your microphone waits" : ""}`);
+    pill.lastElementChild.dataset.arg = v.pill.message;
+    attr(pill.lastElementChild, "aria-label", `Stop @${v.pill.name} speaking`);
+  }
   function paintAgentRow(el, a, ask, reads) {
+    paintVoice(el, a.voice);
+    const stage = el.querySelector(".meeting-agentstage");
+    stage.lastChild.dataset.arg = a.id;
+    paintStage(stage, a.stage);
     html(el.querySelector(".meeting-agentface"), faceHtml(a.name, "agent", a.id));
     show(el.querySelector(".meeting-agentreads"), reads);
     html(el.querySelector(".meeting-agentname"), personRefHtml(a.id, a.name, `@${esc(a.name)}`));
-    put(el.querySelector(".meeting-agentstate"), a.state);
+    // Its voice line says more than "away" or "ready" could, and one that speaks is not away.
+    const state = a.voice && ["away", "ready"].includes(a.state) ? "" : a.state;
+    put(el.querySelector(".meeting-agentstate"), state);
     const askBtn = el.querySelector(".meeting-askbtn");
     askBtn.dataset.arg = a.id;
     askBtn.disabled = !a.seated;
@@ -395,9 +500,10 @@ const meetingPanel = (() => {
     html(menu, agentMenuFor === a.id ? `<p class="meeting-menuhead">@${esc(a.name)}</p><button type="button" role="menuitem" class="meeting-menuitem danger" data-meeting="agentRemove" data-arg="${esc(a.id)}">${ICON.x}Remove from meeting</button>` : "");
     paintAsk(el.querySelector(".meeting-askbox"), a.asking ? ask : null);
     paintAnswer(el.querySelector(".meeting-answer"), a.asking ? null : a.answer);
-    attr(el, "aria-label", `@${a.name}, ${a.state}${reads ? ", reads the transcript" : ""}`);
+    attr(el, "aria-label", `@${a.name}, ${[state, a.voice?.text].filter(Boolean).join(", ")}${reads ? ", reads the transcript" : ""}`);
   }
   function paintAgents(t, reads) {
+    paintVoices(t?.voice);
     const box = part("meeting-agents");
     show(box, !!t?.shown);
     if (!t?.shown) { addMenu = false; agentMenuFor = ""; html(part("meeting-agentlist"), ""); return; }
@@ -525,13 +631,14 @@ const meetingPanel = (() => {
   function paintKeys(p) {
     const mute = key("mute", p.muted ? "Unmute microphone" : "Mute microphone", p.muted ? ICON.micOff : ICON.mic, { caption: p.muted ? "Unmute" : "Mute", pressedState: p.muted, cls: "meeting-mute" })
       + `<button type="button" class="meeting-micbtn" data-meeting="micmenu" aria-haspopup="menu" aria-expanded="${micMenu}" aria-label="Choose microphone" title="Choose microphone">${ICON.down}</button>`;
-    const shape = `${p.seated}|${p.muted}|${p.hand}|${p.heardOff}|${micMenu}`;
+    const s = p.screen, shape = `${p.seated}|${p.muted}|${p.hand}|${p.heardOff}|${micMenu}|${s.shown}|${s.sharing}|${s.off}|${s.title}`;
     if (keys.__shape !== shape) {
       keys.__shape = shape;
       const focused = keys.contains(document.activeElement) ? document.activeElement.dataset.meeting : "";
       html(keys, `<span class="meeting-mutegroup">${mute}</span>`
         + (p.seated ? key("hand", p.hand ? "Lower your hand" : "Raise hand", ICON.hand, { caption: p.hand ? "Lower hand" : "Raise hand", pressedState: p.hand }) : "")
         + key("hear", p.heardOff ? "Turn their sound on" : "Turn their sound off", p.heardOff ? ICON.soundOff : ICON.sound, { caption: "Their sound", pressedState: p.heardOff })
+        + (s.shown ? key("share", s.label, s.sharing ? ICON.screenOff : ICON.screen, { caption: s.caption, title: s.title, pressedState: s.sharing, off: s.off, cls: "meeting-share" }) : "")
         + key("leave", "Leave meeting", HANGUP, { cls: "stop", caption: "Leave" })
         + key("show", "Show meeting panel", ICON.down, { cls: "meeting-unfold" }));
       if (focused) keys.querySelector(`[data-meeting="${focused}"]`)?.focus();
@@ -566,6 +673,7 @@ const meetingPanel = (() => {
     put(part("meeting-pilltime"), p.elapsed);
     part("meeting-dot").classList.toggle("on", p.connected);
     paintGrid(p);
+    paintCalls(p.calls);
     paintAgents(p.table, !!p.text?.reads);
     paintTranscript(p.text);
     put(part("meeting-elapsed"), p.elapsed);

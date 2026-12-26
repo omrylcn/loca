@@ -46,6 +46,11 @@ impl Agents {
         self.0.len() as u32
     }
 
+    /// The name an agent of the meeting goes by; `None`: it is not in it.
+    pub(super) fn name_of(&self, principal: &str) -> Option<&str> {
+        self.position(principal).map(|at| self.0[at].name.as_str())
+    }
+
     fn position(&self, principal: &str) -> Option<usize> {
         self.0.iter().position(|agent| agent.principal == principal)
     }
@@ -98,10 +103,18 @@ impl Book {
         let mut out = Outcome::default();
         if let Some(at) = meeting.agents.position(principal) {
             meeting.agents.0.remove(at);
+            meeting.stage_left_by(room, principal, &mut out);
             out.changed.insert(room.to_string());
             self.roster(room, &mut out);
         }
         Ok(out)
+    }
+
+    /// The agent sits in `room`'s meeting.
+    pub(crate) fn sits_in(&self, room: &str, principal: &str) -> bool {
+        self.meetings
+            .get(room)
+            .is_some_and(|meeting| meeting.agents.name_of(principal).is_some())
     }
 
     /// Every agent of every meeting, as `(room, principal, name)`, for the sweep.
@@ -164,6 +177,7 @@ impl Book {
         };
         if leaves {
             meeting.agents.0.remove(at);
+            meeting.stage_left_by(room, principal, &mut out);
             out.changed.insert(room.to_string());
             self.roster(room, &mut out);
         }

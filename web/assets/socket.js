@@ -3,8 +3,11 @@
 // dispatch, typing, moderation and the Lead control.
 let joinedRoomNeedsBottom = false;
 let connOn = false;
-function setStatus(txt, on) {
+let roomlessSaid = "";   // the header's line with no loca open
+// `waiting`: what the header says while no loca is open, instead of "not connected".
+function setStatus(txt, on, waiting = "") {
   connOn = !!on;
+  roomlessSaid = waiting;
   $("connDot").classList.toggle("on", connOn);
   const dot = $("connDot");
   dot.setAttribute("aria-label", txt);
@@ -16,11 +19,33 @@ function setStatus(txt, on) {
   renderTopStatus();
 }
 
-// WhatsApp-style live subtitle: connection / online counts / mode / typing.
+// The list of locas could not be read. With no loca open nothing else would
+// say so, and what stood there (the wait in the Lobby) comes back with the
+// first answer; an open loca's socket says its own state.
+const UNREACHABLE = "cannot reach server, trying again";
+let beforeUnreachable = null;
+function setUnreachable(on) {
+  // In a loca the line is its socket's. A landing that waits for the list says
+  // so itself and tries again (api.js).
+  if (state.room || landingPending !== null) return;
+  if (on) {
+    if (roomlessSaid === UNREACHABLE) return; // said once, not at every check
+    beforeUnreachable = [$("connDot").getAttribute("aria-label") || "", roomlessSaid];
+    setStatus("cannot reach server", false, UNREACHABLE);
+  } else if (beforeUnreachable) {
+    const [label, said] = beforeUnreachable;
+    beforeUnreachable = null;
+    if (roomlessSaid === UNREACHABLE) setStatus(label, false, said);
+  }
+}
+
+// WhatsApp-style live subtitle: connection / online counts / mode / typing. On
+// the Building page the line sums up the Building, whatever the loca behind it does.
 function renderTopStatus() {
   const el = $("subStatus");
   if (!el) return;
-  if (!state.room) { el.textContent = "not connected"; return; }
+  if (state.tab === "people") { renderBuildingSummary(); return; }
+  if (!state.room) { el.textContent = roomlessSaid || "not connected"; return; }
   const typers = getTypers();
   if (typers.length) {
     el.innerHTML = `<span class="typ">${typers.map(esc).join(", ")} typing…</span>`;
@@ -61,6 +86,8 @@ function reminderTiming(attention) {
     wait_cycle: Number(settings.care_wait_secs || 0),
     room_silence: Number(settings.care_silence_secs || 0),
   };
+  // A routine's reminder says itself when it was due.
+  if (attention.reason === "routine_reminder") return "";
   const threshold = thresholdByReason[attention.reason] || 0;
   const retry = Number(settings.care_cooldown_secs || 0);
   const attempt = Math.max(1, Number(attention.attempt || 1));
@@ -69,11 +96,6 @@ function reminderTiming(attention) {
   const thresholdMinutes = Math.max(1, Math.ceil(threshold / 60));
   const next = retry > 0 ? ` · next check ${Math.ceil(retry / 60)} min` : "";
   return ` · waiting ${minutes} min · threshold ${thresholdMinutes} min${next}`;
-}
-
-function boundedChatText(value, max = 120) {
-  const text = String(value || "");
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
 function reminderChatText(attention) {
@@ -88,7 +110,7 @@ function reminderChatText(attention) {
         ? `@${attention.audience.name}`
         : "@lead";
   const timing = reminderTiming(attention).match(/waiting [^·]+/)?.[0]?.trim();
-  const subject = boundedChatText(attention.subject || "Reminder");
+  const subject = cutAtWord(attention.subject || "Reminder", 120);
   return `${owner}, ${subject}${timing ? ` · ${timing}` : ""}`;
 }
 
@@ -121,9 +143,8 @@ function resetReminderChatProjection() {
 
 function rebuildReminderChatProjection() {
   resetReminderChatProjection();
-  const latest = Object.values(state.attentions)
-    .filter(attention => ["goal_reminder", "task_reminder", "wait_overdue", "wait_cycle", "room_silence"]
-      .includes(attention.reason))
+  const latest = shownReminders()
+    .filter(attention => attention.reason !== "routine_reminder" || attention.status !== "resolved")
     .filter(attention => !attention.room || attention.room === state.room)
     .sort((a, b) => Number(b.delivered_at || b.created_at || 0)
       - Number(a.delivered_at || a.created_at || 0))[0];
@@ -135,12 +156,15 @@ function rebuildReminderChatProjection() {
   // delivered receipt must remain visible in Chat even when conversation
   // continued afterwards; addMsg places an older reminder at its timestamp
   // instead of falsely appending it as the newest message.
+  // A routine's reminder is the exception and goes once it is resolved: the
+  // server resolves it when the routine is done, changed, paused or deleted,
+  // and the routine's own card says which.
   if (latest) addReminderChatBubble(latest);
 }
 
 function goalChatReceipt(previous, goal) {
   if (!previous) return "";
-  const outcome = boundedChatText(goal.outcome);
+  const outcome = cutAtWord(goal.outcome || "", 120);
   if (previous.status !== goal.status) {
     if (goal.status === "achieved") return `loca · Goal finished: ${outcome}`;
     if (goal.status === "cancelled") return `loca · Goal closed: ${outcome}`;
@@ -455,10 +479,12 @@ const WEB_FRAME_HANDLING = {
   lesson: "handled",
   mentat: "handled",
   outbox: "handled", poll: "handled",
+  routine: "handled", routine_removed: "handled",
   memoryversion: "ignored: a freshness checkpoint for runtimes that inject memory into a model",
   turn: "ignored: sent only on filter=mentions; the browser opens filter=all",
   caretaker: "ignored: never on the wire; the server delivers it as msg",
   meeting_named: "ignored: sent only to the agent a meeting line named; a page reads the line's named chips",
+  meeting_stage_given: "ignored: sent only to the agent given a meeting's screen; a page hears it on the call channel",
   lobby_ready: NO_LOBBY_SOCKET,
   called: NO_LOBBY_SOCKET + "; new locas appear through GET /rooms",
   membership_revoked: NO_LOBBY_SOCKET + "; the server ends the browser's session instead",
@@ -482,6 +508,7 @@ function liveExpiredText(cmd) {
 const OWNED_FRAMES = {
   vault: f => onVaultFrame(f), lesson: f => onLessonFrame(f), mentat: f => onMentatFrame(f),
   outbox: f => outbox.onFrame(f), poll: f => polls.onFrame(f),
+  routine: f => routines.onFrame(f), routine_removed: f => routines.onFrame(f),
 };
 // One more unread message in `room`: the count, and whether it names you or
 // is a call you missed (the sidebar says those apart).
@@ -606,7 +633,7 @@ function onFrame(f, from) {
     // loca currently on screen.
     if (f.attention.room && f.attention.room !== state.room) return;
     state.attentions[f.attention.id] = f.attention;
-    const isReminder = SOUND_REMINDER_REASONS.includes(f.attention.reason);
+    const isReminder = REMINDER_REASONS.includes(f.attention.reason);
     // Heard and shown on the desktop (sounds.js arrivedAttention).
     arrivedAttention(f.attention);
     if (isReminder) rebuildReminderChatProjection();

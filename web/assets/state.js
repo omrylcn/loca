@@ -193,6 +193,7 @@ async function refreshRooms() {
     setLocked(false);
     const rooms = await r.json();
     if (buildingStale(gen)) return;
+    setUnreachable(false);
     ensureReadCursors();
     // My loca is in the list (for Home's count); it must be known before the
     // counts, or it would be taken for a conversation just opened. Once known,
@@ -211,7 +212,7 @@ async function refreshRooms() {
   } catch (e) {
     // Cancelled because its person left: nothing to report to the next one.
     if (buildingStale(gen)) return;
-    setStatus("cannot reach server", false);
+    setUnreachable(true);
     // Nobody is signed in, so there is no room to show and the one thing to
     // do is sign in, perhaps at another address: the sign-in page, saying
     // which address did not answer. A signed-in page keeps its room and
@@ -463,8 +464,6 @@ function renderRooms() {
       head.innerHTML = `${typeof GROUP_ICON === "string" ? GROUP_ICON : ""}` + foldHeadingHtml({
         name: floor.name, count, countLabel: `${count} locas`, unread, folded: collapsed, unreadWhere: "on this floor",
       });
-      // At the heading's end: manage this floor, and + a new loca on it (floorboard.js).
-      head.append(...floorHeadButtons(floor));
       // A closed floor is closed: its heading, its count and its unread
       // badge, and no loca of it (the owner's rule: no row left standing).
       details.append(head, ...floor.rooms.map(roomItem));

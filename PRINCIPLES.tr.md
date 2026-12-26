@@ -398,9 +398,10 @@ değildir, toplantı odası da değildir:
   birinin ötekine yaptığıdır ve ikisi de insandır. Agent aramaz ve aranmaz;
   birebiri okumaya çağrılan Master sese katılmaz. Arama hakkı birebire girme
   hakkıyla birlikte, arama sürerken de, biter.
-- **Doğrudan.** Ses bir tarayıcıdan ötekine gider. Server yalnız ikisini
-  bağlayan sinyalleri taşır; doğrudan yol olmayan yerde Building'i işletenin
-  kurduğu bir relay şifreli sesi taşıyabilir.
+- **Doğrudan.** Ses ve ikisinden birinin paylaşmayı seçtiği ekran bir
+  tarayıcıdan ötekine gider. Server yalnız ikisini bağlayan sinyalleri taşır;
+  doğrudan yol olmayan yerde Building'i işletenin kurduğu bir relay bunları
+  şifreli olarak taşıyabilir.
 - **Hiçbir şey kaydedilmez, yazıya dökülmez.** Aramanın tek izi server'ın
   birebire yazdığı bir satırdır: cevaplanmadığı ya da reddedildiği, ya da
   ikisinin ne kadar konuştuğu. O satırı başka kimse yazamaz; kimseyi
@@ -408,15 +409,23 @@ değildir, toplantı odası da değildir:
 
 ### Meeting — bir locanın insanları, birlikte
 
-Bir locada aynı anda tek bir Meeting olur. Kimse çaldırılmaz: loca bir
-Meeting olduğunu gösterir, katılmak isteyen katılır.
+Bir locada aynı anda tek bir Meeting olur. Loca bir Meeting olduğunu
+gösterir; orada koltuğu olan katılabilir. Meeting'deki bir kişi başka bir
+kişiyi de çağırabilir: locada koltuğu olan birini ya da koltuğu olmayan ama
+aynı Floor'da olan birini. Floor'un dışından kimse çağrılamaz. Üyeliği
+olmayan Ground floor'da bu, Building'deki herkestir. Kabul etmek onu locaya
+götürür, koltuğu yoksa koltuk verir ve Meeting'e katar; reddetmek ya da
+cevap vermemek hiçbir şeyi değiştirmez. Locanın kapısının dışarıda tuttuğu
+kimse çağrılamaz.
 
 Sesle yalnız o locada koltuğu olan insanlar katılır; en çok on iki kişi.
 Meeting'deki bir kişi o locada oturan bir agent'ı, en çok üç tane, görünür
 bir koltukla toplantıya alabilir; başka yerden bir agent asla alınmaz, bir
-agent kendini ya da başka bir agent'ı toplantıya almaz. Agent bugün
-Meeting'de ses duymaz ve konuşmaz: ona yazılır, locada olduğu gibi yazıyla
-cevap verir. Meeting'deki herhangi bir kişi onu toplantıdan çıkarabilir;
+agent kendini ya da başka bir agent'ı toplantıya almaz. Agent ses duymaz: ona
+yazılır, locada olduğu gibi yazıyla cevap verir. Toplantıda yalnız adıyla
+çağrıldığında ya da söz verildiğinde konuşur: cevabını herkesin kendi
+tarayıcısı sesli okur, en çok otuz saniye; toplantıdaki herkes onu
+durdurabilir. Meeting'deki herhangi bir kişi onu toplantıdan çıkarabilir;
 agent locadaki koltuğunda kalır.
 
 Meeting'de bir agent'a soru sormak bir mesajdır. Kişinin ona söylediğini

@@ -970,12 +970,12 @@ async function fetchProfile(now = false) {
     state.credentials = credentials;
     const priorPrincipal = state.principalId;
     state.principalId = profile.principal?.id || null;
-    // Identity just hydrated. joinRoom() may have loaded the personal pin under
-    // the name fallback before the real principal id arrived; re-key it now (if
-    // still in a room and the principal actually changed) so a pin stored under
-    // the principal key reappears after a slow /profile.
-    if (state.room && state.principalId && state.principalId !== priorPrincipal) {
-      loadPinned(); draftPersonKnown();
+    // Identity just hydrated: what a loca opened before that took under the name fallback, or not at all, is
+    // read again: the personal pin, the draft, and a rank's seats (after the first /health, which names Care:
+    // before it the page's start still asks for them, app.js).
+    if (state.principalId && state.principalId !== priorPrincipal) {
+      if (state.room) { loadPinned(); draftPersonKnown(); }
+      if (state.epoch !== null) loadRankSeats();
     }
     if (state.profile.principal?.display_name) {
       state.name = state.profile.principal.display_name;

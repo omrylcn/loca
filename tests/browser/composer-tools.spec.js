@@ -33,6 +33,28 @@ test("chat keeps the writer's line breaks; Notes still join a paragraph", async 
   expect(note).toBe("<p>one two</p>");
 });
 
+test("an indented line goes on with its list item; an unindented one after a list stays a paragraph", async ({ page }) => {
+  await page.goto("/");
+  const drawn = (text) => page.evaluate(t => ({ note: renderMarkdown(t), chat: renderChatMarkdown(t) }), text);
+  // As CHANGELOG writes an entry: the item's text goes on, indented.
+  expect(await drawn("- first of **two\n  words** here\n\t and more\n- second")).toEqual({
+    note: "<ul><li>first of <strong>two words</strong> here and more</li><li>second</li></ul>",
+    chat: "<ul><li>first of **two<br>words** here<br>and more</li><li>second</li></ul>",
+  });
+  expect((await drawn("1. one\n   goes on\n2. two")).chat).toBe("<ol><li>one<br>goes on</li><li>two</li></ol>");
+  // A list starts at the number typed: an answer "2. Tuesday" is no "1.".
+  expect((await drawn("2. Tuesday\n3. Friday")).chat).toBe('<ol start="2"><li>Tuesday</li><li>Friday</li></ol>');
+  expect((await drawn("- pears\n4) plums")).note).toBe('<ul><li>pears</li></ul><ol start="4"><li>plums</li></ol>');
+  expect((await drawn("3. plums\n- pears\n1. apples")).note).toBe('<ol start="3"><li>plums</li></ol><ul><li>pears</li></ul><ol><li>apples</li></ol>');
+  // Not indented: the list has ended, as chat has always drawn it.
+  expect((await drawn("- apples\n- pears\nwho brings them")).chat).toBe("<ul><li>apples</li><li>pears</li></ul><p>who brings them</p>");
+  // A blank line ends the item; an indented line with no item above is a paragraph.
+  expect((await drawn("- apples\n\n  later")).note).toBe("<ul><li>apples</li></ul><p>later</p>");
+  expect((await drawn("  only a line")).chat).toBe("<p>only a line</p>");
+  // What the lines bring is text.
+  expect((await drawn("- a\n  <img src=x onerror=alert(1)>")).note).toBe("<ul><li>a &lt;img src=x onerror=alert(1)&gt;</li></ul>");
+});
+
 test("emoji, formatting buttons, keys and list continuation write Markdown", async ({ page, request }) => {
   const name = `cw${Date.now().toString(36)}`;
   await seated(page, request, name);

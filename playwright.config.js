@@ -32,7 +32,11 @@ module.exports = defineConfig({
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
       : {},
-    trace: "retain-on-failure",
+    // A failed test keeps its steps, their times and the requests; no pictures
+    // and no copies of the page. Those were recorded for every test and thrown
+    // away for each that passed: a full run was about a third longer for them
+    // and wrote 4 GB. To look at a page: `npx playwright test <spec> --trace on`.
+    trace: { mode: "retain-on-failure", screenshots: false, snapshots: false, sources: false },
     // The Loca Overview shows at start unless "Show at start" is off
     // (web/assets/overview.js). Every spec but the Overview's own starts with
     // it off, so a sign-in lands where it would without the welcome screen.

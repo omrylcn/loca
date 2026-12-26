@@ -35,8 +35,8 @@
     }
     stopStream(remote.srcObject); remote.srcObject = null;
     try { remote.pause(); } catch {}
-    // Their sound turned off is this call's choice; the next call is heard.
-    remote.muted = false;
+    // Their sound turned off is this call's choice; the next call is heard. A shared screen ends with the call.
+    remote.muted = false; callScreen.over();
   }
   // The call's connection closed without ending the call: the other side's
   // page went away, or a side came back and a new connection is made. Steps
@@ -49,7 +49,7 @@
       try { call.pc.close(); } catch {}
       call.pc = null;
     }
-    call.localIce = []; call.remoteIce = []; call.localSent = false;
+    call.localIce = []; call.remoteIce = []; call.localSent = false; callScreen.lost();
     stopStream(remote.srcObject); remote.srcObject = null;
   }
   // What ends or refuses a call, in a sentence: callSignals (endedText, refusedText, NOT_AGAIN).
@@ -187,10 +187,10 @@
   // phone for a person (personactions.js), which opens their Birebir and
   // starts the call through startCall, as the header's phone does.
   window.locaAudioCall = {
-    busy: () => !!current && current.phase !== "incoming", reset, retryNow: () => tryAgain(),
+    busy: () => !!current && current.phase !== "incoming", reset, retryNow: () => tryAgain(), unfold: () => { if (!current) view = null; showPanel(); },
     // A call ringing here, not yet answered (a meeting is not joined over it: meeting.js).
     ringing: () => current?.phase === "incoming",
-    engaged: () => !!current || !!view, // a call, or an ended one, holds the panel (talk.js gives way)
+    engaged: () => !!current || !!view || locaMeetingCall.holds(), // a call, or an ended one, holds the panel (talk.js gives way)
     // Whether the call is using the microphone now: muted, it is not, and voice typing may take it (voice.js).
     microphone: () => !!current && !["incoming", "rejoin"].includes(current.phase) && !current.muted,
     // Shown only once this page has a call channel at all; read-only as the
@@ -208,7 +208,6 @@
       if (current || !ready || !peer) return;
       await open();
       if (current || dmOf(state.room)?.peer_principal !== peer) return;
-      if (isBuildingView()) switchTab("chat");
       startCall(peer);
     },
   };
@@ -369,11 +368,11 @@
     const returning = !!current && (room ? current.room === room : !!peer && current.peer?.principal_id === peer);
     return {
       shown: kind === "user" && !!peer && peer !== owner && signedIn(),
-      disabled: !returning && (!ready || !!current || readOnly || locaMeeting.seated()),
+      disabled: !returning && (!ready || !!current || readOnly || locaMeeting.seated() || locaMeetingCall.waiting()),
       on: returning,
       name: returning ? "Return to call" : current ? "On another call" : "Audio call",
       title: returning ? "Return to this call" : readOnly ? "This conversation is read-only."
-        : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : locaMeeting.seated() ? "Leave the meeting to start an audio call." : "Start an audio call",
+        : !ready ? "Connecting to the audio call service…" : current ? "An audio call is already open." : locaMeeting.seated() ? "Leave the meeting to start an audio call." : locaMeetingCall.waiting() ? "Answer the call into the Meeting first." : "Start an audio call",
     };
   }
   function againFor(ended) {
@@ -387,8 +386,7 @@
   function callAgain() {
     const ended = view;
     if (current || !ended?.again || !ended.peer?.principal_id || againFor(ended).disabled) return;
-    if (isBuildingView()) switchTab("chat");
-    if (ended.room !== state.room) joinRoom(ended.room);
+    showMessages(ended.room);
     startCall(ended.peer.principal_id);
   }
   function describe() {
@@ -405,7 +403,7 @@
     const levels = connected && call.levels && (call.levels.mine !== null || call.levels.theirs !== null) ? call.levels : null;
     // A side the browser reports no level for is null: unknown, not silent.
     const side = key => levels[key] === null ? null : call.history[key] || [];
-    const warnings = connected ? [...call.warnings] : [];
+    const screen = callScreen.model(call), warnings = [...(connected ? call.warnings : []), ...(screen?.notes || [])];
     // Where the call is, for the look: the faces, their rings and the light.
     const calling = phase === "ringing" || (!call?.incoming && (phase === "microphone" || phase === "requesting"));
     const stage = phase === "incoming" ? "incoming" : calling ? "calling" : connected ? "live"
@@ -435,8 +433,7 @@
         : !call && typeof view?.lasted === "number" ? callSignals.elapsed(view.lasted) : "",
       // The last five readings of each side.
       levels: levels && { mine: call.muted ? "muted" : side("mine"), theirs: call.theirsMuted ? "muted" : side("theirs") },
-      warnings,
-      asking,
+      warnings, asking, screen,
       // In a meeting the microphone is the meeting's: a ring can be declined, not accepted.
       accept: phase === "incoming" || back, acceptable: supported && !locaMeeting.seated(), reject: phase === "incoming" || back,
       end: !!call && phase !== "incoming" && !back, endable: phase !== "cancelling",
@@ -468,39 +465,40 @@
   // other change of the page.
   let offered = "";
   function tellOffer() {
-    const now = JSON.stringify([ready, owner, signedIn(), current?.peer?.principal_id || null, !!current, locaMeeting.seated()]);
+    const now = JSON.stringify([ready, owner, signedIn(), current?.peer?.principal_id || null, !!current, locaMeeting.seated(), locaMeetingCall.waiting()]);
     if (now === offered) return;
     offered = now;
     document.dispatchEvent(new CustomEvent("loca-call-offer"));
   }
   function render() {
-    const model = locaTalk.over(describe());
+    const model = locaMeetingCall.over(locaTalk.over(describe()), !!current);
     tellOffer();
     callPanel.paint(model);
     wave.run(model.meter === "wave" && model.live && model.shown && !document.hidden);
     if (model.asking !== askingTitle) { askingTitle = model.asking; document.title = model.asking ? "📞 Still there?" : "loca"; }
-    callTones.follow(current);
+    callTones.follow(current || locaMeetingCall.ring());
+    callScreen.stage(onCallScreen());
   }
-  function showPanel() {
-    minimized = false;
+  function showPanel(folded = false) {
+    minimized = folded;
     if (typeof closePersonCard === "function") closePersonCard(false);
     if (typeof closeThread === "function") closeThread();
     render();
   }
   function minimize() { minimized = true; render(); }
-  // The pill (the minimized panel) and Show call panel bring back the call
-  // where it belongs: its Birebir, with the panel open, in one step.
-  function returnToCall() {
+  // Accept, Rejoin, the pill (the minimized panel) and Show call panel bring the
+  // call where it belongs: its Birebir, with the panel open, in one step. An
+  // answer opens its Messages whatever tab is open, except over a key shown once,
+  // which would be lost with its page.
+  function returnToCall(answered = false) {
     const room = current?.room || view?.room;
-    if (room && (room !== state.room || isBuildingView()) && typeof joinRoom === "function") {
-      if (isBuildingView()) switchTab("chat");
-      if (room !== state.room) joinRoom(room);
-    }
-    showPanel();
+    // A shared screen this press brings into view stays in view: the panel folded where it would lie over it.
+    const unseen = callScreen.unseen(), go = answered ? !shownKeyOnScreen() : unseen || room !== state.room || isBuildingView();
+    if (room && go) showMessages(room);
+    showPanel(unseen && callScreen.covers());
   }
-  // Where the person is: a loca (any of its tabs), Home or People. Leaving
-  // the call's Birebir for anywhere else folds the panel into the pill, which
-  // then follows them on every screen; coming back leaves it as it is.
+  // Where the person is: a loca (any of its tabs), Home or People. Leaving the call's Birebir for anywhere
+  // else folds the panel into the pill, which then follows them on every screen; coming back leaves it as it is.
   let lastScreen = null;
   function screen() { return JSON.stringify([state.room, isBuildingView() ? state.tab : "loca"]); }
   function onCallScreen() {
@@ -542,7 +540,7 @@
   // (or another one still on screen) never rings someone else.
   async function startCall(peer) {
     const dm = isDm(state.room) ? dmOf(state.room) : null;
-    if (!peer || dm?.peer_principal !== peer || locaMeeting.seated()) return;
+    if (!peer || dm?.peer_principal !== peer || locaMeeting.seated() || locaMeetingCall.waiting()) return;
     if (current?.room === state.room) { showPanel(); return; }
     if (current || !ready) return;
     clearTimeout(lingerTimer); lingerTimer = null;
@@ -550,7 +548,7 @@
     if (!supported) { view = { peer: { name: dm.peer }, text: "Audio calling is unavailable in this browser.", ended: true }; showPanel(); return; }
     current = createCall({ room: dm.room, incoming: false, callee: { principal_id: dm.peer_principal, name: dm.peer } }, "microphone");
     const call = current;
-    view = null; showPanel();
+    view = null; showMessages(dm.room); showPanel(); // beside their Messages, as on Accept
     const microphone = acquire(call); // asks for the microphone at once
     callTones.ask();
     if (!await microphone || !live(call)) return;
@@ -564,9 +562,9 @@
   }
   async function acceptCall() {
     const call = current;
-    if (call?.phase === "rejoin") { rejoin(call); return; }
+    if (call?.phase === "rejoin") { returnToCall(true); rejoin(call); return; }
     if (!call || call.phase !== "incoming" || !supported || locaMeeting.seated()) return;
-    call.phase = "microphone"; render(); callPanel.focus("accepted");
+    call.phase = "microphone"; returnToCall(true); callPanel.focus("accepted"); // beside their Messages
     const microphone = acquire(call); // asks for the microphone at once
     callTones.ask();
     if (!await microphone || !live(call)) return;
@@ -583,7 +581,7 @@
   function makePeer(call) {
     if (call.pc) return call.pc;
     if (!live(call) || !call.stream) throw new Error("inactive call");
-    const pc = new RTCPeerConnection(config);
+    const pc = new RTCPeerConnection({ ...config, bundlePolicy: "max-bundle" }); // sound and screen on one path: one set of candidates
     call.pc = pc;
     for (const track of call.stream.getAudioTracks()) pc.addTrack(track, call.stream);
     pc.onicecandidate = event => {
@@ -613,7 +611,7 @@
           call.connectedAt = Date.now(); send({ t: "connected", call_id: call.id });
           callTones.play("connected"); startClock(call);
         } else if (!call.clockTimer) startClock(call); // a page that rejoined
-        startWatch(call); render(); startLevels(call);
+        startWatch(call); callScreen.connected(); render(); startLevels(call);
       } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
         const lost = () => finish("Could not connect the audio. This network may need a relay configured by the Building operator.");
         // A connected call whose other page just went away hears `away` in a moment: it is not ended for that.
@@ -632,6 +630,7 @@
     if (frame.t === "offer") {
       await pc.setRemoteDescription({ type: "offer", sdp: frame.sdp });
       if (!ok()) return;
+      callScreen.line(call, pc, false);
       for (const candidate of call.remoteIce.splice(0)) { try { await pc.addIceCandidate(candidate); } catch {} if (!ok()) return; }
       const answer = await pc.createAnswer();
       if (!ok()) return;
@@ -689,10 +688,9 @@
       return;
     }
     if (frame.t === "error") {
-      // A refusal ends the attempt it answers: an invite's (which has no
-      // call yet), or this call's own when the server no longer knows it.
-      // One refused signal (a candidate the server would not pass on) does
-      // not end a call that is otherwise connecting.
+      callScreen.refused(frame);
+      // A refusal ends the attempt it answers: an invite's (which has no call yet), or this call's own when
+      // the server no longer knows it. One refused signal (a candidate, a screen) does not end a call.
       if (current?.phase === "rejoining" && frame.call_id === current.id) {
         finish("The call ended while this page was away.", { notify: false }); return;
       }
@@ -702,13 +700,12 @@
         // The tone is the caller's answer to a call that could not ring.
         const unreachable = answersInvite && callSignals.UNREACHABLE.has(frame.code);
         if (unreachable) callTones.play("unreachable");
-        finish(callSignals.refusedText(frame.code, frame.message, { inMeeting: locaMeeting.seated() }),
+        finish(callSignals.refusedText(frame.code, frame.message, { inMeeting: locaMeeting.seated(), called: locaMeetingCall.waiting() }),
           { notify: false, brief: unreachable, again: !NOT_AGAIN.has(frame.code) });
       }
       return;
     }
-    // The call that was waiting behind this tab's own attempt is over.
-    if (frame.t === "ended" && waitingRing && frame.call_id === waitingRing.call_id) { waitingRing = null; return; }
+    if (frame.t === "ended" && waitingRing && frame.call_id === waitingRing.call_id) { waitingRing = null; return; } // the call that waited behind this tab's own attempt
     const call = current;
     if (!call || frame.call_id !== call.id) return;
     // Declined, rang out, cancelled, answered elsewhere: an attempt, brief.
@@ -720,6 +717,7 @@
     }
     // The other side muted or unmuted: shown on their face.
     if (frame.t === "peer_muted") { call.theirsMuted = frame.muted === true; render(); return; }
+    if (frame.t === "peer_screen") { callScreen.theirsIs(frame.on === true); return; }
     // The other side's page went away: its connection is closed, and the call
     // waits for that page to come back (or ends by the server's word).
     if (frame.t === "away") { dropPeer(call); call.phase = "away"; render(); return; }
@@ -745,6 +743,7 @@
       call.timer = setTimeout(() => { if (live(call)) finish("The audio connection timed out. A relay may be needed for this network."); }, negotiationTimeout);
       if (frame.initiator) schedule(call, async ok => {
         const pc = makePeer(call);
+        callScreen.line(call, pc, true);
         const offer = await pc.createOffer();
         if (!ok()) return;
         await pc.setLocalDescription(offer);
@@ -802,21 +801,21 @@
     if (signedIn() && !socket && !retry) connect();
     // A new profile/thread takes the side column; keep the live call plainly
     // visible as a strip, rather than stacking two panels over each other.
-    if (!minimized && (current || view) && (!$('personCard').classList.contains('hidden')
+    if (!minimized && (current || view || locaMeetingCall.holds()) && (!$('personCard').classList.contains('hidden')
       || (typeof threadOpen === "function" && threadOpen()))) minimized = true;
     const now = screen();
     if (lastScreen !== null && now !== lastScreen && (current || view) && !onCallScreen()) minimized = true;
     lastScreen = now;
     render();
   }
-  // The header's phone and Call back mean the Birebir on screen: a call to its
-  // person, or a talk to its agent (talk.js). The panel's keys act for
-  // whoever holds the panel: this call, or a talk where no call does.
+  // The header's phone and Call back mean the Birebir on screen: a call to its person, or a talk to its agent (talk.js).
+  // The panel's keys act for whoever holds the panel: this call, a call into a meeting, or a talk where neither does.
+  const holder = () => (current ? null : locaMeetingCall.holds() ? locaMeetingCall : !view && locaTalk.holds() ? locaTalk : null);
   const thisPeer = () => (isDm(state.room) ? dmOf(state.room)?.peer_principal : null);
   launch.addEventListener("click", () => (locaTalk.here() ? locaTalk.start() : startCall(thisPeer())));
-  const key = (id, name, own) => $(id).addEventListener("click", () => (!current && !view && locaTalk.holds() ? locaTalk.press(name) : own()));
-  $("audioCallAccept").addEventListener("click", acceptCall);
-  $("audioCallReject").addEventListener("click", () => {
+  const key = (id, name, own) => $(id).addEventListener("click", () => { const other = holder(); if (other) other.press(name); else own(); });
+  key("audioCallAccept", "accept", acceptCall);
+  key("audioCallReject", "reject", () => {
     // Leave a call this page did not take back: it ends for the other side too.
     if (current?.phase === "rejoin") { finish("Call ended.", { brief: true }); callPanel.focus("left"); return; }
     if (current?.id) send({ t: "decline", call_id: current.id });
@@ -851,6 +850,7 @@
   // Dismissing a dropped call puts it down: it is not taken back (takeCall), and the server's hold ends (endDismissed).
   key("audioCallDismiss", "dismiss", () => { if (current) return; if (view?.rejoining) dismissed = takeCall(owner); view = null; lingerTick(); render(); callPanel.focus("left"); });
   callPanel.onHold(on => { held = on; lingerTick(); });
+  callScreen.wire({ send, changed: render, fold: minimize });
   // Call back, on a call line of this Birebir (chat.js): as the header's phone.
   $("feed").addEventListener("click", event => { if (event.target.closest("[data-call-back]")) startCall(thisPeer()); });
   $("audioCallPlay").addEventListener("click", () => {
@@ -864,9 +864,8 @@
     if (event.key === "Escape") { event.preventDefault(); minimize(); callPanel.focus("folded"); }
   });
   $("audioCallStill").addEventListener("click", stillHere);
-  // A channel that could not open may have met a network that was down, not
-  // a refusal: coming back online, to this tab, or to this page tries again
-  // from the start.
+  // A channel that could not open may have met a network that was down, not a refusal: coming back online,
+  // to this tab, or to this page tries again from the start.
   // The one pending reconnect: for its session, or the renewed one; while a renewal is out it waits for it.
   function reconnectLater(scope, delay) {
     retry = setTimeout(() => { retry = null; if (signedIn()) { if (context() === scope) connect(); else tryAgain(); } else if (state.authStatus === "unknown") reconnectLater(scope, 1000); }, delay);
@@ -879,7 +878,7 @@
   }
   window.addEventListener("online", tryAgain);
   // A ring that began in view is announced when the tab is left (calltones.js).
-  const seenOrLeft = () => callTones.seenOrLeft(current);
+  const seenOrLeft = () => callTones.seenOrLeft(current || locaMeetingCall.ring());
   document.addEventListener("visibilitychange", seenOrLeft);
   window.addEventListener("blur", seenOrLeft);
   window.addEventListener("focus", seenOrLeft);

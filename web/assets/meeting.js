@@ -101,6 +101,8 @@ const locaMeeting = (() => {
 
   // ---- The microphone ----------------------------------------------------
   const constraints = () => ({ audio: device ? { deviceId: { exact: device } } : true, video: false });
+  // What the seat's line carries: nothing while muted, or while the microphone waits for an agent's voice (meetingvoice.js).
+  const carry = m => m.sendLine?.sender.replaceTrack(m.muted || locaMeetingVoice.holding() ? null : m.stream?.getAudioTracks()[0] || null);
   function stopStream(stream) { for (const track of stream?.getTracks?.() || []) { track.onended = null; track.stop(); } }
   async function openMicrophone(m) {
     const stream = await navigator.mediaDevices.getUserMedia(constraints());
@@ -118,7 +120,7 @@ const locaMeeting = (() => {
   async function microphoneEnded(m, track) {
     if (!live(m) || m.stream?.getAudioTracks()[0] !== track) return;
     device = "";
-    try { if (await openMicrophone(m) && !m.muted) await m.sendLine?.sender.replaceTrack(m.stream.getAudioTracks()[0]); }
+    try { if (await openMicrophone(m)) await carry(m); }
     catch { m.warning = "The microphone stopped. Choose another one under the arrow beside Mute."; }
     render();
   }
@@ -134,8 +136,7 @@ const locaMeeting = (() => {
     device = id;
     try {
       if (!await openMicrophone(m)) return;
-      if (!m.muted) await m.sendLine?.sender.replaceTrack(m.stream.getAudioTracks()[0]);
-      m.warning = "";
+      await carry(m); m.warning = "";
     } catch (error) { device = before; m.warning = callSignals.mediaFailure(error); }
     render();
   }
@@ -150,7 +151,8 @@ const locaMeeting = (() => {
       playBlocked: false, lastHeard: false, measured: false, mineShown: false };
   }
   // `restore`: the tab's record after a reload, whose mute and hand come back before anything is sent.
-  async function join(room, { replace = false, restore = null } = {}) {
+  // `called`: a call into this meeting was accepted (meetingcall.js).
+  async function join(room, { replace = false, restore = null, called = false } = {}) {
     if (current) { if (current.room === room) showPanel(); else { setNotice(room, "You are in a meeting in another loca. Leave it to join this one."); render(); } return; }
     if (!offered() || !meetingLoca(room)) return;
     if (!supported) { setNotice(room, unsupported()); render(); return; }
@@ -172,15 +174,17 @@ const locaMeeting = (() => {
     window.cancelVoiceInput?.(); window.cancelSpeechOutput?.();
     m.micPending = true;
     m.mic = openMicrophone(m).finally(() => { m.micPending = false; if (live(m)) render(); }).catch(error => { if (live(m)) { if (m.phase !== "microphone") send({ t: "meeting_leave", room }); finish(m, callSignals.mediaFailure(error)); } return false; });
+    if (called) callTones.ask(); // after the microphone's prompt, as an audio call does
     m.phase = "joining"; m.doing = "join";
-    // A return (a reload's Rejoin, by a press or by itself) never starts a meeting: rejoin.
-    if (!send(joinFrame(m, { ...(replace ? { replace: true } : {}), ...(restore ? { rejoin: true } : {}) }))) { finish(m, "The meeting service is disconnected. Try again."); return; }
+    // A return (a reload's Rejoin, by a press or by itself) and an accepted call never start a meeting: rejoin.
+    if (!send(joinFrame(m, { ...(replace ? { replace: true } : {}), ...(restore || called ? { rejoin: true } : {}) }))) { finish(m, "The meeting service is disconnected. Try again."); return; }
     m.timer = setTimeout(() => { if (live(m) && m.phase === "joining") finish(m, "The meeting service did not answer. Try again."); }, 15000);
     render();
   }
   function release(m) {
     clearTimeout(m.timer); clearTimeout(m.lostTimer); clearTimeout(m.resyncTimer); clearInterval(m.watchTimer); clearTimeout(m.levels);
     m.levels = null;
+    locaMeetingScreen.over(); locaMeetingStage.over(); locaMeetingVoice.over();
     dropPeer(m);
     m.probe?.release(); m.probe = null;
     stopStream(m.stream); m.stream = null;
@@ -190,7 +194,7 @@ const locaMeeting = (() => {
   function dropPeer(m) {
     m.epoch += 1;
     for (const slot of m.slots) { slot.audio.pause(); slot.audio.srcObject = null; }
-    m.slots = []; m.sendLine = null; m.speaking = new Map();
+    m.slots = []; m.sendLine = null; m.speaking = new Map(); locaMeetingScreen.dropped(); locaMeetingVoice.dropped();
     if (m.pc) { m.pc.onconnectionstatechange = null; m.pc.close(); m.pc = null; }
   }
   // `text`: the sentence left on the loca's strip; none for one's own Leave.
@@ -217,6 +221,7 @@ const locaMeeting = (() => {
     const m = current;
     if (!m) return;
     if (m.phase !== "microphone") {
+      locaMeetingScreen.stop();
       send({ t: "meeting_leave", room: m.room, unload: true });
       // Where storage is off or full, the next load simply does not offer it.
       writeTab(m, { until: Date.now() + 20000 });
@@ -244,7 +249,7 @@ const locaMeeting = (() => {
   function joinFrame(m, extra = {}) {
     const kept = m.key ? { seat: m.seat, key: m.key } : readTab(m.room);
     const back = kept?.key ? { seat: kept.seat, key: kept.key, muted: m.muted, hand: m.hand } : {};
-    return { t: "meeting_join", room: m.room, conn, ...extra, ...back };
+    return { t: "meeting_join", room: m.room, conn, ...(features.includes("meeting_screen") ? { screen: true } : {}), ...extra, ...back };
   }
   // Taken once: the record stays (its seat and key serve the join) without its `until`.
   function takeResume() {
@@ -290,9 +295,9 @@ const locaMeeting = (() => {
     // The line is the seat's before the await: a mute pressed meanwhile acts
     // on it, and its state is read again after.
     m.sendLine = sendLine;
-    await sendLine.sender.replaceTrack(m.muted ? null : m.stream?.getAudioTracks()[0] || null);
+    await carry(m);
     if (!ok()) return;
-    if (m.muted && sendLine.sender.track) await sendLine.sender.replaceTrack(null);
+    if (m.muted && sendLine.sender.track) await carry(m);
     m.slots = lines.receive.map((line, index) => {
       const t = byMid(line.mid);
       t.direction = "recvonly";
@@ -301,6 +306,7 @@ const locaMeeting = (() => {
       audio.srcObject = new MediaStream([t.receiver.track]);
       return { index, receiver: t.receiver, audio };
     });
+    locaMeetingScreen.lines(pc, lines.screen, byMid);
     applyVolumes(m);
     for (const slot of m.slots) slot.audio.play().catch(() => { if (ok()) { m.playBlocked = true; m.warning = PLAY_BLOCKED; render(); } });
     const answer = await pc.createAnswer();
@@ -327,7 +333,7 @@ const locaMeeting = (() => {
       m.phase = "connected"; m.lostSince = 0; m.retried = false;
       if (m.warning === SETUP_FAILED) m.warning = "";
       if (first) { m.joinedAt = Date.now(); m.timing.connectedAt = performance.now(); callTones.play("connected"); say(`You joined the meeting in ${roomName(m.room)}.`); }
-      startLevels(m); startWatch(m);
+      startLevels(m); startWatch(m); locaMeetingScreen.connected();
     } else if (s === "disconnected") {
       // Disconnected for five seconds is lost: never wait for "failed".
       clearTimeout(m.lostTimer);
@@ -369,6 +375,7 @@ const locaMeeting = (() => {
   // A browser that refused to play before a press plays on the next one
   // (a pointer or a key anywhere): every slot again, and the warning goes.
   const SETUP_FAILED = "This browser could not set up the meeting audio. Trying again…";
+  const SWITCH_FAILED = "The microphone could not be switched. Leave and join again.";
   const PLAY_BLOCKED = "This browser blocked the meeting's sound. Press anywhere on the page to hear it.";
   function retryPlay() {
     const m = current;
@@ -400,13 +407,13 @@ const locaMeeting = (() => {
       console.debug(`[meeting] first sound ${m.timing.firstSoundMs} ms after Join (offer ${Math.round(m.timing.offerAt - m.timing.pressedAt)} ms, answer ${Math.round(m.timing.answerAt - m.timing.pressedAt)} ms, connected ${Math.round(m.timing.connectedAt - m.timing.pressedAt)} ms)`);
     }
     const own = m.muted ? null : m.probe?.read() ?? null;
-    m.mine = C.speaking(m.mine, own, now);
+    m.mine = locaMeetingVoice.mine(C.speaking(m.mine, own, now), own, now);
     // A browser that reports no level at all cannot tell silence from speech.
     m.measured = own !== null || m.slots.some(slot => (slot.receiver.getSynchronizationSources?.() || []).length > 0);
     m.lastHeard = [...m.speaking.values()].some(s => s.on) || m.mine.on;
     const after = [...m.speaking].filter(([, s]) => s.on).map(([seat]) => seat).join();
     if (after !== before || m.mine.on !== m.mineShown) { m.mineShown = m.mine.on; render(); }
-    m.levels = setTimeout(() => levelTick(m), document.hidden ? 1000 : 100);
+    m.levels = setTimeout(() => levelTick(m), document.hidden && !locaMeetingVoice.active() ? 1000 : 100);
   }
   function startWatch(m) {
     if (m.watch) return;
@@ -438,7 +445,7 @@ const locaMeeting = (() => {
     // judges whose it is); the meeting's step follows, as a microtask.
     if (frame?.t === "ready") { queueMicrotask(() => ready(frame)); return false; }
     // The channel closed (a refused one renews its session in audiocall.js, the page's one way).
-    if (frame?.t === "closed") { if (channel) channelDownAt = Date.now(); channel = false; render(); return true; }
+    if (frame?.t === "closed") { locaMeetingCall.gone(); locaMeetingVoice.gone(); if (channel) channelDownAt = Date.now(); channel = false; render(); return true; }
     // The channel was refused for good (audiocall.js gave up on a named refusal): a held seat ends, and says why.
     if (frame?.t === "refused") {
       if (current) finish(current, frame.code === "capacity" ? "Too many of your tabs or devices hold Loca's audio channel: close one, then join again."
@@ -454,7 +461,13 @@ const locaMeeting = (() => {
     else if (frame.t === "meeting_reset") onReset(frame);
     else if (frame.t === "meeting_muted_by") onMutedBy(frame);
     else if (frame.t === "meeting_left") onLeft(frame);
-    else if (frame.t === "meeting_error" && frame.for === "meeting_agent") locaMeetingTable.refused(frame);
+    else if (frame.t === "meeting_screen_stopped") { if (frame.room === current?.room) locaMeetingScreen.stoppedBy(String(frame.by || "someone").slice(0, 64)); }
+    else if (frame.t === "meeting_screen_paused") { if (frame.room === current?.room) locaMeetingScreen.paused(frame.paused === true); }
+    else if (frame.t === "meeting_error" && frame.for === "meeting_screen") { if (frame.room === current?.room) locaMeetingScreen.refused(frame.code); }
+    else if (frame.t === "meeting_stage") { if (frame.room === current?.room) locaMeetingStage.heard(frame); }
+    else if (locaMeetingVoice.heard(frame, current?.room)) { render(); return true; }
+    else if (locaMeetingCall.heard(frame)) document.dispatchEvent(new CustomEvent("loca-meeting"));
+    else if (frame.t === "meeting_error" && ["meeting_agent", "meeting_stage_give", "meeting_stage_take"].includes(frame.for)) locaMeetingTable.refused(frame, locaMeetingStage.refusals(frame));
     else if (frame.t === "meeting_error" && ["meeting_transcript", "meeting_leave_out"].includes(frame.for)) locaMeetingText.refused(frame.code);
     else if (frame.t === "meeting_text") locaMeetingText.heard(frame);
     else if (frame.t === "meeting_error") onError(frame);
@@ -462,10 +475,11 @@ const locaMeeting = (() => {
     render();
     return true;
   }
+  const named = list => Array.isArray(list) ? list.filter(f => typeof f === "string") : [];
   function ready(frame) {
     owner = String(frame.principal_id || "");
     building = { gen: state.buildingGen, server: state.server };
-    features = Array.isArray(frame.features) ? frame.features.filter(f => typeof f === "string") : [];
+    features = named(frame.features);
     channel = true; listSeenAt = 0;
     // A new socket counts its rosters' rev from its own start.
     for (const roster of rosters.values()) roster.rev = -1;
@@ -496,7 +510,7 @@ const locaMeeting = (() => {
   function onList(frame) {
     const rooms = Array.isArray(frame.rooms) ? frame.rooms.filter(r => r && typeof r.room === "string") : [];
     const before = new Map(list.map(entry => [entry.room, entry.started_at])), first = !listSeenAt;
-    list = rooms.map(r => ({ room: r.room, count: Math.max(0, Math.min(C.CAP, Number(r.count) || 0)), started_at: startMs(Number(r.started_at) || 0), full: r.full === true, agents: Math.max(0, Number(r.agents) || 0), transcript: r.transcript === true }));
+    list = rooms.map(r => ({ room: r.room, count: Math.max(0, Math.min(C.CAP, Number(r.count) || 0)), started_at: startMs(Number(r.started_at) || 0), full: r.full === true, agents: Math.max(0, Number(r.agents) || 0), transcript: r.transcript === true, calls: r.calls === true }));
     listSeenAt = listSeenAt || Date.now();
     // A meeting that ended takes its roster with it (a roster may come before its loca is listed: that one stays).
     for (const room of [...rosters.keys()]) if (before.has(room) && !list.some(e => e.room === room) && room !== current?.room) rosters.delete(room);
@@ -506,7 +520,7 @@ const locaMeeting = (() => {
     // A Rejoin offered for a meeting that has since ended goes with it.
     if (resume && !summaryOf(resume.room)) { resume = null; forgetTab(); }
     // One soft tone where a meeting starts: not one's own, not while in a
-    // call or a meeting, at most once a loca in five minutes. Nobody is rung.
+    // call or a meeting, at most once a loca in five minutes. It rings nobody.
     for (const entry of list) {
       if (before.has(entry.room) || current || inCall()) continue;
       if (Date.now() - (toned.get(entry.room) ?? -Infinity) < TONE_AGAIN) continue;
@@ -538,6 +552,9 @@ const locaMeeting = (() => {
     if (old && m.joinedAt) sayQuietly(C.rosterChanges(old.people, people, owner));
     if (old && m.joinedAt && locaMeetingTable.added(old.agents, rosterOf(frame.room).agents)) callTones.play("meeting");
     applyVolumes(m);
+    const sharer = people.find(p => p.principal_id === frame.screen);
+    locaMeetingStage.roster(rosterOf(frame.room).agents); locaMeetingVoice.roster();
+    locaMeetingScreen.roster(sharer ? { id: sharer.principal_id, name: sharer.name, me: sharer.principal_id === owner } : null);
   }
   function onJoined(frame) {
     const m = current;
@@ -556,6 +573,7 @@ const locaMeeting = (() => {
     if (!same && m.pc) { dropPeer(m); m.phase = "reconnecting"; }
     m.seat = frame.seat;
     writeTab(m);
+    locaMeetingScreen.seated(); locaMeetingStage.seated(); locaMeetingVoice.seated();
     if (same) return;
     if (m.phase === "joining") m.phase = "connecting";
     m.timer = setTimeout(() => { if (live(m) && !m.pc) lost(m); }, back ? 1000 : 10000);
@@ -589,7 +607,7 @@ const locaMeeting = (() => {
   // The media process came or went: every Meeting control shows or hides at once.
   function onAvailable(frame) {
     const available = frame.available === true;
-    features = available ? [...new Set([...features, "meeting"])] : features.filter(f => f !== "meeting");
+    features = named(frame.features ?? (available ? ["meeting"] : []));
     const m = current;
     if (!m) return;
     m.warning = available ? (m.warning === C.refusal("unavailable") ? "" : m.warning) : C.refusal("unavailable");
@@ -612,7 +630,7 @@ const locaMeeting = (() => {
     // lost: the seat was let go while away; no rejoin by itself, Join is offered.
     finish(m, frame.reason === "left" ? "" : C.leftText(frame.reason, frame.by), ["ended", "evicted", "replaced"].includes(frame.reason) ? "" : "join");
   }
-  const FOR = { meeting_join: "join", meeting_end: "end", meeting_answer: "answer", meeting_mute_person: "person",
+  const FOR = { meeting_join: "join", meeting_end: "end", meeting_answer: "answer", meeting_mute_person: "person", meeting_screen_stop: "person",
     meeting_evict: "person", meeting_hand_lower: "person", meeting_mute_all: "person" };
   function onError(frame) {
     const m = current;
@@ -640,9 +658,14 @@ const locaMeeting = (() => {
       finish(m, C.leftText("lost"), "join"); return;
     }
     if (frame.code === "bad_answer" && !m.retried) { m.retried = true; dropPeer(m); lost(m); return; }
-    m.warning = C.refusal(frame.code, doing);
-    const shown = m.warning;
-    setTimeout(() => { if (live(m) && m.warning === shown) { m.warning = ""; render(); } }, 8000);
+    warn(C.refusal(frame.code, doing));
+  }
+  // A sentence under the panel's faces for a moment.
+  function warn(text) {
+    const m = current;
+    if (!m) return;
+    m.warning = text;
+    setTimeout(() => { if (live(m) && m.warning === text) { m.warning = ""; render(); } }, 8000);
   }
 
   // ---- What a person does in the meeting --------------------------------
@@ -651,12 +674,12 @@ const locaMeeting = (() => {
   // also disabled, so the browser's own indicator says it is off. Unmuting
   // puts the track back first, so the first words are not cut.
   async function setMuted(m, muted, by = "") {
-    m.muted = muted; m.mutedBy = muted ? by : "";
+    m.muted = muted; m.mutedBy = muted ? by : ""; locaMeetingVoice.switched();
     if (m.seat) writeTab(m);
     const track = m.stream?.getAudioTracks()[0] || null;
     if (track) track.enabled = !muted;
-    try { await m.sendLine?.sender.replaceTrack(muted ? null : track); return true; }
-    catch { m.warning = "The microphone could not be switched. Leave and join again."; return false; }
+    try { await carry(m); return true; }
+    catch { m.warning = SWITCH_FAILED; return false; }
   }
   async function toggleMute() {
     const m = current;
@@ -694,23 +717,24 @@ const locaMeeting = (() => {
     lower: id => act({ t: "meeting_hand_lower", principal: id }, "person"),
     mutePerson: id => act({ t: "meeting_mute_person", principal: id }, "person"),
     muteAll: () => act({ t: "meeting_mute_all" }, "person"),
+    share: () => { const m = current; if (locaMeetingScreen.sharing()) locaMeetingScreen.stop(); else if (m) locaMeetingScreen.start(() => live(m)); },
+    stopScreen: id => act({ t: "meeting_screen_stop", principal: id }, "person"),
     evict: id => act({ t: "meeting_evict", principal: id }, "person"),
     agentAdd: id => act({ t: "meeting_agent", agent: id, seated: true }, "agent"),
     agentRemove: id => act({ t: "meeting_agent", agent: id, seated: false }, "agent"),
     transcript: on => act({ t: "meeting_transcript", on: on === "on" }, "transcript"),
     leaveOut: out => act({ t: "meeting_leave_out", out: out === "out" }, "transcript"),
     silence: id => { if (silenced.has(id)) silenced.delete(id); else silenced.add(id); if (current) applyVolumes(current); render(); },
-    hear: () => { heardOff = !heardOff; if (current) applyVolumes(current); render(); },
-    device: useDevice,
-    devices: listDevices,
-    still: stillHere,
+    hear: () => { heardOff = !heardOff; if (current) applyVolumes(current); locaMeetingVoice.muffle(); render(); },
+    device: useDevice, devices: listDevices, still: stillHere,
     retryNow: () => window.locaAudioCall?.retryNow(),
     minimize: () => { minimized = true; render(); },
     show: showPanel,
   };
   function press(name, arg) {
     if (Object.hasOwn(presses, name)) presses[name](arg);
-    else if (locaMeetingText.press(name, arg)) return;
+    else if (locaMeetingText.press(name, arg) || locaMeetingCall.press(name, arg)) return;
+    else if (current?.seat && (locaMeetingStage.press(name, arg) || locaMeetingVoice.press(name, arg))) return;
     else if (current) locaMeetingTable.press(name, arg, { room: current.room, agents: rosterOf(current.room)?.agents || [] });
   }
   // The panel and the pill bring back the meeting where it belongs: its loca, the panel open.
@@ -736,8 +760,8 @@ const locaMeeting = (() => {
     const may = !you && !!m?.seat && C.mayModerate(rank, rankOf(p.principal_id));
     return { id: p.principal_id, name: p.name, seat, you, card: personCardById(p.principal_id), speaking: spoken && p.state === "connected",
       muted: you ? !!m?.muted : p.muted, mutedBy: p.muted_by, away: p.state === "away", connecting: p.state === "connecting",
-      hand: p.hand_at > 0, silenced: silenced.has(p.principal_id),
-      actions: { mute: may && !p.muted, evict: may, lower: may && p.hand_at > 0, silence: !you && !!m?.seat } };
+      hand: p.hand_at > 0, silenced: silenced.has(p.principal_id), sharing: locaMeetingScreen.sharerId() === p.principal_id,
+      actions: { mute: may && !p.muted, evict: may, stopScreen: may && locaMeetingScreen.sharerId() === p.principal_id, lower: may && p.hand_at > 0, silence: !you && !!m?.seat } };
   }
   const channelLong = () => !channel && !!channelDownAt && Date.now() - channelDownAt >= 60_000;
   function panelView(m) {
@@ -761,7 +785,8 @@ const locaMeeting = (() => {
       muteAll: !!m.seat && rank >= 1 && people.some(p => p.principal_id !== owner && !p.muted && C.mayModerate(rank, rankOf(p.principal_id))),
       end: !!m.seat && C.mayEnd(rank, room?.started_by_rank),
       devices: devices.map(d => ({ id: d.id, label: d.label || "Microphone", chosen: d.id === device || (!device && d.id === "default") })),
-      warning: m.warning, asking: m.watch?.asking || null, connected: m.phase === "connected",
+      screen: locaMeetingScreen.view(), warning: m.warning, asking: m.watch?.asking || null, connected: m.phase === "connected",
+      calls: locaMeetingCall.view(m.room, !!m.seat, summaryOf(m.room)?.calls === true, people),
       table: locaMeetingTable.view(m.room, room?.agents || [], !!m.seat),
       text: locaMeetingText.view(m.room, !!m.seat, room?.agents || []),
     };
@@ -793,7 +818,7 @@ const locaMeeting = (() => {
       marks: offered() ? list.map(entry => ({ room: entry.room, count: entry.count, mine: current?.room === entry.room })) : [],
       // Kept through a channel that drops and returns: only a Building without meetings shows none.
       starts: locaMeetingStart.view(signedIn() && features.includes("meeting"), imIn),
-      panel: current ? panelView(current) : null,
+      panel: current ? panelView(current) : locaMeetingCall.none(),
       transcript: locaMeetingText.page(),
       speech,
     };
@@ -801,6 +826,8 @@ const locaMeeting = (() => {
   function render() {
     const model = describe();
     meetingPanel.paint(model);
+    const inLoca = current?.room === state.room && !isBuildingView();
+    locaMeetingScreen.stage(inLoca); locaMeetingStage.stage(inLoca);
     const ticking = !!model.panel || !!model.strip?.elapsed;
     if (ticking && !clockTimer) clockTimer = setInterval(() => { if (!document.hidden) render(); }, 1000);
     else if (!ticking && clockTimer) { clearInterval(clockTimer); clockTimer = null; }
@@ -821,12 +848,12 @@ const locaMeeting = (() => {
   }
   // `ending`: the page itself ends this identity here (sign-out, a Building switch): never kept.
   function teardown(ending = false) {
-    if (!ending && current && samePerson()) { if (channel) channelDownAt = Date.now(); channel = false; render(); return null; }
+    if (!ending && current && samePerson()) { if (channel) channelDownAt = Date.now(); channel = false; locaMeetingVoice.gone(); render(); return null; }
     const m = current, leave = m && m.phase !== "microphone" ? { t: "meeting_leave", room: m.room } : null;
     if (m) { current = null; release(m); }
     // A page that is leaving keeps its tab's record for the reload (unload wrote it).
     if (!unloading) forgetTab();
-    channel = false; owner = ""; features = []; list = []; rosters.clear(); locaMeetingStart.clear(); notice = null; resume = null; hush();
+    channel = false; owner = ""; features = []; list = []; rosters.clear(); locaMeetingStart.clear(); locaMeetingCall.gone(); notice = null; resume = null; hush();
     render();
     return leave;
   }
@@ -842,6 +869,12 @@ const locaMeeting = (() => {
   locaMeetingText.paintWith(render);
   locaMeetingStart.wire({ join, offered, render, runs: room => !!summaryOf(room), say: (room, text, action) => { setNotice(room, text, action); render(); } });
   locaMeetingTable.paintWith(render);
+  locaMeetingCall.wire({ send: frame => channel && send(frame), cannot: supported ? "" : unsupported(), changed: () => { render(); document.dispatchEvent(new CustomEvent("loca-meeting")); } });
+  // `on`: where Meeting is turned off in the loca on screen its agents are offered no stage and no voice, though the meeting goes on.
+  const hooks = { send: frame => !!current && channel && send({ ...frame, room: current.room }), warn: text => { warn(text); say(text); render(); }, say, changed: render, fold: () => { minimized = true; },
+    on: feature => features.includes(feature) && (current?.room !== state.room || extensionOn("meeting")), muffled: () => heardOff,
+    measure: () => { if (current?.levels) { clearTimeout(current.levels); levelTick(current); } }, carry: () => { const m = current; if (m) Promise.resolve(carry(m)).catch(() => { m.warning = SWITCH_FAILED; render(); }); } };
+  locaMeetingScreen.wire(hooks); locaMeetingStage.wire(hooks); locaMeetingVoice.wire(hooks);
   window.addEventListener("pagehide", unload);
   window.addEventListener("pageshow", () => { unloading = false; });
   // Not every mediaDevices is an event target (an embedded browser, a test's stand-in): the list is then read at Join only.

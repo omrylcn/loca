@@ -334,6 +334,8 @@ pub enum CareReason {
     GoalReminder,
     TaskReminder,
     RoomSilence,
+    /// A routine's period came due or is overdue, or its owner left.
+    RoutineReminder,
 }
 
 /// Who an attention is addressed to. `Lead` deliberately follows the loca's

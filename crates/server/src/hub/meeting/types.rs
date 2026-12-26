@@ -35,6 +35,8 @@ pub(crate) struct JoinRequest<'a> {
     pub call: CallId,
     /// What a returning page says of its seat.
     pub claim: Option<Claim>,
+    /// The page takes a shared screen: its offer may have the video lines.
+    pub screen: bool,
 }
 
 /// A returning page's seat, the key it was given for it, and its own
@@ -59,6 +61,16 @@ pub(crate) enum Refusal {
     Busy,
     Rate,
     BadAnswer,
+    /// Another person shares their screen, or an agent has the stage.
+    Sharing,
+    /// The agent is not connected to the loca now.
+    Away,
+    /// The agent's messages wait for approval here (its Outbox).
+    Held,
+    /// The loca has no free seat to give the person called.
+    NoSeat,
+    /// The meeting calls as many people as it may at a time.
+    TooMany,
 }
 
 impl Refusal {
@@ -73,6 +85,11 @@ impl Refusal {
             Self::Busy => "busy",
             Self::Rate => "rate",
             Self::BadAnswer => "bad_answer",
+            Self::Sharing => "sharing",
+            Self::Away => "away",
+            Self::Held => "held",
+            Self::NoSeat => "no_seat",
+            Self::TooMany => "too_many",
         }
     }
 }

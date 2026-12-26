@@ -4,7 +4,9 @@
 // Building › Coworker (from the notice too), and approves it, edits it or
 // discards it. A sent one arrives once with "checked by @coworker" (and
 // "edited"); a discarded one never arrives. Only the approver sees the list
-// and sets the policy (on the agent's row there), and the policy is kept. Every name is
+// and sets the policy (on the agent's row there), and the policy is kept. A line that
+// waits belongs to its loca: the Building page and the Overview show neither it nor
+// anything else of the loca behind them. Every name is
 // invented per test, so the spec runs again on a server already used.
 const { test, expect } = require("@playwright/test");
 const { finished } = require("./support/finished");
@@ -12,6 +14,8 @@ const { agentCard, openAgentWindowOf, landed } = require("./support/agentwindow"
 const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
 // The Outbox holds only where every writer is proven (invite-only entry, an
@@ -613,4 +617,96 @@ test.describe("where writers are not proven", () => {
     await read;
     await expect(page.locator("#personCardOutbox")).toBeEmpty();
   });
+});
+
+// What stands in the main column, top to bottom, and in its header's name block.
+const mainColumn = (page) => page.evaluate(() => [...document.querySelectorAll(".main > *, .main > .top > *, .main .tophead > *, .main .roomline > *")]
+  .filter(el => el.checkVisibility() && el.getBoundingClientRect().height > 0)
+  .map(el => el.id || el.className));
+
+test("neither the Building page nor the Overview shows anything of the loca behind it, also what comes meanwhile, and the loca has it all on the way back", async ({ browser, request }) => {
+  const s = await stage(request);
+  let info;
+  await expect(async () => {
+    const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: MASTER })).json();
+    const taken = await request.post("/sessions", { headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" } });
+    expect(taken.ok()).toBeTruthy();
+    info = await taken.json();
+  }).toPass();
+  const masterH = { "x-session-token": info.session_token };
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(String(e)));
+  await page.addInitScript(({ token, expiresAt }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
+  }, { token: info.session_token, expiresAt: info.expires_at });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
+  await page.evaluate(room => joinRoom(room), s.names.room);
+  await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
+  await page.locator("#doorTakeSeat").click();
+  await expect(page.locator("#msg")).toBeEnabled();
+
+  // The loca with all it can say: a goal, a reply that waits, an answer begun.
+  const lead = await request.post(`/rooms/${s.names.room}/lead`, { headers: MASTER, data: { lead: s.names.agent } });
+  expect(lead.ok(), await lead.text()).toBeTruthy();
+  const goal = await request.post(`/rooms/${s.names.room}/goals`, { headers: masterH, data: { outcome: "the harvest list is ready", by: "Master" } });
+  expect(goal.ok(), await goal.text()).toBeTruthy();
+  expect((await agentSays(request, s, `held ${tag()}`)).status()).toBe(202);
+  await page.locator("#msg").fill("who takes the apples");
+  await page.locator("#sendBtn").click();
+  const said = page.locator("#feed .row", { hasText: "who takes the apples" });
+  await expect(said).toHaveCount(1);
+  await said.evaluate(row => startReply(Number(row.dataset.id)));
+  await expect(page.locator("#goalBar")).toContainText("the harvest list is ready");
+  await expect(page.locator("#outboxLines")).toHaveText(waitLine(s));
+  await expect(page.locator("#replybar")).toBeVisible();
+  await expect(page.locator("#subStatus")).toContainText("at the table");
+
+  const seat = await seatAgent(s);
+  try {
+    const building = ["top", "tophead", "roomline", "curRoom", "subStatus", "connDot", "peoplePanel"];
+    await page.locator("#tabPeople").click();
+    await expect(page.locator("#curRoom")).toHaveText("Building");
+    await expect.poll(() => mainColumn(page)).toEqual(building);
+    await expect(page.locator("#subStatus")).toContainText(/\d+ ranks? · \d+ members? · \d+ online/);
+
+    // What comes while the Building page is open stays behind it: each word
+    // its status line says meanwhile is about the Building.
+    await page.evaluate(() => {
+      window.statusSaid = [];
+      new MutationObserver(() => window.statusSaid.push($("subStatus").textContent)).observe($("subStatus"), { childList: true });
+      renderTopStatus();
+    });
+    seat.send(JSON.stringify({ t: "typing", on: true }));
+    await expect.poll(() => page.evaluate(() => getTypers())).toEqual([s.names.agent]);
+    const revised = await request.patch(`/rooms/${s.names.room}/goals/${(await goal.json()).id}`, { headers: masterH, data: { outcome: "the harvest list is checked twice", by: "Master" } });
+    expect(revised.ok(), await revised.text()).toBeTruthy();
+    await expect.poll(() => page.evaluate(() => $("goalCard").textContent)).toContain("checked twice");
+    expect((await agentSays(request, s, `held ${tag()}`)).status()).toBe(202);
+    await expect.poll(() => page.evaluate(room => outbox.linesOf(room).length, s.names.room)).toBe(2);
+    expect(await page.evaluate(() => window.statusSaid.filter(text => !/^\d+ ranks? · \d+ members? · /.test(text)))).toEqual([]);
+    expect(await page.evaluate(() => window.statusSaid.length)).toBeGreaterThan(0);
+    expect(await mainColumn(page)).toEqual(building);
+
+    // The Overview, straight from there.
+    await page.getByRole("button", { name: "Loca Overview" }).click();
+    await expect(page.locator("#curRoom")).toHaveText("Overview");
+    await expect.poll(() => mainColumn(page)).toEqual(building.filter(x => x !== "subStatus").map(x => x === "peoplePanel" ? "homePanel" : x));
+    // The header's mark is the loca's; the cards of the Overview keep theirs.
+    await expect(page.locator(`#homeLocas [data-home-room="${s.names.room}"] .locamark`)).toBeVisible();
+    await expect(page.locator("#overviewContinue .locamark").first()).toBeVisible();
+
+    // Back in the loca: its new goal, its waiting line, its own status.
+    await page.locator("#roomList button.room", { hasText: s.names.room }).first().click();
+    await expect(page.locator("#curRoom")).toHaveText(s.names.room);
+    await expect(page.locator("#goalBar")).toContainText("checked twice");
+    await expect(page.locator("#outboxLines")).toHaveText(waitLine(s));
+    await expect(page.locator("#subStatus")).toContainText(/at the table|typing…/);
+    await expect(page.locator(".main .tabs")).toBeVisible();
+  } finally { seat.close(); }
+  expect(errors).toEqual([]);
+  await context.close();
 });

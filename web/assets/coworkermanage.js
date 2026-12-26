@@ -76,11 +76,16 @@ function cwmWaitingHtml(view) {
     asks.map(r => cwmAskedHtml(r, view)).join("") + approvals.map(cwApprovalHtml).join("") + requests.map(cwRequestHtml).join("") + `</div>`;
 }
 
+// An agent that asks this person. One they accepted is still listed while the
+// Master's word is awaited (`state`): it says so, and nothing is asked again.
 function cwmAskedHtml(request, view) {
   const id = esc(request.id);
-  return `<article class="grpcard cwasked" data-cw-asked="${id}">` +
-    `<div class="grphead"><span class="grpname">${kindMark("agent")}<b>${cwPersonHtml(request.agent)}</b><span class="cwtext">asks you to be its coworker</span></span></div>` +
-    cwFirstTimeHtml(request.id, request.agent?.name || "", "t", view) +
+  const head = `<article class="grpcard cwasked" data-cw-asked="${id}">` +
+    `<div class="grphead"><span class="grpname">${kindMark("agent")}<b>${cwPersonHtml(request.agent)}</b><span class="cwtext">asks you to be its coworker</span></span></div>`;
+  if (request.state === "awaiting_master" || coworkerRequestNotice(request.id)?.coworker_request.state === "awaiting_master") {
+    return `${head}<p class="cwfoot">${esc(COWORKER_NOTICE_DONE.awaiting_master)}</p></article>`;
+  }
+  return head + cwFirstTimeHtml(request.id, request.agent?.name || "", "t", view) +
     `<div class="cwacts"><button type="button" class="btn primary" id="cwAskedAccept${id}" data-cw-asked-act="accept" data-cw-asked-id="${id}">Accept</button>` +
     `<button type="button" class="btn" id="cwAskedDecline${id}" data-cw-asked-act="decline" data-cw-asked-id="${id}">Decline</button></div>` +
     cwmSaidHtml(`asked:${request.id}`) + `</article>`;
@@ -314,8 +319,9 @@ document.addEventListener("loca-rooms", () => {
 // ---- What the buttons do -------------------------------------------------
 
 // One request at a time; the list is read again after it. `key` is the row
-// that says what came of it; `done` turns a 2xx answer into the tab's line.
-async function cwmSend(method, path, body, key, done) {
+// that says what came of it; `done` turns a 2xx answer into the tab's line,
+// `refused` hears any other one.
+async function cwmSend(method, path, body, key, done, refused = null) {
   if (cwmBusy) return;
   const gen = state.buildingGen;
   cwmBusy = true;
@@ -327,7 +333,10 @@ async function cwmSend(method, path, body, key, done) {
     if (r.ok) {
       cwSay(await done(r));
     } else {
-      cwmSaid.set(key, { text: (await r.text()) || `Could not do that (the Building answered ${r.status}). Try again.`, bad: true });
+      const text = await r.text();
+      if (buildingStale(gen)) return;
+      refused?.(r.status, text);
+      cwmSaid.set(key, { text: text || `Could not do that (the Building answered ${r.status}). Try again.`, bad: true });
     }
   } catch (error) {
     if (buildingStale(gen)) return;
@@ -383,10 +392,11 @@ function cwmAnswerAsked(button) {
   const body = verb === "accept" ? cwFirstTimeChoice(id) : undefined;
   return cwmSend("POST", `/coworker-requests/${encodeURIComponent(id)}/${verb}`, body, `asked:${id}`, async (r) => {
     cwmFirst.delete(String(id));
-    if (verb === "decline") return COWORKER_NOTICE_DONE.declined;
     const answered = (await r.json()).state;
+    coworkerRequestStands(id, answered);
+    if (verb === "decline") return COWORKER_NOTICE_DONE.declined;
     return COWORKER_NOTICE_DONE[answered] || COWORKER_NOTICE_DONE.accepted;
-  });
+  }, (status, text) => coworkerRequestEnded(id, status, text));
 }
 
 cwListen("click", (event) => {

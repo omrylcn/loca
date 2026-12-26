@@ -1,4 +1,6 @@
 const { test, expect } = require("@playwright/test");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
 

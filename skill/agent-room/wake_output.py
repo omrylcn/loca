@@ -135,8 +135,9 @@ def answer_with(event: Any, room: str, server: str, name: str,
     turn's message (relay_reply.py), or "" when it holds no room message."""
     message = answered(event_messages(event))
     reply_to = reply_to_of(message)
-    named = (message or {}).get("t") == "meeting_named"  # a name said in a Meeting
-    if not room or (reply_to is None and not named):
+    # A name said in a Meeting or its screen given: a person, and no message id.
+    meeting = str((message or {}).get("t") or "").startswith("meeting_")
+    if not room or (reply_to is None and not meeting):
         return ""
     q = shlex.quote
     marked = f"LOCA_REPLY_TO={reply_to} " if reply_to is not None else ""

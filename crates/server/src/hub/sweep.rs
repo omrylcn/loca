@@ -9,7 +9,7 @@ impl Hub {
     /// hours, Outbox messages past their 24 and those the model has yet to
     /// check, the weekly notice of agents with no coworker, stale agent
     /// runtimes on the rosters, deleted locas' copies past their keep time,
-    /// polls past their closing time, the nightly backup (begun here, taken
+    /// polls past their closing time, routines come due, the nightly backup (begun here, taken
     /// on a thread of its own), and sessions. Each step logs its own
     /// failure; none stops it.
     pub fn sweep_tick(&self) {
@@ -37,6 +37,8 @@ impl Hub {
         self.expire_meeting_text();
         // Polls whose closing time passed: closed, with their result line.
         self.expire_polls();
+        // Routines: the period come due, its reminder, an owner who left.
+        self.sweep_routines();
         // The night's backup when its time has come, and what a start left of one.
         self.sweep_backups();
         let _ = self.sweep_sessions();

@@ -41,12 +41,15 @@ LOCA_FRAMES = {
     "lesson": _FILTERED + "; an accepted lesson arrives as a vault revision",
     "mentat": _FILTERED + "; the line that calls an asker is a chat message naming it",
     "task": _FILTERED,
+    "routine": _FILTERED + "; a routine's reminder reaches the agent as care",
+    "routine_removed": _FILTERED,
     "goal": _FILTERED,
     "attention": _FILTERED,
     "wait": _FILTERED,
     "outbox": _FILTERED + "; an agent hears its held message's outcome as a notice",
     "poll": _FILTERED + "; a poll and its result line reach the agent as msg (kind poll, to all)",
     "meeting_named": "handled",
+    "meeting_stage_given": "handled",
 }
 
 

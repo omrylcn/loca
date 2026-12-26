@@ -1,10 +1,11 @@
 "use strict";
 // A message's ⋯ menu (docs/using-loca.md "Message actions"). The bar keeps
 // react and reply; the rest is here: pin or unpin, Listen or Stop on an
-// agent's message (speech.js), and Save to Notes. The menu is built when it
-// opens, from what applies at that moment, and is put inside the message's
-// row: the feed's own handlers answer its items as they answered the bar's
-// buttons (app.js pins, speech.js reads). It looks like the roster's seat
+// agent's message (speech.js), Save to Notes, and Copy text (messagecopy.js).
+// The menu is built when it opens, from what applies at that moment, and is
+// put inside the message's row: the feed's own handlers answer its items as
+// they answered the bar's buttons (app.js pins, speech.js reads, messagecopy.js
+// copies). It looks like the roster's seat
 // menu (roster.css) and is fixed to the screen, so opening it moves neither
 // the message nor the feed. One menu is open at a time.
 
@@ -47,7 +48,7 @@ function msgMenuItemsHtml(m) {
   const note = messageNoteWritable(m)
     ? `<button type="button" role="menuitem" tabindex="-1" class="seatmenuitem" data-save-note="${id}"${saving ? ` aria-disabled="true"` : ""}>✎ ${saving ? "Saving to Notes…" : "Save to Notes"}</button>`
     : "";
-  return pin + speechMenuItemHtml(m) + note;
+  return pin + speechMenuItemHtml(m) + note + messageCopyItemHtml(m);
 }
 
 const msgMenuItems = () => [...msgMenuEl().querySelectorAll("[role='menuitem']")];
@@ -106,7 +107,7 @@ function closeMsgMenu(returnFocus = false) {
 // note of their own is passed over, and a second copy is made only by
 // asking for one. The server keeps keys unique, so two tabs saving at once
 // still make one note.
-const MESSAGE_NOTE_TITLE_MAX = 60;   // the reply bar's preview length, in characters as seen
+const MESSAGE_NOTE_TITLE_MAX = 60;   // in characters as seen
 const messageNoteSaves = new Set();  // [room, id] being saved now
 
 // The text cut into the characters a person sees: an emoji or an accented
@@ -118,23 +119,50 @@ function seenCharacters(text) {
   return Array.from(text);
 }
 
-function messageNoteTitle(m) {
-  const words = String(m.text || "")
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<\/?[a-z][^>]*>/gi, " ")
-    .replace(/^\s{0,3}(#{1,6}|>+|[-*+]|\d+\.)\s+/gm, "")
-    .replace(/\*+|~~|`+/g, "")
-    .replace(/(^|\s)_+|_+(?=\s|$)/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!words) return `Message from ${m.sender}`;
+// Words cut at the end of one, with an ellipsis, where they are longer than
+// `max` characters as seen. `partial`: they came cut, so the last piece may be
+// half a word and goes too. A no-break space holds two words together here.
+function cutAtWord(words, max, partial = false) {
   const seen = seenCharacters(words);
-  if (seen.length <= MESSAGE_NOTE_TITLE_MAX) return words;
-  const head = seen.slice(0, MESSAGE_NOTE_TITLE_MAX + 1).join("");
+  if (seen.length <= max && !partial) return words.replace(/\u00a0/g, " ");
+  const head = seen.slice(0, max + 1).join("");
   const space = head.lastIndexOf(" ");
-  const cut = space > MESSAGE_NOTE_TITLE_MAX / 3 ? head.slice(0, space) : seen.slice(0, MESSAGE_NOTE_TITLE_MAX).join("");
-  return cut.replace(/[\s.,;:!?–-]+$/, "") + "…";
+  const cut = space > max / 3 ? head.slice(0, space) : seen.slice(0, max).join("");
+  return cut.replace(/\u00a0/g, " ").replace(/[\s.,;:!?–-]+$/, "") + "…";
+}
+
+// Markdown text as words in one line: what the chat draws (renderMarkdown says
+// what is a mark), a numbered item held to its number, and none of the marks
+// the chat leaves as typed.
+function plainWords(text) {
+  const drawn = document.createElement("template");
+  drawn.innerHTML = renderMarkdown(String(text || "").replace(/^\s*#{4,6}\s+/gm, "").replace(/~~|!(?=\[[^[\]\n]*\]\()/g, ""))
+    .replace(/<(?=\/?(?:p|li|h[1-3]|t[hdr]|pre|hr|br|blockquote)\b)/g, " <");
+  for (const list of drawn.content.querySelectorAll("ol")) [...list.children].forEach((item, at) => item.prepend(`${list.start + at}.\u00a0`));
+  return drawn.content.textContent.replace(/[^\S\u00a0]+/g, " ").trim();
+}
+
+// One line of a poll as words (pollview.js): the marks inside it go, and a
+// "-", "#", ">" or number it begins with stays, for there it is meant.
+function inlineWords(text) {
+  const drawn = document.createElement("template");
+  drawn.innerHTML = renderMarkdownInline(text);
+  return drawn.content.textContent;
+}
+
+// The one line that stands for a message elsewhere: the quote above a reply
+// (chat.js, threads.js), the reply bar (api.js), a loca's last words on its
+// card (home.js). `partial`: the text came cut, so a mark may be left open.
+function messageExcerpt(text, max, partial = false) {
+  // Far more than a line shows, marks and addresses counted; not a long message.
+  const source = String(text || "").slice(0, 2000);
+  const words = plainWords(source) || source.trim();
+  return cutAtWord(partial ? words.replace(/\[([^\]]*)(\]\([^)]*)?$/, "$1").replace(/`+|\*\*+/g, "") : words, max, partial);
+}
+
+function messageNoteTitle(m) {
+  const said = String(m.text || "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/<\/?[a-z][^>]*>/gi, " ");
+  return cutAtWord(plainWords(said), MESSAGE_NOTE_TITLE_MAX) || `Message from ${m.sender}`;
 }
 
 // The note is stored text that others read later, wherever they are: the
@@ -333,7 +361,8 @@ $("feed").addEventListener("click", (event) => {
   }
   const item = event.target.closest("#msgMenu [role='menuitem']");
   if (item) {
-    // Pin (app.js) and Listen (speech.js) have answered already. A save
+    // Pin (app.js), Listen (speech.js) and Copy text (messagecopy.js)
+    // have answered already. A save
     // already on its way ignores the press (saveMessageNote).
     if (item.dataset.saveNote) saveMessageNote(item.dataset.saveNote);
     closeMsgMenu(true);

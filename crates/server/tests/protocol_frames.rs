@@ -58,6 +58,24 @@ fn poll() -> Value {
     })
 }
 
+fn routine() -> Value {
+    json!({
+        "id": 3, "room": "proto-room", "title": "Weekly report", "owner": "pr_owner",
+        "cadence": "weekly", "day": 1, "due_minute": 540, "utc_offset_min": 180,
+        "watchers": ["pr_watcher"], "created_by": "proto-ayse", "paused": true,
+        "paused_reason": "owner_left", "created_at": NOW_MS, "rev": 4,
+        "next_due_at": NOW_MS + 1, "period": routine_period(),
+        "history": [routine_period()], "can_finish": true
+    })
+}
+
+fn routine_period() -> Value {
+    json!({
+        "key": "2026-W52", "due_at": NOW_MS, "state": "done", "done_by": "pr_owner",
+        "done_at": NOW_MS, "note": "sent to everyone"
+    })
+}
+
 fn settings() -> RoomSettings {
     RoomSettings {
         lead: Some("proto-bot".into()),
@@ -153,6 +171,8 @@ server_frames! {
         task: de(json!({"id": 1, "room": "proto-room", "title": "t", "created_by": "proto-ayse",
             "status": "open", "created_at": NOW_MS})),
     },
+    Routine => ServerFrame::Routine { routine: de(routine()) },
+    RoutineRemoved => ServerFrame::RoutineRemoved { id: 3 },
     Goal => ServerFrame::Goal {
         goal: de(json!({"id": 1, "room": "proto-room", "outcome": "o", "created_by": "proto-ayse",
             "completion": "manual", "status": "active", "created_at": NOW_MS})),
@@ -181,6 +201,13 @@ server_frames! {
         agent: "pr_bot".into(),
         line: meeting_line(),
         before: vec![meeting_line()],
+    },
+    MeetingStageGiven => ServerFrame::MeetingStageGiven {
+        room: "proto-room".into(),
+        started_at: NOW_MS,
+        agent: "pr_bot".into(),
+        by: "ayse".into(),
+        by_principal: "pr_ayse".into(),
     },
 }
 
@@ -292,6 +319,40 @@ fn poll_types_match_the_list() {
     assert_eq!(
         list["types"]["Message"]["fields"]["kind"], "say | announce | call | poll",
         "a poll is a message of its own kind"
+    );
+}
+
+/// `Routine` and its periods carry exactly the fields `types` lists, and
+/// leave out exactly the optional ones.
+#[test]
+fn routine_types_match_the_list() {
+    fn check<T>(name: &str, full: Value)
+    where
+        T: serde::de::DeserializeOwned + serde::Serialize,
+    {
+        let listed = &frame_list()["types"][name];
+        let optional: BTreeSet<String> = listed["optional"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field.as_str().map(str::to_string))
+            .collect();
+        let mut least = full.clone();
+        for field in &optional {
+            least.as_object_mut().unwrap().remove(field);
+        }
+        let full = serde_json::to_value(de::<T>(full)).unwrap();
+        let least = serde_json::to_value(de::<T>(least)).unwrap();
+        let fields = listed_fields(listed);
+        assert_eq!(names(&full), fields, "fields of {name}");
+        let left_out: BTreeSet<String> = fields.difference(&names(&least)).cloned().collect();
+        assert_eq!(left_out, optional, "fields of {name} that may be absent");
+    }
+    check::<protocol::Routine>("Routine", routine());
+    check::<protocol::RoutinePeriod>("RoutinePeriod", routine_period());
+    assert_eq!(
+        frame_list()["server_frames"]["routine"]["fields"]["routine"],
+        "Routine"
     );
 }
 
@@ -763,7 +824,7 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
                 ring_timeout_ms: 45_000,
                 negotiation_timeout_ms: 30_000,
                 rejoin_ms: 20_000,
-                features: vec!["meeting"],
+                features: vec!["meeting", "meeting_screen"],
             },
         ),
         (
@@ -822,6 +883,13 @@ fn audio_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFram
             F::PeerMuted {
                 call_id: id(),
                 muted: true,
+            },
+        ),
+        (
+            "PeerScreen",
+            F::PeerScreen {
+                call_id: id(),
+                on: true,
             },
         ),
         (
@@ -945,6 +1013,7 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
         json!({"t": "ice", "call_id": "ac_0123", "candidate": candidate}),
         json!({"t": "connected", "call_id": "ac_0123"}),
         json!({"t": "mute", "call_id": "ac_0123", "muted": true}),
+        json!({"t": "screen", "call_id": "ac_0123", "on": true}),
         json!({"t": "rejoin", "call_id": "ac_0123", "resume": "0123abcd"}),
     ];
     let mut sampled = BTreeSet::new();
@@ -960,6 +1029,7 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
             F::Answer { call_id, sdp } => ("Answer", !call_id.is_empty() && !sdp.is_empty()),
             F::Connected { call_id } => ("Connected", !call_id.is_empty()),
             F::Mute { call_id, muted } => ("Mute", !call_id.is_empty() && muted),
+            F::Screen { call_id, on } => ("Screen", !call_id.is_empty() && on),
             F::Rejoin { call_id, resume } => ("Rejoin", !call_id.is_empty() && !resume.is_empty()),
             F::Ice { call_id, candidate } => (
                 "Ice",
@@ -980,10 +1050,22 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
             | F::MeetingHandLower { .. }
             | F::MeetingMutePerson { .. }
             | F::MeetingMuteAll { .. }
+            | F::MeetingScreen { .. }
+            | F::MeetingScreenStop { .. }
             | F::MeetingEvict { .. }
             | F::MeetingAgent { .. }
+            | F::MeetingStageGive { .. }
+            | F::MeetingStageTake { .. }
+            | F::MeetingVoiceHeard { .. }
+            | F::MeetingVoiceTalk { .. }
+            | F::MeetingVoiceStop { .. }
             | F::MeetingTranscript { .. }
-            | F::MeetingLeaveOut { .. } => {
+            | F::MeetingLeaveOut { .. }
+            | F::MeetingCallable { .. }
+            | F::MeetingCall { .. }
+            | F::MeetingCallCancel { .. }
+            | F::MeetingCallAccept { .. }
+            | F::MeetingCallDecline { .. } => {
                 unreachable!("a Meeting frame among the Birebir samples")
             }
         };
@@ -1057,6 +1139,7 @@ fn audio_server_section(frame: &protocol::audio::AudioServerFrame) -> &'static s
         | F::Answer { .. }
         | F::Ice { .. }
         | F::PeerMuted { .. }
+        | F::PeerScreen { .. }
         | F::Ended { .. }
         | F::Error { .. } => "audio_server_frames",
         F::Meetings { .. }
@@ -1065,16 +1148,35 @@ fn audio_server_section(frame: &protocol::audio::AudioServerFrame) -> &'static s
         | F::MeetingOffer { .. }
         | F::MeetingReset { .. }
         | F::MeetingMutedBy { .. }
+        | F::MeetingScreenStopped { .. }
+        | F::MeetingScreenPaused { .. }
         | F::MeetingLeft { .. }
         | F::MeetingAvailable { .. }
         | F::MeetingText { .. }
+        | F::MeetingStage { .. }
+        | F::MeetingVoice { .. }
+        | F::MeetingCallable { .. }
+        | F::MeetingCallState { .. }
+        | F::MeetingRing { .. }
+        | F::MeetingRingEnded { .. }
+        | F::MeetingCallAccepted { .. }
         | F::MeetingError { .. } => "meeting_server_frames",
+    }
+}
+
+fn voice_answer(text: Option<String>) -> protocol::audio::VoiceAnswer {
+    protocol::audio::VoiceAnswer {
+        agent: "pr_bot".into(),
+        name: "proto-bot".into(),
+        message: 7,
+        text,
     }
 }
 
 fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFrame)> {
     use protocol::audio::{
-        AudioServerFrame as F, MeetingAgent, MeetingPerson, MeetingSeatState, MeetingSummary,
+        AudioPeer, AudioServerFrame as F, MeetingAgent, MeetingCallee, MeetingPerson,
+        MeetingSeatState, MeetingSummary,
     };
     let room = || "proto-room".to_string();
     vec![
@@ -1088,6 +1190,7 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
                     full: false,
                     agents: 1,
                     transcript: true,
+                    calls: true,
                 }],
             },
         ),
@@ -1121,6 +1224,7 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
                     pausing: true,
                     transcriber: protocol::audio::transcript::TranscriberState::Up,
                 },
+                screen: Some("pr_ayse".into()),
             },
         ),
         (
@@ -1129,6 +1233,35 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
                 room: room(),
                 started_at: NOW_MS,
                 lines: vec![meeting_line()],
+            },
+        ),
+        (
+            "MeetingStage",
+            F::MeetingStage {
+                room: room(),
+                agent: Some("pr_bot".into()),
+                name: Some("proto-bot".into()),
+                by: Some("ayse".into()),
+                view: Some(protocol::audio::MeetingView {
+                    kind: protocol::audio::MeetingViewKind::Diff,
+                    title: "Fix".into(),
+                    body: "+one".into(),
+                }),
+            },
+        ),
+        (
+            "MeetingVoice",
+            F::MeetingVoice {
+                room: room(),
+                speaking: Some(voice_answer(Some("Green.".into()))),
+                waiting: vec![voice_answer(None)],
+                ended: Some(protocol::audio::VoiceEnd {
+                    agent: "pr_bot".into(),
+                    name: "proto-bot".into(),
+                    message: 6,
+                    why: "stopped",
+                    by: Some("ayse".into()),
+                }),
             },
         ),
         (
@@ -1150,6 +1283,20 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
         ),
         ("MeetingReset", F::MeetingReset { room: room() }),
         (
+            "MeetingScreenStopped",
+            F::MeetingScreenStopped {
+                room: room(),
+                by: "can".into(),
+            },
+        ),
+        (
+            "MeetingScreenPaused",
+            F::MeetingScreenPaused {
+                room: room(),
+                paused: true,
+            },
+        ),
+        (
             "MeetingMutedBy",
             F::MeetingMutedBy {
                 room: room(),
@@ -1164,7 +1311,62 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
                 by: Some("can".into()),
             },
         ),
-        ("MeetingAvailable", F::MeetingAvailable { available: true }),
+        (
+            "MeetingAvailable",
+            F::MeetingAvailable {
+                available: true,
+                features: vec!["meeting"],
+            },
+        ),
+        (
+            "MeetingCallable",
+            F::MeetingCallable {
+                room: room(),
+                people: vec![MeetingCallee {
+                    principal_id: "pr_ada".into(),
+                    name: "ada".into(),
+                    seated: true,
+                    calling: false,
+                }],
+                seats_full: false,
+            },
+        ),
+        (
+            "MeetingCallState",
+            F::MeetingCallState {
+                room: room(),
+                principal: "pr_ada".into(),
+                name: "ada".into(),
+                state: "ringing",
+            },
+        ),
+        (
+            "MeetingRing",
+            F::MeetingRing {
+                ring: "mr_1".into(),
+                caller: AudioPeer {
+                    principal_id: "pr_can".into(),
+                    name: "can".into(),
+                },
+                loca: "Proto".into(),
+                left_ms: 45_000,
+                refused: Some("unavailable"),
+            },
+        ),
+        (
+            "MeetingRingEnded",
+            F::MeetingRingEnded {
+                ring: "mr_1".into(),
+                reason: "timeout",
+            },
+        ),
+        (
+            "MeetingCallAccepted",
+            F::MeetingCallAccepted {
+                ring: "mr_1".into(),
+                room: room(),
+            },
+        ),
         (
             "MeetingError",
             F::MeetingError {
@@ -1232,6 +1434,28 @@ fn every_meeting_server_frame_is_listed_with_its_fields() {
                     "fields of MeetingTranscript"
                 );
             }
+            "meeting_stage" => assert_eq!(
+                names(&wire["view"]),
+                listed_fields(&types["MeetingView"]),
+                "fields of MeetingView"
+            ),
+            "meeting_voice" => {
+                assert_eq!(
+                    names(&wire["speaking"]),
+                    listed_fields(&types["VoiceAnswer"]),
+                    "fields of VoiceAnswer"
+                );
+                assert_eq!(
+                    names(&wire["ended"]),
+                    listed_fields(&types["VoiceEnd"]),
+                    "fields of VoiceEnd"
+                );
+            }
+            "meeting_callable" => assert_eq!(
+                names(&wire["people"][0]),
+                listed_fields(&types["MeetingCallee"]),
+                "fields of MeetingCallee"
+            ),
             "meeting_text" => assert_eq!(
                 names(&wire["lines"][0]),
                 listed_fields(&types["MeetingLine"]),
@@ -1273,7 +1497,7 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
     let list = frame_list();
     let frames = &list["meeting_client_frames"];
     let samples = [
-        json!({"t": "meeting_join", "room": "r", "conn": "c-1", "replace": true, "seat": 3, "key": "k", "muted": true, "hand": true, "rejoin": true}),
+        json!({"t": "meeting_join", "room": "r", "conn": "c-1", "replace": true, "seat": 3, "key": "k", "muted": true, "hand": true, "rejoin": true, "screen": true}),
         json!({"t": "meeting_answer", "room": "r", "n": 2, "sdp": "v=0"}),
         json!({"t": "meeting_mute", "room": "r", "muted": true}),
         json!({"t": "meeting_leave", "room": "r", "unload": true}),
@@ -1283,10 +1507,22 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
         json!({"t": "meeting_hand_lower", "room": "r", "principal": "pr_a"}),
         json!({"t": "meeting_mute_person", "room": "r", "principal": "pr_a"}),
         json!({"t": "meeting_mute_all", "room": "r"}),
+        json!({"t": "meeting_screen", "room": "r", "on": true}),
+        json!({"t": "meeting_screen_stop", "room": "r", "principal": "pr_a"}),
         json!({"t": "meeting_evict", "room": "r", "principal": "pr_a"}),
         json!({"t": "meeting_agent", "room": "r", "agent": "pr_bot", "seated": true}),
+        json!({"t": "meeting_stage_give", "room": "r", "agent": "pr_bot"}),
+        json!({"t": "meeting_stage_take", "room": "r"}),
+        json!({"t": "meeting_voice_heard", "room": "r", "message": 7, "on": true}),
+        json!({"t": "meeting_voice_talk", "room": "r", "on": true}),
+        json!({"t": "meeting_voice_stop", "room": "r", "message": 7}),
         json!({"t": "meeting_transcript", "room": "r", "on": true}),
         json!({"t": "meeting_leave_out", "room": "r", "out": true}),
+        json!({"t": "meeting_callable", "room": "r"}),
+        json!({"t": "meeting_call", "room": "r", "principal": "pr_a"}),
+        json!({"t": "meeting_call_cancel", "room": "r", "principal": "pr_a"}),
+        json!({"t": "meeting_call_accept", "ring": "mr_1"}),
+        json!({"t": "meeting_call_decline", "ring": "mr_1"}),
     ];
     let mut sampled = BTreeSet::new();
     for sample in samples {
@@ -1304,6 +1540,7 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
                 muted,
                 hand,
                 rejoin,
+                screen,
             } => (
                 "MeetingJoin",
                 !room.is_empty()
@@ -1313,7 +1550,8 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
                     && key.is_some()
                     && muted
                     && hand
-                    && rejoin,
+                    && rejoin
+                    && screen,
             ),
             F::MeetingAnswer { room, n, sdp } => (
                 "MeetingAnswer",
@@ -1333,6 +1571,11 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
                 !room.is_empty() && !principal.is_empty(),
             ),
             F::MeetingMuteAll { room } => ("MeetingMuteAll", !room.is_empty()),
+            F::MeetingScreen { room, on } => ("MeetingScreen", !room.is_empty() && on),
+            F::MeetingScreenStop { room, principal } => (
+                "MeetingScreenStop",
+                !room.is_empty() && !principal.is_empty(),
+            ),
             F::MeetingEvict { room, principal } => {
                 ("MeetingEvict", !room.is_empty() && !principal.is_empty())
             }
@@ -1344,8 +1587,29 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
                 "MeetingAgent",
                 !room.is_empty() && !agent.is_empty() && seated,
             ),
+            F::MeetingStageGive { room, agent } => {
+                ("MeetingStageGive", !room.is_empty() && !agent.is_empty())
+            }
+            F::MeetingStageTake { room } => ("MeetingStageTake", !room.is_empty()),
+            F::MeetingVoiceHeard { room, message, on } => {
+                ("MeetingVoiceHeard", !room.is_empty() && message == 7 && on)
+            }
+            F::MeetingVoiceTalk { room, on } => ("MeetingVoiceTalk", !room.is_empty() && on),
+            F::MeetingVoiceStop { room, message } => {
+                ("MeetingVoiceStop", !room.is_empty() && message == 7)
+            }
             F::MeetingTranscript { room, on } => ("MeetingTranscript", !room.is_empty() && on),
             F::MeetingLeaveOut { room, out } => ("MeetingLeaveOut", !room.is_empty() && out),
+            F::MeetingCallable { room } => ("MeetingCallable", !room.is_empty()),
+            F::MeetingCall { room, principal } => {
+                ("MeetingCall", !room.is_empty() && !principal.is_empty())
+            }
+            F::MeetingCallCancel { room, principal } => (
+                "MeetingCallCancel",
+                !room.is_empty() && !principal.is_empty(),
+            ),
+            F::MeetingCallAccept { ring } => ("MeetingCallAccept", !ring.is_empty()),
+            F::MeetingCallDecline { ring } => ("MeetingCallDecline", !ring.is_empty()),
             F::Invite { .. }
             | F::Accept { .. }
             | F::Decline { .. }
@@ -1355,6 +1619,7 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
             | F::Ice { .. }
             | F::Connected { .. }
             | F::Mute { .. }
+            | F::Screen { .. }
             | F::Rejoin { .. } => unreachable!("a Birebir frame among the Meeting samples"),
         };
         assert!(
@@ -1389,7 +1654,7 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
 /// The end line's text, listed once for the server and the web client.
 #[test]
 fn meeting_line_texts_match_the_list() {
-    use protocol::audio::meeting::{is_meeting_line_text, meeting_line_text};
+    use protocol::audio::meeting::{called_in_line_text, is_meeting_line_text, meeting_line_text};
     let list = frame_list();
     let texts = &list["meeting_line_texts"];
     let lines = texts["line"].as_object().expect("line");
@@ -1402,6 +1667,11 @@ fn meeting_line_texts_match_the_list() {
             text
         );
         assert!(is_meeting_line_text(text), "{text}");
+    }
+    for (key, text) in texts["called_in"].as_object().expect("called_in") {
+        let (name, by) = key.split_once(',').unwrap();
+        assert_eq!(called_in_line_text(name, by), text.as_str().unwrap());
+        assert!(!is_meeting_line_text(text.as_str().unwrap()), "{text}");
     }
     for text in texts["not_line"].as_array().expect("not_line") {
         assert!(!is_meeting_line_text(text.as_str().unwrap()), "{text}");

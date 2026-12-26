@@ -67,12 +67,20 @@ async function fetchTasks() {
   if (state.tab === "journal") renderJournal();
 }
 
+// What counts as a reminder, by an attention's reason.
+const REMINDER_REASONS = ["goal_reminder", "task_reminder", "wait_overdue", "wait_cycle", "room_silence", "routine_reminder"];
+// The reminders this loca shows, wherever the page lists them. Records stay
+// while Routines is off, so a routine's reminders are left out here then.
+function shownReminders() {
+  return Object.values(state.attentions).filter(attention => REMINDER_REASONS.includes(attention.reason)
+    && (attention.reason !== "routine_reminder" || extensionOn("routines")));
+}
+
 // Reminder delivery is durable Attention state. The complete lifecycle stays
 // here; Chat projects only the newest actionable reminder so an audit trail
 // never turns into a wall of repeated messages.
 function renderReminderHistory() {
-  const reminders = Object.values(state.attentions)
-    .filter(attention => ["goal_reminder", "task_reminder", "wait_overdue", "wait_cycle", "room_silence"].includes(attention.reason))
+  const reminders = shownReminders()
     .sort((a, b) => Number(a.created_at || 0) - Number(b.created_at || 0));
   const grouped = new Map();
   for (const reminder of reminders) {
@@ -338,8 +346,12 @@ function isBuildingView(tab = state.tab) {
 // A key shown once lives only in the slot it is shown in: never in `state`,
 // never drawn again by a refresh. It goes on "I've sent it", on a tab switch,
 // on sign-out and when someone else signs in.
+const SHOWN_KEY_BOXES = ["peopleKeyIssued", "keyIssued", "maIssued"];
+function shownKeyOnScreen() {
+  return SHOWN_KEY_BOXES.some(id => $(id)?.querySelector(".keysecret")?.getClientRects().length);
+}
 function forgetShownKeys() {
-  for (const id of ["peopleKeyIssued", "keyIssued", "maIssued"]) {
+  for (const id of SHOWN_KEY_BOXES) {
     const box = $(id);
     if (!box?.querySelector(".keysecret")) continue;
     box.innerHTML = "";
@@ -363,10 +375,10 @@ function switchTab(tab) {
     $("curRoom").textContent = "Overview";
   } else if (global) {
     $("curRoom").textContent = "Building";
-    renderBuildingSummary();
   } else {
     $("curRoom").textContent = roomLabel(state.room);
   }
+  renderTopStatus();
   $("tabChat").classList.toggle("active", tab === "chat");
   $("tabNotes").classList.toggle("active", tab === "notes");
   $("tabTasks").classList.toggle("active", tab === "tasks");

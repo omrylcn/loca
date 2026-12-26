@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use loca_sidecar::{ControlEvent, ControlSpec, Opening};
-use protocol::media::{negotiate, FromMedia, ToMedia, MEDIA_PROTO};
+use protocol::media::{negotiate, speaks_screen, FromMedia, ToMedia, MEDIA_PROTO};
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
@@ -25,6 +25,8 @@ pub(crate) type Hello = Opening<FromMedia>;
 
 struct Link {
     id: u64,
+    /// Its version knows of a shared screen.
+    screens: bool,
     writer: mpsc::Sender<FromMedia>,
     writer_task: AbortHandle,
     _cut: oneshot::Sender<()>,
@@ -54,6 +56,11 @@ impl Controller {
 
     pub(crate) fn connected(&self) -> bool {
         self.link.is_some()
+    }
+
+    /// Whether room-server's version knows of a shared screen; an older one takes no word of it.
+    pub(crate) fn speaks_screen(&self) -> bool {
+        self.link.as_ref().is_some_and(|l| l.screens)
     }
 
     /// Whether `link` is room-server's live connection; frames from any other are stale.
@@ -95,6 +102,7 @@ impl Controller {
         );
         self.link = Some(Link {
             id: link,
+            screens: speaks_screen(proto),
             writer,
             writer_task,
             _cut: cut,

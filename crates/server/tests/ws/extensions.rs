@@ -190,6 +190,45 @@ fn probes(room: &str) -> Vec<(&'static str, reqwest::Method, String, Option<Valu
             format!("/rooms/{room}/vault"),
             Some(serde_json::json!({"body":"rules","base_rev":0})),
         ),
+        (
+            "routines",
+            Method::GET,
+            format!("/rooms/{room}/routines"),
+            None,
+        ),
+        (
+            "routines",
+            Method::POST,
+            format!("/rooms/{room}/routines"),
+            Some(serde_json::json!({
+                "title": "t", "owner": "pr_x", "cadence": "weekly", "day": 1,
+                "due_minute": 0, "utc_offset_min": 0
+            })),
+        ),
+        (
+            "routines",
+            Method::PATCH,
+            format!("/rooms/{room}/routines/1"),
+            Some(serde_json::json!({"paused": true})),
+        ),
+        (
+            "routines",
+            Method::DELETE,
+            format!("/rooms/{room}/routines/1"),
+            None,
+        ),
+        (
+            "routines",
+            Method::POST,
+            format!("/rooms/{room}/routines/1/done"),
+            Some(serde_json::json!({})),
+        ),
+        (
+            "routines",
+            Method::POST,
+            format!("/rooms/{room}/routines/1/undone"),
+            Some(serde_json::json!({})),
+        ),
     ]
 }
 
@@ -209,9 +248,9 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
     let admin = ("x-admin-token", MASTER);
     use reqwest::Method;
 
-    // The catalog: five of today's modules, the Vault, the Loca Board and
-    // Meeting; notes, journal and wiki are ticked for a new loca; chat is not
-    // an extension.
+    // The catalog: five of today's modules, the Vault, the Loca Board,
+    // Meeting with its Transcript and Routines; notes, journal and wiki are
+    // ticked for a new loca; chat is not an extension.
     let (status, catalog) = call(Method::GET, format!("{base}/extensions"), admin, None).await;
     assert_eq!(status, 200);
     let ids: Vec<&str> = catalog["catalog"]
@@ -231,7 +270,8 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
             "live",
             "vault",
             "meeting",
-            "transcript"
+            "transcript",
+            "routines"
         ]
     );
     assert_eq!(
@@ -423,7 +463,8 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
             body,
         )
         .await;
-        if ext == "focus" || ext == "board" || ext == "notes" || ext == "vault" {
+        if ext == "focus" || ext == "board" || ext == "notes" || ext == "vault" || ext == "routines"
+        {
             assert_eq!(status, 403, "{method} {path}: {v}");
         } else {
             assert!(
@@ -614,9 +655,9 @@ async fn existing_locas_keep_every_extension_across_an_upgrade() {
     for (ext, method, path, body) in probes("old") {
         let (status, v) = call(method.clone(), format!("{base}{path}"), admin, body).await;
         // An extension added to the catalog later (the Vault, the Loca Board,
-        // which now holds the tasks) is not switched on in a
+        // which now holds the tasks, Routines) is not switched on in a
         // loca from before extensions existed.
-        if ext == "vault" || ext == "board" {
+        if ext == "vault" || ext == "board" || ext == "routines" {
             assert!(fenced(status, &v), "{method} {path}: {status} {v}");
             continue;
         }

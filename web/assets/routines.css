@@ -1,0 +1,113 @@
+/* ── Routines (routinesview.js, routineform.js): the tab's cards and the form ──
+   Drawn like the content pages (page-content.css): cards raised in
+   var(--panel) on the page, theme tokens only, no nested rules (the
+   desktop's WebKitGTK). The form is the dialog polls and calls use
+   (calldialog.css). */
+#routinesPanel { padding: 24px 28px 40px; font-size: 15px; }
+#routinesPanel > * { max-width: 860px; }
+#routinesPanel p { margin: 0; }
+#routinesPanel .hidden { display: none; }
+#routinesPanel .rtintrorow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+#routinesPanel .rtintro { flex: 1 1 320px; max-width: 60ch; font-size: 14px; line-height: 1.5; color: var(--muted); }
+#routinesPanel .rtnew { margin-left: auto; height: 38px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--accent);
+  color: var(--on-accent); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+#routinesPanel .rtnew:hover { filter: brightness(1.08); }
+#routinesPanel .rtempty { font-size: 14px; color: var(--muted); }
+#routinesPanel #routinesError { margin-bottom: 14px; }
+#routinesPanel .rtsaved { font-size: 14px; line-height: 1.5; color: var(--txt); overflow-wrap: anywhere; }
+#routinesPanel .rtsaved:not(:empty) { margin-bottom: 14px; }
+.rtsaid { color: var(--bad); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.rtspoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+#routineList { display: flex; flex-direction: column; gap: 12px; }
+.rtcard { display: flex; gap: 14px; min-width: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.rtcard.paused { background: transparent; }
+.rtface { flex: 0 0 auto; }
+.rtface .face-person { background: color-mix(in srgb, var(--human) 10%, var(--panel)); border: 1.5px solid color-mix(in srgb, var(--human) 38%, transparent); color: var(--human); }
+.rtface .face-agent { background: color-mix(in srgb, var(--agent) 12%, var(--panel)); border: 1.5px solid color-mix(in srgb, var(--agent) 38%, transparent);
+  color: var(--agent); font: 700 18px var(--mono); }
+.rtbody { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rthead { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.rttitle { flex: 1 1 200px; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--txt); letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+.rttitle:focus { outline: none; }
+.rttitle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.rtstand { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.rtstate { max-width: 100%; box-sizing: border-box; padding: 2px 9px; border-radius: 6px; background: var(--panel2); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.rtstate.overdue { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+.rtstate.due { background: color-mix(in srgb, var(--gold) 14%, transparent); color: var(--gold); }
+.rtstate.done { background: color-mix(in srgb, var(--human) 12%, transparent); color: var(--human); }
+.rtowner { font-size: 14px; color: var(--txt); overflow-wrap: anywhere; }
+.rtkind { margin-left: 4px; color: var(--dim); font-size: 12px; }
+.rtgone { color: var(--dim); font-style: italic; }
+.rtschedule, .rtwhen, .rtothers { font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.rtwhen.warn { color: var(--warn); }
+.rtothers { font-size: 13px; }
+.rtnotetext { color: var(--txt); overflow-wrap: anywhere; }
+.rtfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.rtmanage { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.rtfoot .btn, .rtstand .btn, #routinesError .btn { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--txt);
+  font-family: inherit; font-size: 13px; font-weight: 500; }
+.rtfoot .btn:hover { background: var(--panel2); }
+.rtfoot .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.rtfoot .btn.primary:hover { filter: brightness(1.08); }
+.rtfoot .btn.quiet, .rtstand .btn.quiet { padding: 0 4px; border-color: transparent; color: var(--muted); }
+.rtstand .btn { height: 24px; }
+.rtfoot .btn.quiet:hover, .rtstand .btn.quiet:hover { color: var(--txt); }
+.rtfoot .btn.danger { color: var(--bad); }
+.rtfoot .btn:focus-visible, .rtstand .btn:focus-visible, #routinesPanel .rtnew:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rtquestion { flex: 1 1 220px; font-size: 14px; color: var(--txt); }
+.rtnote { flex: 1 1 200px; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--txt); font-family: inherit; font-size: 14px; }
+.rtnote:focus { outline: none; border-color: var(--accent); }
+.rtpast { display: flex; flex-direction: column; gap: 0; margin: 10px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.rtpast li { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--muted); }
+.rtpast li:last-child { border-bottom: 0; padding-bottom: 0; }
+.rtpastday { flex: 0 0 230px; }
+.rtpasthow { min-width: 0; overflow-wrap: anywhere; }
+.rtpasthow.done { color: var(--txt); }
+.rtpasthow.missed { color: var(--bad); font-weight: 600; }
+.rtpast .rtnotetext { flex: 1 1 100%; }
+
+/* ── the form ── */
+#routineDialog .extcard.rtdialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100dvh - 32px);
+  padding: 0; overflow: hidden; border-radius: 16px; background: var(--panel); box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent);
+  font-family: var(--font-sans, inherit); font-size: 14px; color: var(--txt); }
+#routineDialog .cdbody { overflow-y: auto; gap: 14px; padding-bottom: 16px; }
+#routineDialog .hidden { display: none; }
+/* On a dark theme the shade is the ground's own colour, as the other dialogs' (page-manage.css). */
+:root[data-scheme="dark"] #routineDialog .extcard.rtdialog { border: 1px solid var(--line);
+  box-shadow: 0 24px 60px color-mix(in srgb, var(--bg) 80%, transparent); }
+.rtform .rtfield { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.rtform .rtfield > span, .rtform legend { padding: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.rtform legend { margin-bottom: 6px; }
+.rtform .rtrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rtform input[type="text"], .rtform input[type="time"], .rtform select { box-sizing: border-box; width: 100%; min-width: 0; height: 40px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--txt); font-family: inherit; font-size: 15px; color-scheme: var(--scheme); }
+.rtform input[type="text"]:focus, .rtform input[type="time"]:focus, .rtform select:focus { outline: none; border-color: var(--accent); }
+.rtformnote { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+#routineWhy { color: var(--warn); }
+#routineWatchers { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 12px; max-height: 176px; overflow-y: auto; }
+.rtcheck { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; font-size: 14px; cursor: pointer; }
+.rtcheck span { min-width: 0; overflow-wrap: anywhere; }
+.rtcheck small { color: var(--dim); font-size: 12px; }
+.rtcheck input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#routineError { flex: 1 1 auto; min-width: 0; }
+
+@media (max-width: 760px) {
+  #routinesPanel { padding: 16px 16px 32px; }
+  #routinesPanel .rtnew { margin-left: 0; }
+  .rtcard { gap: 10px; padding: 14px; }
+  .rtmanage { margin-left: 0; }
+  .rtpastday { flex-basis: 100%; }
+}
+@media (max-width: 520px) {
+  #routineDialog { padding: 0; }
+  #routineDialog .extcard.rtdialog, :root[data-scheme="dark"] #routineDialog .extcard.rtdialog { width: 100%; height: 100%;
+    max-height: none; border: 0; border-radius: 0; }
+  #routineDialog .cdbody { flex: 1 1 auto; }
+  #routineError { flex-basis: 100%; }
+}
+@media (max-width: 420px) {
+  .rtform .rtrow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rtform .rtrow .rtfield:first-child { grid-column: 1 / -1; }
+}

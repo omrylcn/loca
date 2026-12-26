@@ -39,6 +39,11 @@
 #audioCallHear[aria-pressed="true"] .audio-call-disc { border-color: var(--bad); color: var(--bad);
   background: color-mix(in srgb, var(--bad) 14%, var(--panel)); }
 #audioCallHear[aria-pressed="true"] .sound-on, #audioCallHear[aria-pressed="false"] .sound-off { display: none; }
+/* Sharing: pressed, and the press stops it. */
+#audioCallShare[aria-pressed="true"] .audio-call-disc { border-color: var(--bad); color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 14%, var(--panel)); }
+#audioCallShare[aria-pressed="true"] .share-on, #audioCallShare[aria-pressed="false"] .share-off { display: none; }
+#audioCallShareCaption { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The keys say what they do in words (Accept, Decline, Mute, Their sound,
    End): colour and a glyph must not carry the decision alone. */
 .audio-call-caption { font-size: 12px; line-height: 16px; }
@@ -131,6 +136,8 @@
 /* The time on its own line, large; under it the state, with its light. */
 .audio-call-line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; margin: 24px 0 0;
   font-size: 14px; line-height: 20px; text-align: center; }
+/* A call into a Meeting is one sentence, the light beside it. */
+#audioCallPanel .audio-call-line:has(> .audio-call-strip-peer:empty) { flex-wrap: nowrap; }
 .audio-call-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 8px; vertical-align: 1px; border-radius: 50%; background: var(--line); }
 .audio-call-dot.on { background: var(--human); }
 #audioCallPanel:is([data-stage="incoming"], [data-stage="calling"], [data-stage="connecting"]) .audio-call-dot {
@@ -143,6 +150,9 @@
 #audioCallPanel[data-stage="live"]:not(.asking) .audio-call-status { font-size: 13px; color: var(--muted); }
 .audio-call-elapsed:empty { display: none; }
 .audio-call-strip-peer, #audioCallStripBars, #audioCallStripWave { display: none; }
+/* Whose screen is shared: under the state in the panel, in the row in the pill. */
+.audio-call-screen { margin: 8px 0 0; font-size: 13px; line-height: 18px; font-weight: 600; text-align: center; color: var(--human); }
+.audio-call-screen:empty { display: none; }
 /* Always present while a call is shown, as a live region; empty, it takes no room. */
 .audio-call-warning { margin: 10px 0 0; font-size: 13px; line-height: 1.5; text-align: center; color: var(--warn); }
 .audio-call-warning:empty { margin: 0; }
@@ -155,6 +165,7 @@
 
 /* ── what stays in view, and the rest one click away ── */
 .audio-call-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
+.audio-call-foot:has(> .audio-call-details.hidden) { border-top: 0; }
 .audio-call-foot p { margin: 0 0 10px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .audio-call-foot p:empty { display: none; }
 #audioCallPanel .audio-call-support { font-size: 13px; line-height: 1.5; color: var(--warn); }
@@ -199,7 +210,10 @@
 #audioCallPanel.minimized .audio-call-key:has(.audio-call-caption) { gap: 2px; margin: 4px 0; border-radius: 10px; }
 #audioCallPanel.minimized .audio-call-caption { font-size: 11px; line-height: 14px; }
 /* The call's own keys are named in the panel; the pill keeps them round. */
-#audioCallPanel.minimized :is(#audioCallMute, #audioCallHear, #audioCallEnd) .audio-call-caption { display: none; }
+#audioCallPanel.minimized :is(#audioCallMute, #audioCallHear, #audioCallShare, #audioCallEnd) .audio-call-caption { display: none; }
+/* The pill has Stop sharing while one shares; sharing starts from the panel. */
+#audioCallPanel.minimized #audioCallShare[aria-pressed="false"] { display: none; }
+#audioCallPanel.minimized .audio-call-screen { margin: 0 4px 0 2px; white-space: nowrap; }
 #audioCallPanel.minimized .audio-call-disc svg { width: 17px; height: 17px; }
 /* The warning is the strip's second line: drawn last, and not focusable, so
    this order changes nothing for Tab. */
@@ -230,6 +244,12 @@ body.audio-call-open #locaInfo { display: none !important; }
   #audioCallPanel.minimized { width: 100%; padding: 0 4px 0 12px; }
   #audioCallPanel.minimized .audio-call-line { flex: 1 1 0; min-height: 52px; }
   #audioCallPanel.minimized .audio-call-key { --key: 44px; }
+  /* Whose screen it is has its own row, above the warning; the name keeps the first one, without the trace, and beside
+     Stop sharing without the speaker. */
+  #audioCallPanel.minimized .audio-call-screen { order: 1; flex-basis: 100%; margin: -6px 0 0; padding: 0 12px 8px 0; text-align: left; }
+  #audioCallPanel.minimized:has(.audio-call-screen:not(:empty)) .audio-call-line { flex-wrap: nowrap; }
+  #audioCallPanel.minimized:has(.audio-call-screen:not(:empty)) :is(#audioCallStripWave, #audioCallStripBars),
+  #audioCallPanel.minimized:has(#audioCallShare[aria-pressed="true"]) #audioCallHear { display: none; }
   #audioCallPanel .audio-call-details summary { padding: 12px 0; line-height: 20px; }
 }
 
@@ -304,6 +324,9 @@ body.audio-call-open #locaInfo { display: none !important; }
 .meeting-key:hover .meeting-disc { border-color: var(--muted); }
 .meeting-key.stop .meeting-disc { border-color: var(--bad); background: var(--bad); color: var(--on-bad); }
 .meeting-key[aria-pressed="true"] .meeting-disc { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--panel)); }
+.meeting-key[aria-disabled="true"] { cursor: default; opacity: .6; }
+/* Five keys, inside the panel's margins. */
+.meeting-keys:has(.meeting-share) { gap: 8px; }
 .meeting-key[data-meeting="hand"][aria-pressed="true"] .meeting-disc { border-color: var(--warn); color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
 .meeting-caption { font-size: 12px; line-height: 16px; white-space: nowrap; }
 #meetingPanel .meeting-fold { --key: 32px; }
@@ -388,6 +411,27 @@ body.meeting-open #locaInfo { display: none !important; }
   html body.meeting-open { grid-template-columns: 280px minmax(0, 1fr) 380px; }
   body.meeting-open #meetingPanel { position: relative; grid-column: 3; grid-row: 1 / -1; width: 380px; height: 100vh; height: 100dvh; }
 }
+/* Call someone (meetingcall.js decides): the key under the faces, and open, the people to search, a row each. */
+.meeting-call { margin: 14px 0 0; text-align: center; }
+.meeting-callkey { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; font-size: 13px; }
+.meeting-callkey svg { width: 14px; height: 14px; }
+.meeting-callfind { box-sizing: border-box; display: block; width: 100%; margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel2); color: var(--txt); font: inherit; font-size: 14px; }
+.meeting-callfind.hidden, .meeting-callbtn.hidden { display: none; }
+.meeting-callwarn, .meeting-callnote { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.meeting-callwarn { color: var(--warn); }
+.meeting-callwarn:empty, .meeting-callnote:empty { display: none; }
+.meeting-calllist { max-height: 300px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; text-align: left; }
+.meeting-callrow { display: flex; align-items: center; gap: 10px; padding: 5px 2px; }
+.meeting-callface { display: grid; flex: none; }
+.meeting-callface .avatar { width: 30px; height: 30px; font-size: 15px; }
+.meeting-callwho { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.meeting-callname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.meeting-callseat { font-size: 11px; line-height: 14px; color: var(--muted); }
+.meeting-callstate { flex: none; font-size: 12px; color: var(--muted); }
+.meeting-callrow.going .meeting-callstate { color: var(--human); }
+.meeting-callbtn { flex: none; padding: 3px 12px; font-size: 12px; }
+@media (max-width: 600px) { .meeting-callkey, .meeting-callbtn { min-height: 36px; } .meeting-callfind { font-size: 16px; } }
 /* The agents (meetingtable.js decides): a row each under the faces, Ask's box and the answer card under its row. */
 .meeting-agents { position: relative; margin: 18px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .meeting-agentshead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -410,6 +454,20 @@ body.meeting-open #locaInfo { display: none !important; }
 .meeting-agentname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .meeting-agentstate { font-size: 11px; line-height: 14px; color: var(--muted); }
 .meeting-askbtn[aria-pressed="true"] { border-color: var(--human); color: var(--human); }
+.meeting-agentstage { display: flex; align-items: center; gap: 8px; margin: 4px 0 0 40px; font-size: 12px; }
+.meeting-agentstage.hidden, .meeting-agentstage span:empty { display: none; }
+.meeting-agentstage span:not(:empty) { color: var(--human); font-weight: 600; }
+.meeting-agentstage .btn { padding: 3px 10px; font-size: 12px; }
+/* Its answer read aloud (meetingvoice.js). */
+.meeting-agentvoice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 0 40px; font-size: 12px; color: var(--muted); }
+.meeting-agentvoice.hidden, .meeting-voicestop.hidden, .meeting-hear.hidden, .meeting-voicenote.hidden { display: none; }
+.meeting-agentvoice.on span { color: var(--agent); font-weight: 600; }
+.meeting-voicestop { flex: none; padding: 3px 10px; font-size: 12px; }
+.meeting-agenthold { margin: 4px 0 0 40px; font-size: 12px; color: var(--warn); }
+.meeting-agenthold:empty { display: none; }
+.meeting-hear { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 12px; cursor: pointer; }
+.meeting-hear input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.meeting-voicenote { margin: 4px 0 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
 .meeting-agentmore { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
 .meeting-agentmore svg { width: 16px; height: 16px; }
 .meeting-agentmore.hidden { display: none; }
@@ -433,7 +491,7 @@ body.meeting-open #locaInfo { display: none !important; }
 #meetingPanel.minimized { position: static; flex-direction: row; align-items: center; gap: 6px; width: auto; max-width: 100%; height: auto; overflow: visible;
   padding: 2px 3px 2px 14px; border: 1px solid color-mix(in srgb, var(--human) 45%, var(--line)); border-radius: 21px;
   background: color-mix(in srgb, var(--human) 12%, var(--panel)); }
-#meetingPanel.minimized :is(.meeting-head, .meeting-middle, .meeting-grid, .meeting-agents, .meeting-mutednote, .meeting-elapsed, .meeting-hands, .meeting-rank, .meeting-foot, .meeting-ask, .meeting-micbtn) { display: none; }
+#meetingPanel.minimized :is(.meeting-head, .meeting-middle, .meeting-grid, .meeting-call, .meeting-agents, .meeting-mutednote, .meeting-elapsed, .meeting-hands, .meeting-rank, .meeting-foot, .meeting-ask, .meeting-micbtn) { display: none; }
 #meetingPanel.minimized .meeting-status { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 #meetingPanel.minimized .meeting-pillline { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; margin: 0; overflow: hidden;
   white-space: nowrap; font-size: 13px; cursor: pointer; }
@@ -441,10 +499,16 @@ body.meeting-open #locaInfo { display: none !important; }
 .meeting-pillcount { flex: none; }
 .meeting-pilltime { font-variant-numeric: tabular-nums; }
 .meeting-pilltime:not(:empty)::before { content: "· "; }
+.meeting-pillline.speaks :is(.meeting-pillname, .meeting-pillcount, .meeting-pilltime) { display: none; }
+.meeting-pillvoice { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.meeting-pillvoice.hidden { display: none; }
+.meeting-pillsays { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 #meetingPanel.minimized .meeting-keys { gap: 4px; margin: 0; }
 #meetingPanel.minimized .meeting-key { --key: 32px; border-radius: 50%; }
 #meetingPanel.minimized .meeting-key[data-meeting="hand"] { display: none; }
 #meetingPanel.minimized .meeting-caption { display: none; }
+/* The pill has Stop sharing while one shares; sharing starts from the panel. */
+#meetingPanel.minimized .meeting-share:not([aria-pressed="true"]) { display: none; }
 #meetingPanel.minimized .meeting-disc svg { width: 17px; height: 17px; }
 #meetingPanel.minimized .meeting-warning { flex-basis: 100%; margin: 0; padding: 0 12px 6px 0; font-size: 12px; text-align: left; }
 #meetingPanel.minimized .meeting-micmenu { position: absolute; top: 48px; right: 16px; }
@@ -463,6 +527,14 @@ body.meeting-open #locaInfo { display: none !important; }
   #meetingPanel.minimized .meeting-pillline { flex: 1 1 0; min-height: 52px; }
   #meetingPanel.minimized .meeting-key { --key: 44px; }
   .meeting-details summary { padding: 12px 0; }
+  .meeting-voicestop { min-width: 44px; }
+  /* Who speaks, and that the microphone waits, is read whole: a line of its own over the keys. */
+  #meetingPanel.minimized:has(.meeting-pillline.speaks) { flex-wrap: wrap; justify-content: flex-end; padding-bottom: 6px; border-radius: 20px; }
+  #meetingPanel.minimized .meeting-pillline.speaks { flex-basis: 100%; }
+  .meeting-pillvoice { flex: 1; justify-content: space-between; }
+  .meeting-pillsays { white-space: normal; }
+  .meeting-hear { min-height: 44px; }
+  .meeting-agentvoice .meeting-voicestop { margin-left: auto; }
 }
 /* The transcript (meetingtext.js decides). The panel's middle (banner, tabs, faces or Text, agents) scrolls; the keys stay in view. */
 #meetingPanel .meeting-foot { margin-top: 12px; }
@@ -509,7 +581,7 @@ body.meeting-open #locaInfo { display: none !important; }
 .meeting-strikeask .danger { border-color: var(--bad); color: var(--bad); }
 .meeting-textempty { margin: 8px 0; font-size: 12px; color: var(--muted); }
 .meeting-agentreads { font-size: 11px; line-height: 14px; color: var(--muted); }
-.meeting-agentstate + .meeting-agentreads::before { content: "· "; }
+.meeting-agentstate:not(:empty) + .meeting-agentreads::before { content: "· "; }
 .meeting-agentwho { flex-direction: row; flex-wrap: wrap; column-gap: 4px; }
 .meeting-agentname { flex-basis: 100%; }
 /* The end line of a meeting with a transcript: Text, Summarize, and the summary under it. */

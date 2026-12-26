@@ -244,11 +244,12 @@ test("People: the ranks see an e-mail and the Master sets one from a row's ⋯",
   await master.evaluate(() => switchTab("people"));
   const row = master.locator(".prow", { hasText: name }).first();
   const item = master.locator("#peopleRowMenu [data-row-email]");
+  // The page still learning about the Building may put the menu away: opened
+  // and pressed as one step.
   await expect(async () => {
-    if (!(await item.isVisible())) await row.locator("[data-row-menu]").click();
-    await expect(item).toBeVisible({ timeout: 2_000 });
+    if (!(await item.isVisible())) await row.locator("[data-row-menu]").click({ timeout: 2_000 });
+    await item.click({ timeout: 2_000 });
   }).toPass();
-  await item.click();
   await master.locator("#peopleEmailInput").fill(`${name}@example.test`);
   await master.locator("[data-pemail-save]").click();
   await expect(master.locator("#peopleNotice")).toContainText(`@${name}'s e-mail is ${name}@example.test now.`);

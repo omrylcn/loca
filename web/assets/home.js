@@ -118,6 +118,15 @@ function homeRooms() {
     || rank.get(a.room) - rank.get(b.room));
 }
 
+// The server sends a loca's last message as "writer: " and its first 200
+// characters (history.rs LAST_WORDS_CHARS): a text that long may have come
+// cut. A card's two lines hold fewer; the words end at a word there.
+const LAST_WORDS_SENT = 200, LAST_WORDS = 72;
+function homeLastWords(last) {
+  const said = last.indexOf(": ") + 2, words = last.slice(said);
+  return last.slice(0, said) + messageExcerpt(words, LAST_WORDS, Array.from(words).length >= LAST_WORDS_SENT);
+}
+
 // A loca's card; `big` is Continue's (overview.js).
 function homeCardHtml(rm, big = false) {
   const unread = homeUnread(rm.room);
@@ -134,7 +143,7 @@ function homeCardHtml(rm, big = false) {
     `<span class="homekicker">${esc(kicker)}</span>` +
     `<span class="homename">${mark}<span class="homenametext">${esc(locaName(rm.room))}</span>${closed}</span>` +
     `<span class="homewho">${esc(homePresence(rm))}</span>` +
-    `<span class="homelast">${rm.last ? esc(rm.last) : `<span class="homequiet">nothing said yet</span>`}</span>` +
+    `<span class="homelast">${rm.last ? esc(homeLastWords(rm.last)) : `<span class="homequiet">nothing said yet</span>`}</span>` +
     (news ? `<span class="homenews">${news}</span>` : "") +
     `</button>`;
 }

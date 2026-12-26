@@ -250,6 +250,9 @@ impl Hub {
         call.answered = false;
         call.deadline = Some(Instant::now() + Duration::from_millis(NEGOTIATION_TIMEOUT_MS));
         call.ice.clear();
+        // A shared screen went with the old connection: the side that still
+        // shares says so again once the new one connects.
+        call.screen = None;
         if let Some(muted) = call.muted.remove(&old) {
             call.muted.insert(socket, muted);
         }

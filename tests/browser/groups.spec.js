@@ -31,6 +31,17 @@ async function openGroupsTab(page) {
   await expect(page.locator("#groupsPane")).toBeVisible();
 }
 
+/// The floor's card in Building › Floors, and the window it opens.
+async function openFloor(page, name) {
+  const card = page.locator("#groupsPane [data-floor-card]", { hasText: name });
+  await expect(card).toBeVisible();
+  await card.click();
+  const dialog = page.getByRole("dialog", { name: new RegExp(name) });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: "People" })).toHaveAttribute("aria-selected", "true");
+  return dialog;
+}
+
 /// The names of the locas listed on a group's floor in the sidebar.
 async function sidebarGroup(page, group) {
   return page.evaluate((group) => {
@@ -50,9 +61,14 @@ test("a group and its loca are made from the UI; members see it under the group,
   await openGroupsTab(founder);
   await founder.locator("#groupName").fill("grp-team");
   await founder.locator("#groupForm button[type=submit]").click();
-  const card = founder.locator(".grpcard", { hasText: "grp-team" });
-  await expect(card).toBeVisible();
-  await expect(card.locator(".grpowner")).toContainText("owner grp-founder");
+  // Its card says whose it is and how many are on it, and holds nobody's row
+  // and no button of its own.
+  const summary = founder.locator("#groupsPane [data-floor-card]", { hasText: "grp-team" });
+  await expect(summary).toContainText("Owner grp-founder");
+  await expect(summary).toContainText("1 person · 0 locas");
+  await expect(founder.locator("#groupsPane .grpmember, #groupsPane [data-group-delete], #groupsPane [data-group-add-search]")).toHaveCount(0);
+  const card = await openFloor(founder, "grp-team");
+  await expect(founder.locator("#floorWindowSub")).toContainText("owner grp-founder");
   // The founder is its first member and owner, and cannot be removed.
   await expect(card.locator(".grpmember", { hasText: "grp-founder" })).toContainText("owner");
   await expect(card.locator(".grpmember", { hasText: "grp-founder" }).locator("[data-group-remove]")).toHaveCount(0);
@@ -82,7 +98,12 @@ test("a group and its loca are made from the UI; members see it under the group,
   await search.fill("grp-member");
   await list.getByRole("option", { name: /grp-member/ }).click();
   await expect(card.locator(".grpmember", { hasText: "grp-member" })).toBeVisible();
-  await expect(founder.locator("#groupNotice")).toHaveText("grp-member added.");
+  await expect(founder.locator("#floorWindowNotice")).toHaveText("grp-member added.");
+  // Closed, the focus is back on the card, which counts them.
+  await founder.locator("#floorWindowClose").click();
+  await expect(card).toBeHidden();
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("2 people");
 
   // Open a loca in the group from +.
   await founder.locator("#newRoomName").fill("grp-loca");
@@ -133,8 +154,10 @@ test("the Groups tab manages members, and the People tab shows and filters by gr
   expect(room).toBe(201);
 
   await openGroupsTab(founder);
-  const card = founder.locator(".grpcard", { hasText: "grp-ops" });
-  await expect(card.locator(".grplocas")).toContainText("grp-ops-room");
+  let card = await openFloor(founder, "grp-ops");
+  await card.getByRole("tab", { name: "Locas" }).click();
+  await expect(card.locator(".fwloca")).toContainText("grp-ops-room");
+  await card.getByRole("tab", { name: "People" }).click();
   // From the keyboard: type, Enter adds the first match.
   await card.locator("[data-group-add-search]").fill("grp-temp");
   await expect(card.getByRole("option", { name: /grp-temp/ })).toBeVisible();
@@ -142,6 +165,9 @@ test("the Groups tab manages members, and the People tab shows and filters by gr
   await expect(card.locator(".grpmember", { hasText: "grp-temp" })).toBeVisible();
   await temp.evaluate(() => refreshRooms());
   await expect.poll(() => sidebarGroup(temp, "grp-ops")).toEqual(["grp-ops-room"]);
+
+  await founder.locator("#floorWindowClose").click();
+  await expect(card).toBeHidden();
 
   // The People tab: a group column, a filter, and a person's card.
   await founder.locator("#btabPeople").click();
@@ -160,6 +186,7 @@ test("the Groups tab manages members, and the People tab shows and filters by gr
 
   // Remove from the Groups tab: the loca leaves their sidebar.
   await founder.locator("#btabGroups").click();
+  card = await openFloor(founder, "grp-ops");
   founder.once("dialog", dialog => dialog.accept());
   await card.locator(".grpmember", { hasText: "grp-temp" }).locator("[data-group-remove]").click();
   await expect(card.locator(".grpmember", { hasText: "grp-temp" })).toHaveCount(0);

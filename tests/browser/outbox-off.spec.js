@@ -8,6 +8,8 @@ const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
 const { setRules } = require("./support/rules");
 const { agentCard, openAgentWindowOf, landed } = require("./support/agentwindow");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
 const TICK = { timeout: 15_000 };

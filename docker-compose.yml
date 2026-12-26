@@ -4,8 +4,10 @@ services:
   room-server:
     build: .
     # Named here, so the media service finds the same image under any
-    # project name (-p, COMPOSE_PROJECT_NAME).
-    image: loca-room-server
+    # project name (-p, COMPOSE_PROJECT_NAME). LOCA_IMAGE in .env names a
+    # published image (ghcr.io/omrylcn/loca:X.Y.Z): `docker compose pull`
+    # fetches it and nothing is built (docs/self-host.md).
+    image: "${LOCA_IMAGE:-loca-room-server}"
     init: true
     read_only: true
     security_opt:
@@ -69,8 +71,8 @@ services:
   # (docs/self-host.md "Meetings"). Off unless the operator turns it on with
   # the profile: COMPOSE_PROFILES=meeting in .env, or --profile meeting.
   media:
-    # The image room-server's build makes: one image, two commands.
-    image: loca-room-server
+    # The image room-server runs, built or pulled: one image, two commands.
+    image: "${LOCA_IMAGE:-loca-room-server}"
     pull_policy: never
     profiles: ["meeting"]
     command: ["loca-media"]
@@ -118,7 +120,7 @@ services:
   # the operator turns it on with the profile: COMPOSE_PROFILES=meeting,transcript
   # in .env. It needs the meeting profile too: media feeds it.
   scribe:
-    image: loca-room-server
+    image: "${LOCA_IMAGE:-loca-room-server}"
     pull_policy: never
     profiles: ["transcript"]
     command: ["loca-scribe"]

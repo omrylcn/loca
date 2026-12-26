@@ -32,12 +32,13 @@ test("a seat hears every other seat on its own slot, as the contract computes it
   expect(out.odd).toEqual([null, null, null, null, null, null, null, null]);
 });
 
-test("the offer's audio lines: the microphone's line and the receive slots in order, by mid", async ({ page }) => {
+test("the offer's lines: the microphone's line, the receive slots in order and the shared screen's two, by mid", async ({ page }) => {
   const out = await page.evaluate(() => {
     const line = (mid, dir) => `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:${mid}\r\na=${dir}\r\na=rtpmap:111 opus/48000/2\r\n`;
     const media = "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\n" + line("0", "recvonly")
       + Array.from({ length: 11 }, (_, i) => line(String(i + 1), "sendonly")).join("");
-    const shuffled = "v=0\r\n" + line("a", "sendonly") + "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:v\r\na=sendonly\r\n" + line("b", "recvonly") + line("c", "sendonly");
+    const shuffled = "v=0\r\n" + line("a", "sendonly") + "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:v\r\na=sendonly\r\n" + line("b", "recvonly")
+      + "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:w\r\na=recvonly\r\n" + line("c", "sendonly");
     return { media: meetingCore.sdpLines(media), shuffled: meetingCore.sdpLines(shuffled), none: meetingCore.sdpLines(""), bad: meetingCore.sdpLines(null) };
   });
   expect(out.media.send).toEqual({ kind: "audio", mid: "0", direction: "recvonly" });
@@ -45,8 +46,12 @@ test("the offer's audio lines: the microphone's line and the receive slots in or
   // Not by position: the line media receives on, wherever it stands; video is no slot.
   expect(out.shuffled.send.mid).toBe("b");
   expect(out.shuffled.receive.map(l => l.mid)).toEqual(["a", "c"]);
-  expect(out.none).toEqual({ send: null, receive: [] });
-  expect(out.bad).toEqual({ send: null, receive: [] });
+  // An offer without video lines carries no screen, either way.
+  const nothing = { to: null, from: null };
+  expect([out.shuffled.screen.to.mid, out.shuffled.screen.from.mid]).toEqual(["w", "v"]);
+  expect(out.media.screen).toEqual(nothing);
+  expect(out.none).toEqual({ send: null, receive: [], screen: nothing });
+  expect(out.bad).toEqual({ send: null, receive: [], screen: nothing });
 });
 
 test("a slot's level is the loudest heard in the last second, on either clock; nothing heard is null", async ({ page }) => {

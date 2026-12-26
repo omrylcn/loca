@@ -12,6 +12,11 @@
    share of the overflow when their factors add to less than 1, and a
    badge strip at .02 left the row 13px too wide in the redesign's face. */
 #onlineList .omem .oname { flex: 0 100 auto; min-width: 6ch; }
+/* A full name and its @name that do not fit side by side: the @name goes
+   under it, as in People (page-people.css), before either is cut. The icon
+   and the full name keep the first line together. */
+#onlineList .omem .oname:has(bdi.fullname) { flex-wrap: wrap; row-gap: 0; }
+#onlineList .omem .oname bdi.fullname:not(:first-child) { max-width: calc(100% - 28px); }
 /* "away" is a badge now: on the name it was cut off with a long name. */
 #onlineList .omem.away .oname::after { content: none; }
 /* A verified seat's line opens the card its name opens (personref.css). */
@@ -53,11 +58,11 @@
   background: none; opacity: 1; pointer-events: auto; }
 #locaInfo #onlineList .omem .obadges { flex: 0 1 auto; }
 #locaInfo #onlineList .omem .kitver, #locaInfo #onlineList .omem .kitold { display: inline; }
-/* The panel is narrower than the sidebar and reads at 14px: with the
-   actions on the line, "away" and the 53px "LEAD" left the lead's name
-   14px. The lead's row already says it twice, in the gold ◆ mark and the
-   gold row; the word gives way there, and only there. */
-#locaInfo #onlineList .omem .leadtag { display: none; }
+/* The word LEAD (53px) and the lead's name do not both fit, in this narrower
+   panel and, with a full name, in the sidebar. The row says it twice, in the
+   gold ◆ mark and the gold row, so the word is for a screen reader there. */
+#locaInfo #onlineList .omem .leadtag, #onlineList .omem:has(bdi.fullname) .leadtag { position: absolute; width: 1px; height: 1px;
+  padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
 /* Beside the chat the name kept giving way until four letters were left and
    a rank badge slid under "release". The name keeps thirteen characters (an
    agent's whole name, mostly); the

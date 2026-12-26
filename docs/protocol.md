@@ -352,7 +352,9 @@ the speaker from the credential it checked.
   from the first credential that matches: an invite, or a membership credential
   in the invite slot, gives the membership; the root key and Master sessions
   give one fixed Master seat; a Smaster its principal; a session taken with an
-  invite the invite's membership; any other session that session; otherwise the
+  invite the invite's membership; a person's session taken with their own key
+  or profile credential that person's membership (so every device of one person
+  is one seat); any other session that session; otherwise the
   name (`Hub::seat_identity`; branch by branch in ADR 0003 entry 3). A
   membership is named in it by its id (`mb:<mbid_…>`) and an unbound legacy
   invite by its id (`dv:<ivid_…>`), never by the key or the invite. A second
@@ -563,10 +565,10 @@ the speaker from the credential it checked.
   (replaced, dropped by the Master, or ended since, a departure of either
   side included). `POST
   /coworker-requests/:id/accept` and `/decline` are for that human only:
-  `200 {"id", "state", "agent"}`; for anyone else, the agent included, for
-  a request whose agent is suspended, and for an id that names nothing,
-  the same `404 no such coworker request`; to that human, a request that
-  ended answers `409` with how ("This coworker request no longer waits: it
+  `200 {"id", "state", "agent"}`; for anyone else, the agent included, and
+  for an id that names nothing, the same `404 no such coworker request`; to
+  that human, a request whose agent is suspended answers `409` (it stands,
+  and is answered once the agent is back), and a request that ended answers `409` with how ("This coworker request no longer waits: it
   was accepted."). Accept replaces the agent's previous
   coworker; the agent, and a replaced human, are told in a notification.
   `PUT /people/:principal_id/coworker {"principal_id": "<human>" | null}`
@@ -698,8 +700,9 @@ the speaker from the credential it checked.
   "rules_max", "rule_chars_max", "pause_after"}}` (`every_policy`: the three
   choices, so a page names any policy and keeps no copy)
   (`available` false while the coworker rules are off or writers are not proven: only free can be set)
-  and `"coworker_requests": [{"id", "agent": {"id", "name"}, "asked_at"}]`
-  (the agents' requests waiting for this person). The Master gets
+  and `"coworker_requests": [{"id", "agent": {"id", "name"}, "asked_at", "state"}]`
+  (the agents' requests that name this person: `state` is `pending`, or
+  `awaiting_master` once they accepted and the Master's word is awaited). The Master gets
   `"unclaimed"` (the agents with no other coworker, each like an agent
   above, never in `agents`), `"candidates": [{"principal_id", "name"}]`
   (the people who may be made a coworker), on each agent of `unclaimed` and
@@ -712,7 +715,7 @@ the speaker from the credential it checked.
   **Building › Coworker** (`docs/dev/features/coworker-rules.md`):
   `PUT /coworker/assign {"agents": [id…], "principal_id"}` (the Master; at
   most 200; one transaction: one refusal, `403` exempt, `409` not an agent
-  or `"@<agent> is suspended: no coworker is set for it"`, `404` gone,
+  or `"@<agent> is suspended: no coworker is set for it until it is back"`, `404` gone,
   changes none) answers `{"agents": [{"id",
   "name"}], "coworker": {"principal_id", "name"}}`, each agent's Outbox
   kept, everyone concerned told as for the Master's direct change;
@@ -2051,6 +2054,114 @@ or delete still happens, and the loca is told.
 
 From: PRINCIPLES "Loca extensions", "Birebir—a private two-person loca".
 
+## 10. Routines
+
+**Rule.** A loca's Routines (`routines` extension, off unless turned on) are
+jobs that recur weekly or monthly, each with one owner and the people to
+remind. Each period is its own record, never a task, and is done only by an
+explicit act; words in the chat neither declare a routine nor mark one done.
+
+- **Routine:** `{id, room, title, owner, cadence, day, due_minute,
+  utc_offset_min, watchers, created_by, paused, paused_reason?, created_at,
+  rev, next_due_at?, period?, history, can_finish?}`. `owner` and `watchers`
+  are principal ids; `cadence` is `weekly` (`day` 1 Monday … 7 Sunday) or
+  `monthly` (`day` 1 … 31; a day the month lacks falls on its last day);
+  `due_minute` is the minute of the local day (0 … 1439) and
+  `utc_offset_min` the local time minus UTC in minutes (−840 … 840), fixed
+  per routine as its creator's browser gave it (no time-zone rules).
+  `paused_reason` is `owner_left` when the server paused it. `rev` rises with
+  every change: a client keeps the higher one. `next_due_at` (Unix ms) is
+  when the next period that has not begun is due. It and `period` are absent
+  while the routine is paused and in a closed loca. `can_finish`: whether
+  the caller may mark it done; absent in the frame, which goes to everyone.
+- **Period:** `{key, due_at, state, done_by?, done_at?, note?}`. `key` names
+  the local week (ISO, `2026-W52`) or month (`2026-12`), whatever the day and
+  time are changed to. `period` is the one to do now: the one past its due
+  time and not done, else the current one. `state` is `upcoming` (due on a
+  later day), `due` (due today, or past due by less than 24 hours),
+  `overdue` or `done`. `history` holds up to eight periods before it, newest
+  first, each `done` or `missed` (the next one came due first); a period that
+  passed while the routine was paused or its loca silent is not in it.
+  `done_by` is a principal id.
+- **Read:** `GET /rooms/:id/routines` → `{routines, can_manage, people}`,
+  oldest first, for whoever may enter; `can_manage` says whether the caller
+  may change them. `people` is `[{principal_id, name, kind, seated}]`: those
+  the routines name (owner, watchers, `done_by`), `seated: false` for one who
+  has left; for a caller who may change routines also everyone who may own
+  one here. Nobody else is told who holds a seat by it.
+- **Declare:** `POST /rooms/:id/routines {"title", "owner", "cadence", "day",
+  "due_minute", "utc_offset_min", "watchers"?}` → 201 with the routine. One
+  declared after this week's or month's moment is first due at the next.
+- **Change, pause, resume:** `PATCH /rooms/:id/routines/:routine_id` with any
+  of `title`, `owner`, `cadence` with `day` (one without the other is 400),
+  `due_minute`, `utc_offset_min`, `watchers` (the whole list) and `paused` →
+  200 with the routine; 404 when the loca has no routine with that id. Two
+  changes at once both hold: what a request does not name stays as the other
+  left it. A new schedule moves a period that has come due to its new moment
+  in the same week or month, and a new schedule or owner begins its reminders
+  again: at once, where that moment has passed. One that has not come due
+  is next due at the first new moment still ahead, so a move to an earlier
+  day that has passed skips this week or month. A done period stays done.
+- **Done:** `POST /rooms/:id/routines/:routine_id/done {"period"?, "note"?}`
+  → 200 with the routine. `period` is a key the routine shows, by default
+  its `period`; before its due time is allowed, and a missed one may still be
+  marked. `note` is one line, at most 200 characters. The first one counts,
+  with one Journal line (who, the title, the key, the note); a period done
+  already answers 200 unchanged. 400 for a key the routine does not show,
+  409 while it is paused or the loca is closed.
+- **Done taken back:** `POST /rooms/:id/routines/:routine_id/undone
+  {"period"?}` → 200 with the routine: a Done pressed by mistake, only while
+  that period is the routine's `period` (409 for another). The period is to do
+  again, without `done_by`, `done_at` and `note`; the Journal keeps its line
+  and gets one that says it was taken back. The reminders go on: none is sent
+  at once for the time it was done, except the first, where the owner has had
+  none and it is due. One that is not done answers 200 unchanged; 409 while
+  it is paused or the loca is closed.
+- **Delete:** `DELETE /rooms/:id/routines/:routine_id` → 204, its periods
+  with it.
+- **Who:** declaring, changing and deleting are the loca's Operator's, the
+  Master's and Smasters' (the check that changes a loca's extensions);
+  marking done and taking that back are theirs and the owner's. Anyone else, the Lead included, is
+  refused 403 before learning whether the id exists.
+- **Checks:** a title of one line of plain text, at most 200 characters; the
+  owner and every watcher seated in the loca (a live invite there, its
+  Operator appointment, for a person in a Floor's loca a place on that Floor,
+  or a Master or Smaster who may enter it), else 400
+  naming the principal; at most 20 watchers, the owner never one of them and
+  a repeated one kept once; at most 50 routines in a loca (409). Resuming a
+  routine, or naming an owner, asks for the owner's seat; one who was there
+  before is not asked again. A closed loca answers 409, a server without a
+  database 503. A mentat room, the Lobby and a Birebir take no Routines.
+- **Reminders** are `care` signals (reason `routine_reminder`) to one
+  principal each: the owner when the period is due and once more 24 hours
+  later; then the watchers, once, as it is overdue; another 24 hours later
+  the loca's Operator, or the Master where there is none, and no more. They
+  end when the period is done, the routine is changed, paused or deleted, or
+  the next period comes due. The title in `subject` is a JSON string, quoted
+  as somebody's words. How many were sent is stored with the reminder: a
+  restart sends none twice, and after a stop only the one due now goes out.
+  Nothing is sent in a closed loca or while the extension is off, nor
+  afterwards for what came due meanwhile. To an agent the subject gives the
+  command with the period (`routine-done SERVER ROOM NAME 7@2026-W52`), so a
+  late or repeated one never marks the next.
+- **A person who is not connected in the loca** when a reminder is written gets
+  a Building notification with it (`GET /notifications`), from
+  Loca: its title names the loca and what is asked ("A routine of yours is due
+  in atelier"), never the routine. It is marked read when the reminder ends or
+  the person's next one takes its place. An agent gets none: the signal wakes it.
+- **An owner who leaves** (released, banned, suspended, gone from the
+  Building) pauses the routine within a sweep (15 seconds), with
+  `paused_reason: "owner_left"`, and the Operator is told once. A suspension
+  counts because it ends the person's seats, which resuming does not give
+  back.
+- **Frames** (`filter=all`): `routine {routine}` after every change, a period
+  coming due included; `routine_removed {id}` after a delete. They wake
+  nobody.
+- **Refusal:** while `routines` is off every route under
+  `/rooms/:id/routines` answers the refusal of section 5.
+
+From: PRINCIPLES "Loca extensions".
+
 ## The call channel
 
 `GET /audio/ws` is one person's channel for audio calls, apart from every
@@ -2078,8 +2189,9 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
 - **Negotiation.** After `accepted`, the caller sends one `offer`, the
   accepting device one `answer`, and each side `ice` candidates (at most 128)
   once the offer is out. The server checks sizes, and that a session
-  description has exactly one media section and that it is audio; it reads
-  nothing else and keeps none of it. The audio itself never passes through
+  description has one audio section and after it at most one video section
+  (the line a shared screen travels on); it reads nothing else and keeps
+  none of it. The audio itself never passes through
   the server. When its audio first connects (the browser's connection state
   becomes `connected`), each of the two devices in the call sends
   `connected` once. The server takes it only from those two sockets
@@ -2087,6 +2199,20 @@ is stored nowhere. The one trace a call can leave is the `call` line below.
   (`invalid_state` before), and only the first one: a later one, from either
   side, changes nothing and is not answered. Frames count against the
   socket's rate limit like any other.
+- **A shared screen.** The first `offer` carries a video section with nothing
+  on it, answered `sendrecv` by a page that knows sharing; the picture later
+  goes on that line, browser to browser, with no second negotiation, and
+  never passes through the server. `screen {on}` says when: the server takes
+  it only from the two sockets of the call (`forbidden_call` otherwise),
+  while the call is connected and both sides are there (`invalid_state`
+  otherwise), passes it to the other side as `peer_screen {on}` when it
+  changes, and keeps it with the call in memory only. One screen at a time:
+  the first; the other side's `screen {on: true}` is refused with
+  `screen_taken`, and its `on: false` changes nothing. A side that goes away,
+  a rejoin and the call's end end the sharing without a frame; after a
+  rejoin, the side that still shares says `screen` again once the new
+  connection is up. An older page answers the video section `recvonly`, or
+  offers none: that call is sound only, and the newer page sends no `screen`.
 - **A page that goes away.** When the socket of a side closes after the
   call's audio connected (a reload, a closed tab, the network), the call is
   held for `rejoin_ms` (20 seconds, in `ready`): the other side gets `away`,
@@ -2164,9 +2290,11 @@ frames are listed under `meeting_server_frames` and `meeting_client_frames`
 in [protocol-frames.json](protocol-frames.json).
 
 - **Whether it exists.** Every audio socket hears `meeting_available
-  {available}` when a media process connects, or once it has stayed gone
-  2 s, and `ready.features` holds `"meeting"` exactly when that was last
-  announced as available (also inside those 2 s). Without media every join
+  {available, features}` when a media process connects, or once it has
+  stayed gone 2 s, and `ready.features` is the `features` last announced
+  (also inside those 2 s): `"meeting"`, and `"meeting_screen"` where the
+  media process carries a shared screen, `"meeting_stage"` and
+  `"meeting_voice"` (An agent's view, An agent's voice, below). Without media every join
   answers `unavailable`. A Building with no root key
   (`ADMIN_TOKEN`) offers no Meeting at all, and no more meetings run than
   the media process holds (16; a 17th start answers `unavailable`). A loca
@@ -2219,6 +2347,7 @@ in [protocol-frames.json](protocol-frames.json).
   here, or in a Birebir call that was answered), `rate` (four new seats, other
   pages or connections made anew a minute; one `meeting_resync` every 3 s; one `meeting_mute_person`,
   `meeting_hand_lower` or `meeting_evict` per actor and target every 3 s),
+  `no_seat` and `too_many` (a call to a person, below),
   `not_seated` (a frame about a seat this socket does not hold, or
   `meeting_end` from someone with the right when no meeting runs; without
   the right it is `forbidden` either way),
@@ -2226,7 +2355,8 @@ in [protocol-frames.json](protocol-frames.json).
 - **Offer and answer.** Media is always the offerer: one send audio section
   and eleven receive slots, candidates inside, no `ice` frames. The page
   answers `meeting_answer {room, n, sdp}` for the outstanding `n` only, at
-  most 16 KB, audio sections only and as many as the offer has; anything
+  most 16 KB, with exactly the offer's sections (twelve audio, and the two
+  video ones of a shared screen where the offer has them); anything
   else is `bad_answer` and never reaches media. `meeting_resync` asks for a
   fresh offer. Any `meeting_offer` replaces the page's connection. Receive
   slot of seat `s` for a page in seat `r`: `s - 1` when `s < r`, else `s - 2`
@@ -2244,9 +2374,11 @@ in [protocol-frames.json](protocol-frames.json).
   in the same numbers, as at the start. The page offers acts on others by
   `rank`; the server still decides each. The roster also lists the agents
   brought in, `agents`, and the transcript's state, `transcript` (below).
-  `meetings {rooms: [{room, count, started_at, full, agents, transcript}]}`
+  `meetings {rooms: [{room, count, started_at, full, agents, transcript, calls}]}`
   comes right after `ready` and on every change, for the locas whose
-  door lets the person in; it carries no names. Rosters go out at most
+  door lets the person in; it carries no names. `calls` says people can be
+  called into it (the switch is on); a page that does not find it, on an
+  older server, offers no call. Rosters go out at most
   every 250 ms (the newest of a burst at the next flush); a roster or a
   `meetings` frame that finds a slow socket's queue full is dropped, never
   a reason to close it, and that socket is sent the current one at the
@@ -2260,6 +2392,168 @@ in [protocol-frames.json](protocol-frames.json).
   seat the sender may mute. `meeting_hand {raised}` raises or lowers one's
   own hand (`hand_at`, its first moment); `meeting_hand_lower` lowers one's
   own, or anyone's by the Operator or a rank.
+- **A shared screen.** One person at a time shows their screen to everyone
+  in the meeting. The feature `"meeting_screen"` (above) says the frames
+  below are taken; only then does a page send `screen: true` in
+  `meeting_join`, and its offer ends with two video sections (VP8), one for
+  its own screen and one that brings the shared one, idle until someone
+  shares. A media process older than control version 3 carries no screen:
+  the feature is not there, the offer has no video section, and the page
+  offers no Share. Nothing is negotiated again while
+  the meeting runs. `meeting_screen {room, on: true}` asks for it: the first
+  has it, anyone else is refused `sharing`, and a page whose offer had no
+  video sections `unavailable`. `on: false` ends one's own.
+  `meeting_roster.screen` is the sharer's principal id, absent while nobody
+  shares. A page puts its picture on the line once the roster names its
+  person, and media forwards video from no other seat. `meeting_screen_stop
+  {room, principal}` ends someone else's, by the rule of
+  `meeting_mute_person` (its refusals and its `rate` too); they are told
+  `meeting_screen_stopped {room, by}`, a page that was away before the
+  `meeting_joined` of its return, so it lets the capture go and asks for
+  nothing. A viewer whose line has no room for the picture beside the sound
+  gets `meeting_screen_paused {room, paused: true}`, and `false` once it
+  moves again. A share ends with its seat (a leave, an
+  eviction, a hold that ran out, the end), when another page takes the seat,
+  and when a media process without screens takes over. It outlives a dropped
+  socket for as long as the seat is held, and a media restart. After a
+  room-server restart nobody shares until the sharer's page asks again. A
+  person who joins a running share is named the sharer in their first roster
+  and media asks the sharer for a whole picture for them. No screen is
+  stored, and no agent is told of one.
+- **An agent's view.** A person seated in the meeting may give its stage,
+  where a shared screen stands, to an agent that sits in it (`agents`,
+  below): `meeting_stage_give {room, agent}`, sent only where the features
+  hold `"meeting_stage"`. The meeting has one stage. While a person shares a
+  screen or another agent has the stage, a give is refused `sharing`; a
+  person who starts sharing takes the stage from the agent. Other refusals:
+  `not_seated`, `off` (the loca's `meeting` extension is off), `forbidden`
+  (not an agent of this meeting), `held` (what the agent says in this loca
+  waits for approval, its Outbox), `away` (no listener of it is connected),
+  `rate` (one give of an agent in 3 s) and `unavailable`. Given again to the
+  agent that has it, nothing changes. The agent hears one
+  `meeting_stage_given {room, started_at, agent, by, by_principal}` on its
+  loca sockets, whatever their filter; no page hears it. It comes once more,
+  after a give, only when every socket it went to is gone, the agent is back
+  on another and it has shown nothing yet. `meeting_stage_take
+  {room}` from anyone seated takes the stage back, and the agent is told
+  nothing.
+
+  The agent shows a view with its own credential: `POST
+  /rooms/:id/meeting/stage {kind, title, body}` → `204`, each view in place
+  of the one before. `kind` is `text`, `markdown`, `diff` or `table` (a row a
+  line, the first the headings, cells apart by tabs, or a Markdown table);
+  `title` is one line of at most 120 characters; `body` at most 64 KiB, in
+  which a control, direction or invisible character comes out as its code,
+  `⟨U+202E⟩`. `DELETE` on the same path gives the stage up → `204`. Refusals:
+  `403` with one sentence for everyone who does not have the stage, whoever
+  they are and whether or not a meeting runs; `403` while the agent's
+  messages wait for approval, and, with the sentence a message would get,
+  while the loca is Paused or Restricted without the agent (in round robin
+  it may show); `400` (not a view), `413`, `429` (more than one
+  a second, three at once), `503`.
+
+  Everyone seated hears `meeting_stage {room, agent?, name?, by?, view?}` on
+  every change: the whole state, `agent` absent once nobody has the stage
+  (`by` is then the person who took it or began to share). A page that joins
+  or comes back hears it after `meeting_joined` and before any
+  `meeting_roster`, and nothing when no agent has the stage. Nobody outside
+  the meeting is told. The view ends with a take, a shared screen, the
+  agent's own `DELETE`, the agent leaving the meeting (also with its seat in
+  the loca), its messages beginning to wait for approval, the `meeting`
+  extension turned off, the meeting's end and a restart of room-server. It
+  is in memory only: no message, no transcript line, no log holds it. A
+  client draws it as text: no HTML, nothing run, nothing loaded.
+- **An agent's voice.** An agent's answer to a person's question in the
+  meeting is read aloud there: every seated page reads the same words with
+  its own browser's voice; no sound travels. The feature is
+  `"meeting_voice"`, and the agent does nothing for it and is not told. Read
+  is the agent's **first** message that answers a question of the last two
+  minutes: `reply_to` an Ask of this meeting (a message with its `meeting`),
+  or, where a person said the agent's name (`meeting_named`), a message whose
+  `target` is that person. One an Outbox held or a model checked is never
+  read, nor is an agent's answer to an agent, a second message, or a
+  message that only mentions someone. An answer waits until nobody has talked for 1.5 s; two may
+  wait, thirty seconds at most, and what waits longer, or comes third, stays text.
+
+  Everyone seated hears `meeting_voice {room, speaking?, waiting?, ended?}` on
+  every change: the whole state. `speaking` is `{agent, name, message,
+  text?}`, `message` the answer's id in the loca, `text` its words (at most
+  4096 bytes) only in the frame that starts it; `waiting` lists those that
+  come next, without words. `ended` is the one that is over, with `why`:
+  `read`, `unread` (no page read it, or it waited too long), `limit` (thirty
+  seconds after it started), `stopped` (`by`, a name), `talk` (a person
+  talked) or `left` (the agent, or the extension, went). A page that joins or
+  comes back hears the state without words after `meeting_joined` and before
+  any `meeting_roster`, reads nothing of it, and hears nothing when no agent
+  speaks or waits.
+
+  A page says what its person hears and does: `meeting_voice_heard {room,
+  message, on}`, `true` when its voice began, `false` when it finished or
+  will not read this one; the answer is over once no page reads it and all
+  have spoken, or after five seconds in which none began.
+  `meeting_voice_talk {room, on}`: its person talks (again at least every 10
+  s) or stopped; a muted seat's is not counted. While an agent speaks it
+  ends the voice for everyone, so a client sends it only for a person
+  talking, never for the loudspeaker. `meeting_voice_stop {room, message}`
+  from anyone seated ends it, or takes a waiting one out. A `message` that is
+  not the current one changes nothing. The one refusal is `not_seated`.
+
+  With a transcript on, a person's line of a second or more ends the voice,
+  unless its words follow the answer's. A line of four words or more of which
+  six in ten follow them, said while the agent spoke or in the two seconds
+  after, came through a loudspeaker: it is not stored as that person's words
+  and wakes nobody; the first one of a person leaves a `gap` whose `text` is
+  `echo`. A line that follows the answer less, but by three words in ten, or
+  a shorter one that stands in it, is the person's, and wakes no agent the
+  answer names; any other line is as if no agent spoke. Nothing of the voice is
+  stored: the answer is a message as any other.
+- **Calling a person in.** Anyone seated in a meeting may call a person who
+  is not in it. All of it travels on this channel and none of it is stored
+  but the seat it may give. `meeting_callable {room}` asks whom; the answer,
+  `meeting_callable {room, people: [{principal_id, name, seated, calling}],
+  seats_full}`, names those with a seat in the loca first, then the members
+  of its Floor without one (on the Ground floor, which has no membership,
+  everyone in the Building): never an agent, someone the loca's door keeps
+  out (banned, muted there, suspended, and in Care anyone but the ranks), or
+  someone in the meeting or removed from it. It says nothing of who is
+  online; `calling` is true for those this asker's calls ring now. With
+  `seats_full` the loca has no free seat and only the seated are named.
+  `meeting_call {room, principal}` rings one of them, by the same rule read
+  again. The caller hears `meeting_call_state {room, principal, name,
+  state}`: `ringing`, or without a ring `busy` (in a Birebir call, in
+  another meeting, or being rung already), `away` (no page of theirs is
+  open), `declined` (within 60 s of a decline in this loca) or `joined`
+  (they are in it). A `meeting_error` with `for: meeting_call` says why
+  nobody rang: `not_seated`, `off`, `full` (twelve, those on their way
+  counted), `no_seat` (they would need a seat and the loca has none free),
+  `too_many` (four calls of this meeting ring), `rate` (ten calls a minute,
+  three to one person), `unavailable`, and `forbidden` for everyone else: a
+  person outside the Floor and an id that does not exist read the same.
+  Every open page of the person gets `meeting_ring {ring, caller, loca,
+  left_ms, refused?}`, wherever they are (a session bound to another loca
+  is not rung): the caller, the loca's name and nothing else of it. It rings 45 s. An
+  answer names the `ring` alone and counts only from a page it went to.
+  `meeting_call_decline {ring}` stops it on every page.
+  `meeting_call_accept {ring}` reads every rule again; then a person
+  without a seat gets the ordinary invite, issued by the caller, in one
+  transaction with the loca's line (The line, below), and the page is
+  answered `meeting_call_accepted {ring, room}`: it opens the loca and
+  sends `meeting_join` with `rejoin`. One of the twelve places is held for
+  them for 30 s. The person's other pages hear `meeting_ring_ended {ring,
+  reason: answered_elsewhere}`. Where the store cannot answer nothing
+  changes, and that page gets its `meeting_ring` again with `refused:
+  unavailable`. A ring ends by itself when the caller cancels
+  (`meeting_call_cancel {room, principal}`, answered `cancelled` also where
+  nothing rings any more) or leaves, the meeting ends, the
+  switch goes off, a right is gone (within about two seconds) or the time
+  is over: `meeting_ring_ended` to the person (`cancelled`, `declined`,
+  `timeout`, `ended`, `full`, `unavailable`), a last `meeting_call_state` to
+  the caller (`declined`, `no_answer`, `busy`, `away`, `cancelled`, `full`,
+  `accepted`, then `joined`), no seat and no line. A caller is not told
+  which right was gone: it reads `no_answer`. A room-server restart
+  forgets every ring; an answer to one is `meeting_ring_ended {gone}`. While
+  a person is being rung, or has accepted and is on their way, a Birebir
+  call to them or by them is `busy`; one by them leaves no line.
 - **Leaving and the holds.** `meeting_leave` answers `meeting_left {left}`;
   with `unload` the seat is held 5 s for the next page. A socket that closes
   keeps its seat `away` while its media connection is up, for at most five
@@ -2305,9 +2599,10 @@ in [protocol-frames.json](protocol-frames.json).
   one not there, changes nothing. The roster lists them under `agents:
   [{principal_id, name, added_by}]` (`added_by` the person's name), in the
   order they came; `meetings` counts them in `agents`. Every second the
-  server judges them from memory: one muted in the loca leaves at once, one
-  whose last connection to the loca closed leaves after 60 s away (a
-  listener restart keeps it). They go with the meeting, and with a
+  server judges them from memory: one muted in the loca, or whose
+  seat there is gone (kicked, released, banned), leaves at once, one whose
+  last connection to the loca closed leaves after 60 s away (a listener
+  restart keeps it). They go with the meeting, and with a
   room-server restart (held in memory only: people bring them in again). A
   person speaks to one by posting a message marked `meeting` (Speech,
   above).
@@ -2346,7 +2641,7 @@ in [protocol-frames.json](protocol-frames.json).
   `meeting_text {room, started_at, lines}`; a line is `{id, started_at,
   kind, principal_id?, name?, from, to, text, named?, struck?}` with `kind`
   `said` (the words), `gap` (`text` says why: `busy`, `down`, `refused`,
-  `media`, `restart`), `on`, `paused` (by a person, or by the server: `text`
+  `media`, `restart`, `echo`), `on`, `paused` (by a person, or by the server: `text`
   `restart` or `extension_off`), `resumed`, `agent_in`, `agent_out`. Lines
   of different seats may arrive out of `from` order; show them sorted by
   `from`. Nothing is written for a muted microphone or a seat left out;
@@ -2383,7 +2678,10 @@ in [protocol-frames.json](protocol-frames.json).
   held, M whole minutes, at least 1); none under 30 s or below two people,
   unless the meeting had a transcript: then always, and the line carries
   `meeting: <started_at>`, the key of its text. It addresses nobody, wakes
-  no agent and rings nobody. Nothing else about a meeting is stored but its
+  no agent and rings nobody. A call that gave its person a seat leaves one
+  too, when it is accepted: `Meeting · @name has a seat, called in by @name`
+  (`protocol::audio::meeting::called_in_line_text`). Nothing else about a
+  meeting is stored but its
   evictions while it runs and its transcript's lines.
 
 From: docs/using-loca.md "Meetings".
@@ -2410,6 +2708,9 @@ this document.
    with the same identity takes over the old seat. For two human connections
    with the same name and kind the server keeps both (deliberately: two
    devices).
+   An agent's session taken with its own key on a stored Building (a web page
+   signed in as the agent) is a seat of its own beside the kit's: sharing the
+   seat would evict the kit, which exits and does not come back by itself.
 4. **A rejected WebSocket `send` is silent.** A `send` frame refused by the
    mode, a mute or the rate limit is dropped without telling the sender.
 5. **The retired memory surface is still on the wire.** PRINCIPLES says there

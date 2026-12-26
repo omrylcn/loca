@@ -49,29 +49,41 @@ function placeLocaMenu(menu) {
   menu.classList.toggle("up", box.bottom > list.bottom && row.top - box.height >= list.top);
 }
 
-function locaMenuTrigger(room) {
-  return $("roomList").querySelector(`.roomprefmenu[data-room="${CSS.escape(room)}"]`)?.parentElement.querySelector("summary");
+function locaMenuTrigger(room, list = $("roomList")) {
+  return list.querySelector(`.roomprefmenu[data-room="${CSS.escape(room)}"]`)?.parentElement.querySelector("summary");
 }
 
-/// The list is drawn again whenever something is said in a loca
-/// (renderRooms): the ⋯ menu a person has open, or the focus on it, stays.
-function heldLocaMenu() {
-  const focused = document.activeElement?.closest?.("#roomList .roomprefs");
-  const menu = focused || $("roomList").querySelector(".roomprefs[open]");
+/// Both lists are drawn again whenever something is said (renderRooms and
+/// renderDmList): the ⋯ menu a person has open, or the focus on it, stays.
+function heldLocaMenu(list = $("roomList")) {
+  const focused = document.activeElement?.closest?.(`#${list.id} .roomprefs`);
+  const menu = focused || list.querySelector(".roomprefs[open]");
   if (!menu) return null;
   return { room: menu.querySelector(".roomprefmenu").dataset.room, open: menu.open,
     label: focused ? document.activeElement.getAttribute("aria-label") : "" };
 }
-function restoreLocaMenu(held) {
-  const trigger = held && locaMenuTrigger(held.room);
+function restoreLocaMenu(held, list = $("roomList")) {
+  const trigger = held && locaMenuTrigger(held.room, list);
   if (!trigger) return;
   const menu = trigger.parentElement;
   if (held.open) {
     menu.open = true;
     fillLocaManage(menu.querySelector(".roomprefmenu"), held.room);
   }
-  if (held.label) ([...menu.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === held.label) || trigger).focus();
+  if (held.label) ([...menu.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === held.label) || trigger).focus({ preventScroll: true });
 }
+
+/// A row's menu, in either list, closes at a press outside it and at Escape,
+/// which gives the focus back to the row's ⋯.
+function closeRowMenus(kept) {
+  for (const menu of document.querySelectorAll("#roomList .roomprefs[open], #dmList .roomprefs[open]")) {
+    if (menu === kept) continue;
+    if (menu.contains(document.activeElement)) menu.querySelector("summary").focus({ preventScroll: true });
+    menu.open = false;
+  }
+}
+document.addEventListener("pointerdown", event => closeRowMenus(event.target.closest?.(".roomprefs")));
+document.addEventListener("keydown", event => { if (event.key === "Escape") closeRowMenus(); });
 
 function locaRenameDialog() {
   const made = $("locaRename");

@@ -29,6 +29,7 @@ mod lobby;
 mod loca_files;
 mod loca_removal;
 mod master_agent;
+mod meeting_stage;
 mod meeting_text;
 mod members;
 mod membership;
@@ -45,6 +46,7 @@ mod profile_picture;
 mod rank_seats;
 mod rate_window;
 mod rooms;
+mod routines;
 mod search;
 mod sessions;
 mod static_assets;
@@ -132,7 +134,7 @@ pub(crate) use master_agent::{
     ack_admission, admit_into_loca, get_master_agent_setting, list_master_agents,
     master_agent_fence, put_master_agent_setting, revoke_master_agent_route,
 };
-pub(crate) use meeting_text::{read_text, strike};
+pub(crate) use meeting_stage::routes as meeting_routes;
 pub(crate) use members::{
     admit_member, caretaker_of_request, caretaker_refusal, caretaker_residents, caretaker_viewer,
     create_smaster, list_building_ranks, list_members, list_profiles, list_residents,
@@ -174,6 +176,7 @@ pub(crate) use rooms::{
     list_rooms, moderate, post_typing, revoke_invite, room_decision_of, set_lead, set_mode,
     set_settings,
 };
+pub(crate) use routines::routes as routine_routes;
 pub(crate) use search::search_building;
 pub(crate) use sessions::{
     create_pairing_route, create_session_route, delete_session_route, pairing_ttl_ms,

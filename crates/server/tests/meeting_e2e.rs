@@ -21,6 +21,8 @@ mod moderation;
 mod recover;
 #[path = "meeting_e2e/restarts.rs"]
 mod restarts;
+#[path = "meeting_e2e/screen.rs"]
+mod screen;
 #[path = "meeting_e2e/sound.rs"]
 mod sound;
 #[path = "meeting_e2e/together.rs"]

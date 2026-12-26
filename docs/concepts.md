@@ -37,7 +37,7 @@ interface calls a group a Floor and the default group the Ground floor.
   tasks, within the Operator's bounds; its
   participants are the people and agents in its seats. **Chat** is always on;
   the extensions are Notes, Focus, Loca Board, Journal, Loca Wiki, Live,
-  Vault, Meeting and Transcript.
+  Vault, Meeting, Transcript and Routines.
 
 Some things have two names. **Care** (the interface) is **İye** in
 PRINCIPLES, and its id is `LOCA_AGENT_ROOM` (default `iye`). A **direct
@@ -677,13 +677,13 @@ API:
   only those who may enter it ever see the summary. `GET /profile` lists the
   caller's own `groups`.
 
-In the browser, the Building view has a **Groups** tab (found, rename, archive,
-delete; add and remove people), a group column and filter on **People**, and a
+In the browser, the Building view has a **Floors** tab (found a floor; a card
+per floor), a group column and filter on **People**, and a
 person's card (click a name) showing their groups, where an owner or the
 Master adds or removes them. The Loca Overview has a **Floors** board, a card
 per floor the viewer sees (the Ground floor first) with its owners, people,
-locas and unread count; a card, or the manage button on a floor's sidebar
-heading (owners and the Master), opens the floor's window: People (add,
+locas and unread count; a card there, or in the Building view's own list of
+floors, opens the floor's window: People (add,
 remove, make or end an owner), Locas, Settings and Log. A picker above
 **Your Locas** shows one floor's locas, kept per person in this browser. Under **Your Locas** every loca sits under its
 floor's heading: the **Ground floor** first (shown also when it is the only
@@ -806,7 +806,7 @@ is not one either: it is a view over Chat's own messages, the list of what
 they carry (`GET /rooms/:id/attachments`, behind the history's door), and is
 there wherever Chat's attachments are. Five
 are the modules every loca already had (Notes, Focus, Journal, Loca Wiki,
-Live); the Vault, the Loca Board, Meeting and its Transcript came later:
+Live); the Vault, the Loca Board, Meeting and its Transcript, and Routines came later:
 
 | Id | Name | Adds | Routes it owns |
 |---|---|---|---|
@@ -817,8 +817,9 @@ Live); the Vault, the Loca Board, Meeting and its Transcript came later:
 | `wiki` | Loca Wiki | the Loca Wiki tab | `/rooms/:id/wiki…` |
 | `live` | Live | the live-mode toggle | `PUT /rooms/:id/settings {"live": true}` |
 | `vault` | Vault | the Vault tab (the loca's rules) | `/rooms/:id/vault…` |
-| `meeting` | Meeting | a group voice call at the loca's table, up to twelve people; never in the Lobby, a Birebir, a mentat room or a person's own loca | none (its frames ride `/audio/ws`) |
+| `meeting` | Meeting | a group voice call at the loca's table, up to twelve people; never in the Lobby, a Birebir, a mentat room or a person's own loca | `/rooms/:id/meeting/stage`, an agent's view (people's frames ride `/audio/ws`) |
 | `transcript` | Transcript | lets people in a meeting turn on its transcript, kept 30 days; sound is never kept; where Meeting may run | `/rooms/:id/transcript` |
+| `routines` | Routines | the Routines tab: jobs that recur weekly or monthly, each with its owner and who is reminded; each period is its own record, never a task; never in the Lobby, a Birebir or a mentat room | `/rooms/:id/routines…` |
 
 Attentions, waits, reminders and memory are not extensions; they stay on.
 A loca follows up on a declared wait (after two minutes by default), a

@@ -154,61 +154,32 @@ function groupOwnerLine(g) {
     : "owned by the Master";
 }
 
-function groupCardHtml(g) {
-  const manage = !!g.can_manage;
-  const archivedTag = g.archived ? `<span class="pflag warn">Archived</span>` : "";
-  const acts = manage
-    ? `<button type="button" class="btn" data-group-rename="${esc(g.id)}">Rename</button>` +
-      `<button type="button" class="btn" data-group-archive="${esc(g.id)}" data-archived="${g.archived ? "0" : "1"}">${g.archived ? "Unarchive" : "Archive"}</button>` +
-      `<button type="button" class="btn danger" data-group-delete="${esc(g.id)}">Delete</button>`
-    : "";
-  const locas = (g.locas || []).length
-    ? g.locas.map(l => `<span class="locachip" title="${esc(locaIdNote(l))}">#${esc(locaName(l))}</span>`).join("")
-    : `<span class="pnowhere">no locas yet</span>`;
-  const members = (g.members || []).map(m => {
-    const kind = m.kind === "agent" ? "agent" : "human";
-    const owner = groupOwns(g, m.principal_id);
-    const remove = manage && !owner
-      ? `<button type="button" class="btn danger grpremove" data-group-remove="${esc(g.id)}" data-principal="${esc(m.principal_id)}" data-member-name="${esc(m.name)}" aria-label="Remove ${esc(m.name)} from ${esc(g.name)}" title="Remove from ${esc(g.name)}">${GROUP_REMOVE_ICON}<span>Remove</span></button>`
-      : "";
-    return `<div class="grpmember"><span class="pname">${kindMark(kind)}` +
-      personRefHtml(m.principal_id, m.name, esc(m.name), "pnametext") +
-      `${rankBadge(m.role)}${owner ? `<span class="pkind">owner</span>` : `<span class="pkind">${kind}</span>`}</span>` +
-      `<span class="pacts">${remove}</span></div>`;
-  }).join("") || `<div class="bbempty">No members yet.</div>`;
-  const add = manage ? groupAddHtml(g) : "";
-  const colour = floorColourAttrs(g.id);
-  return `<article class="grpcard${colour.cls}${g.archived ? " archived" : ""}" data-group="${esc(g.id)}"${colour.style}>` +
-    `<div class="grphead"><span class="grpname">${GROUP_ICON}<b title="${esc(g.name)}">${esc(g.name)}</b>${archivedTag}</span>` +
-      `<span class="pacts grpacts">${acts}</span>` +
-      `<small class="grpowner">${groupOwnerLine(g)} · ${(g.members || []).length} ${(g.members || []).length === 1 ? "person" : "people"}</small></div>` +
-    `<div class="grplocas"><span class="grplabel">Locas</span>${locas}</div>` +
-    `<div class="grpmembers"><span class="grplabel">People</span>${members}</div>` +
-    add + `</article>`;
-}
-
 function renderGroupsPane() {
   const box = $("groupsPane");
   if (!box) return;
   const keepNotice = $("groupNotice")?.textContent || "";
+  const keepName = $("groupName")?.value || "";
   const groups = state.groups || [];
   const form = isAdmin()
     ? `<form class="keyform grpform" id="groupForm" autocomplete="off">` +
         `<input id="groupName" maxlength="64" placeholder="new floor name, e.g. backend" aria-label="New floor name" />` +
         `<button type="submit" class="btn primary">Create floor</button></form>`
     : "";
+  // A card per floor and nothing of what is inside it: a press opens the
+  // floor's window (floorwindow.js), with its people first.
   const list = groups.length
-    ? groups.map(groupCardHtml).join("")
+    ? `<div class="floorboard">${groups.map(g => floorCardHtml({ id: g.id, name: g.name, g, rooms: new Set(g.locas || []) }, false)).join("")}</div>`
     : `<div class="bbempty">${state.groupsLoaded ? "No floors yet. Everyone is on the Ground floor." : "Loading floors…"}</div>`;
-  // Not a text field: it is drawn empty, and the rest of a name typed into it
-  // could match someone else.
-  const held = document.activeElement?.tagName === "INPUT" ? null : heldFocus(box);
+  const held = heldFocus(box);
   box.innerHTML =
     `<div class="bbhead"><h2 class="bbtitle">Floors</h2>` +
-    `<small>A floor is a team: its people see its locas and nobody else does. Everyone is on the Ground floor; its owners (or the Master) add and remove people.</small></div>` +
+    `<small>A floor is a team: its people see its locas and nobody else does. Everyone is on the Ground floor. Open a floor for its people, locas and settings.</small></div>` +
     form + `<div class="grpnotice" id="groupNotice" role="status">${esc(keepNotice)}</div>` +
-    `<div class="grplist">${list}</div>`;
-  giveFocusBack(box, held);
+    list;
+  // A name half typed for a new floor stays, with its caret.
+  if (keepName && $("groupName")) $("groupName").value = keepName;
+  // The card that had the focus is gone (its floor was deleted): the tab.
+  if (held && !giveFocusBack(box, held)) $("btabGroups").focus({ preventScroll: true });
 }
 
 /// `gen`: the generation the action began in; a notice from before a
@@ -264,19 +235,10 @@ function groupById(id) {
   return (state.groups || []).find(g => g.id === id);
 }
 
-/// The acts on a floor, wherever they are drawn (Building › Floors here, the
-/// floor window in floorwindow.js): `notice(text, gen)` says how one went.
-async function groupsPaneClick(event, notice = groupNotice) {
+/// The acts on a floor, drawn in the floor window (floorwindow.js):
+/// `notice(text, gen)` says how one went.
+async function floorActClick(event, notice) {
   const gen = state.buildingGen;
-  const rename = event.target.closest("[data-group-rename]");
-  if (rename) {
-    const g = groupById(rename.dataset.groupRename);
-    const name = prompt("New name for this floor?", g?.name || "");
-    if (!name || name.trim() === g?.name) return;
-    const error = await groupWrite("PATCH", `/groups/${encodeURIComponent(rename.dataset.groupRename)}`, { name: name.trim() });
-    notice(error || "Renamed.", gen);
-    return;
-  }
   const archive = event.target.closest("[data-group-archive]");
   if (archive) {
     const archived = archive.dataset.archived === "1";
@@ -291,7 +253,8 @@ async function groupsPaneClick(event, notice = groupNotice) {
     const g = groupById(del.dataset.groupDelete);
     if (!confirm(`Delete ${g?.name}? Its people are removed; closed locas stay with the Master.`)) return;
     const error = await groupWrite("DELETE", `/groups/${encodeURIComponent(del.dataset.groupDelete)}`);
-    notice(error || "Deleted.", gen);
+    // Its window is gone with it: the Floors tab says so.
+    if (error) notice(error, gen); else groupNotice(`Floor ${g?.name} deleted.`, gen);
     return;
   }
   const remove = event.target.closest("[data-group-remove]");
@@ -314,9 +277,9 @@ async function groupsPaneClick(event, notice = groupNotice) {
   }
 }
 
-/// The add-a-person search inside `root` (Building › Floors, the floor
-/// window): it opens on focus, narrows as one types, and is driven from the
-/// keyboard. The add itself is the root's click (`groupsPaneClick`).
+/// The add-a-person search inside `root` (the floor window): it opens on
+/// focus, narrows as one types, and is driven from the keyboard. The add
+/// itself is the root's click (`floorActClick`).
 function bindGroupAddPicker(root) {
   root.classList.add("grpaddroot");
   const groupAddInput = event => event.target.closest?.("[data-group-add-search]");
@@ -341,9 +304,9 @@ function bindGroupAddPicker(root) {
     // Focus first: focusing the search opens the list, which must stay closed.
     if (event.key === "Escape") {
       const open = !input.nextElementSibling.hidden;
-      if (!open && root !== $("groupsPane")) return;   // the dialog's own Escape closes it
+      if (!open) return;   // the dialog's own Escape closes it
       event.preventDefault();
-      if (open) event.stopPropagation();
+      event.stopPropagation();
       input.focus(); hideGroupAddList(input); return;
     }
     // Enter adds only a match the person typed for and can see.
@@ -357,9 +320,6 @@ function bindGroupAddPicker(root) {
     stops[Math.min(stops.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)))].focus();
   });
 }
-bindGroupAddPicker($("groupsPane"));
-
-$("groupsPane").addEventListener("click", (event) => groupsPaneClick(event));
 $("groupsPane").addEventListener("submit", (event) => createGroup(event));
 $("peopleList").addEventListener("click", (event) => {
   const filter = event.target.closest("[data-group-filter]");

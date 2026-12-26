@@ -60,10 +60,11 @@ async function openAs(page, who, room, { extension = true } = {}) {
 // `refuse.now`: a new channel is closed before it says ready, as a server
 // that no longer knows the session refuses it (401 at the handshake);
 // with `refuse.code`, it first names its refusal (`error {code}`), as register does.
-async function fakeChannel(page, who, { features = ["meeting"], holdReady = false, refuse = { now: false } } = {}) {
+// `screens`: a server whose media process carries a shared screen names that feature too.
+async function fakeChannel(page, who, { features = ["meeting"], holdReady = false, refuse = { now: false }, screens = false } = {}) {
   const connections = [], frames = [], refused = [], self = { rooms: [] };
   const ready = () => JSON.stringify({ t: "ready", principal_id: who.id, ice_servers: [], connectivity: "direct-only",
-    negotiation_timeout_ms: 45000, rejoin_ms: 20000, features });
+    negotiation_timeout_ms: 45000, rejoin_ms: 20000, features: screens ? [...features, "meeting_screen"] : features });
   await page.routeWebSocket("**/audio/ws", ws => {
     if (refuse.now) {
       refused.push(ws);
@@ -85,11 +86,14 @@ async function fakeChannel(page, who, { features = ["meeting"], holdReady = fals
     last: t => frames.filter(f => f.t === t).at(-1),
   });
 }
-// Media's offer for a seat: the microphone's line, then eleven receive slots.
-function offerSdp() {
+// Media's offer for a seat: the microphone's line, then eleven receive slots; with `screen`, the two video
+// lines after them (12 takes this person's screen, 13 brings the shared one).
+function offerSdp({ screen = false } = {}) {
+  const video = (mid, dir) => `m=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 127.0.0.1\r\na=mid:${mid}\r\na=${dir}\r\na=rtpmap:96 VP8/90000\r\n`;
   const line = (mid, dir) => `m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=mid:${mid}\r\na=${dir}\r\na=rtpmap:111 opus/48000/2\r\n`;
   return "v=0\r\no=- 7 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=ice-lite\r\n" + line("0", "recvonly")
-    + Array.from({ length: 11 }, (_, i) => line(String(i + 1), "sendonly")).join("");
+    + Array.from({ length: 11 }, (_, i) => line(String(i + 1), "sendonly")).join("")
+    + (screen ? video("12", "recvonly") + video("13", "sendonly") : "");
 }
 // Fake media in the page: getUserMedia, MediaStream, RTCPeerConnection with
 // transceivers by the offer's mids, levels per receive mid, and audio
@@ -106,38 +110,49 @@ async function fakeMedia(page, { linux = false } = {}) {
       return;
     }
     class Track {
-      constructor(label = "") { this.kind = "audio"; this.enabled = true; this.readyState = "live"; this.label = label; meetingMock.tracks.push(this); }
+      constructor(label = "", kind = "audio") { this.kind = kind; this.enabled = true; this.readyState = "live"; this.label = label; meetingMock.tracks.push(this); }
       stop() { this.readyState = "ended"; }
     }
     class Stream {
       constructor(tracks = [new Track()]) { this.tracks = tracks; }
       getTracks() { return this.tracks; }
       getAudioTracks() { return this.tracks.filter(t => t.kind === "audio"); }
+      getVideoTracks() { return this.tracks.filter(t => t.kind === "video"); }
     }
     class Peer {
       // A slow gatherer: it starts gathering at the local description and never says it is complete.
       constructor(config) { this.config = config; this.connectionState = "new"; this.iceGatheringState = "new"; this.transceivers = []; this.closed = false; meetingMock.pcs.push(this); }
       async setRemoteDescription(desc) {
         this.remoteDescription = desc;
-        const mids = [...desc.sdp.matchAll(/a=mid:(\S+)/g)].map(m => m[1]);
-        this.transceivers = mids.map(mid => ({
+        const found = desc.sdp.split(/\r\n(?=m=)/).slice(1).map(text => ({ kind: /^m=(\w+)/.exec(text)[1], mid: /a=mid:(\S+)/.exec(text)[1] }));
+        this.transceivers = found.map(({ kind, mid }) => ({
           mid, direction: "recvonly",
           // meetingMock.holdTrack: a replaceTrack that settles only when the test calls meetingMock.release().
-          sender: { track: null, async replaceTrack(track) {
+          // meetingMock.lateEncodings: a sender has nothing to hold to a rate until the connection is up.
+          sender: { track: null, encodings: meetingMock.lateEncodings ? [] : [{}], getParameters() { return { encodings: this.encodings.map(e => ({ ...e })) }; },
+            async setParameters(p) { this.encodings = p.encodings; }, async replaceTrack(track) {
+            if (kind === "video") {
+              if (track && meetingMock.lineFails) throw new Error("the line is gone");
+              this.track = track; return;
+            }
             meetingMock.log.push(track ? "track:on" : "track:off");
             if (meetingMock.holdTrack) await new Promise(resolve => { meetingMock.release = resolve; });
             this.track = track;
           } },
-          receiver: { track: new Track(`remote-${mid}`), getSynchronizationSources: () => {
+          receiver: { track: new Track(`remote-${mid}`, kind), getSynchronizationSources: () => {
             const level = meetingMock.levels[mid];
             return typeof level === "number" ? [{ source: Number(mid), audioLevel: level, timestamp: performance.now() }] : [];
           } },
         }));
       }
       getTransceivers() { return this.transceivers; }
+      getSenders() { return this.transceivers.map(t => t.sender); }
       async createAnswer() { return { type: "answer", sdp: `v=0\r\nanswer-of-${this.transceivers.length}-lines\r\n` }; }
       async setLocalDescription(desc) { this.localDescription = desc; this.iceGatheringState = "gathering"; }
-      state(s) { this.connectionState = s; this.onconnectionstatechange?.(); }
+      state(s) {
+        if (s === "connected") for (const sender of this.getSenders()) if (!sender.encodings.length) sender.encodings = [{}];
+        this.connectionState = s; this.onconnectionstatechange?.();
+      }
       close() { this.closed = true; this.connectionState = "closed"; }
     }
     Object.defineProperty(window, "MediaStream", { configurable: true, value: Stream });
@@ -148,6 +163,15 @@ async function fakeMedia(page, { linux = false } = {}) {
       // "defer": the browser still asks; meetingMock.pending[i]() answers yes.
       if (meetingMock.mode === "defer") return new Promise(resolve => meetingMock.pending.push(() => resolve(new Stream([new Track("default")]))));
       return Promise.resolve(new Stream([new Track(options?.audio?.deviceId?.exact || "default")]));
+    } });
+    // The browser's own chooser: meetingMock.screen is "ok", "held" (open until meetingMock.choose()), an error's
+    // { name, message }, or "none" (a phone has no such call).
+    meetingMock.screen = "ok"; meetingMock.screens = [];
+    Object.defineProperty(MediaDevices.prototype, "getDisplayMedia", { configurable: true, get: () => meetingMock.screen === "none" ? undefined : () => {
+      const how = meetingMock.screen;
+      const chosen = () => { const track = new Track("screen", "video"); meetingMock.screens.push(track); return new Stream([track]); };
+      if (how === "held") return new Promise(resolve => { meetingMock.choose = () => resolve(chosen()); });
+      return how === "ok" ? Promise.resolve(chosen()) : Promise.reject(Object.assign(new Error(how.message || ""), { name: how.name }));
     } });
     Object.defineProperty(navigator.mediaDevices, "enumerateDevices", { configurable: true, value: async () => meetingMock.devices });
     Object.defineProperty(HTMLMediaElement.prototype, "srcObject", { configurable: true,
@@ -166,19 +190,19 @@ async function fakeMedia(page, { linux = false } = {}) {
 }
 // The roster frame: people as [name, id, seat, extra]. One meeting's frames carry one start time.
 const STARTED = Date.now() - 134_000;
-function roster(room, rev, people, { started_at = STARTED, started_by_rank = 1 } = {}) {
-  return { t: "meeting_roster", room, rev, started_at, started_by_rank,
+function roster(room, rev, people, { started_at = STARTED, started_by_rank = 1, screen = "" } = {}) {
+  return { t: "meeting_roster", room, rev, started_at, started_by_rank, ...(screen ? { screen } : {}),
     people: people.map(([name, principal_id, seat, extra = {}]) => ({ principal_id, name, seat, state: "connected", muted: false, ...extra })) };
 }
 // Join from the strip, and be seated, offered and connected: returns the page's conn.
-async function joinAndConnect(page, signal, room, { seat = 1, people = null, rev = 1 } = {}) {
+async function joinAndConnect(page, signal, room, { seat = 1, people = null, rev = 1, screen = false, sharer = "" } = {}) {
   // Join on the strip where a meeting runs, Start in the header where none does.
   await page.locator('#meetingStrip:not(.hidden) button[data-meeting="join"], #meetingStartBtn:not(.hidden)').first().click();
   await expect.poll(() => signal.sent("meeting_join").length).toBeGreaterThan(0);
   const join = signal.last("meeting_join");
   signal.send({ t: "meeting_joined", room, conn: join.conn, seat, key: `key-${seat}` });
-  if (people) signal.send(roster(room, rev, people));
-  signal.send({ t: "meeting_offer", room, n: 1, sdp: offerSdp() });
+  if (people) signal.send(roster(room, rev, people, { screen: sharer }));
+  signal.send({ t: "meeting_offer", room, n: 1, sdp: offerSdp({ screen }) });
   await expect.poll(() => signal.sent("meeting_answer").length).toBeGreaterThan(0);
   await page.evaluate(() => meetingMock.pcs.at(-1).state("connected"));
   await expect(page.locator("#meetingPanel")).toBeVisible();

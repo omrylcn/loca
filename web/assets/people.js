@@ -366,6 +366,16 @@ function noteJoinRequest(text) {
   if (place) place.textContent = text;
 }
 
+// Who waits at the door, counted as what they are: "2 people and 1 agent asked
+// to join". A request of a kind this page does not know is said to be one.
+function askedToJoin(requests) {
+  const of = kind => requests.filter(r => r.kind === kind).length;
+  const people = of("user"), agents = of("agent"), other = requests.length - people - agents;
+  const said = [people && `${people} ${people === 1 ? "person" : "people"}`, agents && `${agents} ${agents === 1 ? "agent" : "agents"}`,
+    other && `${other} of unknown type`].filter(Boolean);
+  return `${said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : said[0]} asked to join`;
+}
+
 // Building-level admissions surface: pending join requests (the durable list,
 // reloaded from the server), plus admission stock, all in the MAIN app so a
 // Master approves here rather than in the hidden SSH-tunnel desk. Empty, it
@@ -402,7 +412,7 @@ function joinRequestsHtml() {
   }
   const waiting = jr.length || (state.keyClaims || []).length ? " waiting" : "";
   return `<section class="jrsection${waiting}">` +
-    `<div class="jrhead"><h2 class="bsection jrtitle">${jr.length ? `${jr.length} ${jr.length === 1 ? "person" : "people"} asked to join` : "Join requests"}</h2>` +
+    `<div class="jrhead"><h2 class="bsection jrtitle">${jr.length ? askedToJoin(jr) : "Join requests"}</h2>` +
     `<span class="jrstock">${esc(gauge)}<button class="btn" data-jr-mint="5" title="add five admission rights">Mint 5</button></span></div>` +
     rows + keyClaimsHtml() +
     `<div class="jrnotice" id="jrNotice">${esc(joinRequestNote())}</div></section>`;

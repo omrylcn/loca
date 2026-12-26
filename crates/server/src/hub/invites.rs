@@ -11,6 +11,7 @@ use super::{
 use crate::store::{Place, UNASSIGNED_GRANT};
 
 pub(crate) mod callable;
+mod mint;
 
 /// What calling a member into a loca did (`Hub::call_member_to_room`).
 #[derive(Debug)]
@@ -251,49 +252,32 @@ impl Hub {
         private_agent_call: bool,
     ) -> Result<(InviteRecord, String), InviteError> {
         let member = self.invite_door(member_id, room, private_agent_call)?;
-        // The seat's checks and the write below share the invite lock: two
-        // concurrent calls (or a call racing a group move) cannot each pass a
-        // check and then both mint.
-        let lifecycle = self.member_lifecycle.lock_or_recover();
-        self.invite_seat(&member, room)?;
-        let invite = self.new_invite_token();
-        let inv = InviteRecord::issued(
-            &invite,
-            room,
-            &member.id,
-            // Snapshot for the audit trail — identity lives in the membership.
-            &member.name,
-            &member.kind,
-            self.now(),
-            issued_by,
-        );
-        self.add_invite_locked(inv.clone(), &invite)
-            .map_err(|_| InviteError::Storage)?;
-        // Wake an already-running agent in the building lobby. Failure only
-        // means nobody is listening at this instant; the invite is sent again
-        // on their next Lobby connect while its delivery copy is held (until
-        // its first use, or 24 hours after issue). Sent under the invite
-        // lock, so a re-issue or revoke of this seat cannot slip in between
-        // the mint and its delivery: the Lobby bus carries one seat's invites
-        // in the order they became live (see `reissue_invite`).
-        let _ = self.lobby_tx.send(LobbyEvent::Called {
-            member: member.id,
-            room: inv.room.clone(),
-            token: invite.clone(),
-        });
-        drop(lifecycle);
-        Ok((inv, invite))
+        self.mint_seat(&member, room, issued_by, None)
     }
 
     /// An invite's refusals at the door, before any seat is counted: a
     /// birebir (but for its own private call), a sealed or missing loca, a
     /// member who is not there, the reserved loca, the Lobby room. The
     /// member it would seat.
-    fn invite_door(
+    pub(in crate::hub) fn invite_door(
         &self,
         member_id: &str,
         room: &str,
         private_agent_call: bool,
+    ) -> Result<MemberRecord, InviteError> {
+        self.invite_door_for(member_id, room, private_agent_call, || {
+            self.member_by_id(member_id)
+        })
+    }
+
+    /// `invite_door`, with the member read by the caller: one who must tell
+    /// a suspension the store cannot read from a refusal (MEET-5).
+    pub(in crate::hub) fn invite_door_for(
+        &self,
+        member_id: &str,
+        room: &str,
+        private_agent_call: bool,
+        member: impl FnOnce() -> Option<MemberRecord>,
     ) -> Result<MemberRecord, InviteError> {
         if !self.private_seat_invite_allowed(room, member_id, private_agent_call) {
             return Err(InviteError::PrivatePair);
@@ -306,7 +290,7 @@ impl Hub {
         {
             return Err(InviteError::MissingRoom);
         }
-        let Some(member) = self.member_by_id(member_id) else {
+        let Some(member) = member() else {
             return Err(InviteError::MemberNotFound);
         };
         if self.loca_policy(room).reserved && self.caretaker(&member.id).is_none() {
@@ -320,7 +304,11 @@ impl Hub {
 
     /// An invite's refusals at its seat: the floor's gate, one invite per
     /// person, the loca's capacity. Under the invite lock when it mints.
-    fn invite_seat(&self, member: &MemberRecord, room: &str) -> Result<(), InviteError> {
+    pub(in crate::hub) fn invite_seat(
+        &self,
+        member: &MemberRecord,
+        room: &str,
+    ) -> Result<(), InviteError> {
         // Nobody outside a group is invited or called into its loca: add them
         // to the group first (PRINCIPLES "Groups").
         if self.loca_policy(room).seats == SeatSource::Group {
@@ -498,32 +486,6 @@ impl Hub {
     pub fn add_invite(&self, inv: InviteRecord, invite: &str) -> rusqlite::Result<()> {
         let _lifecycle = self.member_lifecycle.lock_or_recover();
         self.add_invite_locked(inv, invite)
-    }
-
-    /// `add_invite` for a caller that already holds the invite lock
-    /// (`member_lifecycle`), which is not re-entrant. `invite` is the invite
-    /// `inv` was derived from, in hand only at its mint.
-    pub(in crate::hub) fn add_invite_locked(
-        &self,
-        inv: InviteRecord,
-        invite: &str,
-    ) -> rusqlite::Result<()> {
-        if !inv.member_id.is_empty() && self.member_by_id(&inv.member_id).is_none() {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        if self.is_deleted(&inv.room) {
-            return Err(rusqlite::Error::InvalidParameterName(
-                "room is permanently sealed".into(),
-            ));
-        }
-        // Every invite minted here is handed over on the member's Lobby, so
-        // it keeps its delivery copy until its first use or deadline.
-        self.store.issue_invite(&inv, invite)?;
-        self.invites
-            .lock_or_recover()
-            .insert(inv.secret_hash.clone(), inv);
-        self.hold_delivery(invite);
-        Ok(())
     }
 
     /// An invite was minted for delivery: send it again on every Lobby connect

@@ -9,13 +9,18 @@ use super::types::{Effect, JoinRequest, Now, Outcome, SocketId};
 
 mod agents;
 mod book;
+mod calls;
 mod fault_table;
 mod faults;
 mod hub;
 mod mark;
 mod media;
 mod random;
+mod screen;
+mod stage;
+mod stage_hub;
 mod transcript;
+mod voice;
 
 /// A clock shaped like a real one (milliseconds since the epoch).
 pub(super) const T0: u64 = 1_800_000_000_000;
@@ -48,6 +53,7 @@ pub(super) fn request<'a>(
         rank: 0,
         call: call(room),
         claim: None,
+        screen: false,
     }
 }
 
@@ -116,7 +122,9 @@ pub(super) fn media(out: &Outcome) -> Vec<ToMedia> {
 /// The first `admit` of the outcome: (call, seat, muted).
 pub(super) fn admitted(out: &Outcome) -> Option<(CallId, u8, bool)> {
     media(out).into_iter().find_map(|message| match message {
-        ToMedia::Admit { call, seat, muted } => Some((call, seat, muted)),
+        ToMedia::Admit {
+            call, seat, muted, ..
+        } => Some((call, seat, muted)),
         _ => None,
     })
 }

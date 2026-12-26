@@ -7,6 +7,7 @@ mod harness;
 mod hostile;
 mod impaired;
 mod load;
+mod screen;
 mod soak;
 mod tap;
 mod tcp;

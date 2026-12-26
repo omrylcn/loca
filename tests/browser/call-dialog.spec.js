@@ -244,3 +244,28 @@ test("on a phone the dialog is a full sheet, and Tab stays inside it", async ({ 
   }
   await page.close();
 });
+
+test("on a phone a name stands whole; what is known of the agent goes under it", async ({ browser, request }) => {
+  const tag = tagOf();
+  const b = await building(request, tag);
+  for (const width of [390, 320]) {
+    const page = await openAsMaster(browser, b.m, b.room, { width, height: 844 });
+    await page.locator("#callBtn").click();
+    await expect(row(page, b.agents[0])).toBeVisible();
+    // An agent online whose coworker is asked first: every mark a row can wear.
+    await page.evaluate(name => {
+      Object.assign(callDialog.candidates.find(p => p.name === name), { online: true, full_name: "Keeper of the North Field" });
+      callDialog.callable.set(name, { asks: true, waits_for: "@lale-of-the-long-name" });
+      renderCallDialog();
+    }, b.agents[0]);
+    const mine = row(page, b.agents[0]);
+    await expect(mine.locator(".callasks")).toHaveText("asks @lale-of-the-long-name");
+    await expect(mine.locator(".callwake")).toHaveCount(2);
+    const cut = await dialog(page).evaluate(el => [...el.querySelectorAll(".callname, .callasks, .callname bdi, .callname .atname")]
+      .filter(part => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== "inline").map(part => part.textContent));
+    expect({ width, cut }).toEqual({ width, cut: [] });
+    const out = await dialog(page).evaluate(el => [...el.querySelectorAll(".callcand *")].filter(part => part.getBoundingClientRect().right > innerWidth).length);
+    expect({ width, out }).toEqual({ width, out: 0 });
+    await page.close();
+  }
+});

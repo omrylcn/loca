@@ -187,9 +187,11 @@
     const target = document.querySelector(`#feed [data-speech-note="${Number(id)}"]`);
     if (target) { target.textContent = text; target.classList.toggle("hidden", !text); }
   }
+  // A meeting's reading has its own Stop there (meetingvoice.js), not one under the message.
+  const readsHere = id => !!active && !active.meeting && active.id === Number(id) && active.scope === scope;
   function updateButtons() {
     for (const button of document.querySelectorAll("#feed [data-speech-id]")) {
-      const reading = !!active && active.id === Number(button.dataset.speechId) && active.scope === scope;
+      const reading = readsHere(button.dataset.speechId);
       button.textContent = reading ? "■ Stop" : "▶ Listen";
       // The item in a message's ⋯ menu (msgactions.js) is a menu item, not a toggle.
       if (button.getAttribute("role") !== "menuitem") button.setAttribute("aria-pressed", String(reading));
@@ -225,7 +227,7 @@
     const present = new Set(list.map(p => p.principal_id));
     const removed = Array.from(selected).some(id => presentChosen.has(id) && !present.has(id));
     presentChosen = new Set(Array.from(selected).filter(id => present.has(id)));
-    if (removed) cancel("An agent left the table. Reading stopped; check your selected agents.");
+    if (removed && !active?.meeting) cancel("An agent left the table. Reading stopped; check your selected agents.");
     const focused = document.activeElement?.dataset.speechAgent;
     $("speechAgents").innerHTML = list.length ? list.map(p =>
       `<label class="speechagent"><input type="checkbox" data-speech-agent="${esc(p.principal_id)}"${selected.has(p.principal_id) ? " checked" : ""}${supported ? "" : " disabled"}> <bdi>@${esc(p.name)}</bdi></label>`).join("")
@@ -273,7 +275,8 @@
     const next = context();
     if (next === scope) return;
     scope = next;
-    cancel();
+    // A meeting goes on while its people look at another loca.
+    if (!active?.meeting) cancel();
     const choice = savedChoice();
     auto = choice.auto && supported;
     selected = new Set(choice.agents);
@@ -350,12 +353,12 @@
   // start, and run.cancelled(text) a cancel.
   function play(run, words, voice, lang, notice, say, { ended: finished, refused }) {
     active = run;
-    const current = () => active === run && scope === run.scope && context() === run.scope && available();
-    const fail = text => { say(text); cancel(text); };
+    const current = () => active === run && (run.meeting || (scope === run.scope && context() === run.scope && available()));
+    const fail = text => { run.failed = true; say(text); cancel(text); };
     const speakPiece = () => {
       let utterance;
       try { utterance = new SpeechSynthesisUtterance(words.pieces[run.at]); }
-      catch { cancel("Could not start reading aloud. Try another browser voice."); return; }
+      catch { run.failed = true; cancel("Could not start reading aloud. Try another browser voice."); return; }
       if (voice) utterance.voice = voice;
       utterance.lang = lang;
       utterance.onend = ended;
@@ -407,23 +410,29 @@
   // voice where it speaks it. onPiece(at, pieces) as each piece starts;
   // onEnd() once it was read; onFail({ blocked, empty, text }) when it was
   // not read to its end: blocked until the person uses the page, nothing
-  // in it to say, or stopped or failed, with the reason.
-  function speak(message, { limit = MAX_CHARS, lang = "", onEnd, onFail, onPiece = () => {} }) {
+  // in it to say, no voice for its language (`missing`), or `stopped` or
+  // failed, with the reason.
+  // `meeting`: an agent's answer in the meeting this page sits in
+  // (meetingvoice.js), with the notice its panel shows. It is read in its
+  // own language, a sentence at a time so that it begins with the first,
+  // without a word added, whatever loca is on screen, and writes nothing
+  // under the message.
+  function speak(message, { limit = MAX_CHARS, lang = "", meeting = "", onEnd, onFail, onPiece = () => {} }) {
     cancel();
-    if (!supported) { onFail({ text: UNSUPPORTED }); return; }
+    if (!supported) { onFail({ text: UNSUPPORTED, unsupported: true }); return; }
     renderVoices();
-    const spoken = speechPlainText(message.text, { max: limit, lang: primary(lang) });
-    const words = { text: spoken.text, shortened: spoken.truncated, pieces: speechSentences(spoken.text) };
+    const spoken = speechPlainText(message.text, { max: limit, lang: primary(lang), bare: !!meeting });
+    const words = { text: spoken.text, shortened: spoken.truncated, pieces: speechSentences(spoken.text, undefined, !!meeting) };
     if (!words.pieces.length) { onFail({ empty: true }); return; }
-    const voice = voiceIn(lang);
-    if (!voice) { onFail({ text: `This browser has no ${languageName(lang)} voice, so this message was not read.` }); return; }
+    const reader = lang ? { voice: voiceIn(lang), lang, missing: voiceIn(lang) ? "" : languageName(lang) } : voiceFor(spoken.detected);
+    if (reader.missing) { onFail({ text: `This browser has no ${reader.missing} voice, so this message was not read.`, missing: reader.missing }); return; }
     if (mustWait()) { onFail({ blocked: true }); return; }
-    const notice = noticeSeen() ? "" : NOTICE;
-    const say = text => note(message.id, [notice, text].filter(Boolean).join(" "));
+    const notice = noticeSeen() ? "" : meeting || NOTICE;
+    const say = text => { if (!meeting) note(message.id, [notice, text].filter(Boolean).join(" ")); };
     say("");
-    const run = { id: Number(message.id), scope, utterance: null, timeout: null, at: 0,
-      piece: at => onPiece(at, words.pieces), cancelled: text => onFail({ text }) };
-    play(run, words, voice, lang, notice, say, { ended: onEnd, refused: () => onFail({ blocked: true }) });
+    const run = { id: Number(message.id), scope, meeting: !!meeting, utterance: null, timeout: null, at: 0,
+      piece: at => onPiece(at, words.pieces, words.shortened), cancelled: text => onFail({ text, stopped: !run.failed }) };
+    play(run, words, reader.voice, reader.lang, notice, say, { ended: onEnd, refused: () => onFail({ blocked: true }) });
   }
   // A message's own note under it (read-aloud's: "not read", why).
   window.locaSpeech = { speak, note, stop: () => cancel(), canSpeak: lang => supported && !!voiceIn(lang), languageName };
@@ -462,7 +471,7 @@
     ? `<button type="button" data-speech-id="${Number(message.id)}" aria-label="Listen to this agent message" aria-pressed="false">▶ Listen</button>` : "";
   window.speechMenuItemHtml = message => {
     if (message.sender_type !== "agent" || !message.id) return "";
-    const reading = !!active && active.id === Number(message.id) && active.scope === scope;
+    const reading = readsHere(message.id);
     return `<button type="button" role="menuitem" tabindex="-1" class="seatmenuitem" data-speech-id="${Number(message.id)}" aria-label="${reading ? "Stop reading this message" : "Listen to this agent message"}">${reading ? "■ Stop" : "▶ Listen"}</button>`;
   };
   window.speechNoteHtml = message => message.sender_type === "agent" && message.id
@@ -510,7 +519,8 @@
     syncScope();
     const id = Number(button.dataset.speechId);
     if (!supported) { note(id, UNSUPPORTED); return; }
-    // A call or a meeting holds the microphone: speech from the speakers would reach the others.
+    // A call or a meeting holds the microphone: speech from the speakers would reach the others. (What a meeting
+    // itself reads aloud is the same for everyone in it, and has the microphone wait: meetingvoice.js.)
     const holder = window.locaAudioCall?.busy() ? "End the audio call before reading aloud."
       : locaMeeting.seated() ? "Leave the meeting before reading aloud." : "";
     if (holder) { note(id, holder); status(holder); return; }
@@ -572,7 +582,7 @@
     if (toggle.classList.contains("hidden") === show) toggle.classList.toggle("hidden", !show);
     if (!show && !panel.classList.contains("hidden")) closePanel(false);
     renderAgents();
-    if ((active || pending.length) && !available()) cancel("Reading stopped because the view changed.");
+    if ((active || pending.length) && !active?.meeting && !available()) cancel("Reading stopped because the view changed.");
   }).observe(document.body, { attributes: true, attributeFilter: ["class", "disabled"], childList: true, subtree: true });
   syncScope();
 })();

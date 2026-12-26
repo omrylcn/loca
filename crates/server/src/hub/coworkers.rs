@@ -109,7 +109,7 @@ pub enum CoworkerError {
     RequestWaits(String),
     /// A person's own ask waits for the Master: they cannot accept it.
     MasterApproves,
-    /// The agent's membership is suspended: no coworker is set for it.
+    /// The agent's membership is suspended: no coworker is set for it until it is back.
     AgentSuspended(String),
     /// Only a person asks to be an agent's coworker.
     PeopleOnly,
@@ -213,7 +213,7 @@ impl CoworkerError {
             }
             Self::PeopleOnly => "only a person asks to be an agent's coworker".into(),
             Self::MasterApproves => "your ask waits for the Master: only the Master accepts it".into(),
-            Self::AgentSuspended(name) => format!("@{name} is suspended: no coworker is set for it"),
+            Self::AgentSuspended(name) => format!("@{name} is suspended: no coworker is set for it until it is back"),
             Self::OutboxChoice(refused) => refused.message(),
             Self::Storage => "could not save; try again".into(),
         }
@@ -376,7 +376,10 @@ impl Hub {
             view["agents"] = agents.into();
         }
         if viewer.is_master() || me == Some(id) {
-            let requests = self.store.requests_waiting_for(id).map_err(storage)?;
+            let requests = self
+                .store
+                .requests_waiting_for(id, self.now())
+                .map_err(storage)?;
             view["requests"] = requests
                 .iter()
                 .map(|r| {
@@ -384,6 +387,7 @@ impl Hub {
                         "id": r.id,
                         "agent": person(&r.agent_principal, &r.agent_name),
                         "asked_at": r.asked_at,
+                        "state": r.state,
                     })
                 })
                 .collect();
@@ -618,9 +622,11 @@ impl Hub {
             return CoworkerError::NoSuchRequest;
         }
         match self.store.coworker_request_state(request) {
-            // Still waiting, but not for this caller (its human's while
-            // its agent is suspended, the Master's while it waits for its
-            // human): as before, there is no such request.
+            // Its human answers while its agent is suspended: the request
+            // stands, and is answered once the agent is back.
+            Ok(Some((state, _, agent))) if state == "pending" && human.is_some() => {
+                CoworkerError::AgentSuspended(agent)
+            }
             Ok(Some((state, _, _))) if state == "pending" => CoworkerError::NoSuchRequest,
             Ok(Some((state, _, _))) => CoworkerError::Settled(match state.as_str() {
                 "accepted" | "ended" => "it was accepted",

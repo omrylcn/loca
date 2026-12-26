@@ -24,7 +24,8 @@ const locaMeetingText = (() => {
     rate: "Wait a moment, then try again.",
   };
   const GAP_WHY = { busy: "transcriber busy", down: "transcriber unavailable", refused: "the transcriber refused it",
-    media: "the sound was interrupted", restart: "the server restarted" };
+    media: "the sound was interrupted", restart: "the server restarted",
+    echo: "it sounded like an agent's answer read aloud" };
   const FENCED = "The Transcript extension is off in this loca. Its text is kept, and shows again when it is turned back on.";
   // rooms: by loca, the meeting the page last heard of there (its start, state and lines).
   const rooms = new Map();

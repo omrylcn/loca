@@ -275,21 +275,28 @@ impl Store {
     }
 
     pub fn active_principals(&self) -> Vec<PrincipalIdentity> {
+        let rows = self.active_principal_rows().unwrap_or_default();
+        rows.into_iter().flatten().collect()
+    }
+
+    /// Everyone active; a row or a table that cannot be read is an error,
+    /// never a shorter list.
+    pub fn active_principals_read(&self) -> rusqlite::Result<Vec<PrincipalIdentity>> {
+        self.active_principal_rows()?.into_iter().collect()
+    }
+
+    fn active_principal_rows(&self) -> rusqlite::Result<Vec<rusqlite::Result<PrincipalIdentity>>> {
         let Some(c) = self.conn() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let Ok(mut statement) = c.prepare(
+        let mut statement = c.prepare(
             "SELECT id, display_name, kind, building_role FROM principals
              WHERE disabled_at IS NULL
              ORDER BY CASE building_role WHEN 'master' THEN 0 WHEN 'smaster' THEN 1 ELSE 2 END,
                       display_name, id",
-        ) else {
-            return Vec::new();
-        };
-        let Ok(rows) = statement.query_map([], principal_from_row) else {
-            return Vec::new();
-        };
-        rows.flatten().collect()
+        )?;
+        let rows = statement.query_map([], principal_from_row)?;
+        Ok(rows.collect())
     }
 
     pub fn active_principals_named(&self, name: &str) -> rusqlite::Result<Vec<PrincipalIdentity>> {
@@ -476,29 +483,6 @@ impl Store {
         )
         .inspect_err(|e| tracing::error!(error = %e, "bind_invite_member failed"))
         .map(|_| ())
-    }
-    /// Record an invite minted for delivery over the member's Lobby (a call, a
-    /// direct message agent invite, `POST /rooms/:id/invites`). `invite` is the invite
-    /// itself, in hand only here: the row keeps its hash, its id and its
-    /// fingerprint, and the bounded delivery copy (`delivery_token`) until the
-    /// invite's first use or its deadline (`INVITE_DELIVERY_WINDOW_MS`).
-    pub fn issue_invite(&self, inv: &InviteRecord, invite: &str) -> rusqlite::Result<()> {
-        let Some(mut c) = self.conn() else {
-            return Ok(());
-        };
-        let tx = c.transaction()?;
-        let suspended: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM member_suspensions WHERE member_id = ?1)",
-            params![inv.member_id],
-            |row| row.get(0),
-        )?;
-        if suspended {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        Self::require_unsealed_room(&tx, &inv.room)?;
-        insert_issued_invite(&tx, inv, invite)
-            .inspect_err(|e| tracing::error!(error = %e, "issue_invite failed"))?;
-        tx.commit()
     }
     /// All live invites — loaded into memory at start-up. An unreadable table or
     /// row is an error, never "no invites": the start stops on it.

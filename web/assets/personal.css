@@ -260,14 +260,11 @@
   .grpnotice:empty { display: none; }
   .grplist { display: grid; gap: 10px; }
   .grpcard { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--panel2); min-width: 0; }
-  .grpcard.archived { opacity: .8; border-style: dashed; }
   .grphead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .grpname { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: 1 1 160px; }
   .grpname b { color: var(--txt); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grpicon { flex: 0 0 auto; color: var(--accent2); }
   .grpacts { flex-wrap: wrap; justify-content: flex-end; }
-  .grpowner { flex-basis: 100%; color: var(--muted); font-size: 11px; }
-  .grplocas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
   .grplabel { color: var(--dim); font-size: 9px; text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
   .grpmembers { margin-top: 10px; }
   .grpmembers > .grplabel { display: block; margin-bottom: 2px; }
@@ -566,7 +563,6 @@
     font: 700 11px/1 var(--mono); }
   .top .locamark { width: 24px; height: 24px; border-radius: 7px; font-size: 13px; }
   .room .rrow > .locamark + .rname::before, .top .rname.marked::before { content: ""; }
-  .main.global .top .locamark { display: none !important; }
   .main.global .top .rname.marked::before { content: ""; }
   /* Shown only where there is room: it gives way before the mode detail. */
   .roomdesc { flex: 0 1000 auto; min-width: 0; max-width: 360px; color: var(--muted); font-size: 10px; white-space: nowrap;

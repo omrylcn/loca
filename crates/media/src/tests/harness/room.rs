@@ -95,6 +95,7 @@ impl Room {
             call: self.call.clone(),
             seat,
             muted: false,
+            screen: opts.screen,
         });
         let by = deadline(Duration::from_secs(5));
         let (n, offer) = self

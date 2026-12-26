@@ -3,7 +3,8 @@
 // the window as the server has it; a second press sends nothing more; a loca
 // deleted, an agent someone else's now, or the rules turned off under the open
 // window; a person who signed out while a write waited; an older read that
-// comes after a newer answer; names that look like HTML; and what each role is
+// comes after a newer answer; a card's counts after its default changed,
+// whoever changed it; names that look like HTML; and what each role is
 // offered. Runs on the suite's invite-only server, whose coworker rules are
 // turned off again after each test. Every name is invented per test.
 const { test, expect } = require("@playwright/test");
@@ -209,6 +210,159 @@ test("an older read of the locas never takes the place of a newer answer, and a 
   await page.context().close();
 });
 
+// How the agent's locas stand, as its card says them, from the server's own list.
+async function standing(request, s) {
+  const here = (await locasOf(request, s)).filter(l => l.present);
+  const free = here.filter(l => l.in_force === "free").length;
+  return { ask: here.length - free, free, says: `${here.length} locas: ${here.length - free} ask · ${free} free` };
+}
+// Every read of the agent's locas from now on.
+function locaReads(s) {
+  const reads = [];
+  s.page.on("request", r => { if (r.method() === "GET" && r.url().endsWith(`/coworker/agents/${s.atlasId}/outbox/locas`)) reads.push(r.url()); });
+  return reads;
+}
+async function deskOf(s) {
+  await finished(s.page, () => fetchCoworkerDesk());
+  await finished(s.page, () => openCoworkerDesk());
+  await expect(s.page.locator("#btabCoworker")).toHaveAttribute("aria-selected", "true", TICK);
+  return agentCard(s.page, s.n.atlas).locator(".awfacts");
+}
+
+test("a card counts its locas under the default that holds now, whichever way the default changed", async ({ browser, request }) => {
+  const s = await stage(browser, request);
+  const { page } = s;
+  const facts = await deskOf(s);
+  const free = await standing(request, s);
+  expect(free.ask).toBe(0);
+  await expect(facts).toContainText(free.says);
+  const reads = locaReads(s);
+
+  // Apply to all: read once for it, and never again while nothing changes.
+  await page.locator("#obAllPolicy").selectOption("always");
+  await page.locator("#obAllApply").click();
+  await expect(facts).toContainText("Default: I check");
+  const always = await standing(request, s);
+  expect(always.free).toBe(0);
+  await expect(facts).toContainText(always.says);
+  for (let i = 0; i < 3; i++) await finished(page, () => fetchCoworkerDesk());
+  expect(reads).toHaveLength(1);
+  // A loca it is paused in is not in the list: a pause that begins or ends asks for it again.
+  expect(await page.evaluate((id) => {
+    const agent = cwView.agents.find(a => a.id === id);
+    const paused = { ...agent, seats: agent.seats.map((s, i) => ({ ...s, held: i === 0 })) };
+    return [awFollows(agent, cwView) === awFollows({ ...agent }, cwView), awFollows(agent, cwView) === awFollows(paused, cwView)];
+  }, s.atlasId)).toEqual([true, false]);
+
+  // One agent's default, in its window.
+  const w = await openAgentWindowOf(page, s.n.atlas);
+  await w.locator(`#obPolicy-${s.atlasId}`).selectOption("free");
+  await expect(page.locator("#agentWindowSub")).toContainText("Default: Free");
+  await page.keyboard.press("Escape");
+  await expect(facts).toContainText(free.says);
+
+  // The Building's least policy, raised by the Master: the page hears it by a
+  // notice (one that came with the first poll is no news).
+  await finished(page, () => pollNotifications());
+  await expect.poll(() => page.evaluate(() => state.notif.loaded)).toBe(true);
+  try {
+    await ok(await request.put("/building/outbox", { headers: MASTER, data: { least_policy: "always" } }));
+    await finished(page, () => pollNotifications());
+    await expect(facts).toContainText("Default: I check", TICK);
+    await expect(facts).toContainText(always.says);
+  } finally {
+    await ok(await request.put("/building/outbox", { headers: MASTER, data: { least_policy: "free" } }));
+  }
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});
+
+test("the Building's least policy above a level chosen for a loca changes the card's counts, the default the same", async ({ browser, request }) => {
+  const s = await stage(browser, request);
+  const { page, n } = s;
+  await ok(await request.put(`/people/${s.atlasId}/outbox-policy`, { headers: page.h, data: { policy: "always" } }));
+  await ok(await request.put(`/coworker/agents/${s.atlasId}/outbox/locas/${n.desk}`, { headers: page.h, data: { level: "free" } }));
+  const facts = await deskOf(s);
+  const before = await standing(request, s);
+  expect(before.free).toBe(1);
+  await expect(facts).toContainText(before.says);
+  try {
+    await ok(await request.put("/building/outbox", { headers: MASTER, data: { least_policy: "outside" } }));
+    await finished(page, () => fetchCoworkerDesk());
+    const raised = await standing(request, s);
+    expect(raised.free).toBe(0);
+    await expect(facts).toContainText(raised.says);
+  } finally {
+    await ok(await request.put("/building/outbox", { headers: MASTER, data: { least_policy: "free" } }));
+  }
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});
+
+test("a default changed back while its first change is still being read, and a read that fails, leave no old counts", async ({ browser, request }) => {
+  const s = await stage(browser, request);
+  const { page } = s;
+  const facts = await deskOf(s);
+  const free = await standing(request, s);
+  await expect(facts).toContainText(free.says);
+  let mode = "hold", release, reading = 0;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(`**/coworker/agents/${s.atlasId}/outbox/locas`, async (route) => {
+    reading += 1;
+    if (mode === "fail") { await route.fulfill({ status: 503, body: "Not now." }); return; }
+    const answer = await route.fetch();
+    if (mode === "hold") { mode = "through"; await held; }
+    await route.fulfill({ response: answer });
+  });
+  await page.locator("#obAllPolicy").selectOption("always");
+  await page.locator("#obAllApply").click();
+  await expect(facts).toContainText("Default: I check");
+  await expect.poll(() => reading).toBe(1);
+  // What was read before is of another default: not said of this one.
+  await expect(facts).not.toContainText("ask ·");
+  await page.locator("#obAllPolicy").selectOption("free");
+  await page.locator("#obAllApply").click();
+  await expect(facts).toContainText("Default: Free");
+  release();
+  await expect.poll(() => reading).toBe(2);
+  await expect(facts).toContainText(free.says);
+  mode = "fail";
+  await page.locator("#obAllPolicy").selectOption("always");
+  await page.locator("#obAllApply").click();
+  await expect.poll(() => reading).toBe(3);
+  await expect(facts).toContainText("Default: I check");
+  await expect(facts).not.toContainText("ask ·");
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});
+
+test("an agent handed back and given to the Master again is counted anew, not as the Master last saw it", async ({ browser, request }) => {
+  const s = await stage(browser, request);
+  const { page, n } = s;
+  // Nothing is left to choose, so no count of it tells the two times apart.
+  await ok(await request.post(`/coworker/agents/${s.atlasId}/outbox/locas/keep-default`, { headers: page.h }));
+  const master = await masterPage(browser, request);
+  await ok(await request.post(`/coworker/agents/${s.atlasId}/hand-back`, { headers: page.h }));
+  await master.evaluate(() => switchTab("people"));
+  await finished(master, () => fetchCoworkerDesk());
+  await master.locator("#btabCoworker").click();
+  await master.locator("[data-cw-filter=none]").click();
+  const facts = agentCard(master, n.atlas).locator(".awfacts");
+  await expect(facts).toContainText("0 ask ·");
+  // Its coworker for a while: a loca set to check; then the Master's again.
+  await ok(await request.put("/coworker/assign", { headers: MASTER, data: { agents: [s.atlasId], principal_id: s.adaId } }));
+  await finished(master, () => fetchCoworkerDesk());
+  await expect(agentCard(master, n.atlas)).toHaveCount(0);
+  await ok(await request.put(`/coworker/agents/${s.atlasId}/outbox/locas/${n.desk}`, { headers: page.h, data: { level: "me" } }));
+  await ok(await request.post(`/coworker/agents/${s.atlasId}/hand-back`, { headers: page.h }));
+  await finished(master, () => fetchCoworkerDesk());
+  await master.locator("[data-cw-filter=none]").click();
+  await expect(facts).toContainText("1 ask ·");
+  expect(master.errors).toEqual([]);
+  await master.context().close();
+  await page.context().close();
+});
+
 test("the rules turned off under the open window: it closes, and the tab goes with it", async ({ browser, request }) => {
   const s = await stage(browser, request);
   const { page } = s;
@@ -223,6 +377,8 @@ test("the rules turned off under the open window: it closes, and the tab goes wi
 
   await setRules(request, false);
   for (const [who, id] of [[page, s.atlasId], [master, loneId]]) {
+    // Said just before: nothing of the desk may stay under it.
+    await who.evaluate(() => cwSay("That request was declined.", true));
     await finished(who, () => fetchCoworkerDesk());
     await expect(who.locator("#agentWindow")).toBeHidden();
     await expect(who.locator("#btabCoworker")).toBeHidden();

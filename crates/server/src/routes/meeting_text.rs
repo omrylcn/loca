@@ -43,7 +43,7 @@ pub(crate) struct TextQuery {
 }
 
 /// The principal the server verified for this caller, in this loca.
-fn caller(hub: &Hub, room: &str, headers: &HeaderMap) -> Option<String> {
+pub(super) fn caller(hub: &Hub, room: &str, headers: &HeaderMap) -> Option<String> {
     let session = session_of(headers).and_then(|token| hub.session_identity(Some(token)));
     hub.caller_principal(
         room,

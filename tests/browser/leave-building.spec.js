@@ -2,6 +2,8 @@ const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { smasterKey, freshDoor, signInWithKey, expectSignedInAs } = require("./support/switch");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 // Leaving the Building (PRINCIPLES "Authority and departure matrix": Leave)
 // from the account menu: a quiet link under Sign out opens a question that

@@ -1,11 +1,16 @@
 # shellcheck shell=bash disable=SC2154,SC2034
-# Work: goals, tasks and the Loca Board, attentions and waits.
+# Work: goals, tasks and the Loca Board, routines (connect.d/routine.sh), attentions and waits.
 # Sourced by connect.sh for these commands only (variables are shared with
 # it, hence SC2154/SC2034 off): the branches below are
 # the ones connect.sh's own case held, run with its variables, functions
 # and positional parameters.
 
 case "$cmd" in
+  routines|routine-done|routine-undone)
+    # shellcheck disable=SC1091 # connect.d/routine.sh is checked on its own
+    . "$SCRIPT_DIR/connect.d/routine.sh"
+    ;;
+
   goals)
     server="$1"; room="$2"
     use_loca "$room"

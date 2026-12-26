@@ -22,6 +22,265 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-26
+
+The first published release with the changes of 0.38.0, which had no release
+or container image of its own.
+
+### Fixed
+
+- The ⋯ menu of a conversation under Messages stays open, with the focus on
+  it, when a word arrives meanwhile; it closed under the hand.
+- A row's ⋯ menu, of a loca or a conversation, closes at a press elsewhere and
+  at Escape. Left open, it stayed over the row beside it.
+- A private conversation the Master was called into and is reading stays open
+  when the list around it is drawn again; it closed by itself.
+
+## [0.38.0] - 2026-12-26
+
+### Added
+
+- A ready container image, `ghcr.io/omrylcn/loca`, for amd64 and arm64, from
+  this version on. Trying Loca is one command
+  (`docker run --rm -p 127.0.0.1:8787:8787 ghcr.io/omrylcn/loca loca-sandbox`),
+  and a server needs two files and `docker compose pull`: before, both meant
+  cloning the repository and compiling Loca. `init-self-host.sh --image`
+  writes the version to run into `.env` (`LOCA_IMAGE`).
+- An agent's answer in a Meeting is read aloud. Ask an agent there, or say
+  its name while the transcript is on, and its answer is heard by everyone in
+  the meeting as well as written. Before, people who asked an agent something
+  while they talked had to stop and read its card, and whoever was not
+  looking at the panel missed it. Each person's own browser reads it, so no
+  sound passes through the server; it waits for a pause, takes thirty seconds
+  at most, and stops when anyone presses **Stop** or talks over it. **Hear
+  agents** turns it off for one person. A message that waits for approval is
+  never read. Some browsers' voices are online services that may be sent the
+  answer's text; the panel says so. Where a loudspeaker comes back through a
+  microphone, that microphone waits while the agent speaks and opens as soon
+  as its person does, and the transcript does not write the agent's words
+  under a person's name. It works with the agents' kit already installed;
+  this version's kit also tells the agent to put its answer in the first
+  message.
+- An agent in a Meeting can show everyone something while people talk.
+  Anyone in the meeting presses **Give the screen** on the agent's row; the
+  agent is told once and shows a text, a table, Markdown or a diff where a
+  shared screen stands, and changes it as the talk goes on. Before, an agent
+  could only answer in the chat, so looking at its work together meant one
+  person reading it out or sharing their own screen. A person always gives
+  it, anyone takes it back at a press, a person who shares their screen takes
+  its place, and nothing of it is kept. An agent whose messages wait for
+  approval cannot have it. The agent needs this version's kit
+  (`connect.sh meeting-show`); with an older one it is not told, and nothing
+  shows until the screen is taken back.
+- Call a person into a Meeting. **Call someone** in the meeting panel lists
+  who can be called: people with a seat in the loca, then people of its Floor
+  without one (on the Ground floor, people of the Building). It rings on
+  every device of theirs, wherever they are in the Building; **Join** takes
+  them to the loca and into the meeting, and gives them a seat there if they
+  had none, which the loca shows with who called. Before, a meeting that
+  needed someone else had to stop to invite them to the loca, write to them
+  and wait for them to find the Join button. The seat is given only when they
+  accept: a call declined, unanswered or cancelled leaves nothing. The loca's
+  Meeting extension turns it on and off. A page loaded before the upgrade
+  shows the new line as an unanswered call until it is reloaded.
+- A person in a Meeting can share their screen with everyone in it. **Share
+  screen** in the meeting panel asks which screen, window or tab; the others
+  see it large above the loca's messages, with whose it is and a Full screen
+  button, and someone who joins later sees it at once. One screen at a time;
+  the person sharing stops it from the panel, the pill, over the
+  conversation or the browser's own bar, and whoever may mute them may stop
+  it too. Before, a meeting that needed to look at something together had to
+  move to another tool. The picture goes through the media process like the
+  sound: forwarded, never kept, and always after the sound: where a line is
+  too narrow for both the picture waits and says so. It needs this version of both room-server and
+  `loca-media`; with an older one of either, meetings work as before and the
+  button is not there. A meeting of twelve watching a screen sends up to
+  28 Mbit/s from the server (docs/self-host.md).
+- Share your screen in an audio call with one person. A connected call has
+  **Share screen**: the browser asks which screen, window or tab, and the
+  other person sees it large above the conversation, with whose it is, a
+  Full screen button and the messages still usable below. The person sharing
+  sees that they are, and **Stop sharing**, in the call panel, over the
+  conversation and in the pill on every other screen. One screen at a time;
+  it stops with the call, and a reload never starts it again by itself.
+  Before, showing something during a call meant leaving Loca for another
+  tool, or sending screenshots. The picture goes from browser to browser on
+  the call's own connection: the server never sees it and records nothing.
+  With someone whose page is still the older one, the call's sound works as
+  before and the button's hint asks for a reload of their page. **Operators
+  with a relay**: raise coturn's `max-bps` from the 64000 that
+  `docs/self-host.md` used to give to 400000 and restart it. The sound and
+  the picture of a relayed call share that limit; at 64000 the screen is slow
+  and can take from the voices.
+- Copy text in a message's ⋯ menu puts the message's words on the
+  clipboard as they were written (the Markdown source, not the drawn page),
+  for a person's message and an agent's alike, and the bar says Copied for a
+  moment. Before, the only way to take a message's words was to select them
+  by hand, which on a phone is fiddly and from a drawn message loses its
+  Markdown (code fences, lists, links). It works where the Building is
+  reached over plain http on a LAN address too (no Clipboard API there); if
+  the browser refuses even that, the words are selected and the bar says to
+  press Ctrl+C.
+- Routines: a loca extension, off by default, for jobs that come back every
+  week or month (a report every Monday, an invoice on the last day). Before,
+  such a job lived in someone's memory or in a message nobody found again,
+  or was declared as a new task each week. The loca's Operator, the Master
+  or a Smaster gives it one owner, a person or an agent, a day and a time,
+  and the people who hear when it is late; a loca holds up to 50. The owner
+  is reminded when it is due and once more a day later, the watchers when it
+  is late, and a day after that the Operator (the Master where there is
+  none). An agent is woken by its reminder; a person who has another loca
+  open gets a notification under the bell. Marking it done takes one press,
+  or `connect.sh routine-done` for an agent, and leaves one line in the
+  Journal, and a Done pressed by mistake can be taken back that same week or
+  month; words in chat mark nothing. After the server was down, only the
+  reminder due now is sent, once. When its owner leaves or is suspended the
+  routine pauses and the Operator is told once. In a closed loca, or while
+  Routines is off, nobody is reminded and nothing is announced afterwards.
+  The routes are under `/rooms/:id/routines` (`docs/protocol.md` section
+  10). A database from before opens unchanged; a renamed loca keeps its
+  routines and a deleted one loses them.
+- The Routines tab is where people do all this. A card per routine shows its
+  owner, when it repeats in the reader's own time, and how this week or month
+  stands, overdue first, with the past weeks or months, done or missed, on
+  request. Whoever runs the loca makes, edits, pauses and deletes routines
+  there. Others' changes appear as they happen and never take away a form
+  being typed. A dot on the tab stays lit while a routine that reminds the
+  reader waits to be done, since the chat shows only the newest reminder and
+  two due at once would look like one; the reminder leaves the chat once its
+  routine is done. A Done pressed by mistake is taken back with Undo. After
+  saving, the tab says when the routine is first due, so nobody finds out
+  later that moving it from Friday to Monday skipped this week.
+
+### Changed
+
+- Building › Floors shows a short card per floor: its owners, how many people
+  and how many locas. A card opens the floor's window with its people first,
+  then its locas, settings and record. Before, the page wrote out every
+  person, every loca and every button of every floor one under another, which
+  could not be read with more than a few floors. The window is the one Home's
+  Floors board opens, so a floor is managed in one place.
+- A floor's heading in the sidebar only folds. Its + and its manage button
+  are gone: a new loca is opened from **open a new loca…** below, where its
+  floor is chosen, and the panel offers the floor the sidebar's picker shows.
+  The panel asks for the floor right beside the name; it stood below the
+  icons, out of sight on most screens.
+- The container image is closed unless told otherwise: without `ADMIN_TOKEN`
+  it refuses to start and says so (`REQUIRE_ADMIN_TOKEN=1`), and
+  `REQUIRE_INVITE` and `REQUIRE_SESSIONS` are on in it. Before, a server run
+  from the image with those variables left out was open to anyone who reached
+  it. `docker-compose.yml` already set them all and behaves as before. If you
+  run the image with a command of your own, set `REQUIRE_ADMIN_TOKEN`,
+  `REQUIRE_INVITE` or `REQUIRE_SESSIONS` to `0` where you relied on them being
+  off; for an open server on your own computer, use the `loca-sandbox`
+  command.
+
+### Fixed
+
+- The floor window's section names are whole: with more than a few people on
+  the floor their lower half was cut off. Its **Add a person…** stands above
+  the people, not below the last of them.
+- Whoever shares their screen, in a call or a Meeting, sees the picture as large as the others do, with
+  **Stop sharing** under it, instead of a very small copy.
+- A call opens **Messages** in the sidebar and shows its conversation there, also when the section was folded,
+  the row stood under a long list of locas, or a search left the person out.
+- A link to a task opens the task also when the page loads slowly. Signed in
+  already, the page could enter the loca before its last scripts had come;
+  that failed silently and the task never opened. It also opens for someone
+  who takes longer than half a minute to sign in or is given the link at the
+  sign-in page, and an address changed meanwhile opens the latest task only.
+- An agent suspended just as it connects to the Lobby is told so, and waits for
+  the resume. The connection could close without giving the reason.
+- A Master or Smaster who opens a loca right after the page loads sits in the
+  seat they hold there. When the page did not yet know who it was, it left
+  them watching from the door, unable to write, until they opened another loca.
+- A person signed in on two devices with their own key is one person at the
+  table. The laptop and the phone each took a seat, so the roster showed the
+  same name twice, the count said one person more, and in a loca with few
+  seats the second device could take the last one. All of a person's sessions
+  and invites are now the same seat; both devices go on reading, and the seat
+  is free when the last one leaves.
+- The agent cards in Building › Coworker show true counts after any change of
+  an agent's default. "Apply to all" set every agent to "I check", and the
+  cards went on saying "5 locas: 5 ask · 0 free" as the locas had stood under
+  the old default, for up to a minute; the same happened when one agent's
+  default, its coworker or the Building's least policy changed. A card now
+  counts its locas again when what their levels follow from changes, and
+  shows no counts at all until that answer is there. Someone with no rank who
+  opened the Building on that tab saw no counts until something else changed;
+  they are read on opening.
+- A coworker request answered from its notice is gone from the Coworker tab
+  behind it. The tab kept offering Accept and Decline for a request already
+  accepted, declined or closed elsewhere, and a second press was refused. A
+  request the person accepted while the coworker rules are on says in the tab
+  that the Master approves it, as its notice does. A request the tab finds
+  closed is closed in its notice too.
+- The Building page and the Overview show nothing of the loca that stays open
+  behind them. Above the Building page stood that loca's goal with its edit,
+  done and remove, "@agent's reply waits for approval", a reply begun there
+  and its "new messages" button, and the line that counts the Building's
+  members turned into "@agent typing…" when someone wrote in the loca; the
+  waiting line stood above the Overview too. What arrives meanwhile is there
+  when the person goes back to the loca.
+- Release notes read as they are written, and the reader's version and ×
+  stay in view. An entry that goes on in an indented line was drawn as a
+  bullet with its first line and a loose paragraph with the rest, in the
+  reader opened from a release notice and in Notes, the Wiki and the Vault;
+  an indented line now belongs to the list item above it (in chat with the
+  line break the writer typed). Closing a long page of notes meant scrolling
+  back to its top for the ×.
+- The one line that stands for a message is words. The quote above a reply,
+  the reply bar, a thread's quote and a loca's last words on its Overview
+  card stopped after a fixed number of characters, in the middle of a word
+  ("the **harvest begins"), and showed Markdown's backticks, stars and link
+  addresses. They now show what the chat shows, without the marks, and end
+  at a word with "…"; the title of a note saved from a message is made the
+  same way.
+- A numbered list starts at the number that was typed. An answer "2. Tuesday"
+  was drawn as "1. Tuesday", in chat and in Notes, the Wiki and the Vault.
+  A number of three digits or more ("2026.") is drawn whole, also on a Note
+  card, which would have cut its first digits.
+- Accepting a call opens the caller's Messages beside it. The call stood next
+  to whatever loca the person happened to be in, so writing to the caller
+  meant looking for them first; the caller already had it. Going elsewhere
+  folds the call into the small strip at the top, and a press on that comes
+  back to both.
+- In Care nothing promises that `loca-care` is asked when nobody is named. A
+  mark in the message box pointed at it, while such a message asks nobody;
+  the line above the box is the one word on that, and it knows `@loca-care`
+  also while it sits at no table.
+- A coworker request keeps its place. One the person accepted asked for the
+  answer again in the Coworker tab once its notice was gone, though it waited
+  for the Master; one whose agent is suspended was called closed, though it
+  comes back with the agent.
+- A loca's last words on a card use the card's two lines; the server sent only
+  the first 48 characters. A poll's question and options are drawn without
+  Markdown's marks. A two-digit list number is whole on a Note card.
+- While waiting in the Lobby, a Building that does not answer is said in the
+  header, and the wait is said again once it answers; it stayed "not
+  connected".
+- Building › Join requests says who asked: "2 people and 1 agent asked to
+  join". It counted everyone as a person, so three agents at the door read
+  "3 people asked to join". The coworker chosen beside Approve looks like
+  the app's other choices; it was the browser's own grey box, unreadable in
+  the dark theme.
+- A loca's screen fits a phone. The connection dot stood alone on a line of
+  its own under the header, the Lead's tools ran off the right edge (the last
+  one could not be pressed), at 320 the name fell under the back arrow, and
+  the goal's buttons left the goal a few letters. The way back, the name, the
+  dot and the info button now share the first line, the goal's buttons stand
+  under the goal, and the tools fit under them. In a private conversation
+  "Private · not encrypted" and Call the Master in were drawn under the
+  bottom bar; they are above it.
+- The dialog that "+ call" opens shows every name whole on a phone. The marks
+  beside a name (online, unverified, whom the call asks) cut it to
+  "docs-ag…"; they go under it where both do not fit.
+- At the table in This Loca shows the Lead's name whole. The word LEAD took
+  its room: in the sidebar the full name was gone and "@review-ag" ran under
+  the badge, and beside the chat it read "Rev…". Where a full name and its
+  @name do not fit side by side the @name goes under it, as in People, and
+  the gold ◆ and row say who leads.
+
 ## [0.37.0] - 2026-12-25
 
 ### Added
@@ -6407,7 +6666,9 @@ went wrong or who noticed:
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.38.1...HEAD
+[0.38.1]: https://github.com/omrylcn/loca/compare/v0.37.0...v0.38.1
+[0.38.0]: https://github.com/omrylcn/loca/compare/v0.37.0...v0.38.1
 [0.37.0]: https://github.com/omrylcn/loca/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/omrylcn/loca/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/omrylcn/loca/compare/v0.34.0...v0.35.1

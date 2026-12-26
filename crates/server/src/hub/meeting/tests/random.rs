@@ -62,6 +62,8 @@ struct MSeat {
     /// The server's own admits since the link was last up, and the last.
     failures: u8,
     readmitted: Option<u64>,
+    /// Someone stopped its screen, and it has not shared since.
+    stopped: bool,
 }
 
 /// A seat media held through a restart, for the person and page it was.
@@ -174,6 +176,12 @@ struct World {
     log: VecDeque<String>,
     ends: usize,
     media: Held,
+    /// Whose screen media forwards in each call.
+    shown: HashMap<CallId, u8>,
+    /// How many times a share was taken, and how many times it was refused.
+    shares: (usize, usize),
+    /// How many screens someone stopped while their page was away, and how many returns were told of a stop.
+    stops: (usize, usize),
     restarts: usize,
     taken_back: usize,
 }
@@ -195,9 +203,13 @@ impl World {
             log: VecDeque::new(),
             ends: 0,
             media: Held::new(),
+            shown: HashMap::new(),
+            shares: (0, 0),
+            stops: (0, 0),
             restarts: 0,
             taken_back: 0,
         };
+        world.book.screens = true;
         for _ in 0..PEOPLE {
             let page = world.page();
             world.pages.push((page, None));
@@ -235,12 +247,15 @@ impl World {
                 ToMedia::Open { call, .. } => {
                     self.media.entry(call.clone()).or_default();
                 }
-                ToMedia::Admit { call, seat, muted } => {
+                ToMedia::Admit {
+                    call, seat, muted, ..
+                } => {
                     let held = self
                         .media
                         .get_mut(call)
                         .expect("admitted into an open call");
                     held.insert(*seat, (false, *muted));
+                    self.unshown(call, *seat);
                 }
                 ToMedia::Muted { call, seat, muted } => {
                     if let Some(held) = self.media.get_mut(call).and_then(|c| c.get_mut(seat)) {
@@ -251,12 +266,27 @@ impl World {
                     if let Some(held) = self.media.get_mut(call) {
                         held.remove(seat);
                     }
+                    self.unshown(call, *seat);
+                }
+                ToMedia::Screen { call, seat } => {
+                    self.shown.remove(call);
+                    if let Some(seat) = seat {
+                        self.shown.insert(call.clone(), *seat);
+                    }
                 }
                 ToMedia::Close { call } => {
                     self.media.remove(call);
+                    self.shown.remove(call);
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The name goes with its seat in media.
+    fn unshown(&mut self, call: &CallId, seat: u8) {
+        if self.shown.get(call) == Some(&seat) {
+            self.shown.remove(call);
         }
     }
 
@@ -275,6 +305,8 @@ impl World {
             76 => self.end(room),
             77 => self.restart(),
             78..=81 => self.media_on_held(room),
+            82..=90 => self.share(who),
+            91..=92 => self.stop_screen(room),
             _ => self.pass_time(),
         }
     }
@@ -315,6 +347,7 @@ impl World {
         self.note(format!("  expected {expected:?}"));
         let mut join = request(room, &principal, &conn, socket);
         join.replace = replace;
+        join.screen = true;
         join.call = call(room);
         join.claim = claim.clone();
         let answer = self.book.join(now, &join);
@@ -510,6 +543,7 @@ impl World {
                 muted: claim.muted || ghost.muted,
                 failures: 0,
                 readmitted: None,
+                stopped: false,
             },
         );
         meeting.peak = meeting.peak.max(meeting.seats.len());
@@ -529,6 +563,12 @@ impl World {
 
     fn apply_join(&mut self, principal: &str, room: &str, conn: &str, socket: u64, out: &Outcome) {
         let mono = self.mono;
+        let stopped = self.model.find(principal).is_some_and(|(there, number)| {
+            let seat = &self.model.meetings[&there].seats[&number];
+            there == room && seat.conn == conn && seat.stopped
+        });
+        assert_eq!(told_stopped(out, socket), stopped, "{principal} returns");
+        self.stops.1 += usize::from(stopped);
         if let Some((there, number)) = self.model.find(principal) {
             if there == room {
                 let seat = self
@@ -561,6 +601,7 @@ impl World {
                     seat.conn = conn.to_string();
                     seat.failures = 0;
                     seat.muted = false;
+                    seat.stopped = false;
                     seat.link = MLink::Down(mono);
                 }
                 seat.socket = Some(socket);
@@ -590,6 +631,7 @@ impl World {
                 muted: false,
                 failures: 0,
                 readmitted: None,
+                stopped: false,
             },
         );
         meeting.peak = meeting.peak.max(meeting.seats.len());
@@ -731,6 +773,7 @@ impl World {
         } else {
             // Media lets go of a seat it reports lost.
             self.media.get_mut(&call(&room)).unwrap().remove(&number);
+            self.unshown(&call(&room), number);
             let out = self
                 .book
                 .seat_state(now, &call(&room), number, SeatLink::Lost);
@@ -790,6 +833,73 @@ impl World {
                     .muted = muted;
             }
             None => assert_eq!(answer.err(), Some(Refusal::NotSeated)),
+        }
+    }
+
+    /// Someone presses Share screen, or stops: the book's one sharer decides the answer.
+    fn share(&mut self, who: usize) {
+        let Some(socket) = self.pages[who].1 else {
+            return;
+        };
+        let on = self.rng.chance(80);
+        self.note(format!("{} share {on}", person(who)));
+        let Some((room, number)) = self.model.by_socket(socket) else {
+            let answer = self.book.share(socket, "desk", on);
+            assert_eq!(answer.err(), Some(Refusal::NotSeated));
+            return;
+        };
+        let me = person(who);
+        let told = self.told_sharer(&room);
+        let answer = self.book.share(socket, &room, on);
+        if on && told.as_ref().is_some_and(|sharer| *sharer != me) {
+            assert_eq!(answer.err(), Some(Refusal::Sharing));
+            self.shares.1 += 1;
+            return;
+        }
+        self.took(&answer.expect("the one screen is free"));
+        let told = self.told_sharer(&room);
+        if on {
+            assert_eq!(told, Some(me), "seat {number} shares");
+            let meeting = self.model.meetings.get_mut(&room).expect("a meeting");
+            meeting.seats.get_mut(&number).expect("a seat").stopped = false;
+            self.shares.0 += 1;
+        } else {
+            assert_ne!(told, Some(me), "seat {number} stopped");
+        }
+    }
+
+    /// Someone who may stops the screen that is on, or presses for one who shares none.
+    fn stop_screen(&mut self, room: &str) {
+        let who = self.rng.below(PEOPLE as u64) as usize;
+        let sharer = self.told_sharer(room);
+        let target = sharer.clone().unwrap_or_else(|| person(who));
+        self.note(format!("stop the screen of {target} in {room}"));
+        let answer = self.book.stop_screen(room, &target, "operator");
+        let found = self.model.find(&target).filter(|(there, _)| there == room);
+        let (Some(out), Some((_, number))) = (&answer, &found) else {
+            assert_eq!(answer.is_some(), found.is_some(), "{target} seated");
+            return;
+        };
+        self.took(out);
+        if sharer.is_none() {
+            assert!(out.effects.is_empty(), "{target} shared nothing");
+            return;
+        }
+        assert_eq!(self.told_sharer(room), None);
+        let meeting = self.model.meetings.get_mut(room).expect("a meeting");
+        let seat = meeting.seats.get_mut(number).expect("a seat");
+        seat.stopped = true;
+        match seat.socket {
+            Some(socket) => assert!(told_stopped(out, socket)),
+            None => self.stops.0 += 1,
+        }
+    }
+
+    /// Whose screen the roster names.
+    fn told_sharer(&mut self, room: &str) -> Option<String> {
+        match self.book.roster_frame(room) {
+            Some(AudioServerFrame::MeetingRoster { screen, .. }) => screen,
+            _ => None,
         }
     }
 
@@ -878,6 +988,7 @@ impl World {
         let key = self.book.key.clone();
         self.book = Book::default();
         self.book.key = key;
+        self.book.screens = true;
         let mono = self.mono;
         let mut adopt: HashMap<CallId, Adopted> = HashMap::new();
         let mut held = Vec::new();
@@ -976,6 +1087,7 @@ impl World {
             held.get_mut(&seat).expect("media holds the seat").0 = true;
         } else {
             held.remove(&seat);
+            self.unshown(&call(room), seat);
         }
         let out = self.book.seat_state(self.now(), &call(room), seat, state);
         self.took(&out);
@@ -992,7 +1104,8 @@ impl World {
     }
 
     /// Every meeting's roster equals the model's: who, which seat, state,
-    /// mute, and the seats held for nobody known; media holds no seat the
+    /// mute, and the seats held for nobody known; media shows the screen of the
+    /// book's sharer, who is seated; media holds no seat the
     /// book does not; no meeting is left with no seat and nothing held.
     fn check(&mut self) {
         for (room, meeting) in &self.book.meetings {
@@ -1007,6 +1120,23 @@ impl World {
                 .get(room)
                 .map_or(Vec::new(), |m| m.ghosts.keys().copied().collect());
             assert_eq!(held, want, "the seats held for nobody in {room}");
+        }
+        for (room, meeting) in &self.book.meetings {
+            let shown = self.shown.get(&meeting.call).copied();
+            let in_media = |seat: &u8| {
+                self.media
+                    .get(&meeting.call)
+                    .is_some_and(|seats| seats.contains_key(seat))
+            };
+            assert_eq!(
+                shown.filter(in_media),
+                meeting.sharer.filter(in_media),
+                "whose screen media shows in {room}"
+            );
+            let seated = meeting
+                .sharer
+                .is_none_or(|n| meeting.seats.iter().any(|s| s.seat == n));
+            assert!(seated, "the sharer of {room} is seated");
         }
         for (held_call, seats) in &self.media {
             let meeting = self.book.meetings.values().find(|m| &m.call == held_call);
@@ -1061,8 +1191,23 @@ fn left_to(out: &Outcome, socket: u64) -> Option<&'static str> {
     })
 }
 
-/// The meetings ended, the restarts, and the seats taken back with a key.
-fn run(seed: u64) -> (usize, usize, usize) {
+/// The socket is told that someone stopped its screen, and before it is told its seat.
+fn told_stopped(out: &Outcome, socket: u64) -> bool {
+    let told = out.effects.iter().filter_map(|effect| match effect {
+        Effect::Send { to, frame } if *to == socket => Some(frame),
+        _ => None,
+    });
+    let first = told.into_iter().find(|frame| {
+        matches!(
+            frame,
+            AudioServerFrame::MeetingJoined { .. } | AudioServerFrame::MeetingScreenStopped { .. }
+        )
+    });
+    matches!(first, Some(AudioServerFrame::MeetingScreenStopped { .. }))
+}
+
+/// The world after every step of a seed.
+fn run(seed: u64) -> World {
     let mut world = World::new(seed);
     for _ in 0..STEPS {
         let before = world.ends;
@@ -1077,7 +1222,7 @@ fn run(seed: u64) -> (usize, usize, usize) {
         }
         assert!(world.ends >= before);
     }
-    (world.ends, world.restarts, world.taken_back)
+    world
 }
 
 #[test]
@@ -1086,8 +1231,19 @@ fn the_book_follows_the_model_under_random_sequences() {
         Ok(seed) => vec![seed.parse().expect("LOCA_MEETING_SEED is a number")],
         Err(_) => SEEDS.to_vec(),
     };
+    let several = seeds.len() > 1;
+    let (mut stopped_away, mut told_back) = (0, 0);
     for seed in seeds {
-        let (ends, restarts, taken_back) = run(seed);
+        let World {
+            ends,
+            restarts,
+            taken_back,
+            shares: (shared, refused),
+            stops,
+            ..
+        } = run(seed);
+        stopped_away += stops.0;
+        told_back += stops.1;
         assert!(
             ends > 10,
             "seed {seed}: the run should end meetings, it ended {ends}"
@@ -1096,5 +1252,13 @@ fn the_book_follows_the_model_under_random_sequences() {
             restarts > 10 && taken_back > 0,
             "seed {seed}: the run should restart and take seats back ({restarts}, {taken_back})"
         );
+        assert!(
+            shared > 10 && refused > 10,
+            "seed {seed}: the run should share and refuse a second screen ({shared}, {refused})"
+        );
     }
+    assert!(
+        !several || (stopped_away >= 5 && told_back >= 5),
+        "the runs should stop screens of pages that are away ({stopped_away}, {told_back})"
+    );
 }

@@ -120,14 +120,7 @@ impl Hub {
     /// Is `principal` connected in `room` right now?
     fn connected_in(&self, room: &str, principal: &str) -> bool {
         let rooms = self.rooms.lock_or_recover();
-        rooms.get(room).is_some_and(|r| {
-            r.seat_principals.iter().any(|(seat, p)| {
-                p == principal
-                    && r.members
-                        .get(seat)
-                        .is_some_and(|(_, _, sockets)| !sockets.is_empty())
-            })
-        })
+        rooms.get(room).is_some_and(|r| r.connects(principal))
     }
 
     /// Is the agent online: on its Lobby line or in a loca, and its runtime

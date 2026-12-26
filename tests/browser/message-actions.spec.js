@@ -3,8 +3,10 @@ const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
 const MASTER = { "x-admin-token": "MASTER" };
 
-// A message's bar keeps react and reply; pin, Listen and Save to Notes live
-// in its ⋯ menu (msgactions.js). Each case owns its loca: the suite-wide e2e
+// A message's bar keeps react and reply; pin, Listen, Save to Notes and Copy
+// text live in its ⋯ menu (msgactions.js). A message named elsewhere (the quote
+// above a reply, the reply bar, a thread's quote, a note's title) is one line of
+// its words, by one helper there. Each case owns its loca: the suite-wide e2e
 // loca can already have every seat taken.
 let room;
 test.beforeEach(async ({ page, request }, info) => {
@@ -26,8 +28,9 @@ async function signIn(page, request) {
   await expect(page.locator("#curRoom")).toHaveText(room);
   await expect.poll(() => page.evaluate(() => extensionOn("notes"))).toBe(true);
 }
-// A message through the real dispatcher.
+// A message through the real dispatcher, once the loca's socket is open: opening clears the feed.
 async function say(page, message) {
+  await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   await page.evaluate(m => window.onFrame({ t: "msg", message: { ts: Date.now(), ...m } }), message);
   await expect(page.locator(`#feed .row[data-id="${message.id}"]`)).toBeVisible();
 }
@@ -75,13 +78,13 @@ test("the bar shows react, reply and ⋯; the menu holds what applies to the mes
   await openMenu(page, 7401);
   await expect(more(page, 7401)).toHaveAttribute("aria-expanded", "true");
   await expect(menu(page)).toHaveAttribute("role", "menu");
-  await expect(items(page)).toHaveText(["⌖ Pin", "▶ Listen", "✎ Save to Notes"]);
+  await expect(items(page)).toHaveText(["⌖ Pin", "▶ Listen", "✎ Save to Notes", "Copy text"]);
   await shots(page, "menu-agent-open");
 
   // A person's message: no Listen. One's own: no react on the bar.
   await page.keyboard.press("Escape");
   await openMenu(page, 7402);
-  await expect(items(page)).toHaveText(["⌖ Pin", "✎ Save to Notes"]);
+  await expect(items(page)).toHaveText(["⌖ Pin", "✎ Save to Notes", "Copy text"]);
   await shots(page, "menu-person-open");
   await page.keyboard.press("Escape");
   await row(page, 7403).hover();
@@ -104,11 +107,11 @@ test("the menu opens by pointer, Enter and Space, moves by arrows, and gives foc
   await page.keyboard.press("ArrowDown");
   await expect(items(page).nth(1)).toBeFocused();
   await page.keyboard.press("End");
-  await expect(items(page).nth(2)).toBeFocused();
+  await expect(items(page).nth(3)).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(items(page).nth(0)).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(items(page).nth(2)).toBeFocused();
+  await expect(items(page).nth(3)).toBeFocused();
   await page.keyboard.press("Home");
   await expect(items(page).nth(0)).toBeFocused();
   // Escape closes and gives focus back to ⋯.
@@ -125,7 +128,7 @@ test("the menu opens by pointer, Enter and Space, moves by arrows, and gives foc
   // ArrowUp on ⋯ opens on the last item.
   await more(page, 7411).focus();
   await page.keyboard.press("ArrowUp");
-  await expect(items(page).nth(2)).toBeFocused();
+  await expect(items(page).nth(3)).toBeFocused();
   await page.keyboard.press("Escape");
 
   // One menu at a time: another message's ⋯ moves it (the open menu lies
@@ -323,19 +326,19 @@ test("Save to Notes is not offered with Notes off or in a closed loca; a direct 
     await page.keyboard.press("Escape");
     return names;
   };
-  expect(await offered()).toEqual(["⌖ Pin", "✎ Save to Notes"]);
+  expect(await offered()).toEqual(["⌖ Pin", "✎ Save to Notes", "Copy text"]);
   // Notes off.
   expect((await request.delete(`/rooms/${room}/extensions/notes`, { headers: MASTER })).ok()).toBeTruthy();
   await expect.poll(() => page.evaluate(() => extensionOn("notes"))).toBe(false);
-  expect(await offered()).toEqual(["⌖ Pin"]);
+  expect(await offered()).toEqual(["⌖ Pin", "Copy text"]);
   expect((await request.put(`/rooms/${room}/extensions/notes`, { headers: MASTER })).ok()).toBeTruthy();
   await expect.poll(() => page.evaluate(() => extensionOn("notes"))).toBe(true);
-  expect(await offered()).toEqual(["⌖ Pin", "✎ Save to Notes"]);
+  expect(await offered()).toEqual(["⌖ Pin", "✎ Save to Notes", "Copy text"]);
   // A closed loca: nobody can write its notes.
   expect((await request.put(`/rooms/${room}/settings`, { headers: MASTER, data: { archived: true } })).ok()).toBeTruthy();
   await page.evaluate(() => fetchSettings());
   await expect.poll(() => page.evaluate(() => !!state.settings?.archived)).toBe(true);
-  expect(await offered()).toEqual(["⌖ Pin"]);
+  expect(await offered()).toEqual(["⌖ Pin", "Copy text"]);
 
   // A direct message has Notes, its one extension.
   const peer = `peer-${Date.now().toString(36)}`;
@@ -345,7 +348,7 @@ test("Save to Notes is not offered with Notes off or in a closed loca; a direct 
   const dm = await page.evaluate(() => state.room);
   await say(page, { id: 8102, room: dm, sender: peer, sender_type: "agent", text: "said in private" });
   await openMenu(page, 8102);
-  await expect(items(page)).toHaveText(["⌖ Pin", "▶ Listen", "✎ Save to Notes"]);
+  await expect(items(page)).toHaveText(["⌖ Pin", "▶ Listen", "✎ Save to Notes", "Copy text"]);
 });
 
 test("a title is cut between whole characters, so a message of emoji saves", async ({ page, request }) => {
@@ -559,4 +562,43 @@ test("new messages and a reaction arriving leave an open menu open, with focus o
   await expect(menu(page)).toHaveCount(1);
   await expect(focused).toBeFocused();
   await expect(more(page, 9801)).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a message quoted elsewhere is one line of its words: no Markdown marks, cut at the end of a word", async ({ page, request }) => {
+  await signIn(page, request);
+  const poll = "Poll: Which morning suits the harvest in the `north` field?\n1. Monday\n2. Tuesday\nOne choice · names shown";
+  await say(page, { id: 9501, sender: "ada", sender_type: "user", text: poll });
+  await say(page, { id: 9502, sender: "kerem", sender_type: "user", text: "Tuesday", reply_to: 9501 });
+  await say(page, { id: 9503, sender: "lale", sender_type: "user", text: "## See **the plan**\n- `docs/*.md` and [the map](https://example.test/a)", reply_to: 9502 });
+  await say(page, { id: 9504, sender: "ada", sender_type: "user", text: "agreed", reply_to: 9503 });
+
+  const quote = id => row(page, id).locator(".quote");
+  await expect(quote(9502)).toHaveText("↩ ada: Poll: Which morning suits the harvest in the north field? 1. Monday…");
+  await expect(quote(9504)).toHaveText("↩ lale: See the plan docs/*.md and the map");
+  await row(page, 9501).hover();
+  await row(page, 9501).locator("[data-reply]").click();
+  await expect(page.locator("#replyText")).toHaveText("↩ replying to ada: Poll: Which morning suits the harvest in the north field…");
+  // In the thread: the answer to an answer quotes it, the same words.
+  await page.evaluate(() => openThread(9501));
+  await expect(page.locator('#threadPanel [data-thread-msg="9504"] .threadquote')).toHaveText("↩ lale: See the plan docs/*.md and the map");
+
+  // What is typed that is no mark stays; a mark never eats the words.
+  const lines = await page.evaluate(() => [
+    "2 * 3 and snake_case_name", "```js\nlet a = 1;\n```", "***", "", null, "#### Deep ~~old~~ new ![sketch](https://example.test/s.png)",
+    "x".repeat(90), "a" + "😀".repeat(80), "<img src=x onerror=alert(1)> hello", "[no](javascript:alert(1)) link", "1. one\n2. two",
+    "> the north field\n> is dry", "2. Tuesday", "4) north field\n5) south", "1. one\n\n2. two\n\n3. three", "2026. year", "05550001122. a number",
+  ].map(text => messageExcerpt(text, 40)));
+  expect(lines).toEqual([
+    "2 * 3 and snake_case_name", "let a = 1;", "***", "", "", "Deep old new sketch",
+    "x".repeat(40) + "…", "a" + "😀".repeat(39) + "…", "<img src=x onerror=alert(1)> hello", "[no](javascript:alert(1)) link", "1. one 2. two",
+    "the north field is dry", "2. Tuesday", "4. north field 5. south", "1. one 2. two 3. three", "2026. year", "05550001122. a number",
+  ]);
+  // The title of a note saved from a message is made of the same words.
+  expect(await page.evaluate(() => ["> the north field\n> is dry", "2. Tuesday"].map(text => messageNoteTitle({ text, sender: "ada" }))))
+    .toEqual(["the north field is dry", "2. Tuesday"]);
+  // Words that came cut lose the piece of a word and the mark left open.
+  expect(await page.evaluate(() => ["Read `docs/start.md` before the **harvest beg", "Read `docs/sta", "See [the plan](https://exam", "Look again at the long list of names, [the pl"]
+    .map(text => messageExcerpt(text, 48, true)))).toEqual(["Read docs/start.md before the harvest…", "Read docs/sta…", "See the plan…", "Look again at the long list of names, the…"]);
+  // A long message costs a quote no more than a short one's.
+  expect(await page.evaluate(() => { const at = performance.now(); messageExcerpt("[(*`_".repeat(13000), 70); return performance.now() - at; })).toBeLessThan(200);
 });

@@ -8,9 +8,8 @@
 //! whatever its length or size (D11), and the line carries the meeting's
 //! `started_at` (`Message.meeting`), which opens its text.
 use protocol::audio::meeting::{is_meeting_line_text, meeting_line_text};
-use protocol::{Message, MessageKind, ServerFrame};
 
-use super::super::super::{Hub, RecoverMutex, HISTORY_LIMIT};
+use super::super::super::{Hub, RecoverMutex};
 use super::types::Ended;
 
 /// Shorter meetings, or meetings never held by two, leave no line.
@@ -42,21 +41,14 @@ impl Hub {
             let Some(r) = rooms.get_mut(&meeting.room) else {
                 continue;
             };
-            let mut msg: Message = self.loca_line(&meeting.room, None, text);
-            msg.kind = MessageKind::Call;
-            msg.meeting = meeting.transcribed.then_some(meeting.started_at);
-            msg.ts = self.next_condition_generation(self.now(), r.last_msg_ms);
+            let started = meeting.transcribed.then_some(meeting.started_at);
+            let line = self.call_line(&meeting.room, r, text, started);
             // Durable before it is shown, as every message is.
-            if let Err(error) = self.store.insert_server_record(&msg) {
+            if let Err(error) = self.store.insert_server_record(&line) {
                 tracing::error!(%error, room = %meeting.room, "could not record a meeting line");
                 continue;
             }
-            r.history.push(msg.clone());
-            if r.history.len() > HISTORY_LIMIT {
-                let overflow = r.history.len() - HISTORY_LIMIT;
-                r.history.drain(0..overflow);
-            }
-            let _ = r.tx.send(ServerFrame::Msg { message: msg });
+            r.show_server_line(line);
         }
     }
 

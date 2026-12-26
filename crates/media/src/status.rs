@@ -41,6 +41,13 @@ pub struct Status {
     /// Packets not written to a slot: the browser's answer refused that line, or the packet came after a
     /// handover yet was older than its sender's first packet on the slot.
     pub slot_misses: u64,
+    /// Calls carrying a shared screen.
+    pub screens: usize,
+    /// Video packets that were not forwarded: from a seat room-server did not name, or over the sharer's
+    /// budget.
+    pub screen_drops: u64,
+    /// Times the screen was held back from a viewer whose path was full, over the seats held now.
+    pub screen_holds: u64,
     /// Calls room-server tapped for the transcriber.
     pub tapped_calls: usize,
     /// Tap readers connected now: 0 or 1.

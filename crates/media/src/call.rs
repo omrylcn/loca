@@ -2,7 +2,8 @@
 //! seat hears it on.
 //!
 //! Seats are admitted and removed here. A muted seat's packets go nowhere, nor do packets over its
-//! ingress budget. A tapped call also hands a copy of each packet it forwards back to the media loop.
+//! ingress budget. A tapped call also hands a copy of each packet of sound it forwards back to the media
+//! loop. The call's shared screen is `screen`'s.
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -11,9 +12,11 @@ use str0m::rtp::RtpPacket;
 use str0m::Input;
 
 use crate::net::Net;
-use crate::seat::{Seat, SeatFault, OPUS_PT};
+use crate::seat::{Admit, Seat, SeatFault, OPUS_PT};
 use crate::slot::Source;
 use crate::tap::Copy;
+
+mod screen;
 
 /// What one step of a call changed that room-server must hear of.
 #[derive(Default)]
@@ -21,6 +24,8 @@ pub(crate) struct Outcome {
     /// Seats whose connection ended on media's side; they are already gone from the call.
     pub lost: Vec<(u8, SeatFault)>,
     pub connected: Vec<u8>,
+    /// Viewers whose shared screen stands still because their path is full (true), or moves again (false).
+    pub paused: Vec<(u8, bool)>,
     /// Copies for the tap of what this step forwarded, when the call is tapped.
     pub copies: Vec<Copy>,
 }
@@ -44,6 +49,8 @@ pub(crate) struct Counts {
     /// Packets over a seat's ingress budget, or too large to be audio.
     pub ingress_drops: u64,
     pub slot_misses: u64,
+    /// Video packets not forwarded: not the sharer's, or over their budget.
+    pub screen_drops: u64,
 }
 
 pub(crate) struct Call {
@@ -51,6 +58,7 @@ pub(crate) struct Call {
     /// Whether room-server tapped the call: its forwarded packets are copied for the transcriber.
     pub tapped: bool,
     seats: BTreeMap<u8, Seat>,
+    share: screen::Share,
     /// When the call last became empty (or was opened empty), while it holds no seat.
     emptied_at: Option<Instant>,
 }
@@ -61,6 +69,7 @@ impl Call {
             cap,
             tapped: false,
             seats: BTreeMap::new(),
+            share: screen::Share::default(),
             emptied_at: Some(now),
         }
     }
@@ -89,12 +98,13 @@ impl Call {
         &mut self,
         seat: u8,
         n: u32,
-        muted: bool,
+        with: Admit,
         net: &Net,
         now: Instant,
     ) -> Result<(String, String), SeatFault> {
         self.seats.remove(&seat);
-        let (fresh, sdp) = Seat::offer(self.cap, n, muted, net, now)?;
+        self.screen_readmitted(seat);
+        let (fresh, sdp) = Seat::offer(self.cap, n, with, net, now)?;
         let ufrag = sdp
             .lines()
             .find_map(|l| l.strip_prefix("a=ice-ufrag:"))
@@ -114,6 +124,14 @@ impl Call {
 
     pub(crate) fn remove(&mut self, seat: u8) -> Option<Seat> {
         self.seats.remove(&seat)
+    }
+
+    /// Room-server let the seat go: a screen shared from it ends with it.
+    pub(crate) fn drop_seat(&mut self, seat: u8) -> Option<Seat> {
+        if self.sharer() == Some(seat) {
+            self.name_screen(None);
+        }
+        self.remove(seat)
     }
 
     pub(crate) fn seats(&self) -> impl Iterator<Item = (u8, &Seat)> {
@@ -137,7 +155,7 @@ impl Call {
             self.lose(seat, fault, &mut out);
             return out;
         }
-        self.pump(seat, at, net, counts, &mut out);
+        self.pump(vec![seat], at, net, counts, &mut out);
         out
     }
 
@@ -154,7 +172,7 @@ impl Call {
         };
         let mut out = Outcome::default();
         match target.answer(answer.n, answer.sdp) {
-            Ok(true) => self.pump(seat, answer.at, net, counts, &mut out),
+            Ok(true) => self.pump(vec![seat], answer.at, net, counts, &mut out),
             Ok(false) => return Answered::Stale,
             Err(fault) => self.lose(seat, fault, &mut out),
         }
@@ -196,8 +214,10 @@ impl Call {
                 self.lose(seat, fault, &mut out);
                 continue;
             }
-            self.pump(seat, now, net, counts, &mut out);
+            self.pump(vec![seat], now, net, counts, &mut out);
         }
+        // A key frame due on time alone, no seat having anything to do.
+        self.pump(Vec::new(), now, net, counts, &mut out);
         out
     }
 
@@ -219,6 +239,7 @@ impl Call {
             .map(Seat::next_timeout)
             .chain(deadlines)
             .chain(emptied)
+            .chain(self.screen_wake())
             .min()
     }
 
@@ -227,18 +248,20 @@ impl Call {
         out.lost.push((seat, fault));
     }
 
-    /// Polls `first` and forwards its packets; a receiver's own poll can yield packets of its own, which
-    /// are forwarded in turn.
+    /// Polls the seats of `queue` and forwards their packets; a receiver's own poll can yield packets of its
+    /// own, which are forwarded in turn. Then the sharer is asked for a key frame, if one is due.
     fn pump(
         &mut self,
-        first: u8,
+        mut queue: Vec<u8>,
         at: Instant,
         net: &mut Net,
         counts: &mut Counts,
         out: &mut Outcome,
     ) {
-        let mut queue = vec![first];
-        while let Some(from) = queue.pop() {
+        while let Some(from) = queue.pop().or_else(|| self.screen_ask(at, out)) {
+            if !self.screen_flush(from, at, net, out) {
+                continue;
+            }
             let Some(sender) = self.seats.get_mut(&from) else {
                 continue;
             };
@@ -251,10 +274,21 @@ impl Call {
             };
             if polled.connected_now {
                 out.connected.push(from);
+                self.screen_viewer_up(from);
+            }
+            if polled.key_wanted {
+                self.screen_key_wanted(from);
+            }
+            if !polled.screen.is_empty() {
+                let viewers = self.relay_screen(from, polled.screen, at, counts);
+                queue.extend(viewers);
             }
             if polled.packets.is_empty() {
                 continue;
             }
+            let Some(sender) = self.seats.get_mut(&from) else {
+                continue;
+            };
             if sender.muted() {
                 counts.muted_drops += polled.packets.len() as u64;
                 continue;
@@ -295,6 +329,7 @@ impl Call {
                 }
             }
         }
+        self.screen_pauses(out);
     }
 
     /// Writes one packet of `src` into the slot of every other seat that hears. Writing only queues the
