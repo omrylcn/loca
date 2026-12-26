@@ -166,24 +166,18 @@
 #peoplePanel .bbhead .bbtag { margin-left: auto; color: var(--gold); font-size: 13px; }
 #peoplePanel .bbempty { color: var(--muted); font-size: 13px; padding: 10px 0; }
 
-/* Floors: one bordered list, a row per floor. */
+/* Floors: the form for a new one, then a card per floor (floors.css). */
 #groupsPane .grpform { margin: 0 0 12px; }
 #groupsPane .keyform input { flex: 1 1 220px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--txt); font-family: inherit; font-size: 14px; color-scheme: var(--scheme); }
 #groupsPane .grpnotice { font-size: 13px; color: var(--muted); }
-#groupsPane .grplist, #coworkerPane .grplist { gap: 0; border: 1px solid var(--panel2); border-radius: 10px; overflow: hidden; }
-#groupsPane .grplist > .bbempty, #coworkerPane .grplist > .bbempty { padding: 12px 14px; }
-#groupsPane .grpcard, #coworkerPane .grpcard { padding: 12px 14px; border: 0; border-radius: 0; background: none; }
-#groupsPane .grpcard + .grpcard, #coworkerPane .grplist > * + * { border-top: 1px solid var(--panel2); }
-#groupsPane .grpcard.floorc { border-left: 3px solid var(--floor); }
-#groupsPane .grpname b, #coworkerPane .grpname b { font-size: 14px; font-weight: 600; }
-#groupsPane .grpowner { color: var(--muted); font-size: 13px; }
-#groupsPane .grplabel, #coworkerPane .grplabel { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-#groupsPane .grpmember, #coworkerPane .grpmember { padding: 8px 0; border-top: 1px solid var(--panel2); font-size: 14px; }
-#groupsPane .locachip { padding: 2px 8px; border-radius: 6px; font-size: 13px; }
-#groupsPane .grpaddsearch { height: 34px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 14px;
-  color-scheme: var(--scheme); }
-#groupsPane .grpaddopt { font-size: 14px; }
+#coworkerPane .grplist { gap: 0; border: 1px solid var(--panel2); border-radius: 10px; overflow: hidden; }
+#coworkerPane .grplist > .bbempty { padding: 12px 14px; }
+#coworkerPane .grpcard { padding: 12px 14px; border: 0; border-radius: 0; background: none; }
+#coworkerPane .grplist > * + * { border-top: 1px solid var(--panel2); }
+#coworkerPane .grpname b { font-size: 14px; font-weight: 600; }
+#coworkerPane .grplabel { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+#coworkerPane .grpmember { padding: 8px 0; border-top: 1px solid var(--panel2); font-size: 14px; }
 
 /* Coworker (coworkerrules.js): the Floors list's look, a card per agent, a
    row per loca it sits in, the requests waiting above them. */
@@ -438,12 +432,16 @@
 #notifPanel .notifwaiting { color: var(--muted); font-style: italic; }
 #notifPanel .notifcounts .linkbtn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 
-/* Release notes stay in the app, with the native dialog's focus and Escape. */
+/* Release notes stay in the app, with the native dialog's focus and Escape. The
+   dialog scrolls; the version and × stay at its top, so the space above them
+   is the header's own and no text shows there; a link reached by keyboard, or
+   a page turned with Space, stops below it. */
 .notifreleasereader { box-sizing: border-box; width: min(720px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px;
+  max-height: calc(100dvh - 32px); overflow-y: auto; padding: 0 24px 24px; scroll-padding-top: 104px;
   background: var(--panel); color: var(--txt); border: 1px solid var(--line); border-radius: 16px; }
 .notifreleasereader::backdrop { background: rgb(0 0 0 / 65%); }
-.notifreleasereader header { display: flex; align-items: flex-start; gap: 16px; }
+.notifreleasereader header { position: sticky; top: 0; z-index: 1; display: flex; align-items: flex-start; gap: 16px;
+  margin: 0 -24px; padding: 24px 24px 12px; background: var(--panel); }
 .notifreleasereader h2 { flex: 1; margin: 0; font-size: 22px; }
 .notifreleasereader h2 small { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); font-weight: 400; }
 .notifreleasereader header button { min-width: 44px; min-height: 44px; flex-shrink: 0; }

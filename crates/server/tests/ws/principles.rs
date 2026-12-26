@@ -341,6 +341,13 @@ const WORK_RECORDS: &[&str] = &[
     "polls",
     "poll_ballots",
     "poll_added_options",
+    // A routine, who it reminds and each period's record: written only by
+    // the routes of the Routines extension (declare, edit, pause, done, delete) and
+    // its reminders. Words that mention a weekly job declare none, and words
+    // that say it is done mark no period done.
+    "routines",
+    "routine_watchers",
+    "routine_periods",
     // What the coworker rules' door admits an agent to, what agents held at
     // switch-on, and a coworker change waiting for the Master: written only
     // by the gates, the switch and an explicit answer, never by speech.
@@ -1501,6 +1508,13 @@ fn route_matrix() -> Vec<(&'static str, reqwest::Method, &'static str, Option<Va
             "/rooms/:id/wiki/maintenance/renew",
             any(),
         ),
+        (
+            "meeting",
+            Method::POST,
+            "/rooms/:id/meeting/stage",
+            json(serde_json::json!({"kind": "text", "title": "a view", "body": "x"})),
+        ),
+        ("meeting", Method::DELETE, "/rooms/:id/meeting/stage", None),
         ("transcript", Method::GET, "/rooms/:id/transcript", None),
         ("transcript", Method::DELETE, "/rooms/:id/transcript", None),
         ("vault", Method::GET, "/rooms/:id/vault", None),
@@ -1530,6 +1544,40 @@ fn route_matrix() -> Vec<(&'static str, reqwest::Method, &'static str, Option<Va
             "/rooms/:id/vault/lessons/:lid/dismiss",
             None,
         ),
+        ("routines", Method::GET, "/rooms/:id/routines", None),
+        (
+            "routines",
+            Method::POST,
+            "/rooms/:id/routines",
+            json(serde_json::json!({
+                "title": "probe", "owner": "pr_probe", "cadence": "weekly", "day": 1,
+                "due_minute": 540, "utc_offset_min": 0
+            })),
+        ),
+        (
+            "routines",
+            Method::PATCH,
+            "/rooms/:id/routines/:routine_id",
+            json(serde_json::json!({"paused": true})),
+        ),
+        (
+            "routines",
+            Method::DELETE,
+            "/rooms/:id/routines/:routine_id",
+            None,
+        ),
+        (
+            "routines",
+            Method::POST,
+            "/rooms/:id/routines/:routine_id/done",
+            json(serde_json::json!({})),
+        ),
+        (
+            "routines",
+            Method::POST,
+            "/rooms/:id/routines/:routine_id/undone",
+            json(serde_json::json!({})),
+        ),
         (
             "live",
             Method::PUT,
@@ -1551,7 +1599,7 @@ fn routes_of(room: &str) -> Vec<(&'static str, reqwest::Method, String, Option<V
                     ":id" => room,
                     ":key" => "plan",
                     ":slug" => "home",
-                    ":tid" | ":gid" | ":lid" => "1",
+                    ":tid" | ":gid" | ":lid" | ":routine_id" => "1",
                     other => other,
                 })
                 .collect::<Vec<_>>()
@@ -1751,14 +1799,10 @@ async fn set_extensions(base: &str, room: &str, enabled: &[&str]) {
     assert_eq!(status, 200, "set {room} extensions: {v}");
 }
 
-/// Extensions whose one door is not an HTTP route: Meeting's is `meeting_join`
-/// on `/audio/ws`, answered `off` while it is off
-/// (`ws/meeting::meetings_never_run_in_the_lobby_a_birebir_a_mentat_room_or_a_persons_own_loca`).
-const DOOR_OFF_HTTP: [&str; 1] = ["meeting"];
-
 /// The catalog as the server serves it. A new extension without routes in
-/// `route_matrix` (or a door named in `DOOR_OFF_HTTP`) fails here, so it
-/// cannot slip past these tests.
+/// `route_matrix` fails here, so it cannot slip past these tests.
+/// (Meeting's other door, `meeting_join` on `/audio/ws`, answers `off`:
+/// `ws/meeting::meetings_never_run_in_the_lobby_a_birebir_a_mentat_room_or_a_persons_own_loca`.)
 async fn catalog(base: &str) -> Vec<String> {
     let (status, v) = call(
         reqwest::Method::GET,
@@ -1777,7 +1821,7 @@ async fn catalog(base: &str) -> Vec<String> {
     let probed: BTreeSet<&str> = routes_of("x").iter().map(|(ext, ..)| *ext).collect();
     for id in &ids {
         assert!(
-            probed.contains(id.as_str()) || DOOR_OFF_HTTP.contains(&id.as_str()),
+            probed.contains(id.as_str()),
             "extension {id} is in the catalog but has no routes in route_matrix"
         );
     }

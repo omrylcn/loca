@@ -146,6 +146,23 @@ fn default_room_settings() -> protocol::RoomSettings {
     }
 }
 
+/// The root key from ADMIN_TOKEN; empty means an open server. The container
+/// image sets REQUIRE_ADMIN_TOKEN: a server others can reach must not start
+/// open because one variable was left out of `docker run`.
+fn root_key() -> String {
+    let key = std::env::var("ADMIN_TOKEN").unwrap_or_default();
+    if !key.is_empty() {
+        return key;
+    }
+    let required = std::env::var("REQUIRE_ADMIN_TOKEN");
+    if matches!(required.as_deref(), Ok("1") | Ok("true")) {
+        tracing::error!("ADMIN_TOKEN is not set and REQUIRE_ADMIN_TOKEN is on: refusing to start an open server. Set ADMIN_TOKEN to a long random secret; to try Loca on this machine, run the image with the command loca-sandbox.");
+        std::process::exit(2);
+    }
+    tracing::warn!("ADMIN_TOKEN not set — admin actions (chat mode/settings) are OPEN to anyone. Set ADMIN_TOKEN for real control.");
+    key
+}
+
 const MAX_HTTP_BODY_BYTES: usize = 64 * 1024;
 /// The log: `RUST_LOG`, else this server at info. The Outbox model's HTTP
 /// client (`ureq` and its transport) logs at info at most, whatever
@@ -193,10 +210,7 @@ async fn main() {
 
     init_logging();
 
-    let admin_token = std::env::var("ADMIN_TOKEN").unwrap_or_default();
-    if admin_token.is_empty() {
-        tracing::warn!("ADMIN_TOKEN not set — admin actions (chat mode/settings) are OPEN to anyone. Set ADMIN_TOKEN for real control.");
-    }
+    let admin_token = root_key();
     let room_token = std::env::var("ROOM_TOKEN").unwrap_or_default();
     let require_invite = matches!(
         std::env::var("REQUIRE_INVITE").as_deref(),

@@ -48,8 +48,8 @@
 #   connect.sh task-go     <server> <room> <name> <id>             # Lead (Loca Board): the work passes review
 #   connect.sh task-nogo   <server> <room> <name> <id> "<reason>"  # Lead (Loca Board): back to its holder, with why
 #   connect.sh waits       <server> <room>                         # explicit dependency waits
-#   connect.sh wait        <server> <room> <name> <waiting_for> <reason>
-#   connect.sh wait-clear  <server> <room> <name>
+#   connect.sh wait|wait-clear <server> <room> <name> [<waiting_for> <reason>] # declare a wait, end yours
+#   connect.sh routines|routine-done|routine-undone <server> <room> <name> [<id>[@<period>] [note]] # what recurs here, mark yours done, take it back (connect.d/routine.sh)
 #   connect.sh replying    <server> <room> <name> on|off  (ephemeral "replying…")
 #   connect.sh announce    <server> <room> <name> <text>           # something the loca must know
 #   connect.sh poll|vote|poll-add|polls|poll-close <server> <room> <name> ... # open a poll, vote, read them, close yours (connect.d/poll.sh)
@@ -228,7 +228,7 @@ _load_credential_file() {
 # selection as their final credential boundary.
 _requested_identity=""
 case "${1:-}" in
-  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve|poll|vote|poll-add|polls|poll-close)
+  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve|poll|vote|poll-add|polls|poll-close|routines|routine-done|routine-undone)
     _requested_identity="${4:-}"
     ;;
   session|status|reconnect|notifications|notify-agents|care-answer|owner|coworker|coworker-set|profile|profile-set|first-reply|mentats|await-call|session-lease|move-server)
@@ -860,7 +860,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/wiki.sh"
     ;;
 
-  memory|memory-short|memory-append|memory-entries|notes|note-get|note-create|note-update|journal|vault|context|lessons|lesson-propose|meeting-text)
+  memory|memory-short|memory-append|memory-entries|notes|note-get|note-create|note-update|journal|vault|context|lessons|lesson-propose|meeting-text|meeting-show|meeting-show-end)
     # shellcheck disable=SC1091 # connect.d/content.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/content.sh"
     ;;
@@ -869,7 +869,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/mentat.sh"
     ;;
 
-  goals|brief|tasks|task|task-take|task-done|task-new|task-assign|task-go|task-nogo|attentions|attention-claim|attention-resolve|waits|wait|wait-clear)
+  goals|brief|routines|routine-done|routine-undone|tasks|task|task-take|task-done|task-new|task-assign|task-go|task-nogo|attentions|attention-claim|attention-resolve|waits|wait|wait-clear)
     # shellcheck disable=SC1091 # connect.d/work.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/work.sh"
     ;;

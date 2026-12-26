@@ -25,7 +25,9 @@ pub use outbox_locas::*;
 pub use outbox_model::*;
 pub use poll::*;
 mod profile_card;
+mod routine;
 pub use profile_card::{CardPatch, PeerCard, ProfileCard};
+pub use routine::*;
 mod message;
 pub use message::*;
 mod settings;
@@ -277,6 +279,17 @@ pub enum ServerFrame {
     Task {
         task: Task,
     },
+    /// A routine changed (Routines extension): declared, edited, paused, a
+    /// period come due or done. Its state, so a page shows it at once; it
+    /// wakes nobody.
+    Routine {
+        routine: Routine,
+    },
+    /// A routine was deleted, its periods with it.
+    #[serde(rename = "routine_removed")]
+    RoutineRemoved {
+        id: u64,
+    },
     /// The loca's goal was created or changed.
     Goal {
         goal: Goal,
@@ -312,6 +325,18 @@ pub enum ServerFrame {
         agent: String,
         line: audio::MeetingLine,
         before: Vec<audio::MeetingLine>,
+    },
+    /// A person in the loca's Meeting gave this agent the stage: sent only to
+    /// the sockets of `agent` (a principal id). It wakes the agent, which
+    /// may now show a view (`POST /rooms/:id/meeting/stage`). `by` is the
+    /// person's name, `by_principal` their principal id.
+    #[serde(rename = "meeting_stage_given")]
+    MeetingStageGiven {
+        room: String,
+        started_at: u64,
+        agent: String,
+        by: String,
+        by_principal: String,
     },
 }
 

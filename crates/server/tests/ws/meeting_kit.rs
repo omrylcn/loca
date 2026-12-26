@@ -42,6 +42,10 @@ pub(super) struct Held {
     pub(super) muted: std::collections::BTreeSet<(CallId, u8)>,
     /// Report a seat connected when its answer arrives.
     pub(super) connect_on_answer: bool,
+    /// The control version it speaks.
+    pub(super) proto: u32,
+    /// The seat each call's shared screen was last named for.
+    pub(super) screens: BTreeMap<CallId, Option<u8>>,
     /// Where to push a message to the server on the live connection.
     out: Option<mpsc::UnboundedSender<FromMedia>>,
 }
@@ -53,6 +57,9 @@ pub(super) struct FakeMedia {
     connection: Arc<Mutex<Option<JoinHandle<()>>>>,
     _dir: tempfile::TempDir,
 }
+
+/// The two video lines of a shared screen, as they end an offer or answer.
+const SCREEN_LINES: &str = "m=video 9 UDP/TLS/RTP/SAVPF 96 97\r\na=rtpmap:96 VP8/90000\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 97\r\na=rtpmap:96 VP8/90000\r\n";
 
 /// An offer of one send line and eleven receive slots, numbered `n`.
 pub(super) fn offer_sdp(n: u32) -> String {
@@ -79,6 +86,7 @@ impl FakeMedia {
         let held = Arc::new(Mutex::new(Held {
             boot: 1,
             connect_on_answer: true,
+            proto: MEDIA_PROTO,
             ..Held::default()
         }));
         let mut media = Self {
@@ -118,6 +126,7 @@ impl FakeMedia {
         let mut held = self.held.lock().unwrap();
         held.boot += 1;
         held.calls.clear();
+        held.screens.clear();
         held.out = None;
         if let Some(task) = self.connection.lock().unwrap().take() {
             task.abort();
@@ -145,6 +154,16 @@ impl FakeMedia {
         }
         self.restart();
         let _ = std::fs::remove_file(&self.path);
+    }
+
+    /// Media says something on its own.
+    pub(super) fn say(&self, word: FromMedia) {
+        let held = self.held.lock().unwrap();
+        held.out
+            .as_ref()
+            .expect("a live connection")
+            .send(word)
+            .unwrap();
     }
 
     /// Media reports something about a seat on its own.
@@ -208,7 +227,7 @@ async fn serve(stream: UnixStream, held: Arc<Mutex<Held>>) {
         held.hellos += 1;
         held.out = Some(tx.clone());
         FromMedia::Hello {
-            proto: MEDIA_PROTO,
+            proto: held.proto,
             media_boot: held.boot,
             calls: held
                 .calls
@@ -273,7 +292,12 @@ fn take(held: &Arc<Mutex<Held>>, message: ToMedia) -> Vec<FromMedia> {
                 state: SeatLink::Lost,
             });
         }
-        ToMedia::Admit { call, seat, muted } => {
+        ToMedia::Admit {
+            call,
+            seat,
+            muted,
+            screen,
+        } => {
             if muted {
                 held.muted.insert((call.clone(), seat));
             } else {
@@ -286,7 +310,7 @@ fn take(held: &Arc<Mutex<Held>>, message: ToMedia) -> Vec<FromMedia> {
                 call,
                 seat,
                 n,
-                sdp: offer_sdp(n),
+                sdp: offer_sdp(n) + if screen { SCREEN_LINES } else { "" },
             });
         }
         ToMedia::Answer { call, seat, n, .. } => {
@@ -320,6 +344,9 @@ fn take(held: &Arc<Mutex<Held>>, message: ToMedia) -> Vec<FromMedia> {
         }
         ToMedia::Close { call } => {
             held.calls.remove(&call);
+        }
+        ToMedia::Screen { call, seat } => {
+            held.screens.insert(call, seat);
         }
         // The transcript's tap (version 2): kept in `received`, answered with nothing.
         ToMedia::Tap { .. } => {}
@@ -509,7 +536,13 @@ pub(super) async fn join_keyed(ws: &mut Socket, room: &str, conn: &str) -> (u64,
 /// Take the next offer and answer it.
 pub(super) async fn connect(ws: &mut Socket, room: &str) {
     let offer = frame(ws, "meeting_offer").await;
-    send(ws, serde_json::json!({"t": "meeting_answer", "room": room, "n": offer["n"], "sdp": answer_sdp()})).await;
+    let screen = offer["sdp"].as_str().unwrap().contains("m=video");
+    let sdp = answer_sdp() + if screen { SCREEN_LINES } else { "" };
+    send(
+        ws,
+        serde_json::json!({"t": "meeting_answer", "room": room, "n": offer["n"], "sdp": sdp}),
+    )
+    .await;
 }
 
 /// What `v` is answered: the code of a `meeting_error` about its loca, or

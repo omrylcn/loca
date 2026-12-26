@@ -170,7 +170,7 @@ test("a thread whose first message is further back reads it from the loca's hist
       status: 200,
       contentType: "application/json",
       body: JSON.stringify([
-        { id: 93200, room: ROOM, sender: "reviewer", sender_type: "agent", text: "the first word of the thread", ts: Date.now() - 60_000 },
+        { id: 93200, room: ROOM, sender: "reviewer", sender_type: "agent", text: "the **first** word of the thread", ts: Date.now() - 60_000 },
         { id: 93201, room: ROOM, sender: "deniz", sender_type: "user", text: "not part of it", ts: Date.now() - 50_000 },
         { id: 93202, room: ROOM, sender: "lead", sender_type: "agent", text: "an earlier reply", reply_to: 93200, ts: Date.now() - 40_000 },
       ]),

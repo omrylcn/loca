@@ -102,7 +102,8 @@ function speechProseLines(source) {
 /// message stops at a sentence end near `max` characters with "more in
 /// chat". Returns {text, lang, detected, truncated}: `detected` is "" when
 /// the language could not be told, and `lang` is then only the language of
-/// the few words this function adds.
+/// the few words this function adds; with `bare` it adds none, and code and
+/// links leave nothing.
 /// The punctuation that ends a link's text and is read, not part of it.
 /// A loop: `[.,…]+$` backtracks over a long run. Kept here, not shared with
 /// chat.js `withoutTrailingPunctuation`, because this file stays
@@ -123,7 +124,7 @@ function speechPlainText(markdown, options = {}) {
   const prose = speechProseLines(source);
   const detected = options.lang || speechLang(prose.join(" "));
   const lang = detected || "en";
-  const words = SPEECH_WORDS[lang] || SPEECH_WORDS.en;
+  const words = options.bare ? { code: "", link: "", more: "" } : SPEECH_WORDS[lang] || SPEECH_WORDS.en;
   let text = prose.join("\n")
     .split(SPEECH_CODE_MARK).join(words.code)
     .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, " ")
@@ -144,6 +145,7 @@ function speechPlainText(markdown, options = {}) {
     .replace(/\s+([.,;:!?)])/g, "$1")
     .replace(/(\.\s*){2,}/g, ". ")
     .replace(/([!?:;,])\s*\./g, "$1")
+    .replace(/^[\s.]+(?!\S)|^\.\s+/, "")
     .trim();
   if (text.length > max) {
     const head = text.slice(0, max);
@@ -159,8 +161,9 @@ function speechPlainText(markdown, options = {}) {
 /// characters each (every piece is a separate request to the voice, so
 /// fewer is smoother), and a sentence longer than that cut at a comma or a
 /// space. A sentence ends at its mark only where a space or the end follows,
-/// so "0.25.0" and "notes.md" stay whole.
-function speechSentences(text, max = SPEECH_SENTENCE_MAX) {
+/// so "0.25.0" and "notes.md" stay whole. `each`: a piece for every sentence,
+/// where the voice should begin as early as it can.
+function speechSentences(text, max = SPEECH_SENTENCE_MAX, each = false) {
   const sentences = [];
   for (const sentence of String(text || "").match(/\S[\s\S]*?(?:[.!?…]+(?=\s|$)|$)/g) || []) {
     let rest = sentence.trim();
@@ -176,7 +179,7 @@ function speechSentences(text, max = SPEECH_SENTENCE_MAX) {
   const pieces = [];
   for (const sentence of sentences) {
     const last = pieces.length - 1;
-    if (last >= 0 && pieces[last].length + 1 + sentence.length <= max) pieces[last] += " " + sentence;
+    if (!each && last >= 0 && pieces[last].length + 1 + sentence.length <= max) pieces[last] += " " + sentence;
     else pieces.push(sentence);
   }
   return pieces;

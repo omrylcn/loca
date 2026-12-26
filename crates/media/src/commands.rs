@@ -1,5 +1,5 @@
-//! What each control message from room-server does to the calls: open, admit (with its offer), answer,
-//! self-mute, drop, close and tap. A message about a call or seat media does not hold changes nothing.
+//! What each control message from room-server does to the calls: open, admit, answer, mute, drop, close,
+//! tap, and whose screen is shared. A message about a call or seat media does not hold changes nothing.
 use std::time::Instant;
 
 use protocol::media::{CallId, FromMedia, SeatLink, ToMedia, MAX_CALLS, MAX_CAP};
@@ -7,6 +7,7 @@ use protocol::media::{CallId, FromMedia, SeatLink, ToMedia, MAX_CALLS, MAX_CAP};
 use crate::call::{Answer, Answered, Call};
 use crate::demux::SeatKey;
 use crate::engine::Engine;
+use crate::seat::Admit;
 
 /// The call a message names, if it names one.
 fn message_call(msg: &ToMedia) -> Option<&CallId> {
@@ -18,7 +19,8 @@ fn message_call(msg: &ToMedia) -> Option<&CallId> {
         | ToMedia::Muted { call, .. }
         | ToMedia::Drop { call, .. }
         | ToMedia::Close { call }
-        | ToMedia::Tap { call, .. } => Some(call),
+        | ToMedia::Tap { call, .. }
+        | ToMedia::Screen { call, .. } => Some(call),
     }
 }
 
@@ -47,7 +49,12 @@ impl Engine {
                 eprintln!("loca-media: control: a second hello on one connection is ignored")
             }
             ToMedia::Open { call, cap } => self.open(call, cap),
-            ToMedia::Admit { call, seat, muted } => self.admit(call, seat, muted, now),
+            ToMedia::Admit {
+                call,
+                seat,
+                muted,
+                screen,
+            } => self.admit(call, seat, Admit { muted, screen }, now),
             ToMedia::Answer { call, seat, n, sdp } => self.answer(call, seat, n, &sdp, now),
             ToMedia::Muted { call, seat, muted } => {
                 match self.calls.get_mut(&call).and_then(|c| c.seat_mut(seat)) {
@@ -61,7 +68,7 @@ impl Engine {
                 if self
                     .calls
                     .get_mut(&call)
-                    .and_then(|c| c.remove(seat))
+                    .and_then(|c| c.drop_seat(seat))
                     .is_some()
                 {
                     self.forget_seat(&call, seat);
@@ -69,6 +76,10 @@ impl Engine {
             }
             ToMedia::Close { call } => self.close_call(&call),
             ToMedia::Tap { call, on } => self.tap_call(call, on),
+            ToMedia::Screen { call, seat } => match self.calls.get_mut(&call) {
+                Some(held) => held.name_screen(seat),
+                None => eprintln!("loca-media: screen for call {call}, which media does not hold"),
+            },
         }
     }
 
@@ -109,7 +120,7 @@ impl Engine {
         }
     }
 
-    fn admit(&mut self, call: CallId, seat: u8, muted: bool, now: Instant) {
+    fn admit(&mut self, call: CallId, seat: u8, with: Admit, now: Instant) {
         let Some(target) = self.calls.get_mut(&call).filter(|c| c.holds(seat)) else {
             eprintln!("loca-media: admit to call {call} seat {seat}, which is not open; refused");
             return self.control.send(
@@ -123,7 +134,7 @@ impl Engine {
         };
         self.offers += 1;
         let n = self.offers;
-        let offered = target.admit(seat, n, muted, &self.net, now);
+        let offered = target.admit(seat, n, with, &self.net, now);
         self.forget_seat(&call, seat);
         match offered {
             Ok((ufrag, sdp)) => {

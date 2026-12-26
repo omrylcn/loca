@@ -244,6 +244,26 @@ class NamedTests(unittest.TestCase):
         self.assertEqual(listen.LOCA_FRAMES["meeting_named"], "handled")
 
 
+class ScreenGivenTests(unittest.TestCase):
+    FRAME = {"t": "meeting_stage_given", "room": "desk", "started_at": 1_000, "agent": "pr_backend",
+             "by": "Deniz", "by_principal": "pr_deniz"}
+
+    def test_the_screen_given_is_one_direct_turn_that_says_who_and_how(self):
+        event = listen_meeting.MEETING_TURNS["meeting_stage_given"](self.FRAME, "desk")
+        self.assertNotIn("id", event, "it never moves the message cursor")
+        self.assertIn("Deniz gave you the screen", event["note"])
+        self.assertIn("meeting-show SERVER desk NAME", event["show"])
+        self.assertIn("meeting-show-end SERVER desk NAME", event["end"])
+        delivery = listen.make_delivery("desk", event, ME, "http://loca.example.test")
+        self.assertEqual(delivery["priority"], "direct_user")
+        command = wake_output.answer_with(event, "desk", "http://loca.example.test", ME)
+        self.assertTrue(command.endswith(" Deniz"), command)
+        self.assertNotIn("LOCA_REPLY_TO", command, "it answers a person, not a message")
+
+    def test_the_listener_handles_the_frame(self):
+        self.assertEqual(listen.LOCA_FRAMES["meeting_stage_given"], "handled")
+
+
 class RenderTests(unittest.TestCase):
     def test_every_line_kind_reads_as_a_sentence(self):
         at = 1_766_300_000_000

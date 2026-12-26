@@ -167,21 +167,28 @@ fn a_panic_in_one_seat_takes_only_that_seat() {
 fn only_opus_is_forwarded() {
     let mut room = Room::open(2, 2, ORPHAN);
     room.silent.push(1);
+    // Seat 1 may have spoken already, while seat 2 was still connecting.
+    let refused = room.peer(1).sent_at.len() as u32;
     let mut marked = b"LM".to_vec();
     marked.push(1);
-    marked.extend_from_slice(&0u32.to_be_bytes());
+    marked.extend_from_slice(&refused.to_be_bytes());
     marked.resize(60, 0x5a);
     room.peer_mut(1).send_payload_as(0, marked);
     room.peer_mut(1).sent_at.push(Instant::now());
     room.peer_mut(1).speak();
+    let heard = |r: &Room, number: u32| {
+        r.peer(2)
+            .heard
+            .iter()
+            .any(|h| h.from == 1 && h.number == number)
+    };
     room.run_until(
         "the Opus packet after it arrives",
         Duration::from_secs(5),
-        |r| r.peer(2).heard.iter().any(|h| h.from == 1 && h.number == 1),
+        |r| heard(r, refused + 1),
     );
-    assert_eq!(
-        room.peer(2).heard_from(room.peer(1)),
-        1,
+    assert!(
+        !heard(&room, refused),
         "a packet that is not Opus was forwarded"
     );
 }
@@ -193,6 +200,7 @@ fn a_seat_admitted_muted_is_silent_until_it_unmutes() {
         call: room.call.clone(),
         seat: 3,
         muted: true,
+        screen: false,
     });
     let by = super::harness::deadline(Duration::from_secs(5));
     let (n, offer) = room

@@ -37,47 +37,6 @@ $("sideSearch").addEventListener("keydown", event => {
   setSidebarQuery("");
 });
 
-// ---- a floor's + ---------------------------------------------------------
-// Opens the create-loca panel (extensions.js openCreateLoca) with the floor
-// chosen. The Ground floor's is everyone's, like the new-loca bar; a named
-// floor's only where its group may take a new loca from this person (the
-// panel offers a floor only then).
-const FLOOR_NEW_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-
-function floorGroup(key) {
-  return (state.groups || []).find(g => g.id === key || g.name === key) || null;
-}
-
-function floorAcceptsNewLoca(key) {
-  if (key === GROUND_FLOOR) return true;
-  if (!isAdmin()) return false;
-  if (!state.groupsLoaded) return true;
-  return !!floorGroup(key)?.can_create_loca;
-}
-
-function floorNewLocaButton(floor) {
-  const plus = document.createElement("button");
-  plus.type = "button";
-  plus.className = "floornew";
-  plus.dataset.floorNew = floor.key;
-  plus.setAttribute("aria-label", `New loca on ${floor.name}`);
-  plus.dataset.tip = "New loca";
-  plus.dataset.tipDetail = `Open a loca on ${floor.name}.`;
-  plus.innerHTML = FLOOR_NEW_ICON;
-  // Inside the heading: the click opens the panel, not the floor.
-  plus.addEventListener("click", event => {
-    event.preventDefault();
-    event.stopPropagation();
-    openFloorNewLoca(floor.key);
-  });
-  return plus;
-}
-
-function openFloorNewLoca(key) {
-  const group = key === GROUND_FLOOR ? "" : floorGroup(key)?.id || key;
-  openCreateLoca("", group);
-}
-
 // The row of the loca on screen is the sidebar's current one; while the
 // Loca Overview is open over it, none is (the brand is, overview.js).
 function isSidebarCurrent(room) { return room === state.room && state.tab !== "home"; }
@@ -413,6 +372,7 @@ async function fetchLocaSidebar() {
     state.locaOperator = null;
   }
   markLocaContextReady("operator", room);
+  document.dispatchEvent(new CustomEvent("loca-operator"));
   renderLocaSidebar();
 }
 

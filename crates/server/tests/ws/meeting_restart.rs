@@ -111,7 +111,15 @@ async fn a_server_restart_keeps_every_seat_talking_and_leaves_one_line_at_its_en
     for (((_, conn, muted, hand), session), (seat, key)) in TALKERS.iter().zip(&sessions).zip(&kept)
     {
         let (mut ws, ready) = audio(port, session).await;
-        assert_eq!(ready["features"], serde_json::json!(["meeting"]));
+        assert_eq!(
+            ready["features"],
+            serde_json::json!([
+                "meeting",
+                "meeting_screen",
+                "meeting_stage",
+                "meeting_voice"
+            ])
+        );
         send(&mut ws, serde_json::json!({"t": "meeting_join", "room": "desk", "conn": conn, "seat": seat, "key": key, "muted": muted, "hand": hand})).await;
         let joined = frame(&mut ws, "meeting_joined").await;
         assert_eq!(
@@ -286,6 +294,7 @@ async fn a_media_restart_resets_every_seat_and_admits_it_again_without_ending_th
                     call: call.clone(),
                     seat,
                     muted,
+                    screen: false,
                 })
             })
             .await;

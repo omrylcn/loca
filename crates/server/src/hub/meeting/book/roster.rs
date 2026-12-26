@@ -44,6 +44,7 @@ impl Book {
             transcript: meeting
                 .transcript
                 .roster(&meeting.seats, self.transcriber()),
+            screen: meeting.sharer().map(|seat| seat.principal.clone()),
         })
     }
 
@@ -58,6 +59,7 @@ impl Book {
                 full: meeting.held() >= usize::from(CAP),
                 agents: meeting.agents.count(),
                 transcript: meeting.transcript.shown_on(),
+                calls: false,
             })
             .collect()
     }

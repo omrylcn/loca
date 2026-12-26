@@ -27,7 +27,8 @@ fn the_first_join_starts_a_meeting_with_the_starters_rank_and_seat_one() {
             ToMedia::Admit {
                 call: call("desk"),
                 seat: 1,
-                muted: false
+                muted: false,
+                screen: false,
             },
         ]
     );

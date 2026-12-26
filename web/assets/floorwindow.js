@@ -1,12 +1,12 @@
 "use strict";
-// The floor window: one dialog for a floor's people, locas, settings and record, opened from Home's board or a sidebar heading.
+// The floor window: one dialog for a floor's people, locas, settings and record, opened from a floor's card (Home's board, Building › Floors).
 // A floor's owners and the Master manage it here (PRINCIPLES "Groups"):
 // add and remove people, make a Smaster on the floor an owner or end an
 // ownership (one's own too), rename, archive and delete, and read who did
 // what. Everyone else who sees the floor reads its people and locas. The
 // server decides every act (the /groups routes); this window only leaves
-// out what it would refuse. The acts are groups.js's own (groupsPaneClick,
-// the add picker), so Building › Floors and this window do the same thing.
+// out what it would refuse. The acts are groups.js's own (floorActClick,
+// the add picker). It is the one place a floor is managed.
 
 let floorWindowAt = null;   // { id, tab, gen } while open; id "" is the Ground floor
 let floorWindowLog = null;  // { id, gen, entries, error } once read
@@ -58,7 +58,8 @@ function floorWindowGroup() {
 async function openFloorWindow(id, tab = "people") {
   const gen = state.buildingGen;
   // Read afresh: a floor this person was put on, or taken off, since sign-in.
-  if (id) await fetchGroups(false);
+  // The cards behind the window say the same as it does.
+  if (id) await fetchGroups(true, false);
   // The people one may add: read afresh, as the Floors tab reads them.
   if (id && isAdmin()) await fetchProfilesList();
   if (buildingStale(gen)) return;
@@ -82,8 +83,7 @@ function closeFloorWindow() {
   if (document.activeElement !== document.body && !$("floorWindow").contains(document.activeElement)) return;
   const card = [...document.querySelectorAll("[data-floor-card]")]
     .find(el => el.dataset.floorCard === id && el.getClientRects().length);
-  const heading = [...document.querySelectorAll("#roomList details.floor")].find(d => d.dataset.floor === id);
-  (card || heading?.querySelector(".floormanage"))?.focus();
+  card?.focus();
 }
 
 function floorWindowNotice(text, gen = state.buildingGen) {
@@ -169,7 +169,7 @@ function floorPeopleHtml(g) {
   const note = g.can_manage
     ? `<p class="fwnote">Owners manage this floor with the Master: its people, name and record. Any Smaster on it can be made an owner.</p>`
     : "";
-  return `<div class="fwlist">${rows}</div>${g.can_manage ? groupAddHtml(g) : ""}${note}`;
+  return `${g.can_manage ? groupAddHtml(g) : ""}<div class="fwlist">${rows}</div>${note}`;
 }
 
 // ---- Locas ----------------------------------------------------------------
@@ -187,7 +187,7 @@ function floorLocasHtml(g) {
       `<span class="pnametext">${esc(locaName(room))}</span>${closed}${badge}</span>` +
       `<span class="pacts">${rm ? `<button type="button" class="btn" data-floor-open-loca="${esc(room)}">Open</button>` : ""}</span></div>`;
   }).join("") || `<div class="bbempty">No locas on this floor yet.</div>`;
-  const mayOpen = g ? g.can_create_loca : floorAcceptsNewLoca(GROUND_FLOOR);
+  const mayOpen = g ? g.can_create_loca : true;   // the Ground floor is everyone's, like the new-loca bar
   const open = mayOpen && !g?.archived
     ? `<div class="fwactions"><button type="button" class="btn primary" data-floor-new-loca>New loca on this floor</button></div>` : "";
   return `<div class="fwlist">${rows}</div>${open}`;
@@ -274,7 +274,7 @@ async function floorWindowClick(event) {
   }
   const owner = event.target.closest("[data-group-owner]");
   if (owner) { await groupOwnerClick(owner, floorWindowNotice); return; }
-  await groupsPaneClick(event, floorWindowNotice);
+  await floorActClick(event, floorWindowNotice);
 }
 
 /// Make a Smaster on the floor an owner, or end an ownership.

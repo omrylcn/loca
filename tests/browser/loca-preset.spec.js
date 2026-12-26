@@ -1,4 +1,6 @@
 const { test, expect } = require("@playwright/test");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 // The create panel's preset: "Loca" (the panel as it always was) or
 // "Lounge" (chat only, every seat, the chat icon). A preset only fills the

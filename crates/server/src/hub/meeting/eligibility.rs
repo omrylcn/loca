@@ -125,7 +125,7 @@ impl Hub {
     }
 
     /// Muted or banned in this loca under this name.
-    pub(super) fn kept_out_of_meeting(&self, room: &str, name: &str) -> bool {
+    pub(in crate::hub) fn kept_out_of_meeting(&self, room: &str, name: &str) -> bool {
         self.rooms
             .lock_or_recover()
             .get(room)

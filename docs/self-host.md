@@ -13,31 +13,51 @@ hosted building.
 
 ## 1. Create the production environment
 
-Once published, clone the repository and pin the signed `v0.37.0` release tag:
+Two files of the release and its published image are all a server needs.
+Nothing is compiled:
+
+```bash
+LOCA_VERSION=0.38.1
+mkdir loca && cd loca
+curl -fLO "https://raw.githubusercontent.com/omrylcn/loca/v${LOCA_VERSION}/docker-compose.yml"
+curl -fLO "https://raw.githubusercontent.com/omrylcn/loca/v${LOCA_VERSION}/scripts/init-self-host.sh"
+bash init-self-host.sh --server-url https://loca.example.com \
+  --image "ghcr.io/omrylcn/loca:${LOCA_VERSION}" --output .env
+docker compose pull
+docker compose up -d
+docker compose ps
+curl -fsS http://127.0.0.1:8787/health | jq
+```
+
+The init script creates `.env` with mode `0600`, a random 256-bit master
+secret, the exact public origin used in invitation text, and the image. It
+refuses to overwrite an existing file, and it takes only a full version or a
+digest: a tag that moves, such as `latest`, would upgrade the Building at any
+`docker compose pull`, and an upgrade of the database is one way.
+
+The image is built for `amd64` and `arm64` by the public repository's
+**Container image** workflow from the signed release tag, after the release is
+published. The first version with an image is 0.38.1. Before production use,
+check that it came from there (GitHub CLI 2.49 or newer):
+
+```bash
+gh attestation verify "oci://ghcr.io/omrylcn/loca:${LOCA_VERSION}" --repo omrylcn/loca
+```
+
+To build the image yourself, clone the repository at the signed tag and
+leave `LOCA_IMAGE` out of `.env`:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.37.0
+git checkout v0.38.1
 ./scripts/init-self-host.sh --server-url https://loca.example.com
-```
-
-Verify the GitHub release checksums before production use. Development builds
-may pin a reviewed commit SHA instead, but production should not follow a
-moving branch.
-
-The command creates `.env` with mode `0600`, a random 256-bit master secret,
-and the exact public origin used in invitation text. It refuses to overwrite
-an existing file.
-
-Validate before starting:
-
-```bash
 docker compose config
 docker compose up --build -d
-docker compose ps
-curl -fsS http://127.0.0.1:8787/health | jq
 ```
+
+Development builds may pin a reviewed commit SHA instead, but production
+should not follow a moving branch.
 
 Production compose fails when `ADMIN_TOKEN` or `PUBLIC_SERVER_URL` is empty.
 It forces invitation and session authentication, runs the service as a
@@ -70,13 +90,17 @@ services:
       RESERVED_LOCA: iye
 ```
 
-For an intentionally open local sandbox instead:
+The image itself is closed too: without `ADMIN_TOKEN` it refuses to start
+(`REQUIRE_ADMIN_TOKEN=1`), and `REQUIRE_INVITE` and `REQUIRE_SESSIONS` are on
+in it. For an intentionally open sandbox on your own computer, ask for it by
+name:
 
 ```bash
-docker compose -f compose.dev.yml up --build
+docker run --rm -p 127.0.0.1:8787:8787 ghcr.io/omrylcn/loca loca-sandbox
 ```
 
-Never expose the development compose ports to another machine.
+Never publish the sandbox's port to another machine: whoever reaches it is in
+charge.
 
 ## 2. Add TLS
 
@@ -90,7 +114,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.37.0","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.38.1","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -129,7 +153,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.37.0
+LOCA_VERSION=0.38.1
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -180,7 +204,7 @@ no-tcp-relay
 no-multicast-peers
 user-quota=4
 total-quota=60
-max-bps=64000
+max-bps=400000
 denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
 denied-peer-ip=100.64.0.0-100.127.255.255
@@ -203,8 +227,17 @@ Loca takes it back early: a ban, a removal or an ended membership stops new
 calls but does not revoke a credential already issued. That is how this
 credential scheme works everywhere; coturn's quotas are what bound it
 (`user-quota` per credential, which here means per person and window,
-`total-quota` and `max-bps` for the whole relay). Then name the relay in
-Loca's `.env` and restart:
+`total-quota` for the whole relay, `max-bps` for each relayed side, in bytes
+a second; `bps-capacity`, not set above, caps the whole relay's traffic).
+Speech needs little; a screen shared in a call needs up to about 320000.
+
+**A relay set up before screen sharing** has `max-bps=64000`, from an earlier
+version of this page. Raise it to `400000` and restart coturn: the sound and
+the picture of a call share that limit, so at 64000 a relayed screen arrives
+slow and soft and can take from the voices. If you set `bps-capacity`, leave
+room in it for the screens you expect at the same time.
+
+Then name the relay in Loca's `.env` and restart:
 
 ```text
 LOCA_TURN_URLS=stun:loca.example.com:3478,turn:loca.example.com:3478?transport=udp,turn:loca.example.com:3478?transport=tcp
@@ -215,8 +248,8 @@ The secret stays on the server. Loca signs one credential per person per
 twelve-hour window, the same for every call that person makes or answers in
 it and good for twelve to twenty-four hours, which the relay checks by
 itself. The call panel then says the Building has a relay. A relay
-carries the encrypted audio of the calls that need it and cannot listen to
-it. Each relayed side of a call takes one or two of those ports, so forty
+carries the encrypted audio, and a shared screen, of the calls that need it
+and can neither listen nor look. Each relayed side of a call takes one or two of those ports, so forty
 ports carry ten to twenty relayed calls at once. Some company firewalls let
 nothing out but TLS on port 443: for those, also give coturn a certificate
 and name a `turns:<host>:443?transport=tcp` address.
@@ -276,7 +309,13 @@ compose file gives it one core and 256 MB. A meeting of twelve with everyone
 talking costs it about 4.5 % of that core and 4 MB of memory; one with one or
 two people talking at a time, about a third of that (measured on one core of
 an Intel Core i7-9700K at 3.6 GHz; a small cloud vCPU can be two or three
-times slower). It holds at most 16 meetings at once: media refuses a
+times slower). A screen shared in it is what needs the server's bandwidth:
+media sends the picture once to each viewer, at most 2.5 Mbit/s each, so a
+moving screen in a meeting of twelve takes up to 28 Mbit/s out of the server
+and about 3 Mbit/s in, and about 4 % more of the core; a page of text that
+stands still takes a small part of that. The sound of twelve people all
+talking is about 7 Mbit/s out (reckoned from 32 kbit/s a voice and headers). Each viewer needs about
+3 Mbit/s down; on a slower line the screen pauses and the sound goes on. It holds at most 16 meetings at once: media refuses a
 seventeenth and logs `open of call … refused: 16 calls are open`, and the
 meetings already running are not affected. A meeting nobody has joined for
 two minutes is closed by media and counted as `empty_calls_closed` in
@@ -452,11 +491,15 @@ order a backup copies that folder, and how to empty it:
 [The copies of deleted locas](backup-restore.md#the-copies-of-deleted-locas)).
 The minimal upgrade sequence is:
 
-1. verify the release checksum and provenance;
+1. read the release notes, and verify the new image's provenance or, for your
+   own build, the signed tag;
 2. take and restore-test a backup;
-3. check out the new tag;
+3. with the published image, download the new release's `docker-compose.yml`
+   over the old one and set the new version in `.env` (`LOCA_IMAGE`); with
+   your own build, check out the new tag;
 4. run `docker compose config`;
-5. run `docker compose up --build -d`;
+5. run `docker compose pull && docker compose up -d`, or, for your own build,
+   `docker compose up --build -d`;
 6. verify health (a new `epoch`, the new `version`), rooms and the roster,
    one browser message, and one direct agent mention through to its reply.
 
@@ -465,7 +508,8 @@ check by hand: signing in from a browser; the sidebar and the Lobby; invite,
 call, release and recall of an agent; an agent mention through to its turn
 and reply; the state after a restart; and that the backup restores.
 
-Rollback means restoring the previous tag and its compatible backup. Do not
+Rollback means restoring the previous tag or `LOCA_IMAGE` and its compatible
+backup. Do not
 assume a newer database is readable by an older binary without a documented
 rollback test. An older binary that does start on a newer database is not a
 rollback either: see

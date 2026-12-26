@@ -22,7 +22,15 @@ async fn a_meeting_runs_through_media_and_a_short_one_leaves_no_line() {
     let (boss_id, ayse_id) = (principal(&base, &boss).await, principal(&base, &ayse).await);
 
     let (mut b, ready) = audio(port, &boss).await;
-    assert_eq!(ready["features"], serde_json::json!(["meeting"]));
+    assert_eq!(
+        ready["features"],
+        serde_json::json!([
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ])
+    );
     let (mut a, _) = audio(port, &ayse).await;
     let (mut d, _) = audio(port, &deniz).await;
     assert_eq!(join(&mut b, "desk", "page-boss").await, 1);
@@ -48,7 +56,7 @@ async fn a_meeting_runs_through_media_and_a_short_one_leaves_no_line() {
     }
     assert_eq!(
         summary["rooms"][0],
-        serde_json::json!({"room": "desk", "count": 2, "started_at": started, "full": false, "agents": 0, "transcript": false})
+        serde_json::json!({"room": "desk", "count": 2, "started_at": started, "full": false, "agents": 0, "transcript": false, "calls": true})
     );
 
     let call = media.call();

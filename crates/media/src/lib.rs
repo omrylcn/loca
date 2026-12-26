@@ -1,5 +1,5 @@
-//! loca-media: carries a meeting's audio between browsers. It forwards each seat's RTP, as it is, to the
-//! others and never decodes, mixes, records or transcribes it.
+//! loca-media: carries a meeting's audio, and one shared screen, between browsers. It forwards each seat's
+//! RTP, as it is, to the others and never decodes, mixes, records or transcribes it.
 //!
 //! Every seat exists only because room-server admitted it on the control socket; media knows a call id and
 //! seat numbers, never a loca or a person. One task on one thread owns every call (see `engine`). A call
@@ -11,6 +11,7 @@ mod demux;
 mod engine;
 mod ingress;
 mod lag;
+mod lane;
 mod net;
 mod seat;
 mod slot;

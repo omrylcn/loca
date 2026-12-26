@@ -87,7 +87,8 @@ function renderTaskView(task) {
 
 async function fetchTaskFor(room, id) {
   const known = room === state.room ? state.tasks[id] : null;
-  if (known) return known;
+  // Numbers are per loca, and the list on screen may still be the last one's.
+  if (known && known.room === room) return known;
   const r = await fetch(`${serverBase()}/rooms/${encodeURIComponent(room)}/tasks/${id}`, { headers: adminHeaders({}) });
   if (r.status === 404) throw new Error(`There is no task #${id} in this loca.`);
   if (!r.ok) throw new Error(await r.text() || `Could not open task #${id}.`);
@@ -95,10 +96,12 @@ async function fetchTaskFor(room, id) {
 }
 
 /// Open task `id` of the loca on screen, and give the page its address.
-async function openTaskView(id, room = state.room) {
+/// `wanted` says whether it is still the one to open once its answer is here.
+async function openTaskView(id, room = state.room, wanted = () => true) {
   if (!room) return;
   try {
     const task = await fetchTaskFor(room, id);
+    if (!wanted()) return;
     taskViewOpen = { room, id };
     $("taskViewCopied").textContent = "";
     renderTaskView(task);
@@ -106,7 +109,7 @@ async function openTaskView(id, room = state.room) {
     $("taskView").classList.remove("hidden");
     setTimeout(() => $("taskViewClose").focus(), 0);
   } catch (error) {
-    addSys(error.message || "Could not open the task.");
+    if (wanted()) addSys(error.message || "Could not open the task.");
   }
 }
 
@@ -121,21 +124,32 @@ function refreshTaskView(task) {
   if (taskViewOpen && taskViewOpen.room === task.room && taskViewOpen.id === task.id) renderTaskView(task);
 }
 
-// `#board/<loca>/<n>` (or `#board/<n>` for the loca on screen): enter the
-// loca if needed, show its Loca Board, open the task.
+// `#board/<loca>/<n>` (or `#board/<n>` for the loca on screen): once signed
+// in, however long that takes, enter the loca if needed, show its Loca Board,
+// open the task. The latest address is the one that opens: a newer one, or
+// leaving for another, ends the opening of the one before it.
+let taskAddressTurn = 0;
 async function openTaskFromAddress() {
-  const match = pageAddress().match(/^#board\/(?:([^/]+)\/)?(\d{1,9})$/);
-  if (!match || state.authStatus !== "authenticated") return;
+  const turn = ++taskAddressTurn;
+  const address = pageAddress();
+  const wanted = () => turn === taskAddressTurn && pageAddress() === address;
+  const match = address.match(/^#board\/(?:([^/]+)\/)?(\d{1,9})$/);
+  if (!match) return;
+  while (wanted() && state.authStatus !== "authenticated") {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (!wanted()) return;
   const room = match[1] ? decodeURIComponent(match[1]) : state.room;
   const id = Number(match[2]);
   if (!room || (taskViewOpen && taskViewOpen.room === room && taskViewOpen.id === id)) return;
   if (room !== state.room) joinRoom(room);
-  for (let i = 0; i < 100 && !(state.room === room && isLocaContextReady("settings") && extensionCatalogList()); i++) {
+  const here = () => wanted() && state.room === room;
+  for (let i = 0; i < 100 && here() && !(isLocaContextReady("settings") && extensionCatalogList()); i++) {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  if (state.room !== room) return;
+  if (!here()) return;
   if (extensionOn("board")) switchTab("board");
-  openTaskView(id, room);
+  openTaskView(id, room, here);
 }
 
 $("taskViewClose").addEventListener("click", closeTaskView);
@@ -176,12 +190,11 @@ document.addEventListener("click", (e) => {
   const card = e.target.closest("#taskList .task[data-tid]");
   if (card) openTaskView(Number(card.dataset.tid));
 });
-window.addEventListener("hashchange", openTaskFromAddress);
-// A page opened at a task's address: once signed in, go there.
-(async () => {
-  if (!pageAddress().startsWith("#board/")) return;
-  for (let i = 0; i < 300 && state.authStatus !== "authenticated"; i++) {
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  openTaskFromAddress();
-})();
+// Entering a loca draws with scripts after this one, so the address is first
+// read when they are all here; it is the latest one then. One turn later: a
+// remembered seat starts landing at the same moment (doConnect), and entering
+// the task's loca must come after that to replace it.
+document.addEventListener("DOMContentLoaded", () => {
+  window.addEventListener("hashchange", openTaskFromAddress);
+  setTimeout(openTaskFromAddress, 0);
+});

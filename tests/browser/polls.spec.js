@@ -5,6 +5,8 @@
 // test, so the spec runs again on the suite's one server.
 const { test, expect } = require("@playwright/test");
 const { MASTER, tagOf, principalOf, openAs } = require("./support/meeting");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 async function stagePolls(request, rooms = 1) {
   const tag = tagOf();
@@ -125,6 +127,17 @@ test("a rank opens a poll; a member sees the bar and the card, votes, and the op
   await expect(member.locator("#pollBar")).toBeHidden();
   await expect(member.locator("#feed .row").last()).toContainText("Poll closed: Which day suits the release?");
   await expect(member.locator('#feed .pollcard .pollopt[data-idx="0"]')).toBeDisabled();
+});
+
+test("a poll's words are words: marks inside a line go, what a line begins with stays", async ({ browser, request }) => {
+  const { room, people } = await stagePolls(request);
+  await openPoll(request, people, room, { question: "Is **Monday** good for `release-2`?", options: ["*Yes*, at [ten](https://example.test/ten)", "> 5 days later", "1. Never"] });
+  const member = await pageAs(browser, people.ana, room);
+  const card = member.locator("#feed .pollcard");
+  await expect(card.locator(".pollq")).toHaveText("Is Monday good for release-2?");
+  await expect(card.locator(".polltext")).toHaveText(["Yes, at ten", "> 5 days later", "1. Never"]);
+  await expect(member.locator("#pollBar .pintext")).toHaveText("Is Monday good for release-2?");
+  await member.context().close();
 });
 
 test("an anonymous poll with several choices shows counts and never a name", async ({ browser, request }) => {

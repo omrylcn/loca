@@ -19,9 +19,12 @@
   .top .rname::before { content: "# "; color: var(--dim); font-weight: 400; }
   .main.lobbyroom .top .rname::before { content: ""; }
   .main.global .top .rname::before { content: ""; }
-  .main.global .doorbar,
-  .main.global .ravatar, .main.global .tabs, .main.global .roomprops, .main.global .roomnote, .main.global .roomactions,
-  .main.global .adminbar { display: none !important; }
+  /* The Building page and the Overview belong to no loca: everything of the
+     loca that stays open behind them, from its header to its composer, is out
+     of sight there. The one list of it; a new bar of a loca is added here. A
+     loca's mark is the header's alone: the Overview's cards wear it too. */
+  .main.global :is(.ravatar, .top .locamark, .roomid, .roomprops, .roomnote, .goalbar, .tabs, .roomactions, .infobtn, .mobileinfo,
+    .adminbar, .doorbar, .dmbar, .jump, .outboxlines, .replybar, .mentionpop, .attachstrip) { display: none !important; }
   .substatus { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .substatus .live { color: var(--accent2); }
   .substatus .typ { color: var(--accent); }

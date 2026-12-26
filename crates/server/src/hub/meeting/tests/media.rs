@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use protocol::audio::{AudioServerFrame, MeetingSeatState};
 use protocol::media::{CallId, CallSeats, SeatLink, SeatSummary, ToMedia};
 
-use super::super::book::media::{audio_sections, READMIT_EVERY_MS};
+use super::super::book::media::{meeting_lines, Lines, READMIT_EVERY_MS};
 use super::super::book::{Book, GRACE_RESTART_MS};
 use super::super::types::{Adopted, Refusal};
 use super::{admitted, at, call, frames_to, media, offer_sdp, request, roster, seated, T0};
@@ -31,21 +31,41 @@ fn held(room: &str, seats: &[(u8, bool)]) -> CallSeats {
     }
 }
 
+fn audio_only(audio: usize) -> Option<Lines> {
+    Some(Lines {
+        audio,
+        screen: false,
+    })
+}
+
 #[test]
-fn a_session_description_is_audio_only_bounded_and_clean() {
-    assert_eq!(audio_sections(&offer_sdp()), Some(12));
-    assert_eq!(audio_sections(&answer_sdp(1)), Some(1));
+fn a_session_description_is_audio_then_a_screens_two_lines_bounded_and_clean() {
+    assert_eq!(meeting_lines(&offer_sdp()), audio_only(12));
+    assert_eq!(meeting_lines(&answer_sdp(1)), audio_only(1));
+    assert_eq!(
+        meeting_lines("v=0\r\nm=audio 9 RTP 0\r\nm=video 9 RTP 96\r\nm=video 0 RTP 96\r\n"),
+        Some(Lines {
+            audio: 1,
+            screen: true
+        })
+    );
     for bad in [
         String::new(),
         "m=audio 9 RTP/AVP 0\r\n".to_string(),
         "v=0\r\n".to_string(),
         "v=0\r\nm=audio 9 RTP 0\r\nm=video 9 RTP 96\r\n".to_string(),
+        "v=0\r\nm=video 9 RTP 96\r\nm=video 9 RTP 96\r\n".to_string(),
+        "v=0\r\nm=video 9 RTP 96\r\nm=audio 9 RTP 0\r\nm=video 9 RTP 96\r\n".to_string(),
+        "v=0\r\nm=audio 9 RTP 0\r\nm=video 9 RTP 96\r\nm=video 9 RTP 96\r\nm=video 9 RTP 96\r\n"
+            .to_string(),
+        "v=0\r\nm=audio 9 RTP 0\r\nm=video 9 RTP 96\r\nm=application 9 DTLS/SCTP 5000\r\n"
+            .to_string(),
         "v=0\r\nm=application 9 DTLS/SCTP 5000\r\n".to_string(),
         "v=0\r\nm=audio 9 RTP 0\r\na=x\u{0}y\r\n".to_string(),
         "v=0\r\nm=audio 9 RTP 0\r\na=\u{1b}[31m\r\n".to_string(),
         format!("v=0\r\nm=audio 9 RTP 0\r\na={}\r\n", "x".repeat(16 * 1024)),
     ] {
-        assert_eq!(audio_sections(&bad), None, "{bad:?}");
+        assert_eq!(meeting_lines(&bad), None, "{bad:?}");
     }
 }
 
@@ -195,6 +215,7 @@ fn a_seat_lost_because_media_closed_its_call_as_empty_comes_back_with_open_then_
             call: call("desk"),
             seat: 1,
             muted: false,
+            screen: false,
         },
     ];
     let out = book.seat_state(at(T0), &call("desk"), 1, SeatLink::Lost);
@@ -353,7 +374,8 @@ fn the_same_media_coming_back_keeps_connected_seats_and_rebuilds_the_rest() {
     assert!(sent.contains(&ToMedia::Admit {
         call: call("desk"),
         seat: 2,
-        muted: false
+        muted: false,
+        screen: false,
     }));
     assert!(
         !sent
@@ -392,17 +414,20 @@ fn a_restarted_media_gets_every_meeting_opened_and_every_seat_here_admitted_with
     assert!(sent.contains(&ToMedia::Admit {
         call: call("desk"),
         seat: 1,
-        muted: false
+        muted: false,
+        screen: false,
     }));
     assert!(sent.contains(&ToMedia::Admit {
         call: call("desk"),
         seat: 2,
-        muted: true
+        muted: true,
+        screen: false,
     }));
     assert!(sent.contains(&ToMedia::Admit {
         call: call("loft"),
         seat: 1,
-        muted: false
+        muted: false,
+        screen: false,
     }));
     for socket in [10, 20, 30] {
         assert!(frames_to(&out, socket, &[])
@@ -584,7 +609,8 @@ fn a_seat_media_holds_unconnected_is_made_anew_unless_its_offer_is_out() {
         sent.contains(&ToMedia::Admit {
             call: call("desk"),
             seat: 1,
-            muted: false
+            muted: false,
+            screen: false,
         }),
         "{sent:?}"
     );
@@ -781,8 +807,8 @@ fn a_page_returning_after_a_socket_drop_keeps_its_seat_and_its_mute() {
 #[test]
 fn a_lone_carriage_return_cannot_hide_a_section() {
     let hidden = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=x\rm=video 9 RTP 96\r\n";
-    assert_eq!(audio_sections(hidden), None);
-    assert_eq!(audio_sections("v=0\r\nm=audio 9 RTP 0\r\n"), Some(1));
+    assert_eq!(meeting_lines(hidden), None);
+    assert_eq!(meeting_lines("v=0\r\nm=audio 9 RTP 0\r\n"), audio_only(1));
 }
 
 #[test]

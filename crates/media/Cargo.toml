@@ -26,3 +26,5 @@ tokio = { version = "1", features = ["rt", "macros", "net", "time", "sync", "io-
 serde.workspace = true
 serde_json.workspace = true
 fastrand = "2"
+# One option of an ICE-TCP connection that tokio does not set (tcp.rs, `UNSENT`).
+socket2 = { version = "0.6", features = ["all"] }

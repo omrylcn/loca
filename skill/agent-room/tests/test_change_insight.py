@@ -195,6 +195,14 @@ class Names(unittest.TestCase):
         self.assertEqual(list(named), ["skill/agent-room/tests/test_x.py"])
 
 
+    def test_a_file_the_server_compiles_in_is_found_from_the_source_that_does(self):
+        sources = {
+            "crates/server/src/routes/assets.rs": 'include_str!("../../../../NEWS.md"); include_bytes!(\n  "../a.png")',
+            "crates/server/src/plain.rs": "fn plain() {}",
+        }
+        self.assertEqual(insight.compiled_in(sources), {"NEWS.md", "crates/server/src/a.png"})
+
+
 class Packaging(unittest.TestCase):
     def test_classify_new_files(self):
         allow = "# comment\nscripts\ndocs/self-host.md\n"
@@ -253,14 +261,16 @@ class FeaturePages(unittest.TestCase):
         text = "\n".join(insight.render_features(report))
         self.assertIn("web/assets/callpanel.js: docs/dev/features/talk.md (also uses it)", text)
 
-    def test_the_repository_names_both_pages_for_the_call_panel(self):
+    def test_the_repository_names_every_page_of_the_call_panel(self):
         texts = {str(p.relative_to(REPO)): p.read_text(encoding="utf-8")
                  for p in (REPO / "docs/dev/features").glob("*.md") if p.name != "README.md"}
         pages = insight.feature_pages(texts, {p.name for p in REPO.iterdir()})
-        both = [("docs/dev/features/calls.md", False), ("docs/dev/features/talk.md", True)]
-        # The Meeting rides the call's channel: its page names audiocall.js as one it uses.
-        for path, expected in (("web/assets/audiocall.js", both[:1] + [("docs/dev/features/meeting.md", True)] + both[1:]),
-                               ("web/assets/callpanel.js", both)):
+        # A call into a Meeting rings in the call's panel; the Meeting rides the call's channel: their pages
+        # name the scripts they use.
+        call, ring, meeting, talk = [(f"docs/dev/features/{name}.md", name != "calls")
+                                     for name in ("calls", "meeting-call", "meeting", "talk")]
+        for path, expected in (("web/assets/audiocall.js", [call, ring, meeting, talk]),
+                               ("web/assets/callpanel.js", [call, ring, talk])):
             hits = insight.features_of([path], pages)[path]
             self.assertEqual([(h["page"], h["also"]) for h in hits], expected)
 
@@ -293,7 +303,7 @@ class Facts(unittest.TestCase):
         for word in ("t0", "t1", "t2", "lane", "release", "recommend", "should", "suggest"):
             self.assertNotIn(word, text)
         self.assertIn("central paths touched: websocket (1 file(s))", text)
-        self.assertIn("changed code files no test names: 1 (crates/server/src/ws.rs)", text)
+        self.assertIn("changed code or compiled-in files no test names: 1 (crates/server/src/ws.rs)", text)
         self.assertIn("not classified in packaging/*-source-paths.txt: 1", text)
         self.assertIn("changed code files on no feature page (docs/dev/features/): 0", text)
 
@@ -380,6 +390,21 @@ class FixtureRun(unittest.TestCase):
         result = self.run_json("--head", "HEAD")
         self.assertEqual(result["groups"], {"docs": ["docs/new.md"]})
         self.assertEqual(result["new_files"], {"docs/new.md": "unclassified"})
+
+    def test_a_served_document_is_mapped_to_the_test_that_names_it_and_a_plain_one_is_not(self):
+        self.write("crates/server/src/assets.rs", 'const NOTES: &str = include_str!("../../../NEWS.md");\n')
+        self.write("NEWS.md", "one\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "served")
+        self.base = self.git("rev-parse", "HEAD")
+        self.write("NEWS.md", "one\ntwo\n")
+        self.write("docs/plain.md", "x\n")
+        self.assertEqual(self.run_json()["unmapped"], ["NEWS.md"])
+        self.write("tests/browser/release.spec.js", "readFileSync('NEWS.md');\n")
+        result = self.run_json()
+        self.assertEqual(result["unmapped"], [])
+        self.assertEqual(list(result["tests_naming"]), ["NEWS.md"])
+        self.assertEqual(list(result["tests_naming"]["NEWS.md"]), ["tests/browser/release.spec.js"])
 
     def test_a_renamed_file_keeps_its_size_and_old_name(self):
         self.write("web/assets/notes.js", "".join(f"line {i}\n" for i in range(20)))

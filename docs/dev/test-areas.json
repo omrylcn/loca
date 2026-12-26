@@ -1,0 +1,347 @@
+{
+ "about": "The tests by area, for scripts/test-areas.py (it says how a file finds its area). An area takes the code and the tests of its feature pages (docs/dev/features/); `files` lists only what no page names, and a test moved here from the page that names it.",
+ "everywhere": [
+  "web/index.html", "web/assets/api.js", "web/assets/app.js", "web/assets/clipboard.js", "web/assets/sendpost.js",
+  "web/assets/session.js", "web/assets/socket.js", "web/assets/state.js", "web/assets/styles.css",
+  "web/assets/overlays.css", "web/assets/page-chrome.css", "web/assets/panels.css", "web/assets/personal.css",
+  "web/assets/favicon.svg", "crates/server/src/hub.rs", "crates/server/src/hub/build.rs",
+  "crates/server/src/hub/post.rs", "crates/server/src/hub/sweep.rs", "crates/server/src/main.rs",
+  "crates/server/src/router.rs", "crates/server/src/routes/access.rs", "crates/server/src/routes/static_assets.rs",
+  "crates/server/src/store.rs", "crates/server/src/store/messages.rs", "crates/server/src/ws.rs",
+  "crates/protocol/src/lib.rs"
+ ],
+ "sensitive": [
+  "Sign-in and sessions", "Keys, membership and ranks", "crates/server/src/routes/actor.rs",
+  "crates/server/src/*master_agent*.rs", "crates/server/src/hub/master_agent/",
+  "crates/server/src/routes/building_settings.rs", "crates/server/src/routes/loca_removal.rs",
+  "crates/server/src/hub/invites/mint.rs", "crates/server/src/hub/invites/callable.rs",
+  "crates/server/src/store/seats.rs", "crates/server/src/*/groups/owners.rs",
+  "crates/server/src/*/coworkers/manage.rs", "crates/server/src/routes/coworker_manage.rs",
+  "crates/server/src/hub/coworkers/floors.rs", "crates/server/src/hub/coworkers/floor_view.rs",
+  "crates/server/src/hub/outbox/agent.rs", "crates/server/src/hub/outbox/audience.rs",
+  "crates/server/src/hub/outbox/choose.rs", "crates/server/src/hub/outbox/decide.rs",
+  "crates/server/src/hub/outbox/entered.rs", "crates/server/src/hub/outbox/gate.rs",
+  "crates/server/src/hub/outbox/here.rs", "crates/server/src/hub/outbox/locas.rs",
+  "crates/server/src/store/outbox/bound.rs", "crates/server/src/routes/outbox_model.rs",
+  "crates/server/src/hub/meeting/ask.rs", "crates/server/src/hub/meeting/channel.rs",
+  "crates/server/src/hub/meeting/eligibility.rs", "crates/server/src/hub/work/routines.rs",
+  "skill/agent-room/join_request.py",
+  "skill/agent-room/connect.d/onboarding.sh", "skill/agent-room/move_server.py"
+ ],
+ "also": {
+  "tests/browser/canonical-identity.spec.js": [
+   "Chat and files", "Notes, Vault and Wiki", "Lobby, Care and seats", "Home, sidebar and guide"
+  ]
+ },
+ "areas": {
+  "Calls": {
+   "what": "a direct message's audio call and its screen",
+   "pages": ["calls", "screen-sharing"],
+   "files": [
+    "crates/server/tests/ws/audio.rs", "crates/server/src/hub/audio/"
+   ]
+  },
+  "Meeting": {
+   "what": "a loca's group voice call: seats, screen, stage, transcript, agents' voice, the media and scribe processes",
+   "pages": ["meeting", "meeting-call", "meeting-screen", "meeting-stage", "meeting-transcript", "meeting-voice"],
+   "files": [
+    "web/assets/meetingcore.js", "crates/media/", "crates/server/tests/meeting_e2e.rs",
+    "crates/server/tests/ws/meeting*.rs", "crates/server/tests/ws/moderation_kit.rs",
+    "crates/server/src/store/tests/meeting_mark.rs", "skill/agent-room/tests/test_listen_meeting.py"
+   ]
+  },
+  "Talk and voice": {
+   "what": "talking with an agent, voice typing, reading aloud",
+   "pages": ["talk"],
+   "files": [
+    "tests/browser/speech-output.spec.js", "tests/browser/speech-text.spec.js", "tests/browser/voice-input.spec.js",
+    "web/assets/speech*", "web/assets/voice*"
+   ]
+  },
+  "Chat and files": {
+   "what": "messages and what is attached to them: writing, addressing, threads, pins, drafts, search, polls, the Files tab",
+   "pages": ["polls"],
+   "files": [
+    "tests/browser/address-line.spec.js", "tests/browser/agent-replying.spec.js",
+    "tests/browser/attach-paste-drop.spec.js", "tests/browser/attachment-download.spec.js",
+    "tests/browser/attachments-names.spec.js", "tests/browser/attachments-objecturl.spec.js",
+    "tests/browser/building-search.spec.js", "tests/browser/chat-rows.spec.js",
+    "tests/browser/composer-tools.spec.js", "tests/browser/files-tab.spec.js", "tests/browser/live-expired.spec.js",
+    "tests/browser/loca-drafts.spec.js", "tests/browser/markdown-links.spec.js",
+    "tests/browser/mention-grammar.spec.js", "tests/browser/message-actions.spec.js",
+    "tests/browser/message-copy.spec.js", "tests/browser/message-pin.spec.js",
+    "tests/browser/sender-badges-phone.spec.js", "tests/browser/threads.spec.js", "web/assets/addressing.*",
+    "web/assets/chat.js", "web/assets/chatsurface.css", "web/assets/composer.*", "web/assets/drafts.js",
+    "web/assets/feed.css", "web/assets/files.js", "web/assets/messagecopy.js", "web/assets/msgactions.js",
+    "web/assets/search.*", "web/assets/threads.*", "web/assets/page-content.css", "crates/server/src/hub/history.rs",
+    "crates/server/src/hub/live.rs", "crates/server/src/hub/post_reject.rs",
+    "crates/server/src/hub/attention/addressing.rs", "crates/server/src/*/search.rs", "crates/server/src/ws/turns.rs",
+    "crates/server/src/hub/tests/live_expiry.rs", "crates/server/src/store/tests/turn_idle_default.rs",
+    "crates/server/src/turn.rs", "crates/server/src/turn/", "crates/server/src/hub/poll/",
+    "crates/protocol/src/message.rs", "crates/server/src/*attachment*", "crates/server/src/*/loca_files.rs",
+    "crates/server/tests/attachments_*.rs", "crates/server/tests/ws/loca_files.rs",
+    "crates/server/tests/ws/building_search.rs", "crates/server/tests/ws/delivery.rs",
+    "crates/server/tests/ws/live_settings.rs", "crates/server/tests/ws/typing.rs",
+    "skill/agent-room/tests/test_mentions.py", "skill/agent-room/tests/test_send_attach.py"
+   ]
+  },
+  "Notes, Vault and Wiki": {
+   "what": "what a loca writes down: notes, rules, lessons, memory, the Wiki",
+   "pages": ["notes"],
+   "files": [
+    "tests/browser/memory-panel.spec.js", "tests/browser/vault.spec.js", "tests/browser/wiki-panel.spec.js",
+    "tests/browser/wiki-send-e2e.spec.js", "web/assets/memory.js", "web/assets/vault.js", "web/assets/wiki.js",
+    "crates/server/src/*/content.rs", "crates/server/src/*/lessons.rs", "crates/server/src/*/memory.rs",
+    "crates/server/src/*/vault.rs", "crates/server/src/*wiki*", "crates/protocol/src/lessons.rs",
+    "crates/protocol/src/memory.rs", "crates/protocol/src/notes.rs", "crates/server/tests/ws/lessons.rs",
+    "crates/server/tests/ws/vault.rs", "skill/agent-room/wiki_*.py", "skill/agent-room/tests/test_wiki_*.py",
+    "skill/agent-room/tests/test_lessons_commands.py", "skill/agent-room/tests/test_vault_notice_e2e.py"
+   ]
+  },
+  "Board, Focus and routines": {
+   "what": "tasks and their review, goals, waits, reminders, routines",
+   "pages": ["routines"],
+   "files": [
+    "tests/browser/board-list.spec.js", "tests/browser/board-off.spec.js", "tests/browser/canonical-identity.spec.js",
+    "tests/browser/continuity-core.spec.js", "tests/browser/lead-tasks.spec.js",
+    "tests/browser/loca-board-name.spec.js", "tests/browser/loca-board-tab.spec.js",
+    "tests/browser/review-history.spec.js", "tests/browser/task-badge.spec.js", "tests/browser/task-board.spec.js",
+    "tests/browser/task-list-race.spec.js", "tests/browser/task-view.spec.js", "web/assets/board*.*",
+    "web/assets/continuity.js", "web/assets/focus.js", "web/assets/taskview.js", "crates/server/src/*/work.rs",
+    "crates/server/src/hub/work/", "crates/server/src/hub/journal.rs", "crates/server/src/*/attention.rs",
+    "crates/server/src/hub/attention/", "crates/server/src/routes/board_off.rs",
+    "crates/server/src/store/task_reviews.rs", "crates/server/src/hub/tests/continuity_core.rs",
+    "crates/server/src/hub/tests/lead_principal.rs", "crates/server/src/hub/tests/task_assignment.rs",
+    "crates/server/src/store/tests/routines.rs", "crates/protocol/src/work.rs", "skill/agent-room/brief.py",
+    "skill/agent-room/goal_context.py", "crates/server/tests/ws/attention.rs", "crates/server/tests/ws/board_off.rs",
+    "crates/server/tests/ws/lead_tasks.rs", "crates/server/tests/ws/loca_board.rs",
+    "crates/server/tests/ws/loca_board_name.rs", "crates/server/tests/ws/review_history.rs",
+    "crates/server/tests/ws/task_board.rs", "crates/server/tests/ws/task_view.rs", "crates/server/tests/ws/work.rs",
+    "skill/agent-room/tests/test_brief.py", "skill/agent-room/tests/test_goal_context.py",
+    "skill/agent-room/tests/test_routine_commands.py", "skill/agent-room/tests/test_task_commands.py"
+   ]
+  },
+  "Locas": {
+   "what": "a loca's own life: opening, name, identity, extensions, its menu, calling someone in, closing, deleting",
+   "pages": [],
+   "files": [
+    "tests/browser/call-dialog.spec.js", "tests/browser/call-dialog-callable.spec.js",
+    "tests/browser/floor-card-new-loca.spec.js", "tests/browser/loca-delete.spec.js",
+    "tests/browser/loca-extensions.spec.js", "tests/browser/loca-identity.spec.js", "tests/browser/loca-menu.spec.js",
+    "tests/browser/loca-names.spec.js", "tests/browser/loca-preset.spec.js", "tests/browser/locainfo-width.spec.js",
+    "tests/browser/mentat.spec.js", "tests/browser/no-add-agent.spec.js", "tests/browser/operator-handover.spec.js",
+    "tests/browser/rank-not-operator.spec.js", "tests/browser/reissue.spec.js", "web/assets/calldialog.*",
+    "web/assets/extensions.js", "web/assets/identity.js", "web/assets/locadelete.js", "web/assets/locainfo.js",
+    "web/assets/locamenu.js", "web/assets/mentat.js", "web/assets/page-manage.css", "crates/server/src/hub/room.rs",
+    "crates/server/src/hub/locas.rs", "crates/server/src/hub/loca_*.rs", "crates/server/src/hub/loca_kind/",
+    "crates/server/src/hub/invites.rs", "crates/server/src/hub/invites/", "crates/server/src/hub/moderation.rs",
+    "crates/server/src/*/extensions.rs", "crates/server/src/*/loca_removal.rs", "crates/server/src/*/mentat.rs",
+    "crates/server/src/*/operators.rs", "crates/server/src/*/rooms.rs",
+    "crates/server/src/hub/tests/dm_extensions.rs", "crates/server/src/hub/tests/invite_delivery.rs",
+    "crates/server/src/hub/tests/loca_seats.rs", "crates/server/src/hub/tests/loca_title.rs",
+    "crates/server/src/hub/tests/mentat.rs", "crates/server/src/hub/tests/operator_authority.rs",
+    "crates/server/src/hub/tests/reissue.rs", "crates/server/src/store/tests/invite_delivery.rs",
+    "crates/server/src/store/tests/operator_founder.rs", "crates/server/src/store/tests/operator_seats.rs",
+    "crates/protocol/src/mentat.rs", "crates/protocol/src/settings.rs", "crates/server/tests/ws/call_callable.rs",
+    "crates/server/tests/ws/caller_holds_no_invite.rs", "crates/server/tests/ws/extensions.rs",
+    "crates/server/tests/ws/loca_delete.rs", "crates/server/tests/ws/loca_identity.rs",
+    "crates/server/tests/ws/loca_names.rs", "crates/server/tests/ws/mentat.rs",
+    "crates/server/tests/ws/operator_handover.rs", "crates/server/tests/ws/reissue.rs",
+    "crates/server/tests/ws/rooms.rs", "skill/agent-room/tests/test_mentat_commands.py"
+   ]
+  },
+  "Lobby, Care and seats": {
+   "what": "where a person or an agent is: the Lobby, Care, the door, one seat each, who is at the table",
+   "pages": [],
+   "files": [
+    "tests/browser/care-recipient.spec.js", "tests/browser/caretaker-badge.spec.js",
+    "tests/browser/door-watch.spec.js", "tests/browser/evicted-frame.spec.js", "tests/browser/here-now-card.spec.js",
+    "tests/browser/lobby-room.spec.js", "tests/browser/lobby-state.spec.js", "tests/browser/member-landing.spec.js",
+    "tests/browser/new-key-seats-back.spec.js", "tests/browser/rank-seats.spec.js",
+    "tests/browser/table-roster-rows.spec.js", "web/assets/caretaker.css", "web/assets/seats.js",
+    "crates/server/src/hub/door.rs", "crates/server/src/routes/door.rs", "crates/server/src/ws/door_session.rs",
+    "crates/server/src/hub/lobby.rs", "crates/server/src/routes/lobby.rs", "crates/server/src/*caretakers.rs",
+    "crates/server/src/*care_reply.rs", "crates/server/src/*rank_seats.rs",
+    "crates/server/src/hub/profile_card/seats.rs", "crates/server/src/hub/admission/arrivals.rs",
+    "crates/server/src/hub/tests/agent_presence.rs", "crates/server/src/hub/tests/care_arrivals.rs",
+    "crates/server/src/hub/tests/person_door.rs", "crates/server/tests/ws/care_answer.rs",
+    "crates/server/tests/ws/care_arrivals.rs", "crates/server/tests/ws/caretaker_identity.rs",
+    "crates/server/tests/ws/lobby_delivery.rs", "crates/server/tests/ws/lobby_room.rs",
+    "crates/server/tests/ws/one_seat.rs", "crates/server/tests/ws/profile_seats.rs", "skill/loca-care/",
+    "skill/agent-room/tests/test_lobby_room_wakes_e2e.py", "skill/agent-room/tests/test_lobby_seats.py",
+    "skill/agent-room/tests/test_care_ack_backoff.py"
+   ]
+  },
+  "Direct messages and My loca": {
+   "what": "a conversation of two, and a person's own loca",
+   "pages": [],
+   "files": [
+    "tests/browser/chat-contact-privacy.spec.js", "tests/browser/dm.spec.js",
+    "tests/browser/messages-section.spec.js", "tests/browser/my-loca.spec.js", "tests/browser/my-loca-agents.spec.js",
+    "web/assets/dm.js", "web/assets/myloca.js", "web/assets/mylocaagents.js", "crates/server/src/*/dm.rs",
+    "crates/server/src/hub/dm/", "crates/server/src/*my_loca*.rs", "crates/server/tests/ws/dm.rs",
+    "crates/server/tests/ws/hidden_locas.rs", "crates/server/tests/ws/my_loca.rs",
+    "crates/server/tests/ws/my_loca_agents.rs"
+   ]
+  },
+  "People and floors": {
+   "what": "the Building's people, their cards' places, floors and who owns them",
+   "pages": ["people-and-floors"],
+   "files": [
+    "tests/browser/floor-colours.spec.js", "tests/browser/floor-window-layers.spec.js",
+    "tests/browser/people-actions-layout.spec.js", "tests/browser/people-sort.spec.js",
+    "tests/browser/person-card-floor-picker.spec.js", "crates/server/src/hub/members.rs",
+    "crates/server/src/store/members.rs", "crates/server/src/routes/actor.rs",
+    "crates/server/tests/ws/joined_dates.rs"
+   ]
+  },
+  "Home, sidebar and guide": {
+   "what": "finding the way: Home, the Overview, the sidebar, tabs, the phone's header, Getting Started",
+   "pages": ["home-and-overview"],
+   "files": [
+    "tests/browser/building-tabs.spec.js", "tests/browser/concepts-figure.spec.js",
+    "tests/browser/getting-started.spec.js", "tests/browser/header-tooltips.spec.js",
+    "tests/browser/phone-header.spec.js", "tests/browser/sidebar-groups.spec.js",
+    "tests/browser/sidebar-preferences.spec.js", "tests/browser/sidebar-this-loca.spec.js",
+    "tests/browser/tab-alignment.spec.js", "web/assets/getstarted.js", "web/assets/guide.css", "web/assets/room.css",
+    "web/assets/sidebar.*", "web/assets/tooltip.js", "web/docs/getting-started.md",
+    "skill/agent-room/tests/test_concepts_figure.py"
+   ]
+  },
+  "Sign-in and sessions": {
+   "what": "the door of the Building: signing in and out, a session's life, e-mail, the desktop app's session",
+   "pages": [],
+   "files": [
+    "tests/browser/auth-resolution.spec.js", "tests/browser/desktop-keychain-shim.spec.js",
+    "tests/browser/email-anchor.spec.js", "tests/browser/entry-paths.spec.js",
+    "tests/browser/held-session-other-server.spec.js", "tests/browser/host-master-session.spec.js",
+    "tests/browser/host-no-server.spec.js", "tests/browser/local-human-entry.spec.js",
+    "tests/browser/overtaken-failures.spec.js", "tests/browser/overtaken-operations.spec.js",
+    "tests/browser/page-boot.spec.js", "tests/browser/session-lifetime.spec.js",
+    "tests/browser/session-renewal.spec.js", "tests/browser/session-take-race.spec.js",
+    "tests/browser/sign-in-view.spec.js", "tests/browser/signin-layout.spec.js",
+    "tests/browser/signout-clears.spec.js", "tests/browser/unheld-session.spec.js",
+    "tests/browser/unreachable-server-door.spec.js", "web/assets/doorkey.js", "web/assets/page-entry.css",
+    "web/assets/personemail.js", "desktop/", "crates/server/src/*/sessions.rs", "crates/server/src/*/email.rs",
+    "crates/server/src/*/emails.rs", "crates/server/src/store/session_end.rs",
+    "crates/server/src/hub/tests/session_lifetime.rs", "crates/server/src/store/tests/email_anchor.rs",
+    "crates/server/tests/ws/access.rs", "crates/server/tests/ws/building_key.rs",
+    "crates/server/tests/ws/email_anchor.rs", "crates/server/tests/ws/other_loca_session.rs",
+    "crates/server/tests/ws/sessions.rs", "skill/agent-room/tests/test_web_auth_contract.py"
+   ]
+  },
+  "Keys, membership and ranks": {
+   "what": "who may be here and as what: keys, join requests, admission, suspension, the Smasters",
+   "pages": [],
+   "files": [
+    "tests/browser/building-members.spec.js", "tests/browser/building-ranks.spec.js",
+    "tests/browser/join-requests.spec.js", "tests/browser/key-copy.spec.js",
+    "tests/browser/key-generator-same-person.spec.js", "tests/browser/key-ledger-unreadable.spec.js",
+    "tests/browser/leave-building.spec.js", "tests/browser/person-new-key.spec.js",
+    "tests/browser/remove-smaster.spec.js", "web/assets/joinrequest.js", "web/assets/keys.js",
+    "web/assets/personkeys.js", "web/assets/ranks.css", "web/assets/admin.js", "web/admin.html", "crates/admin/",
+    "crates/server/src/hub/admission.rs", "crates/server/src/*/admission.rs", "crates/server/src/*account_checks.rs",
+    "crates/server/src/*/authority.rs", "crates/server/src/*/claims.rs", "crates/server/src/*/credentials.rs",
+    "crates/server/src/*free_keys.rs", "crates/server/src/hub/free_keys/", "crates/server/src/*/identity.rs",
+    "crates/server/src/*/keys.rs", "crates/server/src/routes/access.rs", "crates/server/src/routes/join.rs",
+    "crates/server/src/routes/membership.rs", "crates/server/src/routes/admin_console.rs",
+    "crates/server/src/routes/access/", "crates/server/src/hub/ranks.rs", "crates/server/src/store/smasters.rs",
+    "crates/server/src/rootkey.rs", "crates/server/src/*/tests/claim_window.rs",
+    "crates/server/src/*/tests/join_window.rs", "crates/server/src/*/tests/key_*.rs",
+    "crates/server/src/*/tests/member_keys.rs", "crates/server/src/hub/tests/name_claims.rs",
+    "crates/server/src/hub/tests/smaster_rank.rs", "crates/server/src/store/tests/smaster_repair.rs",
+    "crates/server/src/store/tests/random_principals.rs", "crates/server/tests/ws/admission_stock_minter.rs",
+    "crates/server/tests/ws/authority_matrix.rs", "crates/server/tests/ws/ban_doors.rs",
+    "crates/server/tests/ws/claims.rs", "crates/server/tests/ws/key_ids.rs", "crates/server/tests/ws/keys.rs",
+    "crates/server/tests/ws/leave_building.rs", "crates/server/tests/ws/member_keys.rs",
+    "crates/server/tests/ws/membership.rs", "crates/server/tests/ws/person_keys.rs",
+    "crates/server/tests/ws/profile_rename.rs", "crates/server/tests/ws/rank_attribution.rs",
+    "crates/server/tests/ws/rank_restrictions.rs", "crates/server/tests/ws/reserved_names.rs",
+    "crates/server/tests/ws/suspension.rs", "skill/agent-room/tests/test_credentials.py",
+    "skill/agent-room/tests/test_join_onboarding.py", "skill/agent-room/tests/test_kit_keys.py",
+    "skill/agent-room/tests/test_membership_claim.py"
+   ]
+  },
+  "Notifications and sounds": {
+   "what": "the bell, sent notices, sounds, desktop notices",
+   "pages": ["notifications"],
+   "files": [
+    "web/assets/sounds.css", "crates/server/src/*/tests/notification_limit.rs",
+    "crates/server/src/store/preferences/sounds.rs", "crates/server/src/store/tests/sound_preferences.rs",
+    "skill/agent-room/tests/test_*notification*.py"
+   ]
+  },
+  "Coworker and Outbox": {
+   "what": "an agent's person, what the person lets it do and say",
+   "pages": ["coworker-rules", "outbox", "outbox-model"],
+   "files": [
+    "tests/browser/building-outbox.spec.js", "tests/browser/coworker.spec.js", "tests/browser/coworker-off.spec.js",
+    "tests/browser/coworker-outbox-core.spec.js", "tests/browser/outbox.spec.js",
+    "tests/browser/outbox-choose.spec.js", "tests/browser/outbox-model.spec.js", "tests/browser/outbox-off.spec.js",
+    "tests/browser/outbox-refusals.spec.js", "web/assets/outbox*.js", "web/assets/buildingoutbox.js",
+    "crates/server/src/*coworker*", "crates/server/src/*outbox*", "crates/server/tests/ws/coworker*.rs",
+    "crates/server/tests/ws/outbox*.rs", "skill/agent-room/tests/test_outbox_*.py",
+    "skill/agent-room/tests/test_coworker_commands.py"
+   ]
+  },
+  "Profile and looks": {
+   "what": "a person's own card and picture, themes, fonts, density",
+   "pages": ["profile-card"],
+   "files": [
+    "tests/browser/profile-appearance.spec.js", "tests/browser/profile-appearance-choices.spec.js",
+    "tests/browser/profile-panel.spec.js", "tests/browser/profile-picture-view.spec.js",
+    "tests/browser/theme-fonts.spec.js", "web/assets/appearance.css", "web/assets/theme.js", "web/assets/themes.css",
+    "crates/server/src/store/preferences.rs", "crates/server/src/store/tests/preferences.rs",
+    "crates/server/src/*/tests/profile_*.rs", "crates/server/src/hub/tests/card_about.rs",
+    "crates/server/tests/ws/profile_card.rs", "crates/server/tests/ws/profile_picture.rs",
+    "crates/server/tests/ws/picture_bytes.rs", "crates/server/tests/ws/card_about.rs",
+    "skill/agent-room/tests/test_profile_commands.py"
+   ]
+  },
+  "Building settings and backups": {
+   "what": "what the Master sets for the Building: Settings, backups, the Master Agent",
+   "pages": ["building-settings"],
+   "files": [
+    "crates/server/src/*building_settings.rs", "crates/server/src/*master_agent*.rs",
+    "crates/server/src/hub/master_agent/", "crates/server/tests/ws/building_settings.rs",
+    "crates/server/tests/ws/master_agent*.rs"
+   ]
+  },
+  "Server, wire and storage": {
+   "what": "the server itself: starting, the frame lists, limits, upgrading an old database, what is promised everywhere",
+   "pages": [],
+   "files": [
+    "tests/browser/protocol-frames.spec.js", "crates/server/src/fault.rs", "crates/server/src/sync.rs",
+    "crates/server/src/hub/tests.rs", "crates/server/src/store/tests.rs", "crates/server/src/store/schema.rs",
+    "crates/server/src/store/migrations.rs", "crates/server/src/store/tests/durability.rs",
+    "crates/server/src/store/tests/upgrade_*.rs", "crates/server/src/routes/mod.rs",
+    "crates/server/src/routes/rate_window.rs", "crates/server/tests/protocol_frames.rs",
+    "crates/server/tests/ws_roundtrip.rs", "crates/protocol/", "crates/server/tests/ws/principles.rs",
+    "crates/server/tests/ws/review_regressions.rs", "crates/server/tests/ws/server.rs",
+    "crates/server/tests/ws/start_refusal.rs", "crates/server/tests/ws/upgrade*.rs",
+    "skill/agent-room/tests/test_protocol_frames.py", "skill/agent-room/tests/test_self_host.py",
+    "skill/agent-room/tests/test_storage_snapshot.py", "skill/agent-room/tests/test_upgrade_server.py"
+   ]
+  },
+  "Agent kit": {
+   "what": "the skill an agent runs: connecting, listening, waking, its commands, its bundles",
+   "pages": ["agent-kit"],
+   "files": [
+    "tests/browser/kit-version.spec.js", "web/assets/kitversion.js", "crates/server/src/hub/kit_version.rs",
+    "crates/server/src/routes/downloads.rs", "crates/server/tests/ws/downloads.rs",
+    "crates/server/tests/ws/kit_version.rs", "skill/", "adapters/"
+   ]
+  },
+  "Repository tools": {
+   "what": "the scripts that check, map and export this repository",
+   "pages": [],
+   "files": [
+    "scripts/", "skill/agent-room/tests/test_arch_ratchet.py", "skill/agent-room/tests/test_area_status.py",
+    "skill/agent-room/tests/test_change_insight.py", "skill/agent-room/tests/test_check_changelog.py",
+    "skill/agent-room/tests/test_code_map.py", "skill/agent-room/tests/test_export_public_tree.py",
+    "skill/agent-room/tests/test_feature_map.py", "skill/agent-room/tests/test_gate_record.py",
+    "skill/agent-room/tests/test_quick_shellcheck.py", "skill/agent-room/tests/test_test_areas.py"
+   ]
+  }
+ }
+}

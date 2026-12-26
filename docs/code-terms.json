@@ -182,6 +182,18 @@
       ]
     },
     {
+      "word": "routine",
+      "meaning": "a job of a loca that recurs weekly or monthly, with one owner and the people to remind; each period is its own record, never a task (the routines extension)",
+      "identifiers": ["routines", "RoutineRecord", "routine_periods", "CadenceKind", "routine_reminder", "sweep_routines", "routine-done", "routine-undone"],
+      "homes": [
+        {"path": "crates/server/src/routes/routines.rs", "symbol": "pub(crate) fn routes() -> axum::Router<Hub>"},
+        {"path": "crates/server/src/store/routines.rs", "symbol": "pub(crate) fn insert_routine("},
+        {"path": "crates/server/src/hub/work/routines.rs", "symbol": "pub fn create_routine("},
+        {"path": "crates/server/src/hub/work/routine_period.rs", "symbol": "pub(crate) struct Schedule"},
+        {"path": "crates/server/src/hub/work/routine_sweep.rs", "symbol": "pub(in crate::hub) fn sweep_routines("}
+      ]
+    },
+    {
       "word": "lesson",
       "meaning": "what went wrong once, proposed as a line for the Vault and written there when accepted",
       "identifiers": ["lesson", "LessonProposal"],
@@ -213,11 +225,11 @@
     {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "sendpost", "session", "socket", "clipboard"]},
     {"feature": "Page frame: sidebar, Home, the Loca Overview, search, loca header", "stems": ["styles", "sidebar", "home", "overview", "myloca", "mylocaagents", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
     {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
-    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "feed", "composer", "drafts", "addressing", "threads", "caretaker", "polls", "pollview"]},
+    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "messagecopy", "feed", "composer", "drafts", "addressing", "threads", "caretaker", "polls", "pollview"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},
-    {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "calltones", "callwave", "talk"]},
-    {"feature": "Meeting (a loca's group voice call)", "stems": ["meeting", "meetingcore", "meetingpanel", "meetingstart", "meetingtable", "meetingtext"]},
-    {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "page-content"]},
+    {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "callscreen", "calltones", "callwave", "screenview", "talk"]},
+    {"feature": "Meeting (a loca's group voice call)", "stems": ["meeting", "meetingcall", "meetingcore", "meetingpanel", "meetingscreen", "meetingstage", "meetingstart", "meetingtable", "meetingtext", "meetingvoice"]},
+    {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, Routines, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "routines", "routinesview", "routineform", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "locamenu", "calldialog", "page-manage"]},
     {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "keepfocus", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "pictureview", "coworker", "coworkerrules", "coworkercore", "coworkermanage", "coworkeroutbox", "agentwindow", "agentlocas", "personsections", "outbox", "outboxcore", "outboxpolicy", "outboxpanel", "outboxmarks"]},
     {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "buildingoutbox", "masteragent", "deletedlocas", "backups", "keptlist", "space", "keys", "personkeys", "personemail", "groups", "floors", "floorwindow", "floorboard", "notifications", "page-people"]},

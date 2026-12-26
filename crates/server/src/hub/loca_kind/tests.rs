@@ -153,6 +153,8 @@ impl Old {
             meeting: !(lobby || pair),
             // New with polls: where a Meeting may run, the same locas.
             polls: !(lobby || pair),
+            // New with Routines: the same locas, each with seats of its own.
+            routines: !(lobby || pair),
         }
     }
 }

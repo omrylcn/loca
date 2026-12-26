@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -150,6 +151,7 @@ CODE_EXT = (".rs", ".js", ".css", ".py", ".sh", ".html", ".cjs")
 TOO_COMMON = 10  # a DOM token named by more test files than this says little
 ROUTE_LINE = re.compile(r"\.route\(\s*\"")
 TABLE_LINE = re.compile(r"CREATE TABLE", re.IGNORECASE)
+INCLUDED = re.compile(r'include_(?:str|bytes)!\(\s*"([^"]+)"')
 
 
 def load_script(name: str, module: str):
@@ -287,6 +289,13 @@ def module_use(path: str, module: str) -> str:
     return r"(?!)"
 
 
+def compiled_in(sources: dict[str, str]) -> set[str]:
+    """The files Rust `sources` compile in (include_str!, include_bytes!), as repository paths.
+    They are product whatever their extension: CHANGELOG.md is the page's release notes."""
+    return {posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+            for path, text in sources.items() for target in INCLUDED.findall(text)}
+
+
 def tests_naming(path: str, tokens: list[str], corpus: dict[str, str]) -> tuple[dict[str, list[str]], list[str]]:
     """Test files that name `path`, each with why; and the tokens left out as too common."""
     found: dict[str, list[str]] = {}
@@ -396,7 +405,7 @@ def facts(report: dict) -> list[str]:
         f"route lines added or removed: {report['route_lines']}; CREATE TABLE lines added or removed: {report['table_lines']}",
         f"new files: {len(report['new_files'])}; not classified in packaging/*-source-paths.txt: {len(unclassified)}",
         f"test files changed or added: {len(groups.get('tests', []))}",
-        f"changed code files no test names: {len(unmapped)}" + (f" ({', '.join(unmapped)})" if unmapped else ""),
+        f"changed code or compiled-in files no test names: {len(unmapped)}" + (f" ({', '.join(unmapped)})" if unmapped else ""),
     ]
     return lines
 
@@ -525,9 +534,11 @@ def build(base: str, head: str | None) -> dict:
     all_files = tree.files()
     corpus = tree.read([p for p in all_files if is_test(p) and p.endswith((".rs", ".js", ".py"))
                         and "fixtures" not in p.split("/")])
+    product = compiled_in(tree.read([p for p in all_files if p.startswith("crates/") and "/src/" in p
+                                     and p.endswith(".rs") and not is_test(p)]))
     named, common, unmapped = {}, {}, []
     for path in present:
-        if is_test(path) or not path.endswith(CODE_EXT):
+        if is_test(path) or not (path.endswith(CODE_EXT) or path in product):
             continue
         tokens = dom_tokens(path, lines.get(path, [])) if path.startswith("web/") else []
         named[path], common[path] = tests_naming(path, tokens, corpus)
@@ -591,14 +602,14 @@ def render(report: dict) -> str:
     out += [f"  {h['old'] + ' -> ' if 'old' in h else ''}{h['path']} [{h['area']}]: {h['why']}"
             for h in report["central"]] or ["  none"]
     out += render_features(report)
-    out += ["", "Tests that name each changed code file (a text match, not coverage):"]
+    out += ["", "Tests that name each changed code or compiled-in file (a text match, not coverage):"]
     for path, tests in report["tests_naming"].items():
         out.append(f"  {path}: " + ("no test names it" if not tests else f"{len(tests)} test file(s)"))
         out.extend(f"    {t} ({'; '.join(why)})" for t, why in tests.items())
         if report["too_common_tokens"].get(path):
             out.append(f"    left out, named by more than {TOO_COMMON} test files: "
                        + ", ".join(report["too_common_tokens"][path]))
-    out += ["", "Changed code files no test names (a reason to test more, not less):"]
+    out += ["", "Changed code or compiled-in files no test names (a reason to test more, not less):"]
     out += [f"  {p}" for p in report["unmapped"]] or ["  none"]
     out += ["", "New files and their export class (packaging/*-source-paths.txt):"]
     out += [f"  {c}: {p}" for p, c in report["new_files"].items()] or ["  none"]

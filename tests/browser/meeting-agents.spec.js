@@ -309,5 +309,5 @@ test("the strip counts the meeting's agents, and Call information says who may c
   await expect(page.locator("#meetingStrip")).not.toContainText("agent");
   await joinAndConnect(page, signal, s.room, { people: [[s.people.ada.name, s.people.ada.id, 1]] });
   await panel(page).getByText("Call information").click();
-  await expect(panel(page).locator(".meeting-details")).toContainText("Up to 12 people seated at this loca, with sound. People may bring in up to 3 agents seated here; agents hear no sound and answer in writing.");
+  await expect(panel(page).locator(".meeting-details")).toContainText("Up to 12 people seated at this loca, with sound. People may bring in up to 3 agents seated here; agents hear no sound and answer in writing; your own browser reads the answer aloud.");
 });

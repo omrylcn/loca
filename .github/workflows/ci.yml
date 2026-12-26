@@ -92,19 +92,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Configure official Docker Hub cache
-        # Keep existing daemon settings; cache misses still use Docker Hub.
-        # Base image digests in Dockerfile preserve image identity.
-        run: |
-          config=$(mktemp)
-          if sudo test -f /etc/docker/daemon.json; then
-            sudo cat /etc/docker/daemon.json > "$config"
-          else
-            echo '{}' > "$config"
-          fi
-          jq '. + {"registry-mirrors": (["https://mirror.gcr.io"] + (."registry-mirrors" // []) | unique)}' "$config" > "$config.updated"
-          sudo install -m 0644 "$config.updated" /etc/docker/daemon.json
-          sudo systemctl restart docker
-          docker info --format '{{json .RegistryConfig.Mirrors}}'
+        run: ./scripts/docker-hub-mirror.sh
+      - run: make container-check
+
+  # The published image is for arm64 too (image.yml): what does not build or
+  # start there is found before the release is tagged.
+  container-arm64:
+    name: Container build (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Configure official Docker Hub cache
+        run: ./scripts/docker-hub-mirror.sh
       - run: make container-check
 
   # The browser suite in four parts at once: on one runner it took about 15

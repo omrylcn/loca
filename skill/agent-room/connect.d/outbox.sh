@@ -1,6 +1,6 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034
 # The Outbox's answers to an agent's post as connect.sh reads them: held (202), dropped (410), a full Outbox (429).
-# Sourced by say.sh (send, announce) and care.sh (care-answer).
+# Sourced by say.sh (send, announce) and care.sh (care-answer), which read what it sets (hence SC2034 off).
 #
 # An agent whose messages ask for approval (its Outbox policy) gets 202 and a
 # held receipt instead of the message: the words wait for its approver (its
@@ -15,6 +15,7 @@
 # 9 dropped, 5 Outbox full, 8 a 202 without this message's receipt). Returns
 # 1, printing nothing, when the answer is not an Outbox one. ROOM may be
 # empty when the caller does not know the loca (care-answer).
+# shellcheck disable=SC2034 # care.sh and say.sh read outbox_exit
 outbox_answer() {
   local code="$1" body="$2" room="$3" name="$4" approver hold outcome
   outbox_exit=""

@@ -200,6 +200,20 @@
       "fields": { "task": "Task" },
       "when": "A task was created or changed. filter=all only."
     },
+    "routine": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::Routine",
+      "fields": { "routine": "Routine" },
+      "when": "A routine was declared, changed, paused or resumed, a period of it came due or was marked done (Routines extension): its whole state. A client keeps the higher rev. can_finish is absent: it depends on the reader. It wakes nobody. filter=all only."
+    },
+    "routine_removed": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::RoutineRemoved",
+      "fields": { "id": "u64" },
+      "when": "A routine was deleted (Routines extension), its periods with it. filter=all only."
+    },
     "goal": {
       "socket": "loca",
       "layer": "loca",
@@ -312,6 +326,19 @@
         "before": "MeetingLine[]"
       },
       "when": "Phase 2b, the transcript extension's one loca frame: a person said this agent's name in the loca's Meeting. Sent only to the sockets of the agent whose principal is agent, whatever their filter, at most 30 times an hour per agent, after the line is stored. line is what was said (line.named lists the agents it woke, the page's chip); before, the stored lines of the two minutes before it. The agent judges whether it was asked something and answers in the loca as to a message; live only, a missed one is in its next pull (GET /rooms/:id/transcript?seated=me)."
+    },
+    "meeting_stage_given": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::MeetingStageGiven",
+      "fields": {
+        "room": "string",
+        "started_at": "u64",
+        "agent": "string",
+        "by": "string",
+        "by_principal": "string"
+      },
+      "when": "A person in the loca's Meeting gave this agent its stage (meeting_stage_give). Sent only to the sockets of the agent whose principal is agent, whatever their filter, once a give; by and by_principal are the person who gave it. The agent shows a view with POST /rooms/:id/meeting/stage and gives the stage up with DELETE. Live only, and nothing is sent when the stage is taken back: the next POST answers 403."
     }
   },
   "not_sent_yet": {
@@ -355,7 +382,7 @@
         "rejoin_ms": "u64",
         "features": "string[]"
       },
-      "when": "First frame after the socket opens. rejoin_ms: how long a connected call waits for a side whose page went away. ice_servers is empty here; connectivity is \"relay\" when the Building names a TURN relay, else \"direct-only\". features holds \"meeting\" while a media process is connected to the server; a client that does not see it shows no Meeting control."
+      "when": "First frame after the socket opens. rejoin_ms: how long a connected call waits for a side whose page went away. ice_servers is empty here; connectivity is \"relay\" when the Building names a TURN relay, else \"direct-only\". features holds \"meeting\" while a media process is connected to the server; a client that does not see it shows no Meeting control. Beside it \"meeting_screen\" while that media process carries a shared screen; a client sends meeting_screen, and screen in a meeting_join, only then. Also beside it \"meeting_stage\": this server lets an agent have the stage; a client sends meeting_stage_give and meeting_stage_take only then. Also beside it \"meeting_voice\": this server has an agent's answer read aloud; a client sends meeting_voice_heard, meeting_voice_talk and meeting_voice_stop only then."
     },
     "ringing": {
       "socket": "audio",
@@ -419,6 +446,15 @@
       },
       "when": "The other side muted or unmuted its microphone; the panel shows it on their face instead of guessing from silence."
     },
+    "peer_screen": {
+      "socket": "audio",
+      "source": "AudioServerFrame::PeerScreen",
+      "fields": {
+        "call_id": "string",
+        "on": "bool"
+      },
+      "when": "The other side shares its screen (on) or stopped. The picture comes on the call's own connection, on the video line of its offer; the page shows it from on to off. A side that goes away, a rejoin and the call's end stop it without this frame."
+    },
     "away": {
       "socket": "audio",
       "source": "AudioServerFrame::Away",
@@ -445,8 +481,8 @@
         "message": "string",
         "call_id": "string"
       },
-      "codes": ["unavailable", "offline", "busy", "in_meeting", "rate_limited", "invalid_state", "invalid_signal", "forbidden_call", "capacity", "retry"],
-      "when": "A frame sent on this socket was refused. Without call_id it answers an invite. retry: the server could not read what it needed (a store error): not a refusal. Before ready, the channel opened while it could not check the session, and the page connects again with back-off; for an invite, the call could not be placed now, and the caller may call again. in_meeting: the caller or the person called sits in a meeting (a meeting_join from someone in a Birebir call is meeting_error busy)."
+      "codes": ["unavailable", "offline", "busy", "in_meeting", "rate_limited", "invalid_state", "invalid_signal", "forbidden_call", "screen_taken", "capacity", "retry"],
+      "when": "A frame sent on this socket was refused. Without call_id it answers an invite. retry: the server could not read what it needed (a store error): not a refusal. Before ready, the channel opened while it could not check the session, and the page connects again with back-off; for an invite, the call could not be placed now, and the caller may call again. in_meeting: the caller or the person called sits in a meeting (a meeting_join from someone in a Birebir call is meeting_error busy). screen_taken: a screen while the other side shares theirs; the call goes on."
     }
   },
   "audio_client_frames": {
@@ -491,7 +527,7 @@
         "call_id": "string",
         "sdp": "string"
       },
-      "when": "Once, by the caller, after accepted. One audio section only."
+      "when": "Once, by the caller, after accepted. One audio section, and after it at most one video section, for a shared screen."
     },
     "answer": {
       "socket": "audio",
@@ -527,6 +563,15 @@
         "muted": "bool"
       },
       "when": "This side's microphone was muted or unmuted in the call: once after accepted if already muted, then at each change. Kept in memory with the call only; the server passes it to the other side only when it changes, and tells both sides again when one rejoins."
+    },
+    "screen": {
+      "socket": "audio",
+      "source": "AudioClientFrame::Screen",
+      "fields": {
+        "call_id": "string",
+        "on": "bool"
+      },
+      "when": "This side shares its screen (on) or stopped, in a connected call with both sides there (invalid_state otherwise). One screen at a time: screen_taken while the other side shares. Kept in memory with the call only, passed to the other side only when it changes, and dropped when a side goes away or rejoins: the side that still shares says it again once the new connection is up."
     },
     "rejoin": {
       "socket": "audio",
@@ -569,7 +614,7 @@
       "fields": {
         "rooms": "MeetingSummary[]"
       },
-      "when": "Right after ready, and whenever it changes: the locas this person may enter that have a meeting. No names: count is the people seated, agents the agents brought in (a count)."
+      "when": "Right after ready, and whenever it changes: the locas this person may enter that have a meeting. No names: count is the people seated, agents the agents brought in (a count). calls: people can be called into it (meeting_call); absent from a server that has no such call, which reads as false."
     },
     "meeting_roster": {
       "socket": "audio",
@@ -581,9 +626,11 @@
         "started_by_rank": "u8",
         "people": "MeetingPerson[]",
         "agents": "MeetingAgent[]",
-        "transcript": "MeetingTranscript"
+        "transcript": "MeetingTranscript",
+        "screen": "string"
       },
-      "when": "started_at: Unix time in milliseconds, here and in meetings. The whole list on every change, rev rising across every roster a socket gets: to every socket seated in the meeting and to every socket of a person who has the loca open. started_by_rank (at the start) and each person's rank (now, a change sends a new roster): 3 Master, 2 Smaster, 1 the loca's Operator, 0 anyone else. agents: the agents brought in (meeting_agent), at most 3, in the order they came, empty when none; they hold no seat, no sound and no media connection. transcript: always present; state off until a person turns it on (meeting_transcript), then on or paused; by the person behind the last change (absent while off or when the server paused it: a restart, the extension turned off); left_out the principal ids whose words are left out, once the transcriber has confirmed it (MEET-9); leaving_out (absent when empty) those who asked and are not confirmed yet: what they say may still reach the speech-to-text engine (it is not shown); pausing (absent when false) a pause asked and not confirmed yet, while state stays on; transcriber up | busy | down (down: no transcriber, a media process that cannot copy, or an engine that does not answer; Turn on is refused unavailable then, and an on transcript says paused: transcriber unavailable)."
+      "optional": ["screen"],
+      "when": "started_at: Unix time in milliseconds, here and in meetings. The whole list on every change, rev rising across every roster a socket gets: to every socket seated in the meeting and to every socket of a person who has the loca open. started_by_rank (at the start) and each person's rank (now, a change sends a new roster): 3 Master, 2 Smaster, 1 the loca's Operator, 0 anyone else. agents: the agents brought in (meeting_agent), at most 3, in the order they came, empty when none; they hold no seat, no sound and no media connection. transcript: always present; state off until a person turns it on (meeting_transcript), then on or paused; by the person behind the last change (absent while off or when the server paused it: a restart, the extension turned off); left_out the principal ids whose words are left out, once the transcriber has confirmed it (MEET-9); leaving_out (absent when empty) those who asked and are not confirmed yet: what they say may still reach the speech-to-text engine (it is not shown); pausing (absent when false) a pause asked and not confirmed yet, while state stays on; transcriber up | busy | down (down: no transcriber, a media process that cannot copy, or an engine that does not answer; Turn on is refused unavailable then, and an on transcript says paused: transcriber unavailable). screen: the principal id of the person whose shared screen everyone in the meeting sees (meeting_screen); absent while nobody shares."
     },
     "meeting_text": {
       "socket": "audio",
@@ -594,6 +641,31 @@
         "lines": "MeetingLine[]"
       },
       "when": "New transcript lines of the meeting, each once it is stored, to the roster's audience (every socket seated in the meeting and every socket of a person who has the loca open): what a seat said about a second after the speaker paused, gaps, and the transcript's events. A struck line (2b) comes again with struck and no text. Lines of different seats may arrive out of from order: show them sorted by from. A page that opens later reads GET /rooms/:id/transcript?meeting=<started_at>."
+    },
+    "meeting_stage": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingStage",
+      "fields": {
+        "room": "string",
+        "agent": "string",
+        "name": "string",
+        "by": "string",
+        "view": "MeetingView"
+      },
+      "optional": ["agent", "name", "by", "view"],
+      "when": "Who has the meeting's stage and what is on it: the whole state on every change, to the sockets seated in the meeting only, and to a page that joins or comes back, after its meeting_joined and before any roster. agent: the principal id of the agent that has it, name its display name, by the person who gave it, view what it shows (absent until its first). No agent: the agent's view is over; by is then the person who took the stage back or started sharing a screen, absent when it ended by itself. A page whose agent's view is on and that comes back to a roster with no meeting_stage before it shows none. Never stored."
+    },
+    "meeting_voice": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingVoice",
+      "fields": {
+        "room": "string",
+        "speaking": "VoiceAnswer",
+        "waiting": "VoiceAnswer[]",
+        "ended": "VoiceEnd"
+      },
+      "optional": ["speaking", "waiting", "ended"],
+      "when": "Which agent's answer is read aloud (speaking), which wait for a pause (waiting, at most 2, in order) and which just ended: the whole state on every change, to the sockets seated in the meeting only, and to a page that joins or comes back meanwhile, after its meeting_joined and before any roster. text is only in speaking, and only in the frame that starts the reading: a page reads it with its browser's own voice and answers meeting_voice_heard; one that gets speaking without text shows it and reads nothing. No speaking, or another message in it: every page stops at once, also in the middle of a word. A page that comes back to a roster with no meeting_voice before it shows none. Never stored: the answer is the loca's message with that id."
     },
     "meeting_joined": {
       "socket": "audio",
@@ -633,6 +705,24 @@
       },
       "when": "To the person someone muted: by is that person's name. They may unmute."
     },
+    "meeting_screen_stopped": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingScreenStopped",
+      "fields": {
+        "room": "string",
+        "by": "string"
+      },
+      "when": "To the person whose shared screen someone stopped (meeting_screen_stop): by is that person's name. The page stops the capture; they may share again. A page that was away hears it when it comes back, before meeting_joined, until it shares again."
+    },
+    "meeting_screen_paused": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingScreenPaused",
+      "fields": {
+        "room": "string",
+        "paused": "bool"
+      },
+      "when": "To one person who watches a shared screen: true while media holds the picture back because their line has no room for it beside the sound (the last picture stands still), false when it moves again. Sent when it changes, and after meeting_joined to a page that comes back to its connection. A new meeting_offer starts with nothing held."
+    },
     "meeting_left": {
       "socket": "audio",
       "source": "AudioServerFrame::MeetingLeft",
@@ -648,9 +738,10 @@
       "socket": "audio",
       "source": "AudioServerFrame::MeetingAvailable",
       "fields": {
-        "available": "bool"
+        "available": "bool",
+        "features": "string[]"
       },
-      "when": "To every audio socket when the media process connects (true) or goes (false): an open page shows or hides Meeting without a reload. ready.features still says it at open."
+      "when": "To every audio socket when the media process connects (true) or goes (false), or when one took over that carries a shared screen and the last did not, or the other way round: an open page shows or hides Meeting without a reload. features: what ready.features says from then on, empty when not available."
     },
     "meeting_error": {
       "socket": "audio",
@@ -662,7 +753,59 @@
         "n": "u32"
       },
       "optional": ["n"],
-      "when": "A Meeting frame was refused: full | not_seated | forbidden | off | unavailable | elsewhere | busy | rate | bad_answer. for is the t of the client frame it answers; n the offer number when it answers a meeting_answer. For meeting_agent: not_seated (the sender holds no seat in this meeting, or none runs), forbidden (the agent may not be brought in), full (3 agents already), rate (the same sender and agent within 3 s). For meeting_transcript: not_seated, off (turning on where the loca's transcript extension is off, or pausing one never turned on), unavailable (turning on while the transcriber is down), rate (the same sender within 1 s). For meeting_leave_out: not_seated, off (no transcript in this meeting yet), rate."
+      "when": "A Meeting frame was refused: full | not_seated | forbidden | off | unavailable | elsewhere | busy | rate | bad_answer | sharing | away | held | no_seat | too_many. for is the t of the client frame it answers; n the offer number when it answers a meeting_answer. For meeting_screen: sharing (someone else shares), unavailable (this page or the media process takes no screen), not_seated. For meeting_agent: not_seated (the sender holds no seat in this meeting, or none runs), forbidden (the agent may not be brought in), full (3 agents already), rate (the same sender and agent within 3 s). For meeting_transcript: not_seated, off (turning on where the loca's transcript extension is off, or pausing one never turned on), unavailable (turning on while the transcriber is down), rate (the same sender within 1 s). For meeting_leave_out: not_seated, off (no transcript in this meeting yet), rate. For meeting_callable and meeting_call: not_seated, off (the Meeting switch is off), rate (once a second for the list; ten calls a minute, three of them to one person), unavailable (the store could not answer); for meeting_call also full (twelve seated or on their way), no_seat (the loca has no free seat for them), too_many (four calls of this meeting ring), and forbidden for everyone else who cannot be called, the same for a person the caller may not see as for one who does not exist. For meeting_stage_give: not_seated, off (the loca's meeting extension is off), forbidden (not an agent of this meeting), held (what the agent says here waits for approval in its Outbox), away (the agent is not connected to the loca now), sharing (a person shares a screen, or another agent has the stage), rate (the same agent within 3 s), unavailable. For meeting_stage_take, meeting_voice_heard, meeting_voice_talk and meeting_voice_stop: not_seated."
+    },
+    "meeting_callable": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingCallable",
+      "fields": {
+        "room": "string",
+        "people": "MeetingCallee[]",
+        "seats_full": "bool"
+      },
+      "when": "The answer to the client's meeting_callable, to the socket that asked: the people it may call into this meeting, those with a seat in the loca first, each part by name. Nobody outside the loca's Floor; on the Ground floor, anyone in the Building. seats_full: the loca has no free seat, so nobody without one is listed."
+    },
+    "meeting_call_state": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingCallState",
+      "fields": {
+        "room": "string",
+        "principal": "string",
+        "name": "string",
+        "state": "string"
+      },
+      "when": "To the caller, where their call to this person stands: ringing | accepted (their page is on its way) | joined | declined | no_answer | busy (in a call, in another meeting, or already being rung) | away (no open page) | cancelled | full. ringing comes again when the same caller calls a person their call rings already; declined comes without a ring while the person is left alone after a decline."
+    },
+    "meeting_ring": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingRing",
+      "fields": {
+        "ring": "string",
+        "caller": "Peer",
+        "loca": "string",
+        "left_ms": "u64",
+        "refused": "string"
+      },
+      "optional": ["refused"],
+      "when": "To every open page of the person called, wherever they are: caller calls them into the Meeting of the loca named loca; it rings left_ms more (45 s at the start). The loca's name is all it says of the loca. refused (unavailable): this page's meeting_call_accept could not be taken now, nothing changed and it still rings; sent again to that page alone."
+    },
+    "meeting_ring_ended": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingRingEnded",
+      "fields": {
+        "ring": "string",
+        "reason": "string"
+      },
+      "when": "The ring is over on this page: cancelled (the caller stopped it or left) | declined | timeout | ended (the meeting is over) | answered_elsewhere | full | unavailable (a right it rested on is gone) | gone (an answer to a ring this page does not have, also after a server restart)."
+    },
+    "meeting_call_accepted": {
+      "socket": "audio",
+      "source": "AudioServerFrame::MeetingCallAccepted",
+      "fields": {
+        "ring": "string",
+        "room": "string"
+      },
+      "when": "To the page that took the call: the person has a seat in the loca room, and a place in its meeting is held for them for 30 s. The page opens that loca and sends meeting_join with rejoin, so a meeting that ended meanwhile is not started again."
     }
   },
   "meeting_client_frames": {
@@ -678,10 +821,11 @@
         "key": "string",
         "muted": "bool",
         "hand": "bool",
-        "rejoin": "bool"
+        "rejoin": "bool",
+        "screen": "bool"
       },
-      "optional": ["replace", "seat", "key", "muted", "hand", "rejoin"],
-      "when": "Join the loca's meeting, or start one. conn: 1 to 64 of [A-Za-z0-9_-], made once per tab and kept in that tab's sessionStorage with the seat and key (a reload keeps it; a duplicated tab shares it, and the older socket hears meeting_left replaced). replace takes the seat from this person's other page. A returning page sends the seat and key of its meeting_joined and its own muted and hand: with a right key the same seat comes back (no new connection while media still holds it connected, else a fresh offer for it); any other key is a fresh join. rejoin: the page sent it on its own (a reload, a dropped channel, a server restart, a renewed session), not pressed: when no meeting runs in that loca it is answered meeting_left ended and starts nothing; only a pressed join (no rejoin) may start a meeting."
+      "optional": ["replace", "seat", "key", "muted", "hand", "rejoin", "screen"],
+      "when": "Join the loca's meeting, or start one. conn: 1 to 64 of [A-Za-z0-9_-], made once per tab and kept in that tab's sessionStorage with the seat and key (a reload keeps it; a duplicated tab shares it, and the older socket hears meeting_left replaced). replace takes the seat from this person's other page. A returning page sends the seat and key of its meeting_joined and its own muted and hand: with a right key the same seat comes back (no new connection while media still holds it connected, else a fresh offer for it); any other key is a fresh join. rejoin: the page sent it on its own (a reload, a dropped channel, a server restart, a renewed session), not pressed: when no meeting runs in that loca it is answered meeting_left ended and starts nothing; only a pressed join (no rejoin) may start a meeting. screen: the page takes a shared screen, so the offer has two video lines after the audio ones when the media process carries one: the first for this person's own screen, the second for the shared one; sent only while features hold \"meeting_screen\"."
     },
     "meeting_answer": {
       "socket": "audio",
@@ -763,6 +907,24 @@
       },
       "when": "Mute everyone the sender may mute."
     },
+    "meeting_screen": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingScreen",
+      "fields": {
+        "room": "string",
+        "on": "bool"
+      },
+      "when": "Start (on) or stop sharing one's own screen with the meeting. One at a time: refused sharing while someone else shares. Once meeting_roster.screen names this person their page puts the captured track on the first video line of its connection; video before that goes nowhere. Stopping when not sharing changes nothing. Asked again by the page when it comes back from a server restart still capturing."
+    },
+    "meeting_screen_stop": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingScreenStop",
+      "fields": {
+        "room": "string",
+        "principal": "string"
+      },
+      "when": "Stop someone else's shared screen, where loca moderation allows a mute of them; once every 3 s per person. Someone who does not share is left as they are."
+    },
     "meeting_evict": {
       "socket": "audio",
       "source": "AudioClientFrame::MeetingEvict",
@@ -782,6 +944,51 @@
       },
       "when": "Bring an agent into the meeting (seated true) or take it out (false); agent is its principal id. Any person seated in the meeting may do either. Only an agent seated in this loca and connected to it now, not muted there, not the caretaker and not a Master Agent, can be brought in; at most 3. Bringing in one already there, or taking out one not there, changes nothing. The new roster is the answer."
     },
+    "meeting_stage_give": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingStageGive",
+      "fields": {
+        "room": "string",
+        "agent": "string"
+      },
+      "when": "Any person seated in the meeting gives its stage to an agent that is in it; agent is its principal id. Refused sharing while a person shares a screen or another agent has the stage. The agent hears one meeting_stage_given; everyone seated hears meeting_stage. Given again to the agent that has it, nothing changes and nobody is told. Sent only where ready.features holds meeting_stage."
+    },
+    "meeting_stage_take": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingStageTake",
+      "fields": {
+        "room": "string"
+      },
+      "when": "Any person seated in the meeting takes the stage back from the agent that has it; its view ends for everyone and the agent is told nothing. With no agent on the stage, nothing changes."
+    },
+    "meeting_voice_heard": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingVoiceHeard",
+      "fields": {
+        "room": "string",
+        "message": "u64",
+        "on": "bool"
+      },
+      "when": "This page's voice began to read the answer message (on), or finished it, or cannot or does not read it (not on). An answer is over once every page that began has finished; one nobody began within 5 s ends unread. About an answer that is not being read, nothing changes. Sent only where ready.features holds meeting_voice."
+    },
+    "meeting_voice_talk": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingVoiceTalk",
+      "fields": {
+        "room": "string",
+        "on": "bool"
+      },
+      "when": "The sender's own person talks (on), said again every 5 s while they do (it holds 10 s), or stopped; only while an answer is read or waits. An answer being read ends for everyone (talk); a waiting one starts after 1.5 s without anyone. Not counted from a muted seat."
+    },
+    "meeting_voice_stop": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingVoiceStop",
+      "fields": {
+        "room": "string",
+        "message": "u64"
+      },
+      "when": "Any person seated in the meeting stops the answer message for everyone, being read or still waiting. About any other message, nothing changes."
+    },
     "meeting_transcript": {
       "socket": "audio",
       "source": "AudioClientFrame::MeetingTranscript",
@@ -799,10 +1006,55 @@
         "out": "bool"
       },
       "when": "The sender's own words are left out of the transcript (out true) or put back, once the meeting has one: their seat never reaches the speech-to-text engine once the transcriber confirms it, and a line of theirs that crosses the change is dropped. The new roster is the answer: transcript.leaving_out names them until the transcriber confirms, then transcript.left_out."
+    },
+    "meeting_callable": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingCallable",
+      "fields": {
+        "room": "string"
+      },
+      "when": "Whom may I call into this meeting? From a socket seated in it; answered with the server's meeting_callable, at most once a second."
+    },
+    "meeting_call": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingCall",
+      "fields": {
+        "room": "string",
+        "principal": "string"
+      },
+      "when": "Call a person into the meeting the sender sits in; principal is their principal id. Answered with meeting_call_state, or meeting_error."
+    },
+    "meeting_call_cancel": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingCallCancel",
+      "fields": {
+        "room": "string",
+        "principal": "string"
+      },
+      "when": "Stop the sender's own call to this person while it rings. One that is not theirs changes nothing."
+    },
+    "meeting_call_accept": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingCallAccept",
+      "fields": {
+        "ring": "string"
+      },
+      "when": "Take the call: every rule is asked again, a person without a seat in the loca gets one, and the answer is meeting_call_accepted, meeting_ring_ended, or meeting_ring with refused."
+    },
+    "meeting_call_decline": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingCallDecline",
+      "fields": {
+        "ring": "string"
+      },
+      "when": "Decline: it stops on every page of the person, who is not rung again from the same meeting for 60 s. After an accept from the same page it gives the held place back."
     }
   },
   "meeting_line_texts": {
-    "$comment": "The end line a Meeting leaves in its loca, a call message the server writes (protocol::audio::meeting::meeting_line_text): people (the most seats held), then whole minutes, at least one. line: \"people,minutes\" -> text; not_line: texts that are not one.",
+    "$comment": "called_in: the line a call into a Meeting leaves in the loca when it gave a seat, \"name,by\" -> text (protocol::audio::meeting::called_in_line_text). The rest is the end line a Meeting leaves in its loca, a call message the server writes (protocol::audio::meeting::meeting_line_text): people (the most seats held), then whole minutes, at least one. line: \"people,minutes\" -> text; not_line: texts that are not one.",
+    "called_in": {
+      "ada,deniz": "Meeting · @ada has a seat, called in by @deniz"
+    },
     "line": {
       "4,12": "Meeting · 4 people · 12 min",
       "2,0": "Meeting · 2 people · 1 min",
@@ -918,7 +1170,16 @@
         "started_at": "u64",
         "full": "bool",
         "agents": "u32",
-        "transcript": "bool"
+        "transcript": "bool",
+        "calls": "bool"
+      }
+    },
+    "MeetingCallee": {
+      "fields": {
+        "principal_id": "string",
+        "name": "string",
+        "seated": "bool",
+        "calling": "bool"
       }
     },
     "MeetingPerson": {
@@ -967,6 +1228,32 @@
       },
       "optional": ["principal_id", "name", "named", "struck"]
     },
+    "VoiceAnswer": {
+      "fields": {
+        "agent": "string",
+        "name": "string",
+        "message": "u64",
+        "text": "string"
+      },
+      "optional": ["text"]
+    },
+    "VoiceEnd": {
+      "fields": {
+        "agent": "string",
+        "name": "string",
+        "message": "u64",
+        "why": "read | unread | limit | stopped | talk | left",
+        "by": "string"
+      },
+      "optional": ["by"]
+    },
+    "MeetingView": {
+      "fields": {
+        "kind": "text | markdown | diff | table",
+        "title": "string",
+        "body": "string"
+      }
+    },
     "OutboxLine": {
       "fields": {
         "id": "i64",
@@ -999,6 +1286,40 @@
     "PollOption": {
       "fields": { "text": "string", "count": "u32", "voters": "string[]", "added_by": "string" },
       "optional": ["voters", "added_by"]
+    },
+    "Routine": {
+      "fields": {
+        "id": "u64",
+        "room": "string",
+        "title": "string",
+        "owner": "string",
+        "cadence": "weekly | monthly",
+        "day": "u8",
+        "due_minute": "u16",
+        "utc_offset_min": "i16",
+        "watchers": "string[]",
+        "created_by": "string",
+        "paused": "bool",
+        "paused_reason": "owner_left",
+        "created_at": "u64",
+        "rev": "u64",
+        "next_due_at": "u64",
+        "period": "RoutinePeriod",
+        "history": "RoutinePeriod[]",
+        "can_finish": "bool"
+      },
+      "optional": ["paused_reason", "next_due_at", "period", "can_finish"]
+    },
+    "RoutinePeriod": {
+      "fields": {
+        "key": "string",
+        "due_at": "u64",
+        "state": "upcoming | due | overdue | done | missed",
+        "done_by": "string",
+        "done_at": "u64",
+        "note": "string"
+      },
+      "optional": ["done_by", "done_at", "note"]
     }
   }
 }

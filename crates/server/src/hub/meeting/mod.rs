@@ -11,7 +11,6 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use protocol::audio::meeting::MEETING_FEATURE;
 use protocol::audio::AudioClientFrame;
 use protocol::media::ToMedia;
 use tokio::sync::mpsc;
@@ -21,20 +20,26 @@ use super::super::Hub;
 pub(crate) mod agents;
 pub(crate) mod ask;
 pub(crate) mod book;
+mod callee;
 mod callid;
+mod calls;
 mod channel;
 mod control;
+mod echo;
 pub(crate) mod eligibility;
 mod line;
 mod link;
 mod mark;
 pub(crate) mod named;
+pub(crate) mod ring;
 pub(crate) mod scribe;
+pub(crate) mod stage;
 mod sweep;
 #[cfg(test)]
 mod tests;
 mod transcript;
 pub(crate) mod types;
+mod voice;
 
 pub(in crate::hub) use channel::meeting_delivery;
 use types::{Now, SocketId};
@@ -62,8 +67,8 @@ pub(crate) struct LinkState {
     /// A `hello` has been taken since this server started: later calls in
     /// media that this book does not hold are closed, never taken back.
     pub(crate) reconciled: bool,
-    /// What the audio sockets were last told (`meeting_available`).
-    pub(crate) announced: bool,
+    /// The features the audio sockets were last told (`meeting_available`).
+    pub(crate) announced: &'static [&'static str],
     /// When (monotonic) media last said anything.
     pub(crate) heard_at: Option<u64>,
 }
@@ -125,9 +130,15 @@ pub(crate) struct Meetings {
     pub(crate) access: HashMap<String, SeatAccess>,
     /// When (monotonic) each actor last acted on each target, per action.
     pub(crate) acts: HashMap<(String, String, &'static str), u64>,
+    /// The sockets whose queue was full when the stage changed (`stage.rs`).
+    pub(crate) stage_missed: std::collections::BTreeSet<(SocketId, String)>,
+    /// The agents' voice: who listens, and what was missed (`voice.rs`).
+    voice: voice::VoiceSide,
     /// Until when (monotonic) each socket keeps the seated frame allowance.
     pub(crate) seated_until: HashMap<SocketId, u64>,
     pub(crate) view: sweep::View,
+    /// The calls into meetings that ring, or were just accepted.
+    pub(crate) rings: ring::Rings,
     /// A sweep's judge runs without the lock: until it is applied no other
     /// starts, so a slow store holds one runtime thread, not one a second,
     /// and no older verdict lands after a newer one (review 2, S5).
@@ -154,8 +165,11 @@ impl Default for Meetings {
             scribe: scribe::ScribeLink::default(),
             access: HashMap::new(),
             acts: HashMap::new(),
+            stage_missed: Default::default(),
+            voice: Default::default(),
             seated_until: HashMap::new(),
             view: sweep::View::default(),
+            rings: ring::Rings::default(),
         }
     }
 }
@@ -198,11 +212,7 @@ impl Hub {
     /// with `meeting_available`, also while a change is not yet announced,
     /// so a page opened then hears the next announcement like the others.
     pub(crate) fn audio_features(&self) -> Vec<&'static str> {
-        if self.audio_lock().meeting.link.announced {
-            vec![MEETING_FEATURE]
-        } else {
-            Vec::new()
-        }
+        self.audio_lock().meeting.link.announced.to_vec()
     }
 
     /// One text frame from a socket: counted against the socket's limit

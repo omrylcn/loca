@@ -502,7 +502,7 @@ impl Hub {
         view["outbox"] = json!({ "default": default.ok(), "building": building.ok() });
         let waiting = self
             .store
-            .requests_waiting_for(&me)
+            .requests_waiting_for(&me, self.now())
             .map_err(super::rules::storage)?;
         view["coworker_requests"] = waiting
             .iter()
@@ -512,6 +512,7 @@ impl Hub {
                     "id": r.id.to_string(),
                     "agent": { "id": r.agent_principal, "name": r.agent_name },
                     "asked_at": r.asked_at,
+                    "state": r.state,
                 })
             })
             .collect::<Vec<_>>()

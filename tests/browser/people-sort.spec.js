@@ -27,6 +27,9 @@ const order = (page, tag) => page.locator("#peopleList .prow:not(.rankrow) .pnam
   .evaluateAll((names, tag) => names.map(n => n.textContent).filter(n => n.includes(tag)), tag);
 
 test("Joined is a column; a heading orders the table, again turns it round, and the choice is kept", async ({ browser, request }) => {
+  // Many steps on one page: 26 to 30 s on the two cores the gate uses. Each
+  // step keeps its own limit; only their sum has more than the default 30 s.
+  test.setTimeout(60_000);
   const tag = Date.now().toString(36);
   // Admitted one after the other: the names' order is the reverse of their arrival.
   const names = [`zed-${tag}`, `amy-${tag}`, `max-${tag}`];
@@ -74,6 +77,7 @@ test("on a phone the headings that sort stay, and the date says Joined", async (
     await expect(page.getByRole("button", { name: new RegExp(`^Sort by ${label}`) })).toBeVisible();
   }
   const date = page.locator("#peopleList .prow", { hasText: name }).locator(".pjoined");
-  expect(await date.evaluate(el => getComputedStyle(el, "::before").content)).toBe('"Joined "');
+  // The list is drawn again as the tab polls: a row just replaced has no style.
+  await expect.poll(() => date.evaluate(el => getComputedStyle(el, "::before").content)).toBe('"Joined "');
   await page.close();
 });

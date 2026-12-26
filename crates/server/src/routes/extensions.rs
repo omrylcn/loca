@@ -195,7 +195,7 @@ fn apply(
     {
         return (
             StatusCode::CONFLICT,
-            "a mentat room takes no Loca Board, Focus, Live or Meeting: it is a place to consult",
+            "a mentat room takes no Loca Board, Focus, Live, Meeting or Routines: it is a place to consult",
         )
             .into_response();
     }

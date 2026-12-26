@@ -100,6 +100,25 @@ test("the Master renames a loca that is not open; its address stays, and a taken
   await page.close();
 });
 
+test("who can talk: the chosen mode is what Save sends, and what the panel shows when it is opened again", async ({ browser, request }) => {
+  const room = `${tagOf()}-talk`;
+  await provisionRooms(request, [room]);
+  const page = await master(browser, request);
+  await page.evaluate(room => joinRoom(room), room);
+  await expect.poll(() => page.evaluate(room => state.room === room && !!state.settings && !!state.profile, room)).toBe(true);
+  await page.locator("#adminToggle").click();
+  const choice = value => page.locator(`#modeRadios input[value="${value}"]`);
+  await expect(choice("free")).toBeChecked();
+  for (const mode of ["roundrobin", "paused", "free"]) {
+    await choice(mode).check();
+    await page.evaluate(() => applyMode());
+    await expect.poll(() => page.evaluate(() => state.mode?.mode)).toBe(mode);
+    await page.evaluate(() => resetModeDraft());
+    await expect(choice(mode)).toBeChecked();
+  }
+  await page.close();
+});
+
 test("a Smaster renames, closes and reopens, and is never shown Delete or Seal", async ({ browser, request }) => {
   const tag = tagOf(), room = `${tag}-s`;
   await provisionRooms(request, [room]);
@@ -192,10 +211,18 @@ test("the menu of a loca at the foot of the sidebar opens upward, whole", async 
   await provisionRooms(request, rooms);
   const page = await master(browser, request, { viewport: { width: 1280, height: 700 } });
   const last = page.locator("#roomList .roomitem").last();
-  await last.evaluate(row => row.scrollIntoView({ block: "end" }));
-  await last.hover();
-  await last.locator(".roompreftrigger").click();
-  await expect(last.locator(".roomprefmenu")).toHaveClass(/up/);
+  await expect(page.locator(`#roomList .roomprefmenu[data-room="${rooms.at(-1)}"]`)).toHaveCount(1);
+  // A list drawn again under the press makes Playwright scroll the row to the
+  // middle and press there, where the menu fits below: back to the foot then.
+  await expect(async () => {
+    await last.evaluate(row => {
+      row.querySelector(".roomprefs").open = false;
+      row.scrollIntoView({ block: "end" });
+    });
+    await last.hover({ timeout: 2_000 });
+    await last.locator(".roompreftrigger").click({ timeout: 2_000 });
+    await expect(last.locator(".roomprefmenu")).toHaveClass(/up/, { timeout: 1_000 });
+  }).toPass();
   await expect(last.getByRole("button", { name: /^Delete/ })).toBeInViewport({ ratio: 1 });
   await expect(last.getByRole("button", { name: /^Pin/ })).toBeInViewport({ ratio: 1 });
   await page.close();
@@ -265,5 +292,8 @@ test("a message elsewhere redraws the list and leaves the open menu and its focu
   await page.evaluate(() => renderRooms());
   await expect(rename).toBeFocused();
   await expect(menu.locator("button")).toHaveText([...PERSONAL, "Rename…", "Close", "Delete…"]);
+  // Left open, it closes at a press elsewhere, not at the next redraw.
+  await page.locator("#curRoom").click();
+  await expect(rename).toBeHidden();
   await page.close();
 });

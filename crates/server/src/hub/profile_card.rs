@@ -98,6 +98,7 @@ pub(super) fn invisible(c: char) -> bool {
             | '\u{180B}'..='\u{180F}'
             | '\u{200B}'..='\u{200D}'
             | '\u{2060}'..='\u{2064}'
+            | '\u{206A}'..='\u{206F}'
             | '\u{3164}'
             | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
@@ -207,7 +208,7 @@ pub(crate) fn validate_full_name(raw: &str) -> Result<Option<String>, String> {
 
 /// The invisible characters an emoji is made of: the zero-width joiner and
 /// the text and emoji presentation selectors.
-fn emoji_joiner(c: char) -> bool {
+pub(super) fn emoji_joiner(c: char) -> bool {
     matches!(c, '\u{200D}' | '\u{FE0E}' | '\u{FE0F}')
 }
 

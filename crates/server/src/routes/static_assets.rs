@@ -35,11 +35,19 @@ pub(crate) const WEB_CALL_SIGNALS: &str = include_str!("../../../../web/assets/c
 pub(crate) const WEB_CALL_WAVE: &str = include_str!("../../../../web/assets/callwave.js");
 pub(crate) const WEB_VOICE_METER: &str = include_str!("../../../../web/assets/voicemeter.js");
 pub(crate) const WEB_PERSON_ACTIONS: &str = include_str!("../../../../web/assets/personactions.js");
+pub(crate) const WEB_CALL_SCREEN: &str = include_str!("../../../../web/assets/callscreen.js");
+pub(crate) const WEB_SCREEN_VIEW: &str = include_str!("../../../../web/assets/screenview.js");
+pub(crate) const WEB_SCREEN_VIEW_STYLES: &str =
+    include_str!("../../../../web/assets/screenview.css");
 pub(crate) const WEB_CALL_PANEL: &str = include_str!("../../../../web/assets/callpanel.js");
 pub(crate) const WEB_CALL_TONES: &str = include_str!("../../../../web/assets/calltones.js");
 pub(crate) const WEB_MEETING_CORE: &str = include_str!("../../../../web/assets/meetingcore.js");
 pub(crate) const WEB_MEETING: &str = include_str!("../../../../web/assets/meeting.js");
+pub(crate) const WEB_MEETING_CALL: &str = include_str!("../../../../web/assets/meetingcall.js");
 pub(crate) const WEB_MEETING_PANEL: &str = include_str!("../../../../web/assets/meetingpanel.js");
+pub(crate) const WEB_MEETING_SCREEN: &str = include_str!("../../../../web/assets/meetingscreen.js");
+pub(crate) const WEB_MEETING_STAGE: &str = include_str!("../../../../web/assets/meetingstage.js");
+pub(crate) const WEB_MEETING_VOICE: &str = include_str!("../../../../web/assets/meetingvoice.js");
 pub(crate) const WEB_MEETING_START: &str = include_str!("../../../../web/assets/meetingstart.js");
 pub(crate) const WEB_MEETING_TABLE: &str = include_str!("../../../../web/assets/meetingtable.js");
 pub(crate) const WEB_MEETING_TEXT: &str = include_str!("../../../../web/assets/meetingtext.js");
@@ -78,6 +86,7 @@ pub(crate) const WEB_BOARD_MOVE_STYLES: &str = include_str!("../../../../web/ass
 pub(crate) const WEB_BOARD_MOVE: &str = include_str!("../../../../web/assets/boardmove.js");
 pub(crate) const WEB_ROSTER_STYLES: &str = include_str!("../../../../web/assets/roster.css");
 pub(crate) const WEB_MSG_ACTIONS: &str = include_str!("../../../../web/assets/msgactions.js");
+pub(crate) const WEB_MESSAGE_COPY: &str = include_str!("../../../../web/assets/messagecopy.js");
 pub(crate) const WEB_CALL_DIALOG_STYLES: &str =
     include_str!("../../../../web/assets/calldialog.css");
 pub(crate) const WEB_AVATAR: &str = include_str!("../../../../web/assets/avatar.js");
@@ -99,6 +108,10 @@ pub(crate) const WEB_NOTES: &str = include_str!("../../../../web/assets/notes.js
 pub(crate) const WEB_FILES: &str = include_str!("../../../../web/assets/files.js");
 pub(crate) const WEB_MEMORY: &str = include_str!("../../../../web/assets/memory.js");
 pub(crate) const WEB_WIKI: &str = include_str!("../../../../web/assets/wiki.js");
+pub(crate) const WEB_ROUTINES: &str = include_str!("../../../../web/assets/routines.js");
+pub(crate) const WEB_ROUTINES_VIEW: &str = include_str!("../../../../web/assets/routinesview.js");
+pub(crate) const WEB_ROUTINE_FORM: &str = include_str!("../../../../web/assets/routineform.js");
+pub(crate) const WEB_ROUTINES_STYLES: &str = include_str!("../../../../web/assets/routines.css");
 pub(crate) const WEB_VAULT: &str = include_str!("../../../../web/assets/vault.js");
 pub(crate) const WEB_MENTAT: &str = include_str!("../../../../web/assets/mentat.js");
 pub(crate) const WEB_BOARD: &str = include_str!("../../../../web/assets/board.js");
@@ -182,7 +195,7 @@ pub(crate) async fn index() -> impl IntoResponse {
             ("referrer-policy", "no-referrer"),
             (
                 "permissions-policy",
-                "camera=(), microphone=(self), geolocation=()",
+                "camera=(), microphone=(self), display-capture=(self), geolocation=()",
             ),
             (
                 "content-security-policy",
@@ -259,14 +272,10 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "callwave.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_WAVE)),
         "voicemeter.js" => Some(("text/javascript; charset=utf-8", WEB_VOICE_METER)),
         "personactions.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_ACTIONS)),
+        "callscreen.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_SCREEN)),
+        "screenview.js" => Some(("text/javascript; charset=utf-8", WEB_SCREEN_VIEW)),
         "callpanel.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_PANEL)),
         "calltones.js" => Some(("text/javascript; charset=utf-8", WEB_CALL_TONES)),
-        "meetingcore.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_CORE)),
-        "meeting.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING)),
-        "meetingpanel.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_PANEL)),
-        "meetingstart.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_START)),
-        "meetingtable.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_TABLE)),
-        "meetingtext.js" => Some(("text/javascript; charset=utf-8", WEB_MEETING_TEXT)),
         "personkeys.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_KEYS)),
         "personemail.js" => Some(("text/javascript; charset=utf-8", WEB_PERSON_EMAIL)),
         "coworker.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER)),
@@ -291,6 +300,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "coworkermanage.js" => Some(("text/javascript; charset=utf-8", WEB_COWORKER_MANAGE)),
         "boardmove.js" => Some(("text/javascript; charset=utf-8", WEB_BOARD_MOVE)),
         "msgactions.js" => Some(("text/javascript; charset=utf-8", WEB_MSG_ACTIONS)),
+        "messagecopy.js" => Some(("text/javascript; charset=utf-8", WEB_MESSAGE_COPY)),
         "avatar.js" => Some(("text/javascript; charset=utf-8", WEB_AVATAR)),
         "picture.js" => Some(("text/javascript; charset=utf-8", WEB_PICTURE)),
         "pictureview.js" => Some(("text/javascript; charset=utf-8", WEB_PICTURE_VIEW)),
@@ -316,6 +326,9 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "files.js" => Some(("text/javascript; charset=utf-8", WEB_FILES)),
         "memory.js" => Some(("text/javascript; charset=utf-8", WEB_MEMORY)),
         "wiki.js" => Some(("text/javascript; charset=utf-8", WEB_WIKI)),
+        "routines.js" => Some(("text/javascript; charset=utf-8", WEB_ROUTINES)),
+        "routinesview.js" => Some(("text/javascript; charset=utf-8", WEB_ROUTINES_VIEW)),
+        "routineform.js" => Some(("text/javascript; charset=utf-8", WEB_ROUTINE_FORM)),
         "vault.js" => Some(("text/javascript; charset=utf-8", WEB_VAULT)),
         "mentat.js" => Some(("text/javascript; charset=utf-8", WEB_MENTAT)),
         "profile.js" => Some(("text/javascript; charset=utf-8", WEB_PROFILE)),
@@ -354,11 +367,29 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "notifications.js" => Some(("text/javascript; charset=utf-8", WEB_NOTIFICATIONS)),
         "sounds.js" => Some(("text/javascript; charset=utf-8", WEB_SOUNDS)),
         "search.js" => Some(("text/javascript; charset=utf-8", WEB_SEARCH)),
-        _ => stylesheet(name),
+        _ => meeting_script(name).or_else(|| stylesheet(name)),
     }
 }
 
-/// The page's stylesheets, the other half of `embedded`.
+/// The Meeting's scripts, a part of `embedded`.
+fn meeting_script(name: &str) -> Option<(&'static str, &'static str)> {
+    let script = match name {
+        "meetingcore.js" => WEB_MEETING_CORE,
+        "meeting.js" => WEB_MEETING,
+        "meetingcall.js" => WEB_MEETING_CALL,
+        "meetingpanel.js" => WEB_MEETING_PANEL,
+        "meetingscreen.js" => WEB_MEETING_SCREEN,
+        "meetingstage.js" => WEB_MEETING_STAGE,
+        "meetingvoice.js" => WEB_MEETING_VOICE,
+        "meetingstart.js" => WEB_MEETING_START,
+        "meetingtable.js" => WEB_MEETING_TABLE,
+        "meetingtext.js" => WEB_MEETING_TEXT,
+        _ => return None,
+    };
+    Some(("text/javascript; charset=utf-8", script))
+}
+
+/// The page's stylesheets, the last part of `embedded`.
 fn stylesheet(name: &str) -> Option<(&'static str, &'static str)> {
     match name {
         "styles.css" => Some(("text/css; charset=utf-8", WEB_STYLES)),
@@ -377,10 +408,12 @@ fn stylesheet(name: &str) -> Option<(&'static str, &'static str)> {
         "caretaker.css" => Some(("text/css; charset=utf-8", WEB_CARETAKER_STYLES)),
         "composer.css" => Some(("text/css; charset=utf-8", WEB_COMPOSER_STYLES)),
         "voice.css" => Some(("text/css; charset=utf-8", WEB_VOICE_STYLES)),
+        "screenview.css" => Some(("text/css; charset=utf-8", WEB_SCREEN_VIEW_STYLES)),
         "talk.css" => Some(("text/css; charset=utf-8", WEB_TALK_STYLES)),
         "audiocall.css" => Some(("text/css; charset=utf-8", WEB_AUDIO_CALL_STYLES)),
         "speech.css" => Some(("text/css; charset=utf-8", WEB_SPEECH_STYLES)),
         "personref.css" => Some(("text/css; charset=utf-8", WEB_PERSON_REF_STYLES)),
+        "routines.css" => Some(("text/css; charset=utf-8", WEB_ROUTINES_STYLES)),
         "polls.css" => Some(("text/css; charset=utf-8", WEB_POLLS_STYLES)),
         "floors.css" => Some(("text/css; charset=utf-8", WEB_FLOORS_STYLES)),
         "boardlist.css" => Some(("text/css; charset=utf-8", WEB_BOARD_LIST_STYLES)),

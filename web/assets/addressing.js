@@ -9,8 +9,11 @@
 // Loaded before api.js and app.js: joinRoom and renderSettings call it, and
 // may run while the page's later scripts are still loading.
 
+// The caretaker sits at few tables, and its name asks it all the same: it is
+// known here as the @ list offers it (api.js).
 function addressees() {
-  const known = new Map((state.members || []).map(m => [String(m.name).toLowerCase(), m.name]));
+  const known = new Map([...(isDm(state.room) ? [] : state.locaAgents || []), ...(state.members || []).map(m => m.name)]
+    .map(name => [String(name).toLowerCase(), name]));
   known.set("all", "all");
   const named = [];
   const add = (name) => {

@@ -84,6 +84,14 @@
   .row.menuopen > .lineacts { opacity: 1; pointer-events: auto; }
   .seatmenu.msgmenu { min-width: 170px; }
   .msgmenu .seatmenuitem { white-space: nowrap; }
+  /* Copy text (messagecopy.js): its icon stands where the other items' glyph does;
+     Copied shows for a moment under the bar, which stays in view, moving no words. */
+  .msgmenu .msgcopyicon { flex: 0 0 auto; margin-right: -6px; }
+  .row.copied > .lineacts { opacity: 1; pointer-events: auto; position: relative; }
+  .lineacts > .copiedtip { position: absolute; top: calc(100% + 3px); right: -1px; z-index: 2; white-space: nowrap;
+    font: 10px var(--mono); color: var(--accent); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 1px 6px; }
+  .lineacts > .copiedtip.failed { color: var(--bad); }
   /* What became of Save to Notes, under the message, as the read-aloud note. */
   #feed .notesaved { margin-top: 6px; max-width: 52ch; color: var(--muted); font-size: 12px; line-height: 1.4; }
   #feed .notesaved.failed { color: var(--bad); }

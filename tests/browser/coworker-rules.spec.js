@@ -144,6 +144,9 @@ test("the switch: the Master turns it with one click, a Smaster sees it and cann
 });
 
 test("the Coworker tab is there while the rules are on, for a person with an agent and for the Master", async ({ browser, request }, testInfo) => {
+  // Many steps on one page: 26 to 30 s on the two cores the gate uses. Each
+  // step keeps its own limit; only their sum has more than the default 30 s.
+  test.setTimeout(60_000);
   const t = tag();
   const human = `cw-plover-${t}`, name = `cw-dunlin-${t}`, none = `cw-knot-${t}`;
   await setRules(request, false);

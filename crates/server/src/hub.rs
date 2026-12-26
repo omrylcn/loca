@@ -84,7 +84,7 @@ pub use notifications::{NotificationAudience, NotificationError, NOTIFICATION_SE
 pub use post::{PollCaller, PollReject, PollStanding, PostRank};
 pub use post_reject::PostReject;
 pub use vault::VaultError;
-pub use work::{BoardOff, GoalError, OpenTasks, TaskError, Unfinished, WaitError};
+pub use work::{BoardOff, GoalError, OpenTasks, RoutineError, TaskError, Unfinished, WaitError};
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -661,11 +661,11 @@ pub struct SessionIdentity {
     /// building — the invite would mean nothing.
     pub loca: Option<String>,
     /// The building membership this session proves, by its management id
-    /// (`mbid_`, never the key), when it was taken with an invite — or with the
+    /// (`mbid_`, never the key), when it was taken with an invite, or with the
     /// member's own key in a memory-only store, where there is no principal
-    /// to bind instead. Empty for an unbound legacy invite, which has no
-    /// membership. The seat key derives from this: one member, one seat,
-    /// whatever display name the connection claims.
+    /// to bind instead. Empty for an unbound legacy invite. The seat key derives
+    /// from this (for a person's own-key session, from the principal's
+    /// membership): one member, one seat, whatever name the connection claims.
     pub member: Option<String>,
     /// The `secret_hash` of the invite this session was taken with. An invite
     /// session lives while that invite is live and the member's principal is

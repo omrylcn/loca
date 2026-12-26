@@ -90,6 +90,8 @@ async function pollNotifications() {
       n.items = list;
       n.more = !!page.more;
       n.loaded = true;
+      // Not news, but Building › Coworker reads there how a request stands.
+      document.dispatchEvent(new CustomEvent("loca-notices-read"));
     } else if (fresh.length) {
       n.items = [...fresh, ...n.items].sort((a, b) => b.id - a.id);
       const unreadFresh = fresh.filter(x => !x.read);

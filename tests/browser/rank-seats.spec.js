@@ -192,3 +192,35 @@ test("a rank with nothing to keep keeps Care, so its locas written in are not se
   await expect.poll(seatsOf).toEqual({ stored: true, seats: [{ room: care, seated: true }] });
   await context.close();
 });
+
+test("a loca opened before the page knows its person is sat in as soon as it does", async ({ browser, request }) => {
+  const name = fresh("early-sm"), room = fresh("early-room");
+  await provisionRooms(request, [room]);
+  const info = await newSmaster(request, name);
+  const put = await request.put("/profile/seats", {
+    headers: { "x-session-token": info.session_token }, data: { seats: [{ room, seated: true }] },
+  });
+  expect(put.ok(), await put.text()).toBe(true);
+  const context = await browser.newContext();
+  await signInScript(context, info, name);
+  const page = await context.newPage();
+  // The start's own read and the opened loca's, each answered when told to.
+  const gate = () => { let open; const opened = new Promise(done => { open = done; }); return { open, opened }; };
+  const start = gate(), loca = gate();
+  await page.route(url => url.pathname === "/profile", async route => {
+    await (new URL(route.request().url()).searchParams.has("room") ? loca : start).opened;
+    await route.continue();
+  });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await page.evaluate(id => joinRoom(id), room);
+  start.open();
+  // The start is over: /health is answered, and nobody is known yet.
+  await expect.poll(() => page.evaluate(() => state.epoch !== null)).toBe(true);
+  expect(await page.evaluate(() => [state.principalId, seatsAppliedFor])).toEqual([null, ""]);
+  loca.open();
+  await expect(page.locator("#msg")).toBeEnabled();
+  await expect(page.locator("#doorBar")).toBeHidden();
+  await expect.poll(() => roster(request, room)).toContain(name);
+  await context.close();
+});

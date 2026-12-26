@@ -82,6 +82,9 @@ test("At the table in the sidebar keeps a full-named lead's @name whole", async 
       const parts = [...row.querySelectorAll(".obadges, .okit")].map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
       return {
         text: row.textContent.trim().slice(0, 24),
+        // Its full name too: the @name goes under it where both do not fit,
+        // and the word LEAD gives them its room.
+        fullWhole: [...row.querySelectorAll("bdi.fullname")].every(el => el.scrollWidth <= el.clientWidth + 1),
         atWhole: !at || (at.getBoundingClientRect().right <= name.right + 0.5 && at.scrollWidth <= at.clientWidth),
         overlap: name.right > acts.left + 0.5 || parts.some(r => r.right > acts.left + 0.5),
         // The kit version shows whole or not at all: never a sliver ("k").
@@ -91,7 +94,7 @@ test("At the table in the sidebar keeps a full-named lead's @name whole", async 
         }),
       };
     }));
-    for (const row of rows) expect(row, `${theme}: ${row.text}`).toEqual({ text: row.text, atWhole: true, overlap: false, kitWhole: true });
+    for (const row of rows) expect(row, `${theme}: ${row.text}`).toEqual({ text: row.text, fullWhole: true, atWhole: true, overlap: false, kitWhole: true });
     await page.close();
   }
 });

@@ -27,7 +27,8 @@ pub enum MeetingLineKind {
     /// A seat's words, under the name of the person seated there.
     Said,
     /// Speech not turned into text; `text` says why (`busy`, `down`,
-    /// `refused`, `media`, `restart`).
+    /// `refused`, `media`, `restart`, `echo`: it was an agent's answer read
+    /// aloud, heard through the microphone).
     Gap,
     /// A person turned the transcript on.
     On,

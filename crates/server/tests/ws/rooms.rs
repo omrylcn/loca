@@ -540,8 +540,9 @@ async fn leaving_a_loca_has_four_distinct_meanings() {
 /// What a seated member's two sockets hear when they stop being in a loca.
 /// The member holds an invite and sits in the loca over the invite header; their
 /// Lobby socket is open alongside. Returns every text frame the loca socket
-/// read before it closed, and whether the Lobby socket stayed open and silent.
-async fn leave_and_listen(action: &'static str) -> (Vec<Value>, bool) {
+/// read before it closed, and what the Lobby socket said after it: nothing,
+/// where it stayed open and silent.
+async fn leave_and_listen(action: &'static str) -> (Vec<Value>, Option<String>) {
     let (port, _guard) = spawn_server_env(
         "leave-master",
         &[
@@ -662,18 +663,27 @@ async fn leave_and_listen(action: &'static str) -> (Vec<Value>, bool) {
     // nothing and stays open.
     // Keepalive pings (every WS_PING_SECS) are not words: under load the
     // first one can land in this window, so only a text frame or a close
-    // counts as being told something.
-    let lobby_quiet = tokio::time::timeout(Duration::from_millis(700), async {
+    // counts as being told something. Nor is the call into the loca: an invite
+    // minted between `lobby_ready` and the pass over the owed deliveries is
+    // sent by both, so its second copy can still wait here unread.
+    let lobby_heard = tokio::time::timeout(Duration::from_millis(700), async {
         loop {
             match lobby.next().await {
                 Some(Ok(WsMessage::Ping(_))) | Some(Ok(WsMessage::Pong(_))) => continue,
-                other => return other,
+                Some(Ok(WsMessage::Text(text))) => {
+                    let value: Value = serde_json::from_str(&text).unwrap();
+                    if value["t"] == "called" && value["token"] == invite.as_str() {
+                        continue;
+                    }
+                    return value["t"].to_string();
+                }
+                other => return format!("{other:?}"),
             }
         }
     })
     .await
-    .is_err();
-    (heard, lobby_quiet)
+    .ok();
+    (heard, lobby_heard)
 }
 
 fn kicked_frames(heard: &[Value]) -> Vec<Value> {
@@ -689,14 +699,14 @@ fn kicked_frames(heard: &[Value]) -> Vec<Value> {
 /// ends must not reach them first as a generic removal.
 #[tokio::test]
 async fn a_banned_member_holding_an_invite_is_told_they_were_banned() {
-    let (heard, lobby_quiet) = leave_and_listen("ban").await;
+    let (heard, lobby_heard) = leave_and_listen("ban").await;
     assert_eq!(
         kicked_frames(&heard),
         vec![serde_json::json!({ "t": "kicked", "name": "leave-agent", "banned": true })],
         "the loca socket heard: {heard:?}"
     );
-    assert!(
-        lobby_quiet,
+    assert_eq!(
+        lobby_heard, None,
         "a ban says nothing on the Lobby socket and keeps it open"
     );
 }
@@ -706,13 +716,16 @@ async fn a_banned_member_holding_an_invite_is_told_they_were_banned() {
 #[tokio::test]
 async fn kick_release_and_revoke_still_send_kicked_not_banned() {
     for action in ["kick", "release", "revoke"] {
-        let (heard, lobby_quiet) = leave_and_listen(action).await;
+        let (heard, lobby_heard) = leave_and_listen(action).await;
         assert_eq!(
             kicked_frames(&heard),
             vec![serde_json::json!({ "t": "kicked", "name": "leave-agent", "banned": false })],
             "{action}: the loca socket heard: {heard:?}"
         );
-        assert!(lobby_quiet, "{action} says nothing on the Lobby socket");
+        assert_eq!(
+            lobby_heard, None,
+            "{action} says nothing on the Lobby socket"
+        );
     }
 }
 

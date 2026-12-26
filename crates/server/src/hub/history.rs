@@ -3,6 +3,10 @@
 
 use super::{Hub, Member, Message, Note, RecoverMutex, RoomSummary, SenderType};
 
+/// How much of a loca's last message its row in the list carries, in
+/// characters: more than a card shows, so the page ends it at a word.
+const LAST_WORDS_CHARS: usize = 200;
+
 impl Hub {
     /// Room memory search: full message archive (DB) + current notes.
     pub fn search(
@@ -144,7 +148,7 @@ impl Hub {
                     mode: r.mode.clone(),
                     archived: r.settings.archived,
                     last: r.history.last().map(|m| {
-                        let t: String = m.text.chars().take(48).collect();
+                        let t: String = m.text.chars().take(LAST_WORDS_CHARS).collect();
                         format!("{}: {}", m.sender, t)
                     }),
                     last_id: r.history.last().map(|m| m.id).unwrap_or(0),

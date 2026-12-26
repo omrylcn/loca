@@ -1,7 +1,7 @@
 # Meeting (a loca's group voice call)
 
 ## What it is
-Up to twelve people seated at a loca talk by voice; nobody is rung. Each browser holds one WebRTC connection to the media
+Up to twelve people seated at a loca talk by voice; a start rings nobody. Each browser holds one WebRTC connection to the media
 process (`loca-media`), which forwards the sound and keeps none; room-server drives it over a control socket, keeps who sits
 where in memory, relays one offer and its answer per seat on `/audio/ws`, and writes one line in the loca when it ends.
 
@@ -14,7 +14,7 @@ where in memory, relays one offer and its answer per seat on `/audio/ws`, and wr
 - The end line `Meeting · N people · M min`; the `meetings` summary (sidebar mark, Join strip; a start in another loca where one sits: a notice with Join and Dismiss, at most 3, the desktop's, Profile › Meetings in this browser; the summary names no starter, so a start made on another of the person's devices is told, until a roster naming them comes); the `meeting` extension; at most 16 meetings.
 - Agents (MEET-8, PROTO-12): a seated person brings in up to 3 (`meeting_agent`), no seat or sound, memory only; a post marked `meeting` asks one.
 - Web: Start in the loca header, the strip under the tabs, one soft start tone; the panel (seat order, who speaks, muted, away, hands,
-  Mute with the microphone's choice, Raise hand, Their sound, Leave, rank controls); the pill elsewhere; Still there?
+  Mute with the microphone's choice, Raise hand, Their sound, Share screen (`docs/dev/features/meeting-screen.md`), an agent on the stage (`docs/dev/features/meeting-stage.md`), an agent's voice (`docs/dev/features/meeting-voice.md`), Call someone (`docs/dev/features/meeting-call.md`), Leave, rank controls); the pill elsewhere; Still there?
 
 ## Where it lives
 - `crates/protocol/src/audio/meeting.rs` (parts, limits, the line), `crates/protocol/src/media.rs` (the control channel, `slot_of`).
@@ -43,7 +43,7 @@ where in memory, relays one offer and its answer per seat on `/audio/ws`, and wr
   `tests/browser/meeting-real.spec.js` (runs with `LOCA_MEDIA_BIN`, skipped without it); starts elsewhere: `tests/browser/meeting-start-toast.spec.js`.
 
 ## Invariants
-- MEET-1 to MEET-8, PROTO-12 (the meeting mark), CALL-1 (humans only on the audio channel), CALL-3 (the line), PROTO-1, WEB-2, WEB-4 (model and one painter), WEB-6.
+- MEET-1 to MEET-12, PROTO-12 (the meeting mark), CALL-1 (humans only on the audio channel), CALL-3 (the line), PROTO-1, WEB-2, WEB-4 (model and one painter), WEB-6.
 
 ## Traps
 - A Meeting frame's `t` starts with `meeting`: `audiocall.js` never sees one, and the browser list test reads two lists.

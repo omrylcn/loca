@@ -1,5 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const { doorEmail } = require("./support/door");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
 // and its backdrop intercepts clicks. These specs drive the connected app, not
@@ -377,4 +379,34 @@ test("a key owed an acknowledgement is not acknowledged for the next person at t
   expect(acks.sent).toBe(1);
   expect((await serverView(request, asked)).bootstrap_ready).toBe(true);
   await context.close();
+});
+
+test("the heading says who asked: people, agents, both, or a kind it does not know", async ({ page, request }) => {
+  const admin = { "x-admin-token": "MASTER" };
+  const { pairing_code } = await (await request.post("/pairings?ttl_hours=1", { headers: admin })).json();
+  let pending = [];
+  await page.route(url => url.pathname === "/join-requests", route => route.request().method() === "GET"
+    ? route.fulfill({ status: 200, json: { pending: pending.map((kind, i) => ({ id: `jr-${i}`, name: `guest-${i}`, kind })), key_claims: [] } })
+    : route.continue());
+  await page.goto("/");
+  await page.locator("#masterEntryButton").click();
+  await page.locator("#pairingCode").fill(pairing_code);
+  await page.evaluate(() => window.doConnect("iye"));
+  await expect(page.locator("#whoami")).toContainText("MASTER");
+  await page.locator("#tabPeople").click();
+  await page.locator("#btabRequests").click();
+  const heading = page.locator("#peoplePanel .jrtitle");
+  await expect(heading).toHaveText("Join requests");
+  for (const [kinds, words] of [
+    [["agent"], "1 agent asked to join"],
+    [["user"], "1 person asked to join"],
+    [["agent", "agent", "agent"], "3 agents asked to join"],
+    [["user", "agent", "user"], "2 people and 1 agent asked to join"],
+    [["user", "agent", "robot"], "1 person, 1 agent and 1 of unknown type asked to join"],
+    [["robot"], "1 of unknown type asked to join"],
+  ]) {
+    pending = kinds;
+    await page.evaluate(() => refreshPeopleRuntime());
+    await expect(heading).toHaveText(words);
+  }
 });

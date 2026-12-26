@@ -58,7 +58,7 @@ const pollView = (() => {
       return `<button type="button" class="pollopt${chosen ? " chosen" : ""}${mine.includes(i) ? " mine" : ""}" role="${role}" ` +
         `aria-checked="${chosen}" data-poll="${poll.id}" data-idx="${i}"${open ? "" : " disabled"}>` +
         `<span class="pollfill" style="width:${Math.round((count / total) * 100)}%"></span>` +
-        `<span class="pollbox ${role}" aria-hidden="true"></span><span class="polltext">${esc(option.text)}${addedBy(poll, option)}</span>` +
+        `<span class="pollbox ${role}" aria-hidden="true"></span><span class="polltext">${esc(inlineWords(option.text))}${addedBy(poll, option)}</span>` +
         `<span class="pollcount">${count}</span></button>${names}`;
     }).join("");
     const sent = [...picked].sort().join(",") === [...mine].sort().join(",");
@@ -69,9 +69,9 @@ const pollView = (() => {
     ].join("");
     const note = polls.note(poll.id);
     return `<div class="pollcard" data-poll="${poll.id}">` +
-      `<div class="pollhead"><span class="pollicon">${ICON}</span><div class="pollq">${esc(poll.question)}</div></div>` +
+      `<div class="pollhead"><span class="pollicon">${ICON}</span><div class="pollq">${esc(inlineWords(poll.question))}</div></div>` +
       `<div class="polltags">${tagsHtml(poll)}</div>` +
-      `<div class="pollopts" role="${poll.multiple ? "group" : "radiogroup"}" aria-label="${esc(poll.question)}">${options}</div>` +
+      `<div class="pollopts" role="${poll.multiple ? "group" : "radiogroup"}" aria-label="${esc(inlineWords(poll.question))}">${options}</div>` +
       addHtml(entry) +
       `<div class="pollfoot"><span class="polltotal">${Number(poll.voters || 0)} voted${voted && open ? " · you voted" : ""}</span>${acts}</div>` +
       (note ? `<div class="pollnote" role="alert">${esc(note)}</div>` : "") +
@@ -180,7 +180,7 @@ const pollView = (() => {
         : `<button type="button" class="btn pollshow">Results</button>`;
     setHtml(el, `<span class="pinmark pollmarkicon">${ICON}</span>` +
       `<div class="pincontent pollbarcontent"><div class="pinmeta">${meta.map(esc).join(" · ")}</div>` +
-      `<div class="pintext">${esc(entry.poll.question)}</div></div>` +
+      `<div class="pintext">${esc(inlineWords(entry.poll.question))}</div></div>` +
       `<div class="pinactions">${nav}<button type="button" class="pollgoto" aria-label="Show the poll in the chat">source ↳</button>${action}</div>` +
       (bar.expanded ? `<div class="pollbarcard">${cardHtml(entry)}</div>` : ""));
   }

@@ -22,7 +22,15 @@ async fn three_people_hear_each_other_on_the_slots_their_seats_map_to_one_over_i
     t.people[can].transport = Transport::Tcp;
     let ready = &t.people[boss].frames[0].1;
     assert_eq!(ready["t"], "ready");
-    assert_eq!(ready["features"], serde_json::json!(["meeting"]));
+    assert_eq!(
+        ready["features"],
+        serde_json::json!([
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ])
+    );
     let people = [boss, ayse, can];
     for p in people {
         t.seated(p).await;

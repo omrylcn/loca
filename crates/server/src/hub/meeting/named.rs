@@ -42,7 +42,7 @@ fn fold(text: &str) -> String {
 
 /// The words of `text`, folded: letters and digits; an apostrophe joins a
 /// name to its ending (`backend'e` is one word, `backende`).
-fn words(text: &str) -> Vec<String> {
+pub(super) fn words(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
     for c in fold(text).chars() {

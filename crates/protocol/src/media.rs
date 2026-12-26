@@ -8,17 +8,27 @@
 //!
 //! Version 2 adds `tap`: room-server asks media to copy a call's packets to the transcriber's socket
 //! ([`tap`]). A room-server that negotiated version 1 never sends it.
+//!
+//! Version 3 adds the shared screen: `admit` may ask for the two video lines (`screen`), and `screen` names
+//! the one seat whose screen media forwards. Below it room-server sends neither, and nobody shares.
 use serde::{Deserialize, Serialize};
 
 pub mod tap;
 
 /// The newest control version this build speaks.
-pub const MEDIA_PROTO: u32 = 2;
+pub const MEDIA_PROTO: u32 = 3;
 /// The oldest control version this build still speaks.
 pub const MEDIA_PROTO_MIN: u32 = 1;
 /// The first control version with `tap`. On a connection negotiated below it, room-server sends no `tap`
 /// and treats the transcriber as unavailable.
 pub const MEDIA_PROTO_TAP: u32 = 2;
+/// The first control version with `screen`. On a connection negotiated below it, room-server asks for no
+/// video lines and refuses every share.
+pub const MEDIA_PROTO_SCREEN: u32 = 3;
+/// What a sharer's browser is asked to send at most, in bits per second: one 1080p screen at 15 frames a
+/// second in VP8, which text needs to stay sharp. Media forwards up to twice this from a seat, for the
+/// bursts of a key frame, and drops what is over it.
+pub const SCREEN_BITRATE: u32 = 2_500_000;
 /// The most seats a call holds. A seat's offer has one send line (its microphone) and `cap - 1` fixed
 /// receive slots, one for every other seat.
 pub const MAX_CAP: u8 = 12;
@@ -75,7 +85,17 @@ pub enum ToMedia {
     Open { call: CallId, cap: u8 },
     /// Give `seat` a fresh connection and answer with its `offer`. A seat that was held is replaced: its old
     /// connection ends without a `seat_state`. `muted` is the seat's self-mute at this moment.
-    Admit { call: CallId, seat: u8, muted: bool },
+    /// With `screen` its offer ends in two video lines, one to send a screen on and one to see the shared
+    /// one on; without it the offer is audio only. Sent only at version 3 and later
+    /// ([`MEDIA_PROTO_SCREEN`]), and only for a page that said it takes them: left out otherwise, so an
+    /// older media reads the message as before.
+    Admit {
+        call: CallId,
+        seat: u8,
+        muted: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        screen: bool,
+    },
     /// The browser's answer to offer `n` of `seat`. An answer to any other offer is ignored.
     Answer {
         call: CallId,
@@ -95,6 +115,10 @@ pub enum ToMedia {
     /// a `tap` for a call media does not hold changes nothing. Room-server sends it after the call's
     /// `open`, and again after every `hello`. Version 2 and later ([`MEDIA_PROTO_TAP`]).
     Tap { call: CallId, on: bool },
+    /// Forward the screen of `seat` to every other seat of `call` that has the video lines, or nobody's
+    /// (`None`). Media decides nothing here: video from any other seat is dropped. The naming holds
+    /// through a fresh `admit` of that seat and ends with its `drop`. Idempotent. Version 3 and later.
+    Screen { call: CallId, seat: Option<u8> },
 }
 
 /// What media tells room-server.
@@ -121,6 +145,14 @@ pub enum FromMedia {
         call: CallId,
         seat: u8,
         state: SeatLink,
+    },
+    /// The shared screen `seat` is sent stands still because its path has no room for it beside the sound
+    /// (`paused`), or moves again. A fresh connection starts unpaused. Sent only once `screen` named a
+    /// sharer, so never to a room-server from before it.
+    ScreenPaused {
+        call: CallId,
+        seat: u8,
+        paused: bool,
     },
 }
 
@@ -164,6 +196,11 @@ pub fn negotiate(theirs: u32) -> Option<u32> {
 /// Whether a connection negotiated at `version` may carry `tap`.
 pub fn speaks_tap(version: u32) -> bool {
     version >= MEDIA_PROTO_TAP
+}
+
+/// Whether a connection negotiated at `version` may carry `screen` and an `admit` that asks for video lines.
+pub fn speaks_screen(version: u32) -> bool {
+    version >= MEDIA_PROTO_SCREEN
 }
 
 /// The receive slot (0-based) on which seat `receiver` hears seat `sender`. Slots skip the receiver's own
@@ -254,6 +291,7 @@ mod tests {
                 call: call(),
                 seat: 3,
                 muted: true,
+                screen: true,
             },
             ToMedia::Answer {
                 call: call(),
@@ -274,6 +312,14 @@ mod tests {
             ToMedia::Tap {
                 call: call(),
                 on: true,
+            },
+            ToMedia::Screen {
+                call: call(),
+                seat: Some(3),
+            },
+            ToMedia::Screen {
+                call: call(),
+                seat: None,
             },
         ];
         for msg in &to_media {
@@ -314,6 +360,11 @@ mod tests {
                 call: call(),
                 seat: 1,
                 state: SeatLink::Lost,
+            },
+            FromMedia::ScreenPaused {
+                call: call(),
+                seat: 1,
+                paused: true,
             },
         ];
         for msg in &from_media {
@@ -371,6 +422,26 @@ mod tests {
         assert_eq!(negotiate(1), Some(1));
         assert!(!speaks_tap(negotiate(1).expect("v1 is spoken")));
         assert!(speaks_tap(negotiate(MEDIA_PROTO).expect("ours")));
+    }
+
+    #[test]
+    fn an_older_media_reads_an_admit_without_video_lines_as_before() {
+        assert!(!speaks_screen(negotiate(2).expect("v2 is spoken")));
+        assert!(speaks_screen(negotiate(MEDIA_PROTO).expect("ours")));
+        let admit = |screen| ToMedia::Admit {
+            call: call(),
+            seat: 1,
+            muted: false,
+            screen,
+        };
+        assert_eq!(
+            serde_json::to_value(admit(false)).expect("json"),
+            serde_json::json!({"t": "admit", "call": "c-7f3a", "seat": 1, "muted": false})
+        );
+        assert_eq!(
+            serde_json::to_value(admit(true)).expect("json")["screen"],
+            true
+        );
     }
 
     #[test]

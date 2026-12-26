@@ -51,15 +51,28 @@ test("named floors carry a colour by id in the sidebar, the Floors tab and Peopl
   const added = await request.put(`/groups/${floors[0].id}/members/${memberId}`, { headers: as });
   expect(added.ok(), await added.text()).toBeTruthy();
 
-  const colourOf = (locator) => locator.evaluate(el => getComputedStyle(el).color);
-  const muted = await page.evaluate(() => getComputedStyle(document.querySelector("#roomList summary.rgrouphead")).color);
+  // The lists are drawn again when a floor gains a member. An element a redraw
+  // has just taken off the page has no computed style (every value is ""), so
+  // every read here goes through one that takes only an element still on it.
+  const styleOf = async (locator) => {
+    let style = null;
+    await expect.poll(async () => {
+      style = await locator.evaluate(el => el.isConnected ? {
+        colour: getComputedStyle(el).color,
+        floor: getComputedStyle(el.closest("summary") || el).getPropertyValue("--floor").trim(),
+      } : null);
+      return style !== null;
+    }).toBe(true);
+    return style;
+  };
+  const colourOf = async (locator) => (await styleOf(locator)).colour;
+  const muted = await colourOf(page.locator("#roomList summary.rgrouphead").first());
   const heading = (name) => page.locator("#roomList details.floor > summary.rgrouphead", { hasText: name }).locator(".rgroupname");
 
   // Sidebar: each named floor has a palette colour; the Ground floor none.
   const groundName = heading("Ground floor");
   await expect(groundName).toBeVisible();
-  expect(await groundName.evaluate(el => getComputedStyle(el.closest("summary")).getPropertyValue("--floor").trim())).toBe("");
-  expect(await colourOf(groundName)).toBe(muted);
+  expect(await styleOf(groundName)).toEqual({ colour: muted, floor: "" });
   const palette = await page.evaluate(() => [1, 2, 3, 4, 5, 6].map(i => {
     const probe = document.createElement("span");
     probe.style.color = `var(--floor-${i})`;
@@ -80,9 +93,9 @@ test("named floors carry a colour by id in the sidebar, the Floors tab and Peopl
   await page.evaluate(() => switchTab("people"));
   await page.locator("#btabGroups").click();
   for (const [i, floor] of floors.entries()) {
-    const card = page.locator("#groupsPane .grpcard", { hasText: floor.name });
+    const card = page.locator("#groupsPane [data-floor-card]", { hasText: floor.name });
     await expect(card).toBeVisible();
-    expect(await colourOf(card.locator(".grpname b"))).toBe(sidebarColour[i]);
+    expect(await colourOf(card.locator(".fcname"))).toBe(sidebarColour[i]);
   }
   await page.locator("#btabPeople").click();
   const chip = page.locator("#peopleList .prow", { hasText: member }).locator(".grpchip", { hasText: floors[0].name });
@@ -93,7 +106,6 @@ test("named floors carry a colour by id in the sidebar, the Floors tab and Peopl
   await page.reload();
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
   await page.evaluate(() => refreshRooms());
-  // refreshRooms() may redraw the list under the read: ask until it settles.
   for (const [i, floor] of floors.entries()) {
     await expect(heading(floor.name)).toBeVisible();
     await expect.poll(() => colourOf(heading(floor.name))).toBe(sidebarColour[i]);

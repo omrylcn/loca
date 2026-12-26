@@ -67,6 +67,7 @@ fn garbage_frames_before_the_checks_cost_the_connection_nothing() {
         call: room.call.clone(),
         seat: 3,
         muted: false,
+        screen: false,
     });
     let by = deadline(Duration::from_secs(5));
     let (n, offer) = room

@@ -115,7 +115,7 @@ impl Hub {
         self.rehome_caretaker_signal(&mut signal, room_name);
         signal
     }
-    fn publish_care_signal(
+    pub(in crate::hub) fn publish_care_signal(
         &self,
         rooms: &mut HashMap<String, Room>,
         source_room: &str,

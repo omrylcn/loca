@@ -48,6 +48,9 @@ It shows at every start (sign-in, load, reload) unless "Show at start" is off; t
 ## Traps
 - `homeCardHtml(rm, big)` takes a second argument: map with `rm => homeCardHtml(rm)`, not `map(homeCardHtml)` (the index made every card big).
 - A restored stored session (a rank's) passes no door: `bootstrapIdentity` calls `showOverviewAtStart` itself.
+- The loca stays open behind the Overview and the Building page. What of it must not show there is one list, `.main.global`
+  in `web/assets/room.css`; a new bar in the main column goes on it (`outbox.spec.js` lists what may stand there).
+- A card's last words come cut from the server at 200 characters: `homeLastWords` ends them at a word (`messageExcerpt`, `msgactions.js`).
 
 ## Decisions
 - The Overview is a view of its own, as People, not a tab of my loca: Home had opened on it and people did not find

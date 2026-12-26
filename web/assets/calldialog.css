@@ -38,9 +38,11 @@
 .callcand:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .callcand input { grid-row: 1 / span 2; align-self: start; margin: 2px 0 0; width: 16px; height: 16px;
   accent-color: var(--accent); cursor: pointer; }
-.callwho { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.callname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+/* Who it is stands whole; what is known of them goes under it where both do not fit. */
+.callwho { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.callname { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
   font-size: 14px; font-weight: 600; }
+.callname .atname { display: inline-block; }
 .callname .kindmark { display: inline-block; margin-right: 7px; vertical-align: 1px; }
 .callpresence { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
 .callpresence::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
@@ -49,8 +51,8 @@
 /* Whether a call will wake the agent's model, beside its presence. */
 .callwake { flex: 0 0 auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .callwake.ok { color: var(--human); border-color: color-mix(in srgb, var(--human) 45%, transparent); }
-/* Whom the call asks: a long name is cut, and whole in its title. */
-.callasks { flex: 0 1 auto; min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Whom the call asks: a name longer than the line is cut, and whole in its title. */
+.callasks { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .callwake.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
 .callmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0;
   color: var(--muted); font-size: 13px; }

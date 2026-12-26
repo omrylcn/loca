@@ -31,14 +31,20 @@ const callTones = (() => {
     // they are in another call): three short beeps, so pressing Call is
     // never answered by silence.
     // A meeting started in a loca of the person's: the connected pair, once,
-    // softer than a message sound. Nobody is rung (meeting.js decides when).
+    // softer than a message sound. A start rings nobody (meeting.js decides when).
     meeting: { volume: 0.6, fade: 0.02, notes: [[0, 660, 0.12, 0.5], [0.14, 880, 0.16, 0.5]] },
     // A meeting's transcript turned on (or resumed): three rising notes, unlike any other, for everyone seated (meetingtext.js).
     transcript: { volume: 0.8, fade: 0.01, notes: [[0, 784, 0.1, 0.5], [0.13, 988, 0.1, 0.5], [0.26, 1319, 0.18, 0.5]] },
     unreachable: { volume: 1.5, fade: 0.02, notes: [0, 0.4, 0.8].flatMap(at => [[at, 480, 0.25, 0.5], [at, 960, 0.25, 0.2]]) },
   };
 
+  // A ring asks for an answer (an incoming call, "Still there?" of a call or a Meeting): it brings the page out
+  // from under a shared screen in full size, once.
   function play(name) {
+    if (name === "ring") screenView.makeRoom();
+    sound(name);
+  }
+  function sound(name) {
     const tone = TONES[name];
     if (!tone) return;
     if (Array.isArray(window.__soundLog)) window.__soundLog.push({ kind: name, at: Date.now() });
@@ -87,7 +93,7 @@ const callTones = (() => {
     if (notice && notice.id !== id) { try { notice.shown.close(); } catch {} notice = null; }
     if (!id || notice) return;
     const shown = showDesktop(`@${call.peer?.name || "someone"} is calling`,
-      { body: "Loca audio call", tag: `loca-call-${id}`, requireInteraction: true });
+      { body: call.about || "Loca audio call", tag: `loca-call-${id}`, requireInteraction: true });
     if (!shown) return;
     shown.onclick = () => { try { window.focus(); } catch {} shown.close(); };
     notice = { id, shown };
@@ -110,7 +116,7 @@ const callTones = (() => {
     ringKind = kind;
     if (!kind) return;
     play(kind);
-    ringTimer = setInterval(() => play(kind), 3000);
+    ringTimer = setInterval(() => sound(kind), 3000);
     if (kind === "ring") document.title = `📞 @${call.peer?.name || "someone"} is calling`;
   }
   // A ring that began in view is announced when the tab is left; coming back

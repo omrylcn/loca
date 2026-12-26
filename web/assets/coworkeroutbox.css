@@ -28,7 +28,7 @@
   color: var(--txt); font-size: 13px; line-height: 1.55; }
 :is(#coworkerPane, #agentWindow) .cwconfirm ul { margin: 6px 0 10px; padding-left: 18px; color: var(--muted); }
 
-:is(#coworkerPane, #agentWindow) select, #notifPanel .cwfirst select { height: 32px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+:is(#coworkerPane, #agentWindow) select, #notifPanel .cwfirst select, #peoplePanel .jrrow select { height: 32px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--txt); font: inherit; font-size: 13px; color-scheme: var(--scheme); }
 :is(#coworkerPane, #agentWindow) .cwacts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 :is(#coworkerPane, #agentWindow) .cwacts .btn { height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; }
@@ -171,8 +171,11 @@
 /* Nothing said, it takes no room: the next heading keeps the tab's distance. */
 :is(#cwOutboxSlot, #agentWindow) .obxstatus:empty { margin: 0; }
 
-/* A join request's optional coworker, beside Approve (coworkermanage.js). */
-.jrrow .jrcoworker { max-width: 14em; margin-right: 6px; }
+/* A join request's optional coworker, beside Approve (coworkermanage.js); a
+   narrow phone puts the buttons under it. */
+#peoplePanel .jrrow .jracts { flex-wrap: wrap; min-width: 0; }
+#peoplePanel .jrrow .jrcoworker { max-width: 14em; margin-right: 6px; }
+@media (max-width: 360px) { #peoplePanel .jrrow .jrcoworker { flex: 1 1 100%; max-width: 100%; margin-right: 0; } }
 
 /* ── The agents as cards (agentwindow.js): a grid, one card an agent; the
    whole card opens its window, its tick (the Master's) stays its own. */

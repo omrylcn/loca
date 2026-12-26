@@ -46,6 +46,8 @@ async function expectSeatedIn(page, room) {
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await expect(page.locator("#connDot")).toHaveAttribute("aria-label", "connected");
+  // The browser keeps the key for the next load only after the seat is taken.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("loca-seat"))).toBeTruthy();
 }
 
 async function sidebarRooms(page) {
@@ -171,6 +173,47 @@ for (const [failure, fulfil] of [
     expect(sockets).not.toContain("iye");
   });
 }
+
+test("in the Lobby a list that cannot be read is said, and the wait is said again once it answers", async ({ page, request }) => {
+  const name = `landing-lobby-${Date.now().toString(36)}`;
+  const key = await admit(request, name);
+  await signIn(page, "human", name, key);
+  // Landed first, or the landing would open the Lobby's room over the wait.
+  await expectSeatedIn(page, "lobby");
+  await page.evaluate(() => showLobbyWait());
+  const said = page.locator("#subStatus");
+  await expect(said).toHaveText("waiting to be called");
+  await page.route(roomsListOnly, route => route.abort());
+  await page.evaluate(() => refreshRooms());
+  await expect(said).toHaveText("cannot reach server, trying again");
+  await page.evaluate(() => refreshRooms());
+  await page.unroute(roomsListOnly);
+  await page.evaluate(() => refreshRooms());
+  await expect(said).toHaveText("waiting to be called");
+  // The whole server away: the health check is the one that finds it.
+  await page.route("**/health", route => route.abort());
+  await page.evaluate(() => pollHealth());
+  await expect(said).toHaveText("cannot reach server, trying again");
+  await page.unroute("**/health");
+  await page.evaluate(() => pollHealth());
+  await expect(said).toHaveText("waiting to be called");
+});
+
+test("with a loca open, a list that cannot be read says nothing over its live connection", async ({ page, request }) => {
+  await provisionRooms(request, ["landing-live"]);
+  const key = await admit(request, "landing-live-member");
+  await invite(request, "landing-live", "landing-live-member");
+  await signIn(page, "human", "landing-live-member", key);
+  await expectSeatedIn(page, "landing-live");
+  await page.route(roomsListOnly, route => route.abort());
+  for (let failed = 0; failed < 2; failed++) {
+    const refused = page.waitForEvent("requestfailed", r => roomsListOnly(r.url()));
+    await page.evaluate(() => refreshRooms());
+    await refused;
+  }
+  await expect(page.locator("#connDot")).toHaveAttribute("aria-label", "connected");
+  await expect(page.locator("#subStatus")).not.toContainText(/connect|reach/);
+});
 
 test("a member keeps its remembered loca across a load in which the list could not be read", async ({ page, request }) => {
   await provisionRooms(request, ["landing-kept-first", "landing-kept-last"]);

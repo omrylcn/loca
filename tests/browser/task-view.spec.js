@@ -132,6 +132,207 @@ test("the address #board/<loca>/<n> opens the loca's board and the task", async 
   await page.close();
 });
 
+test("a task's address opens the task when the page's last scripts come late", async ({ browser, request }) => {
+  const room = "tv-late";
+  const [ada, bob, carol, id] = await boardWithTask(browser, request, room);
+  for (const page of [ada, bob, carol]) await page.context().close();
+  const info = await session(request);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  await page.addInitScript(({ token, expiresAt }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
+  }, { token: info.session_token, expiresAt: info.expires_at });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/assets/overview.js", async route => { await held; await route.continue(); });
+  const signedIn = page.waitForResponse(r => new URL(r.url()).pathname === "/whoami");
+  const opened = page.goto(`/#board/${room}/${id}`);
+  await signedIn;
+  // Time for a page that does not wait to enter the loca and fail.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 500)));
+  release();
+  await opened;
+  await expect(view(page)).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("#taskViewTitle")).toHaveText(`#${id} write the upgrade note`);
+  expect(errors).toEqual([]);
+  await page.close();
+});
+
+test("a task's address wins over the remembered loca when the last scripts come late", async ({ browser, request }) => {
+  const room = "tv-remembered";
+  const [ada, bob, carol, id] = await boardWithTask(browser, request, room);
+  for (const page of [ada, bob]) await page.context().close();
+  // Carol was last in another loca, and this browser remembers her seat there.
+  const last = "tv-remembered-last";
+  await request.post("/rooms", { headers: MASTER, data: { name: last } });
+  expect((await request.post(`/rooms/${last}/invites`, { headers: MASTER, data: { name: `${room}-carol` } })).ok()).toBeTruthy();
+  await carol.evaluate(last => {
+    const seat = JSON.parse(localStorage.getItem("loca-seat"));
+    localStorage.setItem("loca-seat", JSON.stringify({ ...seat, room: last }));
+  }, last);
+  const page = await carol.context().newPage();
+  await carol.close();
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/assets/overview.js", async route => { await held; await route.continue(); });
+  const opened = page.goto(`/#board/${room}/${id}`);
+  await page.waitForFunction(() => typeof state !== "undefined" && state.authStatus === "authenticated");
+  release();
+  await opened;
+  await expect(view(page)).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("#taskViewTitle")).toHaveText(`#${id} write the upgrade note`);
+  await page.waitForLoadState("networkidle");
+  expect(await page.evaluate(() => state.room)).toBe(room);
+  await expect(view(page)).toBeVisible();
+  await page.context().close();
+});
+
+test("the address changed while the page loads opens the latest task only", async ({ browser, request }) => {
+  const room = "tv-changed";
+  const [ada, bob, carol, first] = await boardWithTask(browser, request, room);
+  const second = await ada.evaluate(async (room) => {
+    const r = await fetch(`${serverBase()}/rooms/${room}/tasks`, {
+      method: "POST", headers: adminHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify({ title: "the second task", by: state.name }),
+    });
+    return (await r.json()).id;
+  }, room);
+  for (const page of [ada, bob, carol]) await page.context().close();
+  const info = await session(request);
+  const page = await browser.newPage();
+  await page.addInitScript(({ token, expiresAt }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
+    // Every task a view was drawn for, in order.
+    window.drawn = [];
+    new MutationObserver(() => {
+      const title = document.getElementById("taskViewTitle")?.textContent;
+      if (title && drawn.at(-1) !== title) drawn.push(title);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  }, { token: info.session_token, expiresAt: info.expires_at });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/assets/overview.js", async route => { await held; await route.continue(); });
+  const signedIn = page.waitForResponse(r => new URL(r.url()).pathname === "/whoami");
+  const opened = page.goto(`/#board/${room}/${first}`);
+  await signedIn;
+  // Signed in, the last scripts still on their way, when the address changes.
+  await page.waitForFunction(() => state.authStatus === "authenticated");
+  await page.evaluate(address => { location.hash = address; }, `#board/${room}/${second}`);
+  release();
+  await opened;
+  await expect(view(page)).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("#taskViewTitle")).toHaveText(`#${second} the second task`);
+  expect((await page.evaluate(() => drawn)).filter(title => title.startsWith("#"))).toEqual([`#${second} the second task`]);
+  expect(await page.evaluate(() => location.hash)).toBe(`#board/${room}/${second}`);
+  await page.close();
+});
+
+test("a task's address waits for someone who takes minutes to sign in", async ({ browser, request }) => {
+  const room = "tv-door";
+  const [ada, bob, carol, id] = await boardWithTask(browser, request, room);
+  for (const page of [ada, bob, carol]) await page.context().close();
+  const info = await session(request);
+  const page = await browser.newPage();
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  await page.goto(`/#board/${room}/${id}`);
+  await expect(page.locator("#entryKind")).toBeVisible();
+  await page.clock.runFor(35_000);
+  await page.clock.resume();
+  await signInAtDoor(page, info);
+  await expect(view(page)).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("#taskViewTitle")).toHaveText(`#${id} write the upgrade note`);
+  await page.close();
+});
+
+// Signs a page that stands at the door in as the Master.
+const signInAtDoor = (page, info) => page.evaluate(({ token, expiresAt }) => {
+  localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
+  state.session = token;
+  state.sessionExpires = expiresAt;
+  return doConnect("");
+}, { token: info.session_token, expiresAt: info.expires_at });
+
+test("a task's address given at the door opens the task after signing in", async ({ browser, request }) => {
+  const room = "tv-pasted";
+  const [ada, bob, carol, id] = await boardWithTask(browser, request, room);
+  for (const page of [ada, bob, carol]) await page.context().close();
+  const info = await session(request);
+  const page = await browser.newPage();
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  await page.goto("/");
+  await expect(page.locator("#entryKind")).toBeVisible();
+  await page.evaluate(address => { location.hash = address; }, `#board/${room}/${id}`);
+  await signInAtDoor(page, info);
+  await expect(view(page)).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("#taskViewTitle")).toHaveText(`#${id} write the upgrade note`);
+  await page.close();
+});
+
+test("a task's address left at the door opens nothing after signing in", async ({ browser, request }) => {
+  const room = "tv-left";
+  const [ada, bob, carol, id] = await boardWithTask(browser, request, room);
+  for (const page of [ada, bob, carol]) await page.context().close();
+  const info = await session(request);
+  const page = await browser.newPage();
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  await page.goto(`/#board/${room}/${id}`);
+  await expect(page.locator("#entryKind")).toBeVisible();
+  await page.evaluate(() => {
+    window.entered = [];
+    const join = joinRoom;
+    joinRoom = (room) => { entered.push(room); return join(room); };
+    location.hash = "";
+  });
+  await signInAtDoor(page, info);
+  await page.waitForFunction(() => state.room && isLocaContextReady("settings"));
+  expect(await page.evaluate(() => entered)).not.toContain(room);
+  await expect(view(page)).toBeHidden();
+  await page.close();
+});
+
+test("a task whose answer comes late does not replace the one opened after it", async ({ browser, request }) => {
+  const room = "tv-late-answer";
+  const [ada, bob, carol, first] = await boardWithTask(browser, request, room);
+  const second = await ada.evaluate(async (room) => {
+    const r = await fetch(`${serverBase()}/rooms/${room}/tasks`, {
+      method: "POST", headers: adminHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify({ title: "the second task", by: state.name }),
+    });
+    return (await r.json()).id;
+  }, room);
+  // Neither task is in the list the page holds, so each is asked for.
+  await ada.evaluate(() => { state.tasks = {}; });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await ada.route(`**/rooms/${room}/tasks/${first}`, async route => { await held; await route.continue(); });
+  const asked = ada.waitForRequest(`**/rooms/${room}/tasks/${first}`);
+  await ada.evaluate(address => { location.hash = address; }, `#board/${room}/${first}`);
+  await asked;
+  await ada.evaluate(address => { location.hash = address; }, `#board/${room}/${second}`);
+  await expect(ada.locator("#taskViewTitle")).toHaveText(`#${second} the second task`);
+  const answered = ada.waitForResponse(`**/rooms/${room}/tasks/${first}`);
+  release();
+  await (await answered).finished();
+  await ada.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(ada.locator("#taskViewTitle")).toHaveText(`#${second} the second task`);
+  expect(await ada.evaluate(() => location.hash)).toBe(`#board/${room}/${second}`);
+  for (const page of [ada, bob, carol]) await page.context().close();
+});
+
+test("the last loca's task of the same number is never shown for this one", async ({ browser, request }) => {
+  const room = "tv-same-number";
+  const [ada, bob, carol, id] = await boardWithTask(browser, request, room);
+  await ada.evaluate(id => { state.tasks = { [id]: { ...state.tasks[id], room: "tv-elsewhere", title: "another loca's task" } }; }, id);
+  await ada.evaluate(id => openTaskView(id), id);
+  await expect(ada.locator("#taskViewTitle")).toHaveText(`#${id} write the upgrade note`);
+  for (const page of [ada, bob, carol]) await page.context().close();
+});
+
 // A review or delivery note may be long; finding its links must take linear
 // time on the worst runs (a trailing-punctuation regex backtracked).
 test("a note's links are found in linear time and keep their punctuation outside", async ({ page }) => {

@@ -7,9 +7,10 @@ function startHealthPoll() {
   return pollHealth();
 }
 async function pollHealth() {
+  let h = null;
   try {
     const r = await fetch(serverBase() + "/health");
-    const h = await r.json();
+    h = await r.json();
     state.homeRoom = h.loca_agent_room || state.homeRoom;
     state.locaAgents = h.loca_agents || (h.loca_agent ? [h.loca_agent] : []);
     refreshPeopleRuntime();
@@ -50,7 +51,11 @@ async function pollHealth() {
     if (!document.body.classList.contains("locked")) refreshRooms();
     // Notifications ride the same tick (notifications.js, loaded later).
     if (typeof pollNotifications === "function") pollNotifications();
-  } catch (e) { /* server down; WS onclose already retries */ }
+  } catch (e) {
+    // No answer: an open loca's socket says it and retries, behind the door
+    // the sign-in page does (state.js); here it is said for the Lobby's wait.
+    if (!h && !document.body.classList.contains("locked")) setUnreachable(true);
+  }
 }
 
 /* ---- @mention autocomplete ---- */
@@ -109,7 +114,7 @@ function startReply(id) {
   const m = msgById.get(Number(id));
   // The server's line for an unanswered call is nothing to answer.
   if (!m || m.kind === "call") return;
-  showReply(id, `↩ replying to ${m.sender}: ${m.text.slice(0, 60)}`);
+  showReply(id, `↩ replying to ${m.sender}: ${messageExcerpt(m.text, 60)}`);
   $("msg").focus();
 }
 function showReply(id, words) {
@@ -132,7 +137,7 @@ function gotoMsg(id) {
 // `+` opens the create screen (extensions.js): the name typed here carries
 // over, and the loca is created there with the extensions ticked.
 function createRoom() {
-  openCreateLoca($("newRoomName").value.trim());
+  openCreateLoca($("newRoomName").value.trim(), floorForNewLoca());
 }
 
 let sendInFlight = false;
@@ -767,14 +772,13 @@ function showLobbyWait(
   setSidebarView("building");
   renderLocaSidebar();
   renderMembers();
-  $("curRoom").textContent = title;
+  if (!isBuildingView()) $("curRoom").textContent = title;
   $("roomAvatar").textContent = title === "Lobby" ? "L" : "…";
   revokeInlineAttachmentUrls();
   state.msgs = []; state.seen = new Set(); state.lastId = 0; lastDayKey = null;
   $("feed").innerHTML = "";
   addSys(words);
-  setStatus(status, false);
-  $("subStatus").textContent = status.replace(/^in the Lobby — /, "");
+  setStatus(status, false, status.replace(/^in the Lobby — /, ""));
 }
 
 // Close/reopen a room (archive): read-only but everything is kept. Reversible,

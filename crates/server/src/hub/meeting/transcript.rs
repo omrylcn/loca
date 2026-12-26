@@ -18,6 +18,8 @@ use protocol::ServerFrame;
 
 use super::super::super::{Hub, RecoverMutex};
 use super::super::AudioBook;
+use super::book::transcript::Speaker;
+use super::book::voice::{HeardLine, LineOf};
 use super::types::{Effect, Now, Outcome, Refusal, SocketId};
 use crate::store::messages::meeting_text::{LinePage, NewLine, Strike};
 
@@ -34,6 +36,18 @@ pub(super) struct TranscriptAct<'a> {
     pub(super) room: &'a str,
     pub(super) now: Now,
 }
+
+/// What scribe heard from a seat, its person known.
+struct Said {
+    speaker: Speaker,
+    from: u64,
+    to: u64,
+    text: String,
+}
+
+/// A person's line left out because it was an agent's answer, heard through
+/// their microphone (MEET-13).
+const GAP_ECHO: &str = "echo";
 
 fn gap_why(why: GapWhy) -> &'static str {
     match why {
@@ -158,6 +172,62 @@ impl Hub {
         }
     }
 
+    /// The line a seat's words make, and the agents it wakes. An agent's
+    /// answer heard back through the microphone (MEET-13) leaves a `gap`
+    /// the first time and nothing after it; a person's own words may stop
+    /// the agent they were said over.
+    fn said_line(
+        &self,
+        audio: &mut AudioBook,
+        now: Now,
+        said: Said,
+    ) -> Option<(NewLine, Vec<(String, String)>)> {
+        let Said {
+            speaker,
+            from,
+            to,
+            text,
+        } = said;
+        let book = &mut audio.meeting.book;
+        let heard = HeardLine {
+            principal: &speaker.principal,
+            text: &text,
+            from,
+            to,
+        };
+        let (whose, out) = book.voice_line(now, &speaker.room, heard);
+        let (kind, text, named) = match whose {
+            LineOf::Agent { first: false } => return None,
+            LineOf::Agent { first: true } => {
+                (MeetingLineKind::Gap, GAP_ECHO.to_string(), Vec::new())
+            }
+            LineOf::Person { hushed } => {
+                let agents = book.transcript_agents(&speaker.room);
+                let named: Vec<(String, String)> = super::named::named_in(&text, &agents)
+                    .into_iter()
+                    .filter(|(agent, _)| !hushed.contains(agent))
+                    .filter(|(agent, _)| book.named_wake(now, &speaker.room, agent))
+                    .cloned()
+                    .collect();
+                let text = protocol::scribe::bounded_said(text);
+                (MeetingLineKind::Said, text, named)
+            }
+        };
+        self.meeting_deliver(audio, out);
+        let line = NewLine {
+            room: speaker.room,
+            started_at: speaker.started_at,
+            kind,
+            principal: Some(speaker.principal),
+            name: Some(speaker.name),
+            from,
+            to,
+            text,
+            named: named.iter().map(|(_, name)| name.clone()).collect(),
+        };
+        Some((line, named))
+    }
+
     /// One `said` or `gap` from scribe: mapped to its person and meeting
     /// under the lock (dropped while paused, for a seat that changed hands
     /// or a person left out), written without it, then shown; in 2b it
@@ -180,24 +250,16 @@ impl Hub {
                     let Some(speaker) = book.speaker(&call, seat, n) else {
                         return;
                     };
-                    let agents = book.transcript_agents(&speaker.room);
-                    let named: Vec<(String, String)> = super::named::named_in(&text, &agents)
-                        .into_iter()
-                        .filter(|(agent, _)| book.named_wake(now, &speaker.room, agent))
-                        .cloned()
-                        .collect();
-                    let line = NewLine {
-                        room: speaker.room,
-                        started_at: speaker.started_at,
-                        kind: MeetingLineKind::Said,
-                        principal: Some(speaker.principal),
-                        name: Some(speaker.name),
+                    let said = Said {
+                        speaker,
                         from: from_ms,
                         to: to_ms,
-                        text: protocol::scribe::bounded_said(text),
-                        named: named.iter().map(|(_, name)| name.clone()).collect(),
+                        text,
                     };
-                    (line, named)
+                    match self.said_line(audio, now, said) {
+                        Some(found) => found,
+                        None => return,
+                    }
                 }
                 FromScribe::Gap {
                     call,

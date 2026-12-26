@@ -31,7 +31,14 @@ fn gap_and_losses(line: &Line, listener: usize, speaker: usize, from: Instant) -
 
 /// The page sees Meeting again: in its `ready`, or in `meeting_available` once room-server reached media.
 async fn until_available(t: &mut Table, me: usize, ready: &serde_json::Value) {
-    if ready["features"] == serde_json::json!(["meeting"]) {
+    if ready["features"]
+        == serde_json::json!([
+            "meeting",
+            "meeting_screen",
+            "meeting_stage",
+            "meeting_voice"
+        ])
+    {
         return;
     }
     let back = t

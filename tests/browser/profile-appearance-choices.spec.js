@@ -31,6 +31,8 @@ async function signInAsMaster(page, request) {
   await page.locator("#pairingCode").fill(pairingCode);
   await page.evaluate(room => window.doConnect(room), ROOM);
   await expect(page.locator("#whoami")).toContainText("MASTER");
+  // The saved look is read after the sign-in; until then the cached one shows.
+  await expect.poll(() => page.evaluate(() => !!state.principalId && state.appearancePrincipal === state.principalId)).toBe(true);
 }
 
 async function newPage(browser, viewport) {

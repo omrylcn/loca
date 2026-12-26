@@ -16,16 +16,20 @@ const meetingCore = (() => {
     if (!Number.isInteger(slot) || slot < 0 || slot > CAP - 2 || !Number.isInteger(receiver) || receiver < 1 || receiver > CAP) return null;
     return slot + 1 < receiver ? slot + 1 : slot + 2;
   }
-  // The offer's audio lines in order: the one media receives on (this
-  // person's microphone) and the receive slots (media sends on them).
+  // The offer's lines in order: the audio one media receives on (this
+  // person's microphone) and the receive slots (media sends on them), and,
+  // of a shared screen, the video line for this person's own and the one
+  // that brings the shared one.
   function sdpLines(sdp) {
     const sections = String(sdp || "").split(/\r?\n(?=m=)/).slice(1);
     const lines = sections.map(text => ({
       kind: (/^m=(\w+)/.exec(text) || [])[1] || "",
       mid: (/\na=mid:(\S+)/.exec(text) || [])[1] ?? null,
       direction: (/\na=(sendrecv|sendonly|recvonly|inactive)\b/.exec(text) || [])[1] || "sendrecv",
-    })).filter(line => line.kind === "audio" && line.mid !== null);
-    return { send: lines.find(line => line.direction === "recvonly") || null, receive: lines.filter(line => line.direction === "sendonly") };
+    })).filter(line => line.mid !== null);
+    const of = (kind, direction) => lines.filter(line => line.kind === kind && line.direction === direction);
+    return { send: of("audio", "recvonly")[0] || null, receive: of("audio", "sendonly"),
+      screen: { to: of("video", "recvonly")[0] || null, from: of("video", "sendonly")[0] || null } };
   }
   // The loudest level heard on a slot in the last second, or null: a
   // source's timestamp is on the page's clock or, in some browsers, on the

@@ -394,7 +394,7 @@ function setBuildingTab(tab) {
   if (tab === "keys") fetchKeyLedger();
   if (tab === "groups") fetchGroups();
   if (tab === "people" || tab === "requests") renderPeople();
-  if (tab === "private") fetchDmOverview();
+  if (tab === "private") openDmOverview();
   if (tab === "settings") fetchBuildingSettings();
   if (tab === "coworker") { renderCoworkerDesk(); fetchCoworkerDesk(); outbox.load(); }
 }

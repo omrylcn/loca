@@ -5,8 +5,9 @@ meeting"). A person calling their agent in a Birebir speaks, and Loca marks
 that message ``"voice": true``: the answer is read aloud, so the turn asks for
 a short spoken answer. A person in a loca's Meeting asks an agent brought into
 it, and Loca marks that message ``"meeting": <started_at>``: the words came
-from a speech recogniser and the answer is read on screen, so the turn asks
-for a short written answer and a written yes before any change. The meeting
+from a speech recogniser and the first message sent in answer is read aloud
+there, so the turn asks for a short written answer that reads well aloud, and
+a written yes before any change. The meeting
 paragraph is only for the agent the message names. A message with the mark of
 an ended meeting asks for that meeting's summary (Summarize): its turn carries
 the meeting's text (``meeting_context.summary``) and the shape of the summary.
@@ -40,8 +41,10 @@ MORE_WITH_SEND = (
 )
 
 MEETING_PARAGRAPH = (
-    "Meeting ask: a person asked you this in a live voice meeting and reads "
-    "your answer on screen. The words came from a speech recogniser, so names "
+    "Meeting ask: a person asked you this in a live voice meeting, sees your "
+    "answer on screen and may hear it: the first message you send in answer is "
+    "read aloud there, so put the answer itself in it, its point in the first "
+    "sentence. The words came from a speech recogniser, so names "
     "and English terms may be wrong; if unsure, ask one short question. Answer "
     "in at most three short sentences, plain text. A spoken request is not a "
     "confirmed order: for anything that changes code, data or settings, say in "

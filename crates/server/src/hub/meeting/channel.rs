@@ -17,8 +17,9 @@ use std::collections::HashMap;
 use super::super::super::{BuildingRole, Hub, RecoverMutex, RequestAuthority};
 use super::super::{AudioBook, Read};
 use super::ask::{Asked, Joiner, Reads, Standing};
-use super::book::media::audio_sections;
-use super::book::{valid_conn, valid_room};
+use super::book::media::meeting_lines;
+use super::book::{valid_conn, valid_room, CAP};
+use super::calls::places_taken;
 use super::types::{Claim, Effect, JoinRequest, Now, Outcome, Participant, Refusal, SocketId};
 use super::SeatAccess;
 
@@ -26,7 +27,8 @@ use super::SeatAccess;
 type Ranks = HashMap<String, Read<Option<BuildingRole>>>;
 
 /// How often one actor may act on one target with each of
-/// `meeting_mute_person`, `meeting_hand_lower` and `meeting_evict`.
+/// `meeting_mute_person`, `meeting_hand_lower`, `meeting_screen_stop` and
+/// `meeting_evict`.
 pub(crate) const ACT_EVERY_MS: u64 = 3_000;
 
 /// One frame's sender, as the channel knows it.
@@ -43,6 +45,15 @@ struct Ask<'a> {
 }
 
 impl Ask<'_> {
+    fn stage_act(&self) -> super::stage::StageAct<'_> {
+        super::stage::StageAct {
+            socket: self.socket,
+            token: self.token,
+            room: self.room,
+            now: self.now,
+        }
+    }
+
     fn transcript_act(&self) -> super::transcript::TranscriptAct<'_> {
         super::transcript::TranscriptAct {
             socket: self.socket,
@@ -61,6 +72,8 @@ struct Page<'a> {
     claim: Option<Claim>,
     /// Sent on its own, not pressed (contract item 18).
     rejoin: bool,
+    /// It takes a shared screen.
+    screen: bool,
 }
 
 impl<'a> Page<'a> {
@@ -74,6 +87,7 @@ impl<'a> Page<'a> {
             muted,
             hand,
             rejoin,
+            screen,
             ..
         } = frame
         else {
@@ -90,6 +104,7 @@ impl<'a> Page<'a> {
             replace: *replace,
             claim,
             rejoin: *rejoin,
+            screen: *screen,
         })
     }
 }
@@ -108,6 +123,7 @@ struct Actor {
 enum Act {
     HandLower,
     Mute,
+    StopScreen,
     Evict,
 }
 
@@ -116,6 +132,7 @@ impl Act {
         match self {
             Act::HandLower => "hand_lower",
             Act::Mute => "mute_person",
+            Act::StopScreen => "screen_stop",
             Act::Evict => "evict",
         }
     }
@@ -153,6 +170,15 @@ pub(super) fn push(audio: &mut AudioBook, to: SocketId, frame: AudioServerFrame)
             audio.meeting.view.summary_dropped(to);
             true
         }
+        // The whole state too: the next flush sends that socket the current one.
+        AudioServerFrame::MeetingStage { room, .. } => {
+            audio.meeting.stage_missed.insert((to, room));
+            true
+        }
+        AudioServerFrame::MeetingVoice { room, .. } => {
+            audio.meeting.voice.missed(to, room);
+            true
+        }
         _ => false,
     }
 }
@@ -160,11 +186,14 @@ pub(super) fn push(audio: &mut AudioBook, to: SocketId, frame: AudioServerFrame)
 impl AudioBook {
     /// Why a Birebir call between these two cannot ring: `in_meeting` when
     /// either sits in a meeting (contract item 17), `busy` when either is
-    /// in a call; `None` when both are free.
+    /// in a call or called into a meeting; `None` when both are free.
     pub(in crate::hub) fn engaged(&self, caller: &str, callee: &str) -> Option<&'static str> {
         if self.meeting.holds(caller) || self.meeting.holds(callee) {
             Some("in_meeting")
-        } else if self.busy.contains_key(caller) || self.busy.contains_key(callee) {
+        } else if [caller, callee]
+            .iter()
+            .any(|one| self.busy.contains_key(*one) || self.meeting.rings.of(one).is_some())
+        {
             Some("busy")
         } else {
             None
@@ -206,6 +235,23 @@ impl AudioBook {
             self.finish_as(hub, &id, reason, line);
         }
     }
+}
+
+/// A page's answer to its offer: of a known shape, and only while media is there to take it.
+fn take_answer(
+    audio: &mut AudioBook,
+    ask: &Ask<'_>,
+    n: u32,
+    sdp: String,
+) -> Result<Outcome, Refusal> {
+    if sdp.len() > MAX_MEETING_SDP || meeting_lines(&sdp).is_none() {
+        return Err(Refusal::BadAnswer);
+    }
+    if !audio.meeting.link.up() {
+        return Err(Refusal::Unavailable);
+    }
+    let book = &mut audio.meeting.book;
+    book.answer(ask.now, ask.socket, ask.room, n, sdp)
 }
 
 impl Hub {
@@ -256,16 +302,9 @@ impl Hub {
                 (Some(joiner), Some(page)) => self.meeting_join(audio, &ask, joiner, page),
                 _ => return,
             },
-            AudioClientFrame::MeetingAnswer { n, sdp, .. } => {
-                if sdp.len() > MAX_MEETING_SDP || audio_sections(&sdp).is_none() {
-                    Err(Refusal::BadAnswer)
-                } else if !audio.meeting.link.up() {
-                    Err(Refusal::Unavailable)
-                } else {
-                    book.answer(ask.now, socket, &room, n, sdp)
-                }
-            }
+            AudioClientFrame::MeetingAnswer { n, sdp, .. } => take_answer(audio, &ask, n, sdp),
             AudioClientFrame::MeetingMute { muted, .. } => book.mute(socket, &room, muted),
+            AudioClientFrame::MeetingScreen { on, .. } => book.share(socket, &room, on),
             AudioClientFrame::MeetingLeave { unload, .. } => {
                 book.leave(ask.now, socket, &room, unload)
             }
@@ -289,6 +328,11 @@ impl Hub {
                     call: asked.call.as_ref(),
                 },
             ),
+            AudioClientFrame::MeetingStageGive { agent, .. } => {
+                self.meeting_stage_give(audio, ask.stage_act(), &agent, asked.agent.take())
+            }
+            AudioClientFrame::MeetingStageTake { .. } => book.take_stage(socket, &room),
+            voice if super::voice::of(&voice) => super::voice::act(book, ask.now, socket, &voice),
             AudioClientFrame::MeetingTranscript { on, .. } => {
                 self.meeting_transcript(audio, ask.transcript_act(), on)
             }
@@ -314,6 +358,9 @@ impl Hub {
                     AudioClientFrame::MeetingMutePerson {
                         principal: target, ..
                     } => self.meeting_act(audio, &ask, &actor, &ranks, &target, Act::Mute),
+                    AudioClientFrame::MeetingScreenStop {
+                        principal: target, ..
+                    } => self.meeting_act(audio, &ask, &actor, &ranks, &target, Act::StopScreen),
                     AudioClientFrame::MeetingEvict {
                         principal: target, ..
                     } => self.meeting_act(audio, &ask, &actor, &ranks, &target, Act::Evict),
@@ -341,6 +388,7 @@ impl Hub {
             replace,
             claim,
             rejoin,
+            screen,
         } = page;
         if !valid_conn(conn) {
             return Err(Refusal::Forbidden);
@@ -405,6 +453,10 @@ impl Hub {
             );
             return Ok(out);
         }
+        // A place held for someone who accepted a call is taken.
+        if !listed && places_taken(audio, ask.room, &person.principal) >= usize::from(CAP) {
+            return Err(Refusal::Full);
+        }
         let rank = person.rank;
         let request = JoinRequest {
             room: ask.room,
@@ -416,6 +468,7 @@ impl Hub {
             rank,
             call: audio.meeting.book.key.seal(ask.room, ask.now.wall, rank),
             claim,
+            screen,
         };
         let out = audio.meeting.book.join(ask.now, &request)?;
         audio.meeting.access.insert(
@@ -516,7 +569,7 @@ impl Hub {
         }
     }
 
-    /// Lower a hand, mute a person or evict them, one per actor, target and
+    /// Lower a hand, mute a person, stop their screen or evict them, one per actor, target and
     /// act every [`ACT_EVERY_MS`].
     fn meeting_act(
         &self,
@@ -540,6 +593,9 @@ impl Hub {
             Act::HandLower => book.hand_lower(ask.room, target).ok_or(Refusal::NotSeated),
             Act::Mute => book
                 .mute_person(ask.room, target, &actor.name)
+                .ok_or(Refusal::NotSeated),
+            Act::StopScreen => book
+                .stop_screen(ask.room, target, &actor.name)
                 .ok_or(Refusal::NotSeated),
             Act::Evict => self.meeting_evict(audio, ask.now, ask.room, target, &actor.name),
         }
@@ -691,6 +747,7 @@ impl Hub {
         for socket in full {
             audio.disconnect(self, socket, "disconnected");
         }
+        self.settle_rings(audio);
         if std::mem::take(&mut audio.meeting.view.due) {
             self.send_meeting_summaries(audio, None);
         }
@@ -700,6 +757,8 @@ impl Hub {
     pub(in crate::hub) fn meeting_socket_gone(&self, audio: &mut AudioBook, socket: SocketId) {
         let now = audio.meeting.now(self.now());
         audio.meeting.view.forget(socket);
+        audio.meeting.stage_missed.retain(|(id, _)| *id != socket);
+        audio.meeting.voice.forget(socket);
         audio.meeting.seated_until.remove(&socket);
         let out = audio.meeting.book.socket_lost(now, socket);
         self.meeting_deliver(audio, out);
@@ -725,8 +784,20 @@ pub(in crate::hub) fn meeting_delivery(
         AudioServerFrame::MeetingJoined { room, .. }
         | AudioServerFrame::MeetingOffer { room, .. }
         | AudioServerFrame::MeetingReset { room }
+        | AudioServerFrame::MeetingScreenStopped { room, .. }
+        | AudioServerFrame::MeetingScreenPaused { room, .. }
+        | AudioServerFrame::MeetingStage { room, .. }
+        | AudioServerFrame::MeetingVoice { room, .. }
         | AudioServerFrame::MeetingMutedBy { room, .. } => Some(seated(room)),
+        AudioServerFrame::MeetingCallable { room, .. }
+        | AudioServerFrame::MeetingCallState { room, .. } => Some(seated(room)),
+        // A ring that ended while its frame waited is not shown.
+        AudioServerFrame::MeetingRing { ring, .. } => Some(
+            (audio.meeting.rings.by_id(ring)).is_some_and(|ring| ring.sockets.contains(&socket)),
+        ),
         AudioServerFrame::Meetings { .. }
+        | AudioServerFrame::MeetingRingEnded { .. }
+        | AudioServerFrame::MeetingCallAccepted { .. }
         | AudioServerFrame::MeetingAvailable { .. }
         | AudioServerFrame::MeetingLeft { .. }
         | AudioServerFrame::MeetingError { .. } => Some(true),

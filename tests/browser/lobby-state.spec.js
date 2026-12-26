@@ -154,3 +154,28 @@ test("People say what runs an agent, as its runtime reported", async ({ page, re
   await expect(runtimeOf("claude-agent")).toHaveAttribute("title", /set in the runtime itself/);
   await expect(runtimeOf("old-kit-agent")).toHaveCount(0);
 });
+
+test("the header says one waits in the Lobby, also after the Overview and the Building page", async ({ page, request }) => {
+  const info = await adminSession(request);
+  await page.addInitScript(({ token, expiresAt }) => {
+    localStorage.setItem("loca-gs-seen", "1");
+    localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "operator" }));
+  }, { token: info.session_token, expiresAt: info.expires_at });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await expect.poll(() => page.evaluate(() => state.rooms.length)).toBeGreaterThan(0);
+  const line = page.locator("#subStatus");
+  for (const tab of ["home", "people"]) {
+    await page.evaluate(() => showLobbyWait());
+    await page.evaluate(tab => { switchTab(tab); switchTab("chat"); }, tab);
+    await expect(line).toHaveText("waiting to be called");
+  }
+  // It came while the Building page was open: said on the way back, not there.
+  await page.evaluate(() => { switchTab("people"); showLobbyWait(); });
+  await expect(line).toHaveText(/^\d+ ranks? · /);
+  await page.evaluate(() => switchTab("chat"));
+  await expect(line).toHaveText("waiting to be called");
+  // Locked, nobody waits any more.
+  await page.evaluate(() => setStatus("locked — key required", false));
+  await expect(line).toHaveText("not connected");
+});

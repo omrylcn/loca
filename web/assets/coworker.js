@@ -53,7 +53,32 @@ function coworkerNoticeHtml(notice) {
     `<span class="notifcoworkererr" role="alert"></span></div>`;
 }
 
-// Answer a request from its notice; the notice then shows where it stands.
+// The notice of request `id`, among those the page holds.
+function coworkerRequestNotice(id) {
+  return (state.notif.items || []).find(x => Number(x.coworker_request?.id) === Number(id));
+}
+// Where a request stands once it was answered, in its notice or in
+// Building › Coworker, or found closed: its notice says it.
+function coworkerRequestStands(id, stands, said = "") {
+  const notice = coworkerRequestNotice(id);
+  if (notice) Object.assign(notice.coworker_request, { state: stands, said });
+  renderNotifPanel();
+}
+
+// What a refused answer says of the request itself: true when it waits no
+// more, and its notice then says how it stands.
+function coworkerRequestEnded(id, status, text) {
+  // 404: answered elsewhere, replaced or ended meanwhile.
+  if (status === 404) { coworkerRequestStands(id, "closed"); return true; }
+  // 409 "This coworker request no longer waits: it was declined.": the notice
+  // keeps the server's words. Every other 409 (the Outbox is on, a message
+  // waits, the Outbox chosen here is not allowed) leaves it waiting.
+  if (status !== 409 || !/request no longer waits/i.test(text)) return false;
+  coworkerRequestStands(id, "closed", text);
+  return true;
+}
+
+// Answer a request from its notice.
 let coworkerAnswering = false;
 async function answerCoworkerRequest(button) {
   if (coworkerAnswering) return;
@@ -69,30 +94,13 @@ async function answerCoworkerRequest(button) {
     const body = verb === "accept" && button.closest(".notifitem")?.querySelector("[data-cw-first]") ? cwFirstTimeChoice(id) : undefined;
     const response = await requestJson("POST", `/coworker-requests/${id}/${verb}`, body);
     if (buildingStale(gen)) return;
-    const notice = (state.notif.items || []).find(x => Number(x.coworker_request?.id) === id);
-    if (response.ok || response.status === 404) {
-      // 404: answered elsewhere, replaced or ended meanwhile; it waits no more.
-      // Answered, the notice shows the state the answer says.
-      const answered = response.ok ? (await response.json()).state : "closed";
-      if (notice) notice.coworker_request.state = answered;
-      renderNotifPanel();
-      if (coworkerCardId) renderPersonCardCoworker(coworkerCardId, true);
-      return;
-    }
-    // 409: it no longer waits (answered, ended, or the switch went off and
-    // the accept was recorded); the server says how, and the notice keeps it.
-    if (response.status === 409 && notice) {
-      const text = await response.text();
-      // The Outbox stands in the way (it is on, a message waits, or the
-      // rules went off under a choice made here): the request still waits,
-      // the server says why, and the buttons stay.
-      if (/Outbox is on|message waiting for approval|the Outbox works while/i.test(text)) { if (said) said.textContent = text; return; }
-      notice.coworker_request.state = "closed";
-      notice.coworker_request.said = text;
-      renderNotifPanel();
-      return;
-    }
-    if (said) said.textContent = (await response.text()) || "Could not answer. Try again.";
+    const answered = response.ok ? (await response.json()).state : "";
+    const text = response.ok ? "" : await response.text();
+    if (buildingStale(gen)) return;
+    if (response.ok) coworkerRequestStands(id, answered);
+    else if (!coworkerRequestEnded(id, response.status, text)) { if (said) said.textContent = text || "Could not answer. Try again."; return; }
+    fetchCoworkerDesk();   // Building › Coworker offers the same request
+    if (coworkerCardId) renderPersonCardCoworker(coworkerCardId, true);
   } catch (error) {
     if (!buildingStale(gen) && said) said.textContent = "Could not reach the Building. Try again.";
   } finally {

@@ -47,11 +47,11 @@ test("the browser sends only listed client frames", () => {
 });
 
 // The call channel has its own lists: its frames never travel on a loca's
-// socket, and audiocall.js is the only code that reads or sends them, but
-// for a Meeting's (every tag starting with "meeting"), which are meeting.js's.
+// socket, and audiocall.js is the only code that reads or sends them (its
+// callscreen.js says whose screen is shared), but for a Meeting's (every tag starting with "meeting"), which are meeting.js's.
 const isMeeting = (tag) => tag.startsWith("meeting");
 test("the call panel handles every frame of the call channel and sends only its listed frames", () => {
-  const source = fs.readFileSync(path.join(ROOT, "web/assets/audiocall.js"), "utf8");
+  const source = ["audiocall.js", "callscreen.js"].map((name) => fs.readFileSync(path.join(ROOT, "web/assets", name), "utf8")).join("\n");
   const listed = (section) => Object.keys(LIST[section]).filter((tag) => !tag.startsWith("$") && !isMeeting(tag)).sort();
   const compared = new Set([...source.matchAll(/\bframe\.t === "([a-z_]+)"/g)].map((m) => m[1]));
   for (const group of source.matchAll(/\[([^\]]+)\]\.includes\(frame\.t\)/g)) {
@@ -67,26 +67,39 @@ test("the call panel handles every frame of the call channel and sends only its 
   for (const tag of listed("audio_server_frames")) expect(tag in LIST.server_frames, tag).toBe(false);
 });
 
-// The Meeting's frames (the contract of docs/protocol.md "Meeting"): meeting.js
-// compares every frame the server sends it and sends only the browser's.
-const MEETING_SERVER = ["meetings", "meeting_roster", "meeting_joined", "meeting_offer", "meeting_reset", "meeting_muted_by", "meeting_left", "meeting_error",
-  "meeting_available", "meeting_text"];
-const MEETING_CLIENT = ["meeting_join", "meeting_answer", "meeting_mute", "meeting_leave", "meeting_end", "meeting_resync", "meeting_hand",
-  "meeting_hand_lower", "meeting_mute_person", "meeting_mute_all", "meeting_evict", "meeting_agent", "meeting_transcript", "meeting_leave_out"];
-function meetingSource() {
-  const source = fs.readFileSync(path.join(ROOT, "web/assets/meeting.js"), "utf8");
+// The Meeting's frames (the contract of docs/protocol.md "Meetings"): meeting.js
+// takes every one the server sends, and hands those of a call into a meeting to
+// meetingcall.js; which script reads and sends which is listed here.
+const MEETING_SPOKEN = {
+  "meeting.js": {
+    reads: ["meetings", "meeting_roster", "meeting_joined", "meeting_offer", "meeting_reset", "meeting_muted_by", "meeting_left", "meeting_error",
+      "meeting_available", "meeting_text", "meeting_screen_stopped", "meeting_screen_paused", "meeting_stage"],
+    sends: ["meeting_join", "meeting_answer", "meeting_mute", "meeting_leave", "meeting_end", "meeting_resync", "meeting_hand", "meeting_hand_lower",
+      "meeting_mute_person", "meeting_mute_all", "meeting_evict", "meeting_agent", "meeting_transcript", "meeting_leave_out", "meeting_screen_stop"],
+  },
+  "meetingcall.js": {
+    reads: ["meeting_callable", "meeting_call_state", "meeting_ring", "meeting_ring_ended", "meeting_call_accepted", "meeting_error"],
+    sends: ["meeting_callable", "meeting_call", "meeting_call_cancel", "meeting_call_accept", "meeting_call_decline"],
+  },
+  "meetingscreen.js": { reads: [], sends: ["meeting_screen"] },
+  "meetingstage.js": { reads: [], sends: ["meeting_stage_give", "meeting_stage_take"] },
+  "meetingvoice.js": { reads: ["meeting_voice", "meeting_error"], sends: ["meeting_voice_heard", "meeting_voice_talk", "meeting_voice_stop"] },
+};
+function meetingSource(file) {
+  const source = fs.readFileSync(path.join(ROOT, "web/assets", file), "utf8");
+  const handled = /const FRAMES = \{([^}]*)\}/.exec(source)?.[1] || "";
+  const tags = (...found) => [...new Set(found.flatMap((all) => [...all]).map((m) => m[1]))].sort();
   return {
-    compared: [...new Set([...source.matchAll(/\bframe\.t === "(meeting[a-z_]*)"/g)].map((m) => m[1]))].sort(),
-    sent: [...new Set([...source.matchAll(/\{ t: "(meeting[a-z_]*)"/g)].map((m) => m[1]))].sort(),
+    reads: tags(source.matchAll(/\bframe\.t === "(meeting[a-z_]*)"/g), handled.matchAll(/\b(meeting[a-z_]*):/g)),
+    sends: tags(source.matchAll(/\{ t: "(meeting[a-z_]*)"/g)),
   };
 }
-test("the meeting reads every Meeting frame of the contract and sends only the browser's", () => {
-  const { compared, sent } = meetingSource();
-  expect(compared).toEqual([...MEETING_SERVER].sort());
-  expect(sent).toEqual([...MEETING_CLIENT].sort());
-  // No other script speaks a Meeting's frames.
+test("each of the Meeting's scripts reads and sends the frames listed for it, and no other script speaks one", () => {
+  for (const [file, { reads, sends }] of Object.entries(MEETING_SPOKEN)) {
+    expect(meetingSource(file), file).toEqual({ reads: [...reads].sort(), sends: [...sends].sort() });
+  }
   for (const file of fs.readdirSync(path.join(ROOT, "web/assets"))) {
-    if (!file.endsWith(".js") || file === "meeting.js") continue;
+    if (!file.endsWith(".js") || file in MEETING_SPOKEN) continue;
     const other = fs.readFileSync(path.join(ROOT, "web/assets", file), "utf8");
     expect(other.match(/["']meeting_[a-z_]+["']|t === "meetings"/g), file).toBeNull();
   }
@@ -94,22 +107,19 @@ test("the meeting reads every Meeting frame of the contract and sends only the b
 test("the Meeting frames the server lists are the ones the meeting reads and sends", () => {
   const listed = (kind) => Object.entries(LIST).filter(([section]) => section.endsWith(`${kind}_frames`) && /^(audio|meeting)_/.test(section))
     .flatMap(([, frames]) => Object.keys(frames)).filter(isMeeting).sort();
-  const server = listed("server"), client = listed("client");
-  test.skip(!server.length && !client.length,
-    "docs/protocol-frames.json lists no Meeting frame yet: the server's half (feat/meeting-server) adds them; this runs on the joined branch");
-  const { compared, sent } = meetingSource();
-  expect(compared).toEqual(server);
-  expect(sent).toEqual(client);
-  for (const tag of server) expect(tag in LIST.server_frames, tag).toBe(false);
+  const spoken = (kind) => [...new Set(Object.keys(MEETING_SPOKEN).flatMap((file) => meetingSource(file)[kind]))].sort();
+  expect(spoken("reads")).toEqual(listed("server"));
+  expect(spoken("sends")).toEqual(listed("client"));
+  for (const tag of listed("server")) expect(tag in LIST.server_frames, tag).toBe(false);
 });
 
 // The line a Meeting leaves is told apart by its text and by having no person behind it (no Call back on it).
-test("the web client reads a Meeting's end line as the server writes it", async ({ page }) => {
+test("the web client reads a Meeting's lines as the server writes them", async ({ page }) => {
   const texts = LIST.meeting_line_texts;
   test.skip(!texts, "docs/protocol-frames.json lists no meeting_line_texts yet: the server's half adds them; this runs on the joined branch");
   await page.goto("/");
-  const out = await page.evaluate(({ line, not_line: notLine }) => ({
-    line: Object.values(line).map(text => callSignals.meetingLine({ kind: "call", sender: "loca", text })),
+  const out = await page.evaluate(({ line, called_in: calledIn, not_line: notLine }) => ({
+    line: [...Object.values(line), ...Object.values(calledIn)].map(text => callSignals.meetingLine({ kind: "call", sender: "loca", text })),
     notLine: notLine.map(text => callSignals.meetingLine({ kind: "call", sender: "loca", text })),
     said: Object.values(line).map(text => callSignals.meetingLine({ kind: "say", text })),
     byPerson: Object.values(line).map(text => callSignals.meetingLine({ kind: "call", sender_principal: "pr_x", text })),

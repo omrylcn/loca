@@ -9,6 +9,7 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import listen_meeting  # noqa: E402
 import turn_marks  # noqa: E402
 import wake_output  # noqa: E402
 from codex_adapter_v2 import attention_prompt  # noqa: E402
@@ -135,6 +136,14 @@ class MeetingTests(unittest.TestCase):
         for words in ("speech recogniser", "at most three short sentences",
                       "not a\nconfirmed order".replace("\n", " "), "written yes"):
             self.assertIn(words, turn_marks.MEETING_PARAGRAPH)
+
+    def test_an_agent_asked_in_a_meeting_knows_its_first_message_is_the_one_read_aloud(self):
+        for text in (turn_marks.MEETING_PARAGRAPH, listen_meeting.NAMED_NOTE):
+            self.assertIn("read aloud", text)
+            self.assertIn("put the answer itself in it", text)
+            # A room-server without the voice reads nothing: the kit promises no listener.
+            self.assertNotIn("everyone hears", text)
+        self.assertIn("may hear it", turn_marks.MEETING_PARAGRAPH)
 
     def test_codex_carries_it_only_for_its_own_question(self):
         prompt = attention_prompt("worker", attention(message(1, meeting=STARTED)), [])

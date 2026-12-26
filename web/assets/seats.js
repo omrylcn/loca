@@ -146,8 +146,8 @@ function saveRankSeat(room, seated) {
 }
 
 // A sign-in (api.js doConnect), a page restored from a stored session
-// (app.js bootstrapIdentity) and every loca or tab shown (socket.js,
-// focus.js) try the sync; once it is done for this sign-in, they return at
+// (app.js bootstrapIdentity), a person first known after that (profile.js
+// fetchProfile) and every loca or tab shown (socket.js, focus.js) try the sync; once it is done for this sign-in, they return at
 // once.
 document.addEventListener("loca:seat-taken", () => { loadRankSeats(); });
 document.addEventListener("loca-view", () => { loadRankSeats(); });

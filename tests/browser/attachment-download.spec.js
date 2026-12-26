@@ -75,7 +75,8 @@ for (const desktop of [true, false]) {
     if (!desktop) await page.screenshot({ path: test.info().outputPath("image-preview-mobile.png") });
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    expect(await page.evaluate(() => window.__urls.size)).toBe(0);
+    // Escape hides the dialog first and tells the page, which lets go of the bytes, a moment later.
+    await expect.poll(() => page.evaluate(() => window.__urls.size)).toBe(0);
     await expect(trigger).toBeFocused();
     await trigger.evaluate(button => button.click());
     await expect(dialog).toBeVisible();

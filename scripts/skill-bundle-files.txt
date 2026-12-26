@@ -20,9 +20,11 @@ skill/agent-room/cards/lead-board.md
 skill/agent-room/cards/lead.md
 skill/agent-room/cards/live.md
 skill/agent-room/cards/manifest.json
+skill/agent-room/cards/meeting.md
 skill/agent-room/cards/mentat-room.md
 skill/agent-room/cards/mentat.md
 skill/agent-room/cards/notes.md
+skill/agent-room/cards/routines.md
 skill/agent-room/cards/transcript.md
 skill/agent-room/cards/vault.md
 skill/agent-room/cards/wiki.md
@@ -31,6 +33,7 @@ skill/agent-room/claude_wake.py
 skill/agent-room/codex_adapter_v2.py
 skill/agent-room/codex_connect.py
 skill/agent-room/codex_rpc.py
+skill/agent-room/connect.d/ask.sh
 skill/agent-room/connect.d/card_io.sh
 skill/agent-room/connect.d/care.sh
 skill/agent-room/connect.d/content.sh
@@ -41,8 +44,10 @@ skill/agent-room/connect.d/mentat.sh
 skill/agent-room/connect.d/onboarding.sh
 skill/agent-room/connect.d/outbox.sh
 skill/agent-room/connect.d/poll.sh
+skill/agent-room/connect.d/routine.sh
 skill/agent-room/connect.d/say.sh
 skill/agent-room/connect.d/self.sh
+skill/agent-room/connect.d/stage.sh
 skill/agent-room/connect.d/wiki.sh
 skill/agent-room/connect.d/work.sh
 skill/agent-room/connect.sh

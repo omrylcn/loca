@@ -33,7 +33,6 @@ const SOUND_CACHE_KEY = "loca-sounds";
 const SOUND_THROTTLE_MS = 1500;
 // The loudest point of a sound, by volume. Soft on purpose.
 const SOUND_VOLUME_GAIN = { low: 0.07, medium: 0.14, high: 0.26 };
-const SOUND_REMINDER_REASONS = ["goal_reminder", "task_reminder", "wait_overdue", "wait_cycle", "room_silence"];
 // The kinds, in the order the Sounds section lists them.
 const SOUND_KINDS = [
   { kind: "message", key: "sound_message", label: "Messages", hint: "Anything new in a loca you are in.", noun: "message" },
@@ -289,7 +288,7 @@ function arrivedTail(room, messages, countedBefore) {
 // out to one attention per member sharing a `group`: one notification for it.
 function arrivedAttention(attention) {
   if (!attention) return;
-  const reminder = SOUND_REMINDER_REASONS.includes(attention.reason);
+  const reminder = REMINDER_REASONS.includes(attention.reason);
   const room = attention.room || state.room;
   const toMe = attentionToMe(attention);
   const open = !attention.status || attention.status === "open";

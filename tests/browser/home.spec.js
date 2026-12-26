@@ -260,3 +260,38 @@ test("the Building view opens beside the Overview, the brand comes back from it,
   await page.locator(`#overviewContinue [data-home-room="iye"]`).click();
   await expect.poll(() => page.evaluate(() => [state.tab, state.room])).toEqual(["chat", "iye"]);
 });
+
+test("a card's last words are words: a cut ends at one with an ellipsis, without Markdown marks", async ({ page, request }) => {
+  const tag = Date.now().toString(36);
+  const room = `home-w-${tag}`, member = `home-can-${tag}`, agent = `home-say-${tag}`;
+  await provisionRooms(request, [room]);
+  const key = await admit(request, member);
+  await invite(request, room, member);
+  const agentKey = await admit(request, agent, "agent");
+  await invite(request, room, agent);
+  const session = await (await request.post("/sessions", {
+    headers: { "x-room-token": await agentInvite(test.info().project.use.baseURL, agentKey, room) }, data: { name: agent, kind: "agent" },
+  })).json();
+  const said = async (text) => {
+    const r = await request.post(`/rooms/${room}/messages`, { headers: { "x-session-token": session.session_token }, data: { sender: agent, sender_type: "agent", text } });
+    expect(r.ok(), await r.text()).toBeTruthy();
+  };
+  await said("Read `docs/start.md` before the **harvest begins** on Thursday, and tell [the north team](https://example.test/a/long/address/of/the/team) what you found there");
+
+  await page.goto("/");
+  await page.locator("#entryKind").selectOption("human");
+  await page.locator("#name").fill(member);
+  await page.locator("#roomToken").fill(key);
+  await page.locator("#doorEmail").fill(doorEmail(key));
+  await page.locator("#connectBtn").click();
+  await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+  await page.locator("#brandOverview").click();
+  const last = page.locator(`#homeLocas [data-home-room="${room}"] .homelast`);
+  const cut = `${agent}: Read docs/start.md before the harvest begins on Thursday, and tell the…`;
+  await expect(last).toHaveText(cut);
+  // The big card of the loca that was open says the same.
+  await expect(page.locator(`#overviewContinue [data-home-room="${room}"] .homelast`)).toHaveText(cut);
+  // Short words are whole.
+  await said("The *north* field is done");
+  await expect(last).toHaveText(`${agent}: The north field is done`, { timeout: 20_000 });
+});

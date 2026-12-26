@@ -92,6 +92,9 @@ impl Hub {
             .pending_care_scoped(delivery_room, owner, principal_id)
             .into_iter()
             .filter(|signal| match signal.owner_principal_id.as_deref() {
+                Some(pid) if signal.reason == CareReason::RoutineReminder => {
+                    self.routine_reminder_stands(signal.origin_room(), pid)
+                }
                 // A caretaker's own signal stands while it is the caretaker.
                 Some(pid) => {
                     self.caretaker_by_principal(pid).is_some()
@@ -170,11 +173,20 @@ impl Hub {
         }
         Ok(acked)
     }
+    /// Every attention of `room`, oldest first; a routine's only while its
+    /// extension is on.
     pub fn attentions(&self, room: &str) -> Vec<Attention> {
         let rooms = self.rooms.lock_or_recover();
         let mut out: Vec<_> = rooms
             .get(room)
-            .map(|room| room.attentions.values().cloned().collect())
+            .map(|room| {
+                let routines = room.settings.extension_enabled("routines");
+                room.attentions
+                    .values()
+                    .filter(|a| routines || a.reason != CareReason::RoutineReminder)
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default();
         out.sort_by_key(|attention| attention.created_at);
         out

@@ -13,6 +13,7 @@ use protocol::audio::AudioServerFrame;
 use protocol::media::{CallId, CallSeats, SeatLink, ToMedia};
 
 use super::super::types::Adopted;
+use super::screen::admit;
 use super::{
     Book, Endpoint, Ghost, Going, Link, Meeting, Now, Outcome, Refusal, Seat, SocketId,
     GRACE_RESTART_MS,
@@ -25,10 +26,19 @@ pub(crate) const READMIT_EVERY_MS: u64 = 3_000;
 /// seat again on its own before the seat goes as `lost`.
 pub(crate) const READMIT_TRIES: u8 = 3;
 
-/// The media sections of a session description that is audio only, without
-/// a NUL or another control character but line ends and tabs, and within
+/// The media lines of an offer or its answer: how many of audio, and
+/// whether the two video lines of a shared screen follow them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Lines {
+    pub audio: usize,
+    pub screen: bool,
+}
+
+/// The media lines of a session description that has audio lines, then no
+/// video line or exactly two, and nothing else, without a NUL or another
+/// control character but line ends and tabs, and within
 /// [`MAX_MEETING_SDP`]; `None` for any other.
-pub(crate) fn audio_sections(sdp: &str) -> Option<usize> {
+pub(crate) fn meeting_lines(sdp: &str) -> Option<Lines> {
     // A `\r` ends a line only before `\n`: alone it could hide a line from
     // this check that another parser reads.
     let clean = !sdp
@@ -39,12 +49,17 @@ pub(crate) fn audio_sections(sdp: &str) -> Option<usize> {
         return None;
     }
     let sections: Vec<&str> = sdp.lines().filter(|line| line.starts_with("m=")).collect();
-    let audio = sections.iter().all(|line| line.starts_with("m=audio "));
-    (audio && !sections.is_empty()).then_some(sections.len())
+    let audio = sections
+        .iter()
+        .take_while(|line| line.starts_with("m=audio "))
+        .count();
+    let rest = &sections[audio..];
+    let screen = rest.len() == 2 && rest.iter().all(|line| line.starts_with("m=video "));
+    (audio > 0 && (screen || rest.is_empty())).then_some(Lines { audio, screen })
 }
 
 impl Book {
-    fn meeting_of(&mut self, call: &CallId) -> Option<(String, &mut Meeting)> {
+    pub(super) fn meeting_of(&mut self, call: &CallId) -> Option<(String, &mut Meeting)> {
         self.meetings
             .iter_mut()
             .find(|(_, meeting)| meeting.call == *call)
@@ -62,6 +77,7 @@ impl Book {
         sdp: String,
     ) -> Outcome {
         let mut out = Outcome::default();
+        let screens = self.screens;
         let Some((room, meeting)) = self.meeting_of(call) else {
             out.media(ToMedia::Close { call: call.clone() });
             return out;
@@ -75,10 +91,12 @@ impl Book {
             }
             return out;
         };
-        let Some(lines) = audio_sections(&sdp) else {
+        // Video lines go only to a page that said it takes them.
+        let takes = screens && meeting.seats[index].screen.takes;
+        let Some(lines) = meeting_lines(&sdp).filter(|lines| takes || !lines.screen) else {
             tracing::warn!(
                 seat,
-                "media offered a session description that is not audio only"
+                "media offered a session description with lines nobody asked for"
             );
             meeting.seats[index].link = Link::Lost { since: now.mono };
             out.media(ToMedia::Drop {
@@ -94,6 +112,7 @@ impl Book {
             since: now.mono,
         };
         super::transcript::note_offer(&mut target.offers, n);
+        target.screen.paused = None;
         if let Some(socket) = target.socket() {
             out.send(socket, AudioServerFrame::MeetingOffer { room, n, sdp });
         }
@@ -109,6 +128,7 @@ impl Book {
         state: SeatLink,
     ) -> Outcome {
         let mut out = Outcome::default();
+        let screens = self.screens;
         let Some((room, meeting)) = self.meeting_of(call) else {
             out.media(ToMedia::Close { call: call.clone() });
             return out;
@@ -143,7 +163,7 @@ impl Book {
                     self.roster(&room, &mut out);
                     return out;
                 }
-                readmit_if_due(target, call, now, &mut out);
+                readmit_if_due(target, call, (meeting.sharer, screens), now, &mut out);
             }
         }
         meeting.note_presence(now);
@@ -157,11 +177,13 @@ impl Book {
     pub(crate) fn readmit_due(&mut self, now: Now) -> Outcome {
         let mut out = Outcome::default();
         let mut touched = Vec::new();
+        let screens = self.screens;
         for (room, meeting) in &mut self.meetings {
             let before = out.effects.len();
             for seat in &mut meeting.seats {
                 if matches!(seat.link, Link::Lost { .. }) {
-                    readmit_if_due(seat, &meeting.call, now, &mut out);
+                    let screen = (meeting.sharer, screens);
+                    readmit_if_due(seat, &meeting.call, screen, now, &mut out);
                 }
             }
             if out.effects.len() > before {
@@ -195,7 +217,7 @@ impl Book {
         else {
             return Err(Refusal::BadAnswer);
         };
-        if n != outstanding || audio_sections(&sdp) != Some(lines) {
+        if n != outstanding || meeting_lines(&sdp) != Some(lines) {
             return Err(Refusal::BadAnswer);
         }
         seat.link = Link::Answered { since: now.mono };
@@ -218,6 +240,7 @@ impl Book {
         socket: SocketId,
         room: &str,
     ) -> Result<Outcome, Refusal> {
+        let screens = self.screens;
         let meeting = self.meetings.get_mut(room).ok_or(Refusal::NotSeated)?;
         let index = meeting.socket_seat(socket).ok_or(Refusal::NotSeated)?;
         let seat = &mut meeting.seats[index];
@@ -230,11 +253,7 @@ impl Book {
         seat.readmitted = Some(now.mono);
         seat.link = Link::Admitting { since: now.mono };
         let mut out = Outcome::default();
-        out.media(ToMedia::Admit {
-            call: meeting.call.clone(),
-            seat: seat.seat,
-            muted: seat.muted,
-        });
+        admit(&meeting.call, seat, meeting.sharer, screens, &mut out);
         let room = room.to_string();
         self.roster(&room, &mut out);
         Ok(out)
@@ -291,6 +310,7 @@ impl Book {
                     let ghost = Ghost {
                         connected: seat.connected,
                         muted: seat.muted,
+                        paused: None,
                         until: now.mono + GRACE_RESTART_MS,
                     };
                     (seat.seat, ghost)
@@ -307,6 +327,14 @@ impl Book {
                 continue;
             }
             out.changed.insert(adopted.room.clone());
+            if self.screens {
+                // Whose screen media may still forward is not known here:
+                // its page asks again when it is back.
+                out.media(ToMedia::Screen {
+                    call: call.clone(),
+                    seat: None,
+                });
+            }
             self.meetings.insert(
                 adopted.room.clone(),
                 Meeting {
@@ -327,6 +355,9 @@ impl Book {
                         adopted.transcribed,
                         &mut out,
                     ),
+                    sharer: None,
+                    stage: None,
+                    voice: Default::default(),
                 },
             );
         }
@@ -341,10 +372,12 @@ impl Book {
         held: Option<Vec<protocol::media::SeatSummary>>,
         out: &mut Outcome,
     ) {
+        let screens = self.screens;
         let Some(meeting) = self.meetings.get_mut(room) else {
             return;
         };
         let call = meeting.call.clone();
+        meeting.sharer = meeting.sharer.filter(|_| screens);
         let held = match held {
             Some(seats) => seats,
             None => {
@@ -407,12 +440,14 @@ impl Book {
                         room: room.to_string(),
                     },
                 );
-                out.media(ToMedia::Admit {
-                    call: call.clone(),
-                    seat: seat.seat,
-                    muted: seat.muted,
-                });
+                admit(&call, seat, meeting.sharer, screens, out);
             }
+        }
+        if screens {
+            out.media(ToMedia::Screen {
+                call: call.clone(),
+                seat: meeting.sharer,
+            });
         }
         meeting.note_presence(now);
         out.changed.insert(room.to_string());
@@ -435,8 +470,15 @@ impl Book {
 /// [`READMIT_EVERY_MS`]; each admit counts toward [`READMIT_TRIES`]. The
 /// call is opened first: media may have closed it as empty
 /// (`EMPTY_CALL_SECS`), and its `lost` to an admit into a call it does not
-/// hold is final; an open of a call it holds changes nothing.
-fn readmit_if_due(target: &mut Seat, call: &CallId, now: Now, out: &mut Outcome) {
+/// hold is final; an open of a call it holds changes nothing. `screen`: who
+/// shares theirs, and whether media carries one.
+fn readmit_if_due(
+    target: &mut Seat,
+    call: &CallId,
+    screen: (Option<u8>, bool),
+    now: Now,
+    out: &mut Outcome,
+) {
     let due = target
         .readmitted
         .is_none_or(|at| now.mono.saturating_sub(at) >= READMIT_EVERY_MS);
@@ -448,10 +490,6 @@ fn readmit_if_due(target: &mut Seat, call: &CallId, now: Now, out: &mut Outcome)
             call: call.clone(),
             cap: super::CAP,
         });
-        out.media(ToMedia::Admit {
-            call: call.clone(),
-            seat: target.seat,
-            muted: target.muted,
-        });
+        admit(call, target, screen.0, screen.1, out);
     }
 }

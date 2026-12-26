@@ -70,6 +70,10 @@ pub(super) enum Setup {
     /// The server restarted and media has not said `hello` yet; eda was
     /// evicted before, and a row of a call that is gone is left over.
     BeforeHello,
+    /// ela is in the Building and has no seat in the loca.
+    Outside,
+    /// ayse calls ela, who has no seat, into the meeting; it rings.
+    CalledIn,
 }
 
 pub(super) struct Person {
@@ -92,6 +96,8 @@ pub(super) struct Table {
     pub(super) resume: Option<String>,
     /// What media holds, for the `hello` of `BeforeHello`.
     pending_hello: Option<Vec<CallSeats>>,
+    /// ayse's call to ela, from `meeting_ring`.
+    pub(super) ring: Option<String>,
     /// Answers a path got that are not frames (`audio_register`).
     pub(super) noted: Vec<(String, String)>,
 }
@@ -137,6 +143,7 @@ pub(super) fn join_frame(conn: &str, seat: Option<u8>, key: Option<String>) -> A
         muted: false,
         hand: false,
         rejoin: false,
+        screen: false,
     }
 }
 
@@ -144,7 +151,8 @@ pub(super) fn join_frame(conn: &str, seat: Option<u8>, key: Option<String>) -> A
 fn described(frame: &AudioServerFrame) -> String {
     let wire = serde_json::to_value(frame).expect("a frame serializes");
     let kind = wire["t"].as_str().unwrap_or("?").to_string();
-    match wire.get("code").or_else(|| wire.get("reason")) {
+    let said = ["code", "reason", "refused"];
+    match said.iter().find_map(|key| wire.get(key)) {
         Some(code) => format!("{kind} {}", code.as_str().unwrap_or("?")),
         None => kind,
     }
@@ -160,6 +168,7 @@ fn media_described(message: &ToMedia) -> String {
         ToMedia::Drop { seat, .. } => format!("drop {seat}"),
         ToMedia::Close { .. } => "close".into(),
         ToMedia::Tap { on, .. } => format!("tap {on}"),
+        ToMedia::Screen { seat, .. } => format!("screen {seat:?}"),
     }
 }
 
@@ -190,6 +199,13 @@ impl Table {
             people.insert(name, Self::person(&hub, token));
         }
         people.insert("boss", Self::person(&hub, boss));
+        if matches!(setup, Setup::Outside | Setup::CalledIn) {
+            let (_, key) = hub.admit_member_once("ela", "user", "master").unwrap();
+            let token = session(&hub, "ela", key.as_deref());
+            // In the Lobby room, where every member sees who is in.
+            super::hub::seat_in_loca(&hub, "lobby", &token);
+            people.insert("ela", Self::person(&hub, token));
+        }
         for name in SEATED.iter().chain(["boss"].iter()) {
             super::hub::seat_in_loca(&hub, "hall", &people[name].token);
         }
@@ -215,6 +231,7 @@ impl Table {
             call: None,
             resume: None,
             pending_hello: None,
+            ring: None,
             noted: Vec::new(),
         };
         for name in SEATED {
@@ -243,6 +260,14 @@ impl Table {
                     raised: true,
                 },
             ),
+            Setup::CalledIn => {
+                act(&mut table, "ayse", call_in_frame, "ela");
+                table.ring = table.frames("ela").into_iter().find_map(|f| match f {
+                    AudioServerFrame::MeetingRing { ring, .. } => Some(ring),
+                    _ => None,
+                });
+                assert!(table.ring.is_some(), "ela is rung");
+            }
             Setup::Restarted => table.restart(false),
             Setup::BeforeHello => {
                 let eda = table.people["eda"].principal.clone();
@@ -501,7 +526,32 @@ impl Table {
             .map(|principal| self.name_of(principal))
             .collect();
         let sockets = audio.sockets.len();
+        let rings = audio
+            .meeting
+            .rings
+            .all()
+            .map(|ring| {
+                format!(
+                    "{} -> {} {:?}",
+                    ring.caller.name, ring.callee.name, ring.phase
+                )
+            })
+            .collect();
         drop(audio);
+        // In memory and in the store: a restart reads the second.
+        let invited = |all: Vec<crate::hub::InviteRecord>| {
+            let rows = all.into_iter().filter(|invite| invite.room == "hall");
+            rows.map(|invite| invite.name).collect()
+        };
+        let seats = invited(
+            self.hub
+                .invites
+                .lock_or_recover()
+                .values()
+                .cloned()
+                .collect(),
+        );
+        let seat_rows = invited(self.hub.store.load_invites().unwrap());
         let mut lines = BTreeMap::new();
         for (room, r) in self.hub.rooms.lock_or_recover().iter() {
             // The Birebir's id is made of its two people's: named, not spelled.
@@ -529,6 +579,9 @@ impl Table {
             busy,
             sockets,
             lines,
+            rings,
+            seats,
+            seat_rows,
         }
     }
 
@@ -551,6 +604,7 @@ impl Table {
         let mut audio = self.hub.audio.lock_or_recover();
         audio.meeting.skew += 3_100;
         audio.meeting.acts.clear();
+        audio.meeting.rings.forget_counts();
         audio.invites.clear();
         audio.last_sweep = None;
         audio.last_socket_sweep = None;
@@ -585,6 +639,11 @@ pub(super) struct State {
     pub(super) busy: BTreeSet<String>,
     pub(super) sockets: usize,
     pub(super) lines: BTreeMap<(String, String), usize>,
+    /// The calls into the meeting: who, whom, and whether it was taken.
+    pub(super) rings: BTreeSet<String>,
+    /// Who holds an invite to the loca, in memory and in the store.
+    pub(super) seats: BTreeSet<String>,
+    pub(super) seat_rows: BTreeSet<String>,
 }
 
 impl State {
@@ -625,6 +684,13 @@ fn path(name: &'static str, setup: Setup, run: Run) -> Path {
 
 const CALL_LINE: &str = "could not record a call line";
 const MEETING_LINE: &str = "could not record a meeting line";
+
+fn call_in_frame(principal: String) -> AudioClientFrame {
+    AudioClientFrame::MeetingCall {
+        room: "hall".into(),
+        principal,
+    }
+}
 
 fn act(t: &mut Table, who: &str, frame: fn(String) -> AudioClientFrame, target: &str) {
     let principal = t.people[target].principal.clone();
@@ -693,6 +759,17 @@ pub(super) fn paths() -> Vec<Path> {
                 t,
                 "boss",
                 |principal| AudioClientFrame::MeetingMutePerson {
+                    room: "hall".into(),
+                    principal,
+                },
+                "can",
+            )
+        }),
+        path("stop a screen", Setup::NoCall, |t| {
+            act(
+                t,
+                "boss",
+                |principal| AudioClientFrame::MeetingScreenStop {
                     room: "hall".into(),
                     principal,
                 },
@@ -791,6 +868,30 @@ pub(super) fn paths() -> Vec<Path> {
             let resume = t.resume.clone().unwrap();
             t.send("gul-again", AudioClientFrame::Rejoin { call_id, resume });
         }),
+        path("list whom one may call in", Setup::Outside, |t| {
+            t.send(
+                "ayse",
+                AudioClientFrame::MeetingCallable {
+                    room: "hall".into(),
+                },
+            )
+        }),
+        path("call a person in", Setup::Outside, |t| {
+            act(t, "ayse", call_in_frame, "ela")
+        }),
+        path("take a call into the meeting", Setup::CalledIn, |t| {
+            let ring = t.ring.clone().unwrap();
+            t.send("ela", AudioClientFrame::MeetingCallAccept { ring });
+        }),
+        path("decline a call into the meeting", Setup::CalledIn, |t| {
+            let ring = t.ring.clone().unwrap();
+            t.send("ela", AudioClientFrame::MeetingCallDecline { ring });
+        }),
+        path(
+            "the per-second check of a call that rings",
+            Setup::CalledIn,
+            |t| super::hub::sweep(&t.hub),
+        ),
         path("adoption at the first hello", Setup::BeforeHello, |t| {
             t.pending_hello()
         }),
@@ -947,6 +1048,7 @@ fn sent_within(sent: &Sent, healthy: &Sent, changed: bool) -> Option<String> {
             "meeting_error unavailable",
             "error unavailable",
             "error retry",
+            "meeting_ring unavailable",
         ]
         .contains(&frame)
     };
@@ -1161,7 +1263,7 @@ fn a_slow_read_puts_nobody_out_and_no_seat_is_lost() {
 
 /// The store methods that may run under the `audio` lock (DATA-10): writes
 /// that read nothing first, durable before what they record is shown.
-const WRITES_UNDER_THE_LOCK: [&str; 7] = [
+const WRITES_UNDER_THE_LOCK: [&str; 9] = [
     "store::messages::meeting::<impl room_server::store::Store>::add_meeting_eviction",
     "store::messages::meeting::<impl room_server::store::Store>::forget_meeting_eviction",
     "store::messages::meeting::<impl room_server::store::Store>::forget_meeting_evictions",
@@ -1170,6 +1272,10 @@ const WRITES_UNDER_THE_LOCK: [&str; 7] = [
     "store::messages::<impl room_server::store::Store>::insert_server_record_among",
     // A transcript's event line (MEET-9): one INSERT that reads nothing.
     "store::messages::meeting_text::<impl room_server::store::Store>::insert_meeting_line",
+    // The seat an accepted call gives and its line, one transaction (MEET-11):
+    // it asks by key whether the member is suspended and the loca sealed.
+    "store::seats::<impl room_server::store::Store>::issue_invite_with",
+    "store::seats::<impl room_server::store::Store>::forget_seat_said",
 ];
 
 /// Review 5, S3 (MEET-5 and DATA-10 for the whole audio channel): on every

@@ -7,6 +7,8 @@
 const { test, expect } = require("@playwright/test");
 const { stage, openAs, fakeChannel, fakeMedia, offerSdp, roster, joinAndConnect } = require("./support/meeting");
 const { doorEmail } = require("./support/door");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 const NAMES = ["ada", "kerem", "lale", "ece", "oya", "sena", "tuna", "umut", "vera", "yusuf", "mira"];
 // A meeting of `n` people (the viewer among them at `seat`), the rest invented ids.

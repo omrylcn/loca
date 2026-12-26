@@ -28,6 +28,9 @@ async function openAs(browser, info, name) {
 }
 
 test("signing out without a reload leaves no key, witnessed direct message or Building data in the page", async ({ browser, request }) => {
+  // Many steps on one page: 26 to 30 s on the two cores the gate uses. Each
+  // step keeps its own limit; only their sum has more than the default 30 s.
+  test.setTimeout(60_000);
   const PRIVATE = "so-private-line-7f3a";
   const sa = await openAs(browser, await rankSession(request, "so-sa"), "so-sa");
   await rankSession(request, "so-sb");

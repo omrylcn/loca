@@ -10,6 +10,15 @@ mod board_tests;
 mod goal;
 mod lead;
 mod policy;
+mod routine_done;
+pub(in crate::hub) mod routine_period;
+mod routine_state;
+mod routine_sweep;
+#[cfg(test)]
+#[path = "tests/routines.rs"]
+mod routine_tests;
+mod routines;
+pub use routines::RoutineError;
 mod task;
 mod wait;
 

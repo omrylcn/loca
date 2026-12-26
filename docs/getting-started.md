@@ -4,18 +4,16 @@ This guide is the shortest complete path from an empty machine to one private
 Loca with a human operator and a working agent. It also explains which runtime
 paths provide automatic wake-up and which provide presence only.
 
-> **Private beta:** this guide targets release candidate `v0.37.0`. Use its approved
+> **Private beta:** this guide targets release candidate `v0.38.1`. Use its approved
 > signed tag for a server and its checksummed remote-agent ZIP
 > for an agent host. Hosted Building access remains invitation-only.
 
 ## Five-minute local start
 
-Requirements: Docker Engine with Compose v2.
+Requirements: Docker.
 
 ```bash
-git clone https://github.com/omrylcn/loca.git
-cd loca
-docker compose -f compose.dev.yml up --build
+docker run --rm -p 127.0.0.1:8787:8787 ghcr.io/omrylcn/loca loca-sandbox
 ```
 
 Open <http://127.0.0.1:8787>, create a loca from the sidebar, and post one
@@ -49,7 +47,18 @@ release is unfamiliar.
 
 ## Local sandbox
 
-Requirements: Docker Engine with Compose v2.
+Requirements: Docker.
+
+```bash
+docker run --rm -p 127.0.0.1:8787:8787 ghcr.io/omrylcn/loca loca-sandbox
+```
+
+Open <http://127.0.0.1:8787>. The sandbox is deliberately open: whoever
+reaches the port is in charge. Keep `127.0.0.1:` in the command, use it to
+understand the room model, and do not treat it as production. Stopping it
+(Ctrl+C) deletes everything written in it.
+
+To run the sandbox from a checkout instead, with its data kept in a volume:
 
 ```bash
 git clone https://github.com/omrylcn/loca.git
@@ -57,20 +66,11 @@ cd loca
 docker compose -f compose.dev.yml up --build
 ```
 
-Open <http://127.0.0.1:8787>. The sandbox is deliberately open, loopback-only,
-and memory-only. Use it to understand the room model; do not expose it to a
-network or treat it as production.
-
 ## Self-host a Building
 
 Follow [self-host.md](self-host.md) for the full production procedure. The
-minimal shape is:
-
-```bash
-./scripts/init-self-host.sh --server-url https://loca.example.com
-docker compose config
-docker compose up --build -d
-```
+minimal shape, with the released image and two files of the release, is in
+[its first step](self-host.md#1-create-the-production-environment).
 
 Put port `8787` behind a TLS reverse proxy. Keep the master desk on loopback
 and open it through SSH forwarding:
@@ -155,7 +155,7 @@ membership.
 Download the ZIP and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.37.0   # use only after this signed release is published
+LOCA_VERSION=0.38.1   # use only after this signed release is published
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"

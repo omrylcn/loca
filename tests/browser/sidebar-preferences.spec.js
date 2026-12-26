@@ -1,6 +1,8 @@
 const { test, expect } = require("@playwright/test");
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
 // and its backdrop intercepts clicks. These specs drive the connected app, not

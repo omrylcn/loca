@@ -95,6 +95,7 @@ function applyLocaExtensions() {
     if (added.includes("notes")) fetchNotes();
     if (added.includes("focus")) fetchTasks();
     if (added.includes("journal")) fetchJournal();
+    if (added.includes("routines") || removed.includes("routines")) { rebuildReminderChatProjection(); renderReminderHistory(); }
   }
   extensionsAppliedFor = { room: state.room, enabled: list ? [...list] : null };
   refreshContinuityTab();
@@ -248,17 +249,40 @@ function renderCreateTabsLine() {
   $("extCreateTabs").innerHTML = `Tabs in this loca: <b>${tabs.map(esc).join(" · ")}</b>${esc(live)}`;
 }
 
-/// The Group choice: Default, or a group this person may open a loca in
-/// (the Master, or a Smaster who is a member). Hidden when there is none.
+/// The Floor choice: the Ground floor, or a floor this person may open a loca
+/// on (the Master, or a Smaster who is on it). Hidden when there is none.
+/// Drawn at once from the floors the page holds, so a quick Create sends the
+/// floor shown; while none was read yet Create waits for them.
+let createGroupTurn = 0;
 async function renderCreateGroupChoice(preferred = "") {
-  const field = $("extCreateGroupField");
+  const turn = ++createGroupTurn;
+  drawCreateGroupChoice(preferred);
+  if (!isAdmin()) return;
+  const offered = $("extCreateGroup").value;
+  const first = !state.groupsLoaded;
+  if (first) $("extCreateSubmit").disabled = true;
+  await fetchGroups(false, false);
+  if (turn !== createGroupTurn || locaPanelMode !== "create") return;
+  if (first) {
+    $("extCreateSubmit").disabled = false;
+    // A name came with the panel: Create was to have the focus.
+    if (!$("extCreate").contains(document.activeElement)) $("extCreateSubmit").focus();
+  }
+  if (preferred && !state.groupsLoaded) {
+    $("extCreateError").textContent = "Your floors could not be read: this loca would open on the Ground floor. Close and open this panel to try again.";
+  }
+  // A floor chosen meanwhile stays chosen.
+  const chosen = $("extCreateGroup").value;
+  drawCreateGroupChoice(chosen === offered ? preferred : chosen);
+}
+
+function drawCreateGroupChoice(preferred) {
   const select = $("extCreateGroup");
-  if (isAdmin() && typeof fetchGroups === "function") await fetchGroups(false);
   const open = (state.groups || []).filter(g => g.can_create_loca);
   select.innerHTML = `<option value="">Ground floor — by invitation</option>` +
     open.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("");
-  if (open.some(g => g.id === preferred)) select.value = preferred;
-  field.classList.toggle("hidden", !open.length);
+  select.value = open.some(g => g.id === preferred) ? preferred : "";
+  $("extCreateGroupField").classList.toggle("hidden", !open.length);
   syncCreateGroupNote();
 }
 
@@ -394,6 +418,7 @@ async function submitCreateLoca(event) {
   // again, and a floor list drawn in that gap would close the Floors tab.
   if (group && typeof fetchGroups === "function") await fetchGroups();
   if (buildingStale(gen)) return;
+  showFloorOfNewLoca(group);
   joinRoom(name);
 }
 

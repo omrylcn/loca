@@ -1,4 +1,8 @@
 const { test, expect } = require("@playwright/test");
+const { finished } = require("./support/finished");
+const { provisionRooms } = require("./support/building");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 const MASTER = { "x-admin-token": "MASTER" };
 
 async function pair(request) {
@@ -26,7 +30,7 @@ async function openAs(page, who, room = "lobby") {
   }, who);
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await page.evaluate(async room => { await fetchDms(); joinRoom(room); }, room);
+  await finished(page, async room => { await fetchDms(); joinRoom(room); }, room);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
   await expect.poll(() => page.evaluate(() => state.principalId)).toBe(who.id);
 }
@@ -248,6 +252,73 @@ test("incoming ringing remains visible in another room; declining captures no mi
   expect((await stateOfMedia(page)).pcs).toBe(0);
 });
 
+test("accepting a call opens the caller's Messages beside it, from a loca and from the Building page; leaving folds the call into the pill", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  await provisionRooms(request, ["call-from-notes"]);
+  for (const [id, start, tab] of [["call-loca", "lobby", "chat"], ["call-building", "lobby", "people"],
+    ["call-notes", "call-from-notes", "notes"], ["call-files", p.room, "files"]]) {
+    await page.evaluate(room => joinRoom(room), start);
+    // A tab a loca has is there once its settings are read.
+    if (["notes", "files"].includes(tab)) await expect(page.locator(tab === "notes" ? "#tabNotes" : "#tabFiles")).toBeVisible();
+    await expect(page.locator("#connDot")).toHaveAttribute("aria-label", "connected");
+    await page.evaluate(tab => { switchTab(tab); setMobileSidebar(true); $("searchView").classList.toggle("hidden", tab !== "files"); }, tab);
+    await page.evaluate(room => updateRoomPreference("hide", room), p.room);
+    signal.send(ringing(p, true, id));
+    await expect(page.locator("#audioCallStatus")).toHaveText("Incoming audio call");
+    // Ringing moves nobody: only the answer does.
+    expect(await page.evaluate(() => [state.room, state.tab])).toEqual([start, tab]);
+    await page.getByRole("button", { name: "Accept audio call" }).click();
+    await expect.poll(() => page.evaluate(() => [state.room, state.tab])).toEqual([p.room, "chat"]);
+    await expect(page.locator("#feed")).toBeVisible();
+    // Neither search results nor, on a phone, the open navigation cover them.
+    await expect(page.locator("#searchView")).toBeHidden();
+    await expect(page.locator("#sideToggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#curRoom")).toHaveText(p.caller.name);
+    await expect(page.locator("#audioCallPanel")).toBeVisible();
+    await expect(page.locator("#audioCallPanel")).not.toHaveClass(/minimized/);
+    await expect.poll(() => signal.frames.some(f => f.t === "accept" && f.call_id === id)).toBe(true);
+    // The way back into it stands in the sidebar, although it was hidden.
+    expect(await page.evaluate(room => loadRoomPreferences().hidden.includes(room), p.room)).toBe(false);
+    // They can write to each other during the call.
+    await expect(page.locator("#msg")).toBeEnabled();
+    await page.evaluate(() => joinRoom("lobby"));
+    await expect(page.locator("#audioCallBarHost #audioCallPanel")).toBeVisible();
+    signal.send({ t: "ended", call_id: id, reason: "ended" });
+    await expect(page.locator("#audioCallEnd")).toBeHidden();
+  }
+});
+
+test("accepting a call over a key that is shown once leaves the key where it is", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.callee);
+  await openAs(page, p.callee);
+  await page.evaluate(() => {
+    joinRoom("lobby");
+    switchTab("people");
+    // As personkeys.js shows it; the box stands on the page whoever looks.
+    const box = document.getElementById("peopleKeyIssued");
+    document.getElementById("peoplePanel").append(box);
+    box.innerHTML = '<div class="keysecret"><code>shown-once</code></div>';
+    box.classList.remove("hidden");
+  });
+  const key = page.locator("#peopleKeyIssued code");
+  await expect(key).toBeVisible();
+  signal.send(ringing(p, true, "call-key"));
+  await page.getByRole("button", { name: "Accept audio call" }).click();
+  await expect.poll(() => signal.frames.some(f => f.t === "accept" && f.call_id === "call-key")).toBe(true);
+  await expect(key).toHaveText("shown-once");
+  expect(await page.evaluate(() => state.tab)).toBe("people");
+  // With the key put away, the call's own way opens the Messages.
+  await page.evaluate(() => forgetShownKeys());
+  await page.locator("#audioCallMinimize").click();
+  await page.locator("#audioCallRestore").click();
+  await expect.poll(() => page.evaluate(() => [state.room, state.tab])).toEqual([p.room, "chat"]);
+});
+
 // A folded Messages in the sidebar (dm.js) hides no call: the incoming
 // panel is the page's own, wherever one is in the Building.
 test("an incoming call shows its panel while Messages is folded", async ({ page, request }) => {
@@ -262,6 +333,31 @@ test("an incoming call shows its panel while Messages is folded", async ({ page,
   await expect(page.locator("#audioCallPanel")).toBeVisible();
   await expect(page.getByRole("button", { name: "Accept audio call" })).toBeVisible();
   await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
+});
+
+// Messages stands under every floor: a call opens it and brings the conversation into view, also when one is in it already.
+test("a call shows its conversation in the sidebar, from a folded Messages and from under a long list of locas", async ({ page, request }) => {
+  const p = await pair(request);
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await provisionRooms(request, Array.from({ length: 14 }, (_, i) => `call-side-${i}`));
+  await openAs(page, p.caller, p.room);
+  const head = page.locator("#dmHead"), row = page.locator('#dmList button.dm[aria-current="page"]');
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  // A search left in the sidebar that does not match the person called.
+  await page.locator("#sideSearch").fill("call-side");
+  await page.evaluate(() => { for (let el = $("dmSection"); el; el = el.parentElement) el.scrollTop = 0; });
+  await expect(row).toBeHidden();
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.some(f => f.t === "invite")).toBe(true);
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await expect(row).toContainText(p.callee.name);
+  await expect(row).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#sideSearch")).toHaveValue("");
+  await expect(page.locator("#audioCallPanel")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("call-side.png") });
 });
 
 test("explicit start negotiates in order, mute works, navigation preserves the call, and End releases media", async ({ page, request }) => {
@@ -280,7 +376,7 @@ test("explicit start negotiates in order, mute works, navigation preserves the c
   const offerAt = signal.frames.findIndex(f => f.t === "offer");
   const iceAt = signal.frames.findIndex(f => f.t === "ice");
   expect(iceAt).toBeGreaterThan(offerAt);
-  expect(await page.evaluate(() => audioMock.pcs[0].config)).toEqual({ iceServers: [] });
+  expect(await page.evaluate(() => audioMock.pcs[0].config)).toEqual({ iceServers: [], bundlePolicy: "max-bundle" });
   signal.send({ t: "answer", call_id: "call-test", sdp: "stub-answer" });
   await page.evaluate(() => audioMock.pcs[0].connected());
   await expect(page.locator("#audioCallStatus")).toHaveText("Connected");
@@ -1481,7 +1577,10 @@ test("an ended call offers Call again: it rings the same person, from the panel 
   await page.getByRole("button", { name: "Dismiss" }).click();
   // A call that connected and ended, seen from another loca in the pill:
   // Call again opens their Birebir with the panel and calls from there.
+  // The phone pressed from Files brings their Messages beside the call.
+  await page.evaluate(() => switchTab("files"));
   await page.locator("#audioCallBtn").click();
+  await expect.poll(() => page.evaluate(() => state.tab)).toBe("chat");
   await expect.poll(() => invites(signal).length).toBe(3);
   await connect(page, signal, p, "call-two");
   await page.evaluate(() => joinRoom("lobby"));
@@ -1684,8 +1783,11 @@ test("without a kept microphone permission the reloaded page asks first: Rejoin,
   await page.waitForTimeout(300);
   expect(signal.frames.slice(before).some(f => f.t === "rejoin")).toBe(false);
   expect((await stateOfMedia(page)).requests).toBe(0);
+  await page.evaluate(() => { joinRoom("lobby"); switchTab("people"); });
   await accept.click();
   await expect.poll(() => signal.frames.slice(before).some(f => f.t === "rejoin")).toBe(true);
+  // Rejoin is an answer too: the call's Messages open beside it.
+  await expect.poll(() => page.evaluate(() => [state.room, state.tab])).toEqual([p.room, "chat"]);
   // The other side ended it while this page was away.
   signal.send({ t: "error", code: "forbidden_call", message: "This call is unavailable to this connection.", call_id: "call-test" });
   await expect(page.locator("#audioCallStatus")).toHaveText("The call ended while this page was away.");

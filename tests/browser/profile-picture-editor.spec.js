@@ -10,6 +10,8 @@ const { test, expect } = require("@playwright/test");
 const zlib = require("zlib");
 const { provisionRooms } = require("./support/building");
 const { doorEmail } = require("./support/door");
+const { closePagesAfterEach } = require("./support/pages");
+closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
 const CAP = 262144;
@@ -411,6 +413,9 @@ test("a browser that cannot write WebP sends a JPEG, and exports over the limit 
 test("by keyboard alone: choose, move and zoom the frame, save; Escape leaves the crop and keeps the panel", async ({ browser, request }) => {
   test.setTimeout(60_000);
   const { context, page } = await newPage(browser);
+  // Kept for the whole test: the browser is told of the first listener in a
+  // message of its own, and a key pressed before it lands opens no chooser.
+  page.on("filechooser", () => {});
   const headers = await signInAsMember(page, request);
   await page.locator("#whoami .profilemenu > summary").focus();
   await page.keyboard.press("Enter");

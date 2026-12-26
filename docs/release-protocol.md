@@ -7,10 +7,15 @@ Passing source tests or checksums alone does not prove installed functionality.
 
 - Review the diff, compatibility, credential handling and regression tests.
 - Require a green gate on the current PR head. Missing, skipped or stale
-  required results are not passes. The one exception is a small change
-  inside one feature (the fast lane): its own tests and `make quick` pass on
-  the head, it merges, the full gate runs on the merge commit right after,
-  and a red result there reverts it. GitHub CI runs only in the public
+  required results are not passes. Two kinds of change merge before that gate:
+  a small one inside one feature (the fast lane), and one whose gate fell only
+  on a part that was fixed and run again without touching what the other
+  parts test. Their own tests, what fell and `make quick` pass on the head,
+  the change merges, the full gate runs on the merge commit right after, and
+  a red result there reverts it. Within one gate, at most five fallen browser
+  tests run once more on a fresh server; the gate is green only if all of them
+  pass, and it names them.
+  GitHub CI runs only in the public
   repository (quality, container, browser and secret-scan jobs); on a tree
   with a valid signed gate record (stage 4 below) the quality job builds,
   compiles the tests and runs the quick checks instead of the full suite,

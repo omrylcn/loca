@@ -55,13 +55,17 @@ def address_of(message: dict[str, Any] | None) -> RelayAddress:
 
 def event_messages(event: Any) -> list[dict[str, Any]]:
     """The room messages one delivered event holds (a turn's, or itself).
-    A name said in a Meeting (``meeting_named``) holds its speaker's line: a
-    reply addresses that person and answers no message id."""
+    A name said in a Meeting (``meeting_named``) holds its speaker's line, and
+    a Meeting's screen given (``meeting_stage_given``) the person who gave it:
+    a reply addresses that person and answers no message id."""
     if not isinstance(event, dict):
         return []
     if event.get("t") == "meeting_named":
         return [{"t": "meeting_named", "sender": event.get("said_by"),
                  "sender_type": "user", "sender_principal": event.get("said_by_principal")}]
+    if event.get("t") == "meeting_stage_given":
+        return [{"t": "meeting_stage_given", "sender": event.get("given_by"),
+                 "sender_type": "user", "sender_principal": event.get("given_by_principal")}]
     if event.get("t") == "turn":
         return [m for m in event.get("messages") or [] if isinstance(m, dict)]
     return [event] if event.get("t", "msg") == "msg" else []

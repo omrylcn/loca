@@ -1,5 +1,5 @@
 "use strict";
-// Floors at a glance: Home's floor board, the sidebar's floor picker and a floor heading's manage button.
+// Floors at a glance: a card per floor (Home's board, Building › Floors) and the sidebar's floor picker.
 // The board shows a card per floor this viewer sees, the Ground floor first:
 // its colour, name, owners, people, locas and what is unread there. A card
 // opens the floor window (floorwindow.js). The picker narrows Your Locas to
@@ -8,19 +8,24 @@
 // /rooms) and the floor list groups.js fetches (GET /groups), asked for once
 // per sign-in here so that a floor's owners and acts are known.
 
-const FLOOR_MANAGE_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>';
 let floorsAskedGen = null;
 let floorsAskedSig = "";   // the floors the loca list named when the floor list was last asked for
 
 // ---- the floors this viewer sees ----------------------------------------
+/// Does this loca keep its floor on the page? The closed loca of a deleted
+/// floor still names it: that floor is gone all the same.
+function locaHoldsFloor(rm) {
+  return roomFloorKey(rm) !== GROUND_FLOOR && (!rm.archived || !!groupById(roomFloorKey(rm)));
+}
+
 /// Every floor to draw: the Ground floor, then each named floor by name, from
 /// the floor list where it is known and from the room summaries otherwise.
 function boardFloors() {
   const named = new Map();
   for (const g of state.groups || []) named.set(g.id, { id: g.id, name: g.name, g, rooms: new Set(g.locas || []) });
   for (const rm of state.rooms || []) {
+    if (!locaHoldsFloor(rm)) continue;
     const key = roomFloorKey(rm);
-    if (key === GROUND_FLOOR) continue;
     if (!named.has(key)) named.set(key, { id: key, name: rm.group, g: null, rooms: new Set() });
     named.get(key).rooms.add(rm.room);
   }
@@ -42,9 +47,11 @@ function homeFloorsSection() {
   return section;
 }
 
-function floorCardHtml(floor) {
+/// One floor's card. `news`: with what is unread there; Building › Floors,
+/// where floors are managed and nothing redraws for a message, leaves it out.
+function floorCardHtml(floor, news = true) {
   const rooms = [...floor.rooms];
-  const unread = rooms.reduce((n, room) => n + homeUnread(room), 0);
+  const unread = !news ? 0 : rooms.reduce((n, room) => n + homeUnread(room), 0);
   const mentions = rooms.reduce((n, room) => n + homeMentions(room), 0);
   const g = floor.g;
   const colour = floorColourAttrs(floor.id);
@@ -56,7 +63,7 @@ function floorCardHtml(floor) {
     g ? homePlural((g.members || []).length, "person", "people") : "",
     homePlural(g ? (g.locas || []).length : rooms.length, "loca", "locas"),
   ].filter(Boolean).join(" · ");
-  const news = unread
+  const newsHtml = unread
     ? `<span class="homenews"><span class="homenew">${unread > 99 ? "99+" : unread} new</span>` +
       (mentions ? `<span class="homementioned">${mentions === 1 ? "@ you" : `@ you ×${mentions}`}</span>` : "") + `</span>`
     : "";
@@ -64,7 +71,7 @@ function floorCardHtml(floor) {
     ` aria-label="${esc(floor.name)}: ${esc(facts)}${unread ? `, ${unread} unread` : ""}">` +
     `<span class="fchead">${GROUP_ICON}<span class="fcname">${esc(floor.name)}</span>` +
       (g?.archived ? `<span class="homeclosed">archived</span>` : "") + `</span>` +
-    `<span class="fcwho">${who}</span><span class="fcfacts">${esc(facts)}</span>${news}</button>`;
+    `<span class="fcwho">${who}</span><span class="fcfacts">${esc(facts)}</span>${newsHtml}</button>`;
 }
 
 /// Home's Floors board. Shown once the viewer sees a floor besides the
@@ -75,7 +82,7 @@ function renderHomeFloors() {
   const floors = boardFloors();
   section.classList.toggle("hidden", floors.length < 2);
   if (floors.length < 2) return;
-  setHomeHtml($("homeFloorCards"), floors.map(floorCardHtml).join(""));
+  setHomeHtml($("homeFloorCards"), floors.map(floor => floorCardHtml(floor)).join(""));
 }
 
 // ---- the sidebar's picker ---------------------------------------------------
@@ -108,15 +115,34 @@ function saveFloorPick() {
   try { if (floorPickKey) localStorage.setItem(floorPickKey, floorPickValue); } catch (e) { return; }
 }
 
-/// Does this loca show under the picked floor? A floor no longer listed
-/// shows everything (its choice stays for when it is back).
-function floorPicked(rm) {
+/// The floor the sidebar shows alone now: the kept choice while a loca of it
+/// is listed, "all" otherwise (the choice stays for when it is back).
+function shownFloorPick() {
   const pick = floorPick();
+  if (pick === "all" || pick === "ground") return pick;
+  return (state.rooms || []).some(rm => roomFloorKey(rm) === pick && locaHoldsFloor(rm)) ? pick : "all";
+}
+
+/// The floor a new loca is offered first: the one the sidebar shows alone,
+/// "" (the Ground floor) otherwise. The create panel may choose another.
+function floorForNewLoca() {
+  const pick = shownFloorPick();
+  return pick === "all" || pick === "ground" ? "" : pick;
+}
+
+/// A loca just opened on `group` ("" the Ground floor) is not hidden behind
+/// the picker: another floor picked gives way to all of them.
+function showFloorOfNewLoca(group) {
+  const pick = shownFloorPick();
+  if (pick !== "all" && pick !== (group || "ground")) setFloorPick("all");
+}
+
+/// Does this loca show under the picked floor?
+function floorPicked(rm) {
+  const pick = shownFloorPick();
   if (pick === "all") return true;
   const key = roomFloorKey(rm);
-  if (pick === "ground") return key === GROUND_FLOOR;
-  if (!(state.rooms || []).some(r => roomFloorKey(r) === pick)) return true;
-  return key === pick;
+  return pick === "ground" ? key === GROUND_FLOOR : key === pick;
 }
 
 function renderFloorPicker() {
@@ -133,9 +159,8 @@ function renderFloorPicker() {
   }
   const floors = boardFloors().filter(f => f.id && [...f.rooms].some(room => (state.rooms || []).some(rm => rm.room === room)));
   box.classList.toggle("hidden", !floors.length);
-  const pick = floorPick();
+  const shown = shownFloorPick();
   const options = [["all", "All floors"], ["ground", "Ground floor"], ...floors.map(f => [f.id, f.name])];
-  const shown = options.some(([value]) => value === pick) ? pick : "all";
   const html = options.map(([value, label]) =>
     `<option value="${esc(value)}"${value === shown ? " selected" : ""}>${esc(label)}</option>`).join("");
   const select = box.querySelector("select");
@@ -144,31 +169,6 @@ function renderFloorPicker() {
   const colour = shown !== "all" && shown !== "ground" ? floorColour(shown) : "";
   box.classList.toggle("floorc", !!colour);
   if (colour) box.style.setProperty("--floor", colour); else box.style.removeProperty("--floor");
-}
-
-// ---- a floor heading's buttons ------------------------------------------
-/// The buttons at a floor heading's end: its + (sidebar.js), and for an
-/// owner or the Master the window that manages it.
-function floorHeadButtons(floor) {
-  const buttons = [];
-  const g = floor.key === GROUND_FLOOR ? null : floorGroup(floor.key);
-  if (g?.can_manage) {
-    const manage = document.createElement("button");
-    manage.type = "button";
-    manage.className = "floornew floormanage";
-    manage.setAttribute("aria-label", `Manage ${floor.name}`);
-    manage.dataset.tip = "Manage floor";
-    manage.dataset.tipDetail = `People, owners, locas and settings of ${floor.name}.`;
-    manage.innerHTML = FLOOR_MANAGE_ICON;
-    manage.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-      openFloorWindow(g.id);
-    });
-    buttons.push(manage);
-  }
-  if (floorAcceptsNewLoca(floor.key)) buttons.push(floorNewLocaButton(floor));
-  return buttons;
 }
 
 // ---- wiring -------------------------------------------------------------
@@ -191,7 +191,9 @@ document.addEventListener("loca-groups", () => {
   renderRooms();
   refreshHome();
 });
-$("homePanel").addEventListener("click", (event) => {
-  const card = event.target.closest("[data-floor-card]");
-  if (card) openFloorWindow(card.dataset.floorCard, "people");
-});
+for (const id of ["homePanel", "groupsPane"]) {
+  $(id).addEventListener("click", (event) => {
+    const card = event.target.closest("[data-floor-card]");
+    if (card) openFloorWindow(card.dataset.floorCard, "people");
+  });
+}

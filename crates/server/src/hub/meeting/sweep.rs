@@ -17,6 +17,7 @@ use protocol::audio::AudioServerFrame;
 
 use super::super::super::{EnterDecision, Hub};
 use super::super::{AudioBook, Read};
+use super::calls::RingCheck;
 use super::eligibility::{Place, Verdict};
 use protocol::media::CallId;
 
@@ -99,6 +100,10 @@ pub(crate) struct SweepWork {
     visibility: Option<VisibilityAsk>,
     /// The meetings taken back whose eviction rows could not be read.
     evictions: Vec<(String, CallId)>,
+    /// The calls into meetings that ring.
+    rings: Vec<RingCheck>,
+    /// The agents that have a meeting's stage, by loca.
+    staged: Vec<(String, String)>,
 }
 
 /// What the sweep found, applied under the lock.
@@ -107,6 +112,10 @@ pub(crate) struct Judged {
     gone: Vec<String>,
     seen: Option<Vec<((SocketId, String), bool)>>,
     evictions: Vec<(String, CallId, rusqlite::Result<Vec<String>>)>,
+    /// The calls whose person may no longer be called, by ring.
+    lost_rings: Vec<String>,
+    /// The agents with a stage that may show nothing any more, by loca.
+    lost_stages: Vec<(String, String)>,
 }
 
 impl View {
@@ -127,6 +136,14 @@ impl View {
         self.rosters.remove(room);
         self.stale.retain(|(_, stale)| stale != room);
         self.unread_told.remove(room);
+    }
+
+    /// These sockets may see more: the next sweep asks the door again for
+    /// what it kept from them, and what they saw stays.
+    pub(super) fn ask_again(&mut self, sockets: &[SocketId]) {
+        self.seen
+            .retain(|(id, _), seen| *seen || !sockets.contains(id));
+        self.pending = true;
     }
 
     pub(super) fn roster_dropped(&mut self, socket: SocketId, room: String) {
@@ -188,6 +205,7 @@ impl Hub {
         let out = self.meeting_agents_sweep(audio, now);
         self.meeting_deliver(audio, out);
         self.transcript_sweep(audio, now);
+        self.stage_sweep(audio);
         if audio.meeting.link.up() {
             let out = audio.meeting.book.readmit_due(now);
             self.meeting_deliver(audio, out);
@@ -230,6 +248,7 @@ impl Hub {
                 .collect();
             (sockets, rooms.clone())
         });
+        let rings = self.rings_to_judge(audio);
         let evictions = audio
             .meeting
             .book
@@ -243,6 +262,8 @@ impl Hub {
             rooms,
             visibility,
             evictions,
+            rings,
+            staged: audio.meeting.book.staged_agents(),
         })
     }
 
@@ -314,6 +335,8 @@ impl Hub {
             gone,
             seen,
             evictions,
+            lost_rings: self.judge_rings(work.rings),
+            lost_stages: self.stages_to_end(work.staged),
         }
     }
 
@@ -385,6 +408,8 @@ impl Hub {
             }
         }
         self.tell_unread(audio, now.mono, unread);
+        self.end_lost_rings(audio, judged.lost_rings);
+        self.end_stages(audio, judged.lost_stages);
         for room in judged.gone {
             if let Some(out) = audio.meeting.book.end(now, &room, None) {
                 self.meeting_deliver(audio, out);
@@ -538,7 +563,10 @@ impl Hub {
         audio: &mut AudioBook,
         only: Option<SocketId>,
     ) {
-        let summaries = audio.meeting.book.summaries();
+        let mut summaries = audio.meeting.book.summaries();
+        for summary in &mut summaries {
+            summary.calls = self.meeting_place(&summary.room) == Place::Open;
+        }
         let sockets: Vec<SocketId> = audio
             .sockets
             .keys()
@@ -597,9 +625,17 @@ impl Hub {
                 people,
                 agents,
                 transcript,
+                screen,
                 ..
-            } => serde_json::to_string(&(started_at, started_by_rank, people, agents, transcript))
-                .expect("a roster's numbers, names and states serialize"),
+            } => serde_json::to_string(&(
+                started_at,
+                started_by_rank,
+                people,
+                agents,
+                transcript,
+                screen,
+            ))
+            .expect("a roster's numbers, names and states serialize"),
             _ => String::new(),
         };
         let line = audio
@@ -676,6 +712,8 @@ impl Hub {
             }
         }
         self.repair_dropped(&mut audio);
+        self.repair_stages(&mut audio);
+        self.voice_tick(&mut audio);
     }
 
     /// Who gets a meeting's roster: every socket seated in it, and every

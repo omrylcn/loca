@@ -74,15 +74,19 @@ test("an owner makes a second owner from the floor window, and the second owner 
   await expect(first.locator("#floorWindowNotice")).toHaveText(`fo-two-${T} is an owner now.`);
   await expect(row.locator(".fwowner")).toHaveText("owner");
   await expect(first.locator("#floorWindowSub")).toContainText(`owners fo-one-${T}, fo-two-${T}`);
+  // The section names are not cut off, however long the list below them is.
+  await first.locator("#floorWindowBody").evaluate(el => { el.style.height = "2000px"; el.style.flexShrink = "1"; });
+  expect(await first.locator("#floorWindowTabs").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
   // Escape closes it, back on the card.
   await first.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(card).toBeFocused();
 
-  // The second owner manages the floor from its sidebar heading.
+  // The second owner manages the floor from its card in Building › Floors.
   const second = await openAs(browser, two, `fo-two-${T}`);
-  const heading = second.locator("#roomList details.floor > summary", { hasText: `fo-harbour-${T}` });
-  await heading.getByRole("button", { name: `Manage fo-harbour-${T}` }).click();
+  await second.evaluate(() => switchTab("people"));
+  await second.locator("#btabGroups").click();
+  await second.locator("#groupsPane [data-floor-card]", { hasText: `fo-harbour-${T}` }).click();
   const window2 = second.getByRole("dialog", { name: new RegExp(`fo-harbour-${T}`) });
   await expect(window2).toBeVisible();
   const search = window2.locator("[data-group-add-search]");

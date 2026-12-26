@@ -7,12 +7,18 @@
 //! (`LinkState::send`). Every `hello` is reconciled against the book
 //! (`book/media.rs`): after a restart of media, of this server, or of the
 //! connection alone; it also says whether media copies a call for the
-//! transcript (control version 2, `tap`).
+//! transcript (control version 2, `tap`) and carries a shared screen
+//! (version 3).
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use protocol::audio::meeting::{MEETING_FEATURE, MEETING_SCREEN_FEATURE};
+use protocol::audio::stage::MEETING_STAGE_FEATURE;
+use protocol::audio::voice::MEETING_VOICE_FEATURE;
 use protocol::audio::AudioServerFrame;
-use protocol::media::{negotiate, speaks_tap, CallId, CallSeats, FromMedia, ToMedia, MEDIA_PROTO};
+use protocol::media::{
+    negotiate, speaks_screen, speaks_tap, CallId, CallSeats, FromMedia, ToMedia, MEDIA_PROTO,
+};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
@@ -105,6 +111,7 @@ impl Hub {
         link.down_since = None;
         // Only the first `hello` since this server started takes calls back.
         let adopt = if first { adopt } else { HashMap::new() };
+        audio.meeting.book.screens = speaks_screen(version);
         let mut out = audio.meeting.book.reconcile(now, calls, &adopt);
         out.merge(
             audio
@@ -121,7 +128,9 @@ impl Hub {
     /// Every audio socket hears `meeting_available` when the media link
     /// comes, or once it has stayed down [`super::AVAILABLE_SETTLE_MS`], so
     /// an open page shows or hides Meeting and a quick reconnect does not
-    /// flap. The one place the pages are told, whichever way the link went.
+    /// flap; also when a media process came that carries a screen where the
+    /// last one did not, or the other way round. The one place the pages are
+    /// told, whichever way the link went.
     pub(crate) fn announce_media(&self, audio: &mut AudioBook) {
         let now = audio.meeting.now(self.now()).mono;
         let link = &audio.meeting.link;
@@ -130,13 +139,31 @@ impl Hub {
             || link
                 .down_since
                 .is_some_and(|since| now.saturating_sub(since) >= super::AVAILABLE_SETTLE_MS);
-        if link.announced == available || !settled {
+        let offered = match (available, audio.meeting.book.screens) {
+            (false, _) => &[][..],
+            (true, false) => &[
+                MEETING_FEATURE,
+                MEETING_STAGE_FEATURE,
+                MEETING_VOICE_FEATURE,
+            ][..],
+            (true, true) => &[
+                MEETING_FEATURE,
+                MEETING_SCREEN_FEATURE,
+                MEETING_STAGE_FEATURE,
+                MEETING_VOICE_FEATURE,
+            ][..],
+        };
+        if link.announced == offered || !settled {
             return;
         }
-        audio.meeting.link.announced = available;
+        audio.meeting.link.announced = offered;
         let mut out = super::types::Outcome::default();
         for socket in audio.sockets.keys() {
-            out.send(*socket, AudioServerFrame::MeetingAvailable { available });
+            let frame = AudioServerFrame::MeetingAvailable {
+                available,
+                features: offered.to_vec(),
+            };
+            out.send(*socket, frame);
         }
         self.meeting_deliver(audio, out);
     }
@@ -215,6 +242,9 @@ impl Hub {
             }
             FromMedia::SeatState { call, seat, state } => {
                 audio.meeting.book.seat_state(now, &call, seat, state)
+            }
+            FromMedia::ScreenPaused { call, seat, paused } => {
+                audio.meeting.book.screen_paused(&call, seat, paused)
             }
             FromMedia::Hello { .. } => return Err("media said hello twice".into()),
         };

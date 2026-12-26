@@ -39,6 +39,11 @@
   .markdown h3 { font-size: 13px; color: var(--accent2); }
   .markdown p { margin: 7px 0; }
   .markdown ul, .markdown ol { margin: 7px 0; padding-left: 24px; }
+  /* A number of three digits or more ("2026.") is wider than that edge,
+     and a pinned message cuts what leaves it. */
+  :is(.markdown, .pintext) ol.wide { padding-left: 0; list-style-position: inside; }
+  /* A Note card cuts what leaves its edge: two digits need this much. */
+  .note .nbody.markdown ol:not(.wide) { padding-left: 28px; }
   .markdown li { margin: 3px 0; }
   .markdown blockquote { margin: 8px 0; padding: 3px 10px; border-left: 2px solid var(--agent);
     color: var(--muted); background: rgba(90,184,255,.05); }

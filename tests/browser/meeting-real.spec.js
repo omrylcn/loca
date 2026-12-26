@@ -103,6 +103,23 @@ async function personIn(browser, who, room) {
     const Real = window.RTCPeerConnection;
     window.realPcs = [];
     window.RTCPeerConnection = class extends Real { constructor(config) { super(config); realPcs.push(this); } };
+    // The screen a person would choose: a 1280x720 picture that changes ten times a second, or stands still: then
+    // the same picture comes once a second, as Chromium repeats a captured tab nothing moves in (a canvas would send none).
+    window.screenStill = false; window.screenTracks = [];
+    Object.defineProperty(MediaDevices.prototype, "getDisplayMedia", { configurable: true, value: async () => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 1280, height: 720 }), g = canvas.getContext("2d");
+      let n = 0, idle = 0;
+      const draw = () => {
+        if (window.screenStill) { if (++idle % 10) return; n--; }
+        g.fillStyle = "#f4f1ea"; g.fillRect(0, 0, 1280, 720);
+        g.fillStyle = "#23405c"; g.fillRect(0, 0, 1280, 64); g.fillRect(48, 560 - (n % 40) * 4, 120, 120);
+        g.font = "40px sans-serif"; g.fillText(`Release plan, step ${++n}`, 48, 140);
+      };
+      draw(); setInterval(draw, 100);
+      const stream = canvas.captureStream(10);
+      screenTracks.push(...stream.getTracks());
+      return stream;
+    } });
   }, who);
   await openLoca(page, room);
   return { context, page, errors, who };
@@ -299,6 +316,58 @@ test("a reload returns to the same seat; a duplicated tab takes it, and the old 
   await expect(ada.page.locator(".meetingstrip-notice")).toHaveText("The meeting moved to your other tab or device.");
   expect(await seatOf(deniz.page, ada.who.id)).toBe(before);
   await expect.poll(async () => (await arriving(deniz.page))[ada.who.name], { timeout: 20_000 }).toBeGreaterThan(10);
+  for (const p of [deniz, ada, kerem]) { expect(p.errors).toEqual([]); await p.context.close(); }
+});
+
+// The picture on this page's stage: it is decoded, and it moves.
+async function watching(page) {
+  await expect(page.locator("#screenStage")).toBeVisible();
+  const frames = () => page.evaluate(() => $("screenStageVideo").getVideoPlaybackQuality().totalVideoFrames);
+  await expect.poll(frames, { timeout: 20_000 }).toBeGreaterThan(0);
+  const before = await frames();
+  await expect.poll(frames, { timeout: 20_000 }).toBeGreaterThan(before + 3);
+  return page.evaluate(() => [$("screenStageVideo").videoWidth, $("screenStageVideo").videoHeight]);
+}
+const shareKey = page => page.locator('#meetingPanel [data-meeting="share"]');
+test("a shared screen moves on every other page, also of someone who joins later and while it stands still; the sound goes on", async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  const { deniz, others: [ada, kerem] } = await meetingLoca(browser, request, ["ada", "kerem"]);
+  await join(deniz, { starts: true });
+  await join(ada);
+  await shareKey(ada.page).click();
+  // As large as the network has shown it can take: the shape is the screen's.
+  const [width, height] = await watching(deniz.page);
+  expect(Math.abs(width / height - 16 / 9)).toBeLessThan(0.02);
+  await expect(deniz.page.locator("#screenStageWho")).toHaveText(`@${ada.who.name}'s screen`);
+  await expect(ada.page.locator("#screenStageWho")).toHaveText("You are sharing your screen");
+  await expect(shareKey(deniz.page)).toHaveAttribute("aria-disabled", "true");
+  // Kerem joins a screen that has stopped changing: he is shown it all the same.
+  await ada.page.evaluate(() => { screenStill = true; });
+  await join(kerem);
+  await expect(kerem.page.locator("#screenStage")).toHaveClass(/arrived/, { timeout: 20_000 });
+  await ada.page.evaluate(() => { screenStill = false; });
+  await watching(kerem.page);
+  await watching(deniz.page);
+  for (const p of [deniz, ada, kerem]) {
+    await expect.poll(async () => Object.values(await arriving(p.page)).filter(n => n > 10).length, { timeout: 20_000 }).toBe(2);
+  }
+  // Ada stops: it ends for everyone. The next is Kerem's, and a reload of his page ends it.
+  await shareKey(ada.page).click();
+  for (const p of [deniz, kerem]) await expect(p.page.locator("#screenStage")).toHaveCount(0);
+  expect(await ada.page.evaluate(() => screenTracks.every(t => t.readyState === "ended"))).toBe(true);
+  await shareKey(kerem.page).click();
+  await watching(ada.page);
+  await watching(deniz.page);
+  await kerem.page.reload();
+  await expect(deniz.page.locator("#screenStage")).toHaveCount(0, { timeout: 20_000 });
+  await expect(shareKey(deniz.page)).not.toHaveAttribute("aria-disabled", "true");
+  // The Smaster stops a member's.
+  await shareKey(ada.page).click();
+  await watching(deniz.page);
+  await deniz.page.locator(`#meetingPanel [data-person="${ada.who.id}"]`).getByRole("button", { name: /Actions for/ }).click();
+  await deniz.page.getByRole("menuitem", { name: "Stop their screen" }).click();
+  await expect(ada.page.locator(".meeting-warning")).toHaveText(`@${deniz.who.name} stopped your screen.`);
+  await expect(deniz.page.locator("#screenStage")).toHaveCount(0);
   for (const p of [deniz, ada, kerem]) { expect(p.errors).toEqual([]); await p.context.close(); }
 });
 

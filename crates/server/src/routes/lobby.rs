@@ -305,6 +305,9 @@ enum LobbyCredential {
     Live,
     /// Revoked at the profile door: say so, then close.
     Revoked,
+    /// The membership is suspended: say so, then close, so the holder waits
+    /// for the resume. Its event may still be queued behind this check.
+    Suspended,
     /// The membership ended or moved: close; the reconnect is refused.
     Gone,
 }
@@ -316,8 +319,25 @@ fn lobby_credential(hub: &Hub, presented: &str, member: &str) -> LobbyCredential
     }
     match hub.member_for_credential(Some(presented)) {
         Some(current) if current.id == member => LobbyCredential::Live,
+        _ if hub.credential_of_suspended_member(Some(presented)) => LobbyCredential::Suspended,
         _ => LobbyCredential::Gone,
     }
+}
+
+/// The last frame a socket gets when its credential no longer opens the
+/// Lobby; none for one that is live, or over without a word.
+fn farewell_frame(ended: &LobbyCredential, credential_id: Option<&str>) -> Option<String> {
+    match ended {
+        LobbyCredential::Revoked => Some(credential_revoked_frame(credential_id)),
+        LobbyCredential::Suspended => Some(membership_suspended_frame()),
+        LobbyCredential::Live | LobbyCredential::Gone => None,
+    }
+}
+
+/// Never `membership_revoked`: older listeners erase their locally held
+/// membership on that one, and a suspended member keeps its own.
+fn membership_suspended_frame() -> String {
+    serde_json::json!({ "t": "membership_suspended" }).to_string()
 }
 
 /// How a pass over the owed deliveries ended.
@@ -391,13 +411,10 @@ pub(crate) async fn lobby_ws_session(
     // between the handshake and the subscription is caught here.
     match lobby_credential(&hub, &presented, &member_id) {
         LobbyCredential::Live => {}
-        LobbyCredential::Revoked => {
-            let frame = credential_revoked_frame(credential_id.as_deref());
-            let _ = sink.send(WsMessage::Text(frame.into())).await;
-            leave_lobby_and_close(&hub, &member_id, &mut sink, &mut stream).await;
-            return;
-        }
-        LobbyCredential::Gone => {
+        ended => {
+            if let Some(frame) = farewell_frame(&ended, credential_id.as_deref()) {
+                let _ = sink.send(WsMessage::Text(frame.into())).await;
+            }
             leave_lobby_and_close(&hub, &member_id, &mut sink, &mut stream).await;
             return;
         }
@@ -425,13 +442,14 @@ pub(crate) async fn lobby_ws_session(
     // lost with a dropped socket, arrives now. Nothing is minted or revoked.
     match send_owed_deliveries(&mut sink, &hub, &presented, &member_id).await {
         OwedPass::Done => {}
-        OwedPass::Credential(LobbyCredential::Revoked) => {
-            let frame = credential_revoked_frame(credential_id.as_deref());
-            let _ = sink.send(WsMessage::Text(frame.into())).await;
+        OwedPass::Credential(ended) => {
+            if let Some(frame) = farewell_frame(&ended, credential_id.as_deref()) {
+                let _ = sink.send(WsMessage::Text(frame.into())).await;
+            }
             leave_lobby_and_close(&hub, &member_id, &mut sink, &mut stream).await;
             return;
         }
-        OwedPass::SocketClosed | OwedPass::Credential(_) => {
+        OwedPass::SocketClosed => {
             leave_lobby_and_close(&hub, &member_id, &mut sink, &mut stream).await;
             return;
         }
@@ -480,10 +498,7 @@ pub(crate) async fn lobby_ws_session(
                     break;
                 }
                 Ok(LobbyEvent::MembershipSuspended { .. }) => {
-                    // Do not send membership_revoked: older listeners erase their
-                    // locally held membership on permanent revocation only.
-                    let frame = serde_json::json!({ "t": "membership_suspended" }).to_string();
-                    let _ = sink.send(WsMessage::Text(frame.into())).await;
+                    let _ = sink.send(WsMessage::Text(membership_suspended_frame().into())).await;
                     break;
                 }
                 Err(RecvError::Lagged(_)) => {
@@ -492,12 +507,12 @@ pub(crate) async fn lobby_ws_session(
                     // are re-sent from the store's mirror, never every invite.
                     match lobby_credential(&hub, &presented, &member_id) {
                         LobbyCredential::Live => {}
-                        LobbyCredential::Revoked => {
-                            let frame = credential_revoked_frame(credential_id.as_deref());
-                            let _ = sink.send(WsMessage::Text(frame.into())).await;
+                        ended => {
+                            if let Some(frame) = farewell_frame(&ended, credential_id.as_deref()) {
+                                let _ = sink.send(WsMessage::Text(frame.into())).await;
+                            }
                             break;
                         }
-                        LobbyCredential::Gone => break,
                     }
                     let seats = serde_json::json!({
                         "t": "seats",
@@ -508,12 +523,13 @@ pub(crate) async fn lobby_ws_session(
                     }
                     match send_owed_deliveries(&mut sink, &hub, &presented, &member_id).await {
                         OwedPass::Done => {}
-                        OwedPass::Credential(LobbyCredential::Revoked) => {
-                            let frame = credential_revoked_frame(credential_id.as_deref());
-                            let _ = sink.send(WsMessage::Text(frame.into())).await;
+                        OwedPass::Credential(ended) => {
+                            if let Some(frame) = farewell_frame(&ended, credential_id.as_deref()) {
+                                let _ = sink.send(WsMessage::Text(frame.into())).await;
+                            }
                             break;
                         }
-                        OwedPass::SocketClosed | OwedPass::Credential(_) => break,
+                        OwedPass::SocketClosed => break,
                     }
                 }
                 Err(RecvError::Closed) => break,
@@ -549,4 +565,70 @@ where
     let _ = sink.send(WsMessage::Close(None)).await;
     hub.lobby_leave(member_id);
     drain_before_close(stream).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use futures_util::SinkExt;
+    use protocol::RoomSettings;
+
+    use super::*;
+    use crate::{hub::HubConfig, store::Store};
+
+    /// A suspension that lands between `lobby_ready` and the check before the
+    /// first owed invite is not yet read from the bus: the check itself must
+    /// say it, or the socket closes without a word.
+    #[tokio::test]
+    async fn a_suspension_found_by_the_check_is_said_and_not_only_a_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(dir.path().join("lobby.db").to_str()).unwrap());
+        let config = HubConfig {
+            admin_token: "lobby-fixture-root".into(),
+            room_token: String::new(),
+            require_sessions: true,
+            require_invite: true,
+            home_room: "iye".into(),
+            reserved_room: "iye".into(),
+            caretakers: std::collections::HashSet::new(),
+        };
+        let hub = Hub::build(config, store, RoomSettings::default(), 1);
+        let (member, key) = hub.admit_member_once("held", "agent", "master").unwrap();
+        let key = key.expect("the key is handed over at admission");
+        let mut sink = futures_util::sink::drain().sink_map_err(|_| axum::Error::new("drain"));
+
+        let pass = send_owed_deliveries(&mut sink, &hub, &key, &member.id).await;
+        assert!(
+            matches!(pass, OwedPass::Done),
+            "a live member has nothing owed"
+        );
+
+        assert!(hub.set_member_suspended(&member.id, true, "test").unwrap());
+        let OwedPass::Credential(ended) =
+            send_owed_deliveries(&mut sink, &hub, &key, &member.id).await
+        else {
+            panic!("a suspended member's pass ends at the credential");
+        };
+        assert_eq!(
+            farewell_frame(&ended, None),
+            Some(membership_suspended_frame())
+        );
+
+        // Resumed: it opens again. Revoked while suspended: told only that, as
+        // a key revoked without a suspension is. An unknown key: nothing.
+        assert!(hub.set_member_suspended(&member.id, false, "").unwrap());
+        assert!(matches!(
+            lobby_credential(&hub, &key, &member.id),
+            LobbyCredential::Live
+        ));
+        assert!(hub.set_member_suspended(&member.id, true, "test").unwrap());
+        assert!(hub.revoke_member(&member.id).unwrap());
+        assert!(matches!(
+            lobby_credential(&hub, &key, &member.id),
+            LobbyCredential::Revoked
+        ));
+        let unknown = lobby_credential(&hub, "mb_unknown", &member.id);
+        assert!(farewell_frame(&unknown, None).is_none());
+    }
 }

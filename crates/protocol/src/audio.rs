@@ -8,9 +8,13 @@
 use serde::{Deserialize, Serialize};
 
 pub mod meeting;
-pub use meeting::{MeetingAgent, MeetingPerson, MeetingSeatState, MeetingSummary};
+pub use meeting::{MeetingAgent, MeetingCallee, MeetingPerson, MeetingSeatState, MeetingSummary};
+pub mod stage;
+pub use stage::{MeetingView, MeetingViewKind};
 pub mod transcript;
 pub use transcript::{MeetingLine, MeetingLineKind, MeetingTranscript};
+pub mod voice;
+pub use voice::{VoiceAnswer, VoiceEnd};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
 /// How long a call rings before it ends unanswered: long enough to reach a
@@ -133,6 +137,14 @@ pub enum AudioClientFrame {
         call_id: String,
         muted: bool,
     },
+    /// This side shares its screen (`on`), or stopped. The picture travels
+    /// on the call's own connection, on the video line of its `offer`; this
+    /// tells the other side when to show it. Only in a connected call, one
+    /// side at a time (`screen_taken` for the second).
+    Screen {
+        call_id: String,
+        on: bool,
+    },
     /// The page that held this side of a connected call went away (a
     /// reload); this new page takes the call back with the key the old page
     /// was given in `accepted` and kept in its tab. Only that tab has it:
@@ -166,6 +178,11 @@ pub enum AudioClientFrame {
         /// item 18).
         #[serde(default)]
         rejoin: bool,
+        /// The page takes a shared screen: its offer may have two video
+        /// lines after the audio ones. Sent only where the features hold
+        /// `"meeting_screen"`.
+        #[serde(default)]
+        screen: bool,
     },
     /// The answer to `meeting_offer` number `n`.
     MeetingAnswer {
@@ -211,6 +228,16 @@ pub enum AudioClientFrame {
     MeetingMuteAll {
         room: String,
     },
+    /// Start or stop sharing one's own screen with the meeting.
+    MeetingScreen {
+        room: String,
+        on: bool,
+    },
+    /// Stop someone else's shared screen; they may share again.
+    MeetingScreenStop {
+        room: String,
+        principal: String,
+    },
     /// Remove someone until this meeting ends.
     MeetingEvict {
         room: String,
@@ -223,6 +250,34 @@ pub enum AudioClientFrame {
         agent: String,
         seated: bool,
     },
+    /// Give the meeting's stage to an agent that sits in it: from now on it
+    /// shows its own view there. `agent` is its principal id.
+    MeetingStageGive {
+        room: String,
+        agent: String,
+    },
+    /// Take the stage back from the agent that has it.
+    MeetingStageTake {
+        room: String,
+    },
+    /// This page began to read the answer `message` aloud (`on`), or has
+    /// finished, or cannot read it.
+    MeetingVoiceHeard {
+        room: String,
+        message: u64,
+        on: bool,
+    },
+    /// The sender is talking (`on`), or stopped, while an agent's answer is
+    /// read or waits; said again every few seconds while it goes on.
+    MeetingVoiceTalk {
+        room: String,
+        on: bool,
+    },
+    /// Stop the answer `message` for everyone, read or still waiting.
+    MeetingVoiceStop {
+        room: String,
+        message: u64,
+    },
     /// Turn the meeting's transcript on or resume it (`on`), or pause it,
     /// for everyone.
     MeetingTranscript {
@@ -234,6 +289,29 @@ pub enum AudioClientFrame {
     MeetingLeaveOut {
         room: String,
         out: bool,
+    },
+    /// Whom the sender, seated in this meeting, may call into it.
+    MeetingCallable {
+        room: String,
+    },
+    /// Ring a person who is not in this meeting, on every device of theirs.
+    MeetingCall {
+        room: String,
+        principal: String,
+    },
+    /// Stop the sender's own ring.
+    MeetingCallCancel {
+        room: String,
+        principal: String,
+    },
+    /// The person called takes the call. It names the ring alone: they are
+    /// told which loca it is with `meeting_call_accepted`.
+    MeetingCallAccept {
+        ring: String,
+    },
+    /// The person called declines.
+    MeetingCallDecline {
+        ring: String,
     },
 }
 
@@ -250,6 +328,7 @@ impl AudioClientFrame {
             | Self::Ice { call_id, .. }
             | Self::Connected { call_id }
             | Self::Mute { call_id, .. }
+            | Self::Screen { call_id, .. }
             | Self::Rejoin { call_id, .. } => Some(call_id),
             _ => None,
         }
@@ -269,15 +348,40 @@ impl AudioClientFrame {
             Self::MeetingHandLower { .. } => "meeting_hand_lower",
             Self::MeetingMutePerson { .. } => "meeting_mute_person",
             Self::MeetingMuteAll { .. } => "meeting_mute_all",
+            Self::MeetingScreen { .. } => "meeting_screen",
+            Self::MeetingScreenStop { .. } => "meeting_screen_stop",
             Self::MeetingEvict { .. } => "meeting_evict",
             Self::MeetingAgent { .. } => "meeting_agent",
+            Self::MeetingStageGive { .. } => "meeting_stage_give",
+            Self::MeetingStageTake { .. } => "meeting_stage_take",
+            Self::MeetingVoiceHeard { .. } => "meeting_voice_heard",
+            Self::MeetingVoiceTalk { .. } => "meeting_voice_talk",
+            Self::MeetingVoiceStop { .. } => "meeting_voice_stop",
             Self::MeetingTranscript { .. } => "meeting_transcript",
             Self::MeetingLeaveOut { .. } => "meeting_leave_out",
+            Self::MeetingCallable { .. } => "meeting_callable",
+            Self::MeetingCall { .. } => "meeting_call",
+            Self::MeetingCallCancel { .. } => "meeting_call_cancel",
+            Self::MeetingCallAccept { .. } => "meeting_call_accept",
+            Self::MeetingCallDecline { .. } => "meeting_call_decline",
             _ => return None,
         })
     }
 
-    /// The loca a Meeting frame is about; `None` for every Birebir frame.
+    /// One of the frames of a call into a Meeting.
+    pub fn calls_a_person(&self) -> bool {
+        matches!(
+            self,
+            Self::MeetingCallable { .. }
+                | Self::MeetingCall { .. }
+                | Self::MeetingCallCancel { .. }
+                | Self::MeetingCallAccept { .. }
+                | Self::MeetingCallDecline { .. }
+        )
+    }
+
+    /// The loca a Meeting frame is about; `None` for every Birebir frame and
+    /// for the two that name a ring alone.
     pub fn meeting_room(&self) -> Option<&str> {
         match self {
             Self::MeetingJoin { room, .. }
@@ -290,10 +394,20 @@ impl AudioClientFrame {
             | Self::MeetingHandLower { room, .. }
             | Self::MeetingMutePerson { room, .. }
             | Self::MeetingMuteAll { room }
+            | Self::MeetingScreen { room, .. }
+            | Self::MeetingScreenStop { room, .. }
             | Self::MeetingEvict { room, .. }
             | Self::MeetingAgent { room, .. }
+            | Self::MeetingStageGive { room, .. }
+            | Self::MeetingStageTake { room }
+            | Self::MeetingVoiceHeard { room, .. }
+            | Self::MeetingVoiceTalk { room, .. }
+            | Self::MeetingVoiceStop { room, .. }
             | Self::MeetingTranscript { room, .. }
-            | Self::MeetingLeaveOut { room, .. } => Some(room),
+            | Self::MeetingLeaveOut { room, .. }
+            | Self::MeetingCallable { room }
+            | Self::MeetingCall { room, .. }
+            | Self::MeetingCallCancel { room, .. } => Some(room),
             _ => None,
         }
     }
@@ -320,7 +434,11 @@ pub enum AudioServerFrame {
         ring_timeout_ms: u64,
         negotiation_timeout_ms: u64,
         rejoin_ms: u64,
-        /// `"meeting"` while a media process is connected to the server.
+        /// `"meeting"` while a media process is connected to the server,
+        /// with `"meeting_stage"` (an agent can be given the stage),
+        /// `"meeting_voice"` (an agent's answer is read aloud), and
+        /// `"meeting_screen"` where that one carries a shared screen
+        /// (`meeting_screen`, and `screen` in a `meeting_join`).
         features: Vec<&'static str>,
     },
     Ringing {
@@ -370,6 +488,11 @@ pub enum AudioServerFrame {
         call_id: String,
         muted: bool,
     },
+    /// The other side shares its screen, or stopped.
+    PeerScreen {
+        call_id: String,
+        on: bool,
+    },
     Ended {
         call_id: String,
         reason: &'static str,
@@ -397,6 +520,10 @@ pub enum AudioServerFrame {
         agents: Vec<MeetingAgent>,
         /// The transcript's state, `off` until someone turns it on.
         transcript: MeetingTranscript,
+        /// The principal id of the person whose screen everyone in the
+        /// meeting sees; absent while nobody shares.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        screen: Option<String>,
     },
     /// Lines of the meeting's transcript, each once it is stored: to every
     /// socket seated in the meeting and every person who has the loca open.
@@ -428,6 +555,49 @@ pub enum AudioServerFrame {
         room: String,
         by: String,
     },
+    /// Someone stopped this person's shared screen.
+    MeetingScreenStopped {
+        room: String,
+        by: String,
+    },
+    /// The shared screen this person is sent stands still because their line
+    /// has no room for it beside the sound, or moves again (`false`). A new
+    /// `meeting_offer` starts unpaused.
+    MeetingScreenPaused {
+        room: String,
+        paused: bool,
+    },
+    /// Who has the meeting's stage among its agents and what it shows: the
+    /// whole state, on every change and to whoever joins while an agent has
+    /// it. Only to those seated in the meeting. No `agent`: no agent has it.
+    MeetingStage {
+        room: String,
+        /// The principal id and the name of the agent that has it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// The person who gave it, or, with no `agent`, the person who took
+        /// it back or started sharing; absent when it ended by itself.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+        /// What the agent shows; absent until it shows something.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        view: Option<MeetingView>,
+    },
+    /// Which agent's answer is read aloud in the meeting, which wait and
+    /// which just ended: the whole state on every change, only to those
+    /// seated in it, and to whoever joins or comes back meanwhile. Neither
+    /// `speaking` nor `waiting`: no agent speaks.
+    MeetingVoice {
+        room: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        speaking: Option<VoiceAnswer>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        waiting: Vec<VoiceAnswer>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ended: Option<VoiceEnd>,
+    },
     /// This person is out of the meeting, and why.
     MeetingLeft {
         room: String,
@@ -436,9 +606,11 @@ pub enum AudioServerFrame {
         by: Option<String>,
     },
     /// The media process connected (`true`) or went (`false`): Meeting is
-    /// offered or not from now on.
+    /// offered or not from now on. `features` is what `ready.features`
+    /// would hold now.
     MeetingAvailable {
         available: bool,
+        features: Vec<&'static str>,
     },
     /// A Meeting frame was refused.
     MeetingError {
@@ -450,6 +622,48 @@ pub enum AudioServerFrame {
         /// The offer number, when it answers a `meeting_answer`.
         #[serde(skip_serializing_if = "Option::is_none")]
         n: Option<u32>,
+    },
+    /// Whom this person may call into the meeting: names they may already
+    /// see, those with a seat in the loca first.
+    MeetingCallable {
+        room: String,
+        people: Vec<MeetingCallee>,
+        /// The loca has no free seat: only people seated there are listed.
+        seats_full: bool,
+    },
+    /// To the caller: where a call of theirs stands (`ringing`, `accepted`,
+    /// `joined`, `declined`, `no_answer`, `busy`, `away`, `cancelled`,
+    /// `full`).
+    MeetingCallState {
+        room: String,
+        principal: String,
+        name: String,
+        state: &'static str,
+    },
+    /// To every device of the person called. Of the loca it says the name.
+    MeetingRing {
+        ring: String,
+        caller: AudioPeer,
+        loca: String,
+        /// How much longer it rings.
+        left_ms: u64,
+        /// The answer this device gave could not be taken now
+        /// (`unavailable`): the call rings on.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        refused: Option<&'static str>,
+    },
+    /// The ring is over on this device, and why (`cancelled`, `declined`,
+    /// `timeout`, `ended`, `answered_elsewhere`, `full`, `unavailable`,
+    /// `gone`).
+    MeetingRingEnded {
+        ring: String,
+        reason: &'static str,
+    },
+    /// To the device that took the call: the seat is held, the loca is
+    /// `room`, and its `meeting_join` is expected.
+    MeetingCallAccepted {
+        ring: String,
+        room: String,
     },
 }
 
@@ -464,6 +678,7 @@ pub const AUDIO_ERROR_CODES: &[&str] = &[
     "invalid_state",
     "invalid_signal",
     "forbidden_call",
+    "screen_taken",
     "capacity",
     "retry",
 ];
@@ -479,6 +694,7 @@ impl AudioServerFrame {
             "invalid_state" => "This audio action is not valid now.",
             "invalid_signal" => "The audio signal is invalid or too large.",
             "forbidden_call" => "This call is unavailable to this connection.",
+            "screen_taken" => "The other person is sharing their screen.",
             "capacity" => "Audio connections are at capacity. Try again later.",
             "retry" => "The server could not check this now. Try again shortly.",
             _ => "Invalid audio request.",
@@ -497,6 +713,7 @@ impl AudioServerFrame {
             | Self::Answer { call_id, .. }
             | Self::Ice { call_id, .. }
             | Self::PeerMuted { call_id, .. }
+            | Self::PeerScreen { call_id, .. }
             | Self::Away { call_id, .. }
             | Self::Ended { call_id, .. } => Some(call_id),
             _ => None,

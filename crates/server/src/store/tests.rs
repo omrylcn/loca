@@ -25,6 +25,7 @@ mod preferences;
 mod profile_card;
 mod profile_picture;
 mod random_principals;
+mod routines;
 mod smaster_repair;
 mod sound_preferences;
 mod turn_idle_default;

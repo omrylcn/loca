@@ -48,6 +48,7 @@ impl Book {
             self.take_out(now, &other, request.principal, Going::Lost, &mut out);
             self.roster(&other, &mut out);
         }
+        let screens = self.screens;
         let meeting = self.meetings.get_mut(request.room)?;
         meeting.ghosts.remove(&claim.seat);
         meeting.note_presence(now);
@@ -61,7 +62,7 @@ impl Book {
         } else {
             Link::Admitting { since: now.mono }
         };
-        meeting.insert(Seat {
+        let seat = Seat {
             seat: claim.seat,
             principal: request.principal.to_string(),
             name: request.name.to_string(),
@@ -77,21 +78,22 @@ impl Book {
             // Media's number for a connection this server did not see made
             // is learned from the first transcript line of it.
             offers: Vec::new(),
-        });
-        let call = meeting.call.clone();
-        out.media(if ghost.connected {
-            ToMedia::Muted {
-                call,
+            screen: super::screen::Side {
+                takes: request.screen,
+                stopped_by: None,
+                paused: ghost.paused.filter(|_| ghost.connected),
+            },
+        };
+        if ghost.connected {
+            out.media(ToMedia::Muted {
+                call: meeting.call.clone(),
                 seat: claim.seat,
                 muted,
-            }
+            });
         } else {
-            ToMedia::Admit {
-                call,
-                seat: claim.seat,
-                muted,
-            }
-        });
+            super::screen::admit(&meeting.call, &seat, None, screens, &mut out);
+        }
+        meeting.insert(seat);
         Some(Ok(self.joined(request, claim.seat, out)))
     }
 

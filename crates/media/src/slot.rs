@@ -1,7 +1,7 @@
 //! One receive slot of one seat: the sequence and timestamp rewrite that keeps the slot one unbroken
 //! stream.
 //!
-//! The seats a slot carries may come and go.
+//! The seats a slot carries may come and go. A viewer's video line is a slot too, on video's clock.
 //!
 //! The slot's SSRC is the slot's own send stream, so it never changes. When a new source starts on the
 //! slot (a seat's first packet, or a new occupant of that seat) the sequence continues from the last one
@@ -18,8 +18,10 @@ pub(crate) struct Source {
     pub epoch: u32,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Slot {
+    /// The stream's timestamp units a millisecond.
+    units_per_ms: u64,
     src: Option<Source>,
     /// The first sequence number of the current source on this slot: an older one is a packet reordered
     /// across a handover, which would land on the previous occupant's numbers.
@@ -32,14 +34,15 @@ pub(crate) struct Slot {
     last_out_ts: u32,
     /// `last_out_ts` extended past the 32-bit wrap, and the slot's wall-clock line: where its
     /// timestamps stood at its first packet. A re-anchor may not run the slot more than
-    /// [`AHEAD_UNITS`] ahead of that line.
+    /// [`AHEAD_MS`] ahead of that line.
     ext_ts: i64,
     line: Option<(Instant, i64)>,
     last_write: Option<Instant>,
 }
 
-/// Opus runs at 48 kHz: 48 timestamp units a millisecond.
-const UNITS_PER_MS: u64 = 48;
+/// Opus runs at 48 kHz, video at 90 kHz.
+const SOUND_UNITS_PER_MS: u64 = 48;
+const VIDEO_UNITS_PER_MS: u64 = 90;
 /// Where a slot's first sequence number and timestamp fall. Below 65,536 the SRTP rollover counter
 /// starts at 0, which a browser assumes without being told. Tests start every slot a few dozen packets
 /// short of both the 16-bit sequence wrap and the 32-bit timestamp wrap, so every test crosses both.
@@ -58,13 +61,41 @@ const FIRST_TS: std::ops::RangeInclusive<u32> = if cfg!(test) {
 /// SRTP would guess the wrong rollover counter and drop the slot for good.
 const MAX_FORWARD_GAP: i64 = 1_000;
 /// The largest step a re-anchor takes: an hour. Past a few seconds a browser needs only "forward".
-const MAX_GAP_UNITS: u64 = 3_600 * 48_000;
+const MAX_GAP_MS: u64 = 3_600_000;
 /// How far ahead of its wall-clock line a re-anchor may put a slot: one second.
-const AHEAD_UNITS: i64 = 48_000;
+const AHEAD_MS: u64 = 1_000;
 /// The smallest gap a handover counts: one 20 ms packet.
 const MIN_GAP_MS: u64 = 20;
 
+impl Default for Slot {
+    /// A slot for a seat's sound.
+    fn default() -> Self {
+        Slot::at(SOUND_UNITS_PER_MS)
+    }
+}
+
 impl Slot {
+    /// The slot of a viewer's video line.
+    pub(crate) fn video() -> Self {
+        Slot::at(VIDEO_UNITS_PER_MS)
+    }
+
+    fn at(units_per_ms: u64) -> Self {
+        Slot {
+            units_per_ms,
+            src: None,
+            first_in: 0,
+            last_in: 0,
+            seq_off: 0,
+            ts_off: 0,
+            last_out_seq: 0,
+            last_out_ts: 0,
+            ext_ts: 0,
+            line: None,
+            last_write: None,
+        }
+    }
+
     /// The sequence number and timestamp to write for one packet of `src`, or `None` for a packet older
     /// than its source's first one on this slot.
     pub(crate) fn rewrite(
@@ -99,18 +130,18 @@ impl Slot {
     }
 
     /// How far a re-anchor moves the slot's timestamp after `gap` of silence: the gap itself, at least one
-    /// packet's worth and at most [`MAX_GAP_UNITS`] (past 2^31 units, about 12.4 hours, it would read as
-    /// backwards), and never more than [`AHEAD_UNITS`] ahead of the slot's wall-clock line, so a seat
+    /// packet's worth and at most [`MAX_GAP_MS`] (past 2^31 units, about 12.4 hours, it would read as
+    /// backwards), and never more than [`AHEAD_MS`] ahead of the slot's wall-clock line, so a seat
     /// forcing re-anchors cannot run its slot ahead of time; then one unit, still forward.
     fn step(&self, gap: std::time::Duration, now: Instant) -> u32 {
-        let gap_units = (gap.as_millis() as u64).max(MIN_GAP_MS) * UNITS_PER_MS;
-        let step = gap_units.min(MAX_GAP_UNITS) as i64;
+        let gap_ms = (gap.as_millis() as u64).clamp(MIN_GAP_MS, MAX_GAP_MS);
+        let step = (gap_ms * self.units_per_ms) as i64;
         let Some((origin, origin_ts)) = self.line else {
             return step as u32;
         };
         let line_now = origin_ts
-            + (now.saturating_duration_since(origin).as_millis() as u64 * UNITS_PER_MS) as i64;
-        let room = line_now + AHEAD_UNITS - self.ext_ts;
+            + (now.saturating_duration_since(origin).as_millis() as u64 * self.units_per_ms) as i64;
+        let room = line_now + (AHEAD_MS * self.units_per_ms) as i64 - self.ext_ts;
         step.min(room).max(1) as u32
     }
 
@@ -248,6 +279,16 @@ mod tests {
     }
 
     #[test]
+    fn a_video_line_counts_its_own_clock() {
+        let mut slot = Slot::video();
+        let t0 = Instant::now();
+        let (_, ts) = slot.rewrite(A, 500, 9_000, t0).expect("in order");
+        let later = t0 + Duration::from_millis(1_000);
+        let (_, next) = slot.rewrite(B, 1, 7, later).expect("in order");
+        assert_eq!(next.wrapping_sub(ts), 90_000);
+    }
+
+    #[test]
     fn plain_loss_keeps_its_gap() {
         let mut slot = Slot::default();
         let t0 = Instant::now();
@@ -267,7 +308,7 @@ mod tests {
         let (_, ts) = slot.rewrite(B, 7, 1, later).expect("in order");
         let step = ts.wrapping_sub(last_ts);
         assert!((step as i32) > 0, "time went backwards after 13 hours");
-        assert_eq!(u64::from(step), MAX_GAP_UNITS);
+        assert_eq!(u64::from(step), MAX_GAP_MS * SOUND_UNITS_PER_MS);
     }
 
     #[test]
@@ -286,7 +327,7 @@ mod tests {
         }
         let ahead = ts.wrapping_sub(first_ts) as i64 - 48_000;
         assert!(
-            ahead <= AHEAD_UNITS,
+            ahead <= (AHEAD_MS * SOUND_UNITS_PER_MS) as i64,
             "300 forced re-anchors in a second ran the slot {ahead} units ahead"
         );
         assert!(

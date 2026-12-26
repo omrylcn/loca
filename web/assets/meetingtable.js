@@ -48,8 +48,8 @@ const locaMeetingTable = (() => {
     }
     return agents;
   }
-  function refused(frame) {
-    const text = REFUSED[frame.code] || "The meeting refused that.";
+  function refused(frame, words = REFUSED) {
+    const text = words[frame.code] || "The meeting refused that.";
     const shown = warning = { text, at: Date.now() };
     setTimeout(() => { if (warning === shown) { warning = null; refresh(); } }, WARN_MS);
   }
@@ -219,9 +219,10 @@ const locaMeetingTable = (() => {
       rows: agents.map(agent => {
         const last = asks.get(askKey(room, agent.principal_id));
         return { id: agent.principal_id, name: agent.name, card: personCardById(agent.principal_id), state: stateOf(agent, last, room),
+          stage: locaMeetingStage.row(agent.principal_id, agent.name, seated), voice: seated ? locaMeetingVoice.row(agent.principal_id, agent.name) : null,
           seated, asking: seated && run?.agent === agent.principal_id, answer: cardOf(last) };
       }),
-      ask: askView(),
+      ask: askView(), voice: locaMeetingVoice.view(agents, seated),
     };
   }
   // A press from the panel. `meeting`: { room, agents } of the person's seat.
