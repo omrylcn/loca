@@ -6,7 +6,7 @@
 // test signs in a new member at a new loca: the server allows a person 30
 // uploads in ten minutes, and a loca has seven seats, so the spec can run
 // again and again on one server.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const zlib = require("zlib");
 const { provisionRooms } = require("./support/building");
 const { doorEmail } = require("./support/door");

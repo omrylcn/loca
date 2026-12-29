@@ -2,7 +2,7 @@
 // not Settings, and there is no Coworker tab for the Master or a person; and no
 // agent's message waits, whatever policy is stored.
 // Runs on the suite's invite-only server, whose door lets the rules go on.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");

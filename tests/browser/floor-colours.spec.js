@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // Each named floor wears one of six palette colours, chosen by its id, on
 // its sidebar heading, its card in Building › Floors and people's floor
@@ -41,7 +42,7 @@ test("named floors carry a colour by id in the sidebar, the Floors tab and Peopl
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "fcol-master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => refreshRooms());
   const memberId = await page.evaluate(async (member) => {
     const list = await (await fetch("/profiles", { headers: adminHeaders({}) })).json();
@@ -104,7 +105,7 @@ test("named floors carry a colour by id in the sidebar, the Floors tab and Peopl
 
   // Stable: after a reload each floor has the colour it had.
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => refreshRooms());
   for (const [i, floor] of floors.entries()) {
     await expect(heading(floor.name)).toBeVisible();

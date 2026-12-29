@@ -7,7 +7,7 @@
 // message alone until they answer it. Turned on, the tab is there at once.
 // Runs on the suite's invite-only server, whose door lets the rules go on.
 // Every name is invented per test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { agentInvite } = require("./support/lobby");
 const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");

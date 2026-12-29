@@ -4,6 +4,7 @@
 const { expect } = require("@playwright/test");
 const { finished } = require("./finished");
 const { doorEmail } = require("./door");
+const { personKnown } = require("./ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const TICK = { timeout: 15_000 };
@@ -22,7 +23,8 @@ async function principalOf(request, name) {
 // A person's sign-in (or a reload with their seat kept) ends by opening a
 // loca, which leaves the Building view; a view opened before that is left.
 async function landed(page) {
-  await expect.poll(() => page.evaluate(() => state.authStatus === "authenticated" && !!state.room), TICK).toBe(true);
+  await personKnown(page, TICK);
+  await expect.poll(() => page.evaluate(() => !!state.room), TICK).toBe(true);
 }
 
 async function personPage(browser, name, key, viewport = { width: 1280, height: 860 }) {
@@ -36,7 +38,6 @@ async function personPage(browser, name, key, viewport = { width: 1280, height: 
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus === "authenticated" && !!state.session), TICK).toBe(true);
   await landed(page);
   page.h = { "x-session-token": await page.evaluate(() => state.session) };
   return page;
@@ -58,8 +59,8 @@ async function masterPage(browser, request, viewport = { width: 1280, height: 86
   return page;
 }
 
-// Nothing waits for whoever `page` is signed in as: what an earlier spec left
-// waiting on the shared server is discarded. A waiting message keeps the
+// Nothing waits for whoever `page` is signed in as: what an earlier test left
+// waiting on the file's server is discarded. A waiting message keeps the
 // Coworker tab while the rules are off.
 async function nothingWaits(request, page) {
   const headers = { "x-session-token": await page.evaluate(() => state.session) };

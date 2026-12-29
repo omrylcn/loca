@@ -14,7 +14,7 @@ pub use stage::{MeetingView, MeetingViewKind};
 pub mod transcript;
 pub use transcript::{MeetingLine, MeetingLineKind, MeetingTranscript};
 pub mod voice;
-pub use voice::{VoiceAnswer, VoiceEnd};
+pub use voice::{VoiceAnswer, VoiceEnd, VoiceHand};
 
 pub const MAX_FRAME_BYTES: usize = 40 * 1024;
 /// How long a call rings before it ends unanswered: long enough to reach a
@@ -273,8 +273,14 @@ pub enum AudioClientFrame {
         room: String,
         on: bool,
     },
-    /// Stop the answer `message` for everyone, read or still waiting.
+    /// Stop the answer `message` for everyone, read or still waiting, or
+    /// lower the hand raised for it.
     MeetingVoiceStop {
+        room: String,
+        message: u64,
+    },
+    /// Give the word to the agent whose hand is raised for `message`.
+    MeetingVoiceWord {
         room: String,
         message: u64,
     },
@@ -357,6 +363,7 @@ impl AudioClientFrame {
             Self::MeetingVoiceHeard { .. } => "meeting_voice_heard",
             Self::MeetingVoiceTalk { .. } => "meeting_voice_talk",
             Self::MeetingVoiceStop { .. } => "meeting_voice_stop",
+            Self::MeetingVoiceWord { .. } => "meeting_voice_word",
             Self::MeetingTranscript { .. } => "meeting_transcript",
             Self::MeetingLeaveOut { .. } => "meeting_leave_out",
             Self::MeetingCallable { .. } => "meeting_callable",
@@ -403,6 +410,7 @@ impl AudioClientFrame {
             | Self::MeetingVoiceHeard { room, .. }
             | Self::MeetingVoiceTalk { room, .. }
             | Self::MeetingVoiceStop { room, .. }
+            | Self::MeetingVoiceWord { room, .. }
             | Self::MeetingTranscript { room, .. }
             | Self::MeetingLeaveOut { room, .. }
             | Self::MeetingCallable { room }
@@ -587,14 +595,21 @@ pub enum AudioServerFrame {
     },
     /// Which agent's answer is read aloud in the meeting, which wait and
     /// which just ended: the whole state on every change, only to those
-    /// seated in it, and to whoever joins or comes back meanwhile. Neither
-    /// `speaking` nor `waiting`: no agent speaks.
+    /// seated in it, and to whoever joins or comes back meanwhile.
+    /// `working`: the last part of each answer whose agent said that more
+    /// follows, while nothing of it is read or waits. `hands`: the answers
+    /// not read in time, in the order their agents raised a hand. None of the
+    /// four: no agent speaks or wants to.
     MeetingVoice {
         room: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         speaking: Option<VoiceAnswer>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         waiting: Vec<VoiceAnswer>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        working: Vec<VoiceAnswer>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        hands: Vec<VoiceHand>,
         #[serde(skip_serializing_if = "Option::is_none")]
         ended: Option<VoiceEnd>,
     },

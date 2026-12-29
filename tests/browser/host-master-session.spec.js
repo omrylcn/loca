@@ -1,5 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass } = require("./support/clock");
 const { createHash } = require("node:crypto");
+const { personKnown } = require("./support/ready");
 
 // Loca Host (the desktop app with its own server) hands its page a Master
 // session it mints from the Host's admin token: at start, and again when the
@@ -43,7 +45,9 @@ async function openPage(page, request, { provisioning, initial, mint }) {
   await page.goto("/");
 }
 
-// A refusal names the session as the server's log does (server-<port>.log:
+test.beforeEach(({ page }) => ownClock(page));
+
+// A refusal names the session as the server's log does (server-<spec>.log:
 // `session ended session="<ref>" why=...`), so a red run says what ended it.
 async function endOnServer(request, token) {
   const ended = await request.delete("/sessions", { headers: { "x-session-token": token } });
@@ -53,7 +57,7 @@ async function endOnServer(request, token) {
 
 test("Loca Host: a Master session ended on the server is renewed by the Host, with no sign-in view", async ({ page, request }) => {
   await openPage(page, request, { provisioning: { state: "ready" }, initial: await mintMaster(request) });
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.room)).toBe("iye");
   const first = await page.evaluate(() => state.session);
 
@@ -74,7 +78,7 @@ test("Loca Host: a Master session ended on the server is renewed by the Host, wi
 test("Loca Host: a Master session that expired before the page loaded is renewed at load", async ({ page, request }) => {
   const expired = JSON.stringify({ token: "st_expired_synthetic", expiresAt: Date.now() - 60_000, name: "Master" });
   await openPage(page, request, { provisioning: { state: "ready" }, initial: expired });
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   expect(await page.evaluate(() => window.__hostCalls)).toBe(1);
@@ -82,7 +86,7 @@ test("Loca Host: a Master session that expired before the page loaded is renewed
 
 test("a browser Master whose session ended is asked to sign in again; nothing renews it", async ({ page, request }) => {
   await openPage(page, request, { provisioning: undefined, initial: await mintMaster(request) });
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await endOnServer(request, await page.evaluate(() => state.session));
   await expect(page.locator("body")).toHaveClass(/locked/, { timeout: 20_000 });
   await expect(page.locator("#doorline")).toContainText("your session ended");
@@ -90,7 +94,7 @@ test("a browser Master whose session ended is asked to sign in again; nothing re
 
 test("the desktop client (no Host) does not ask for a Master session when one ends", async ({ page, request }) => {
   await openPage(page, request, { provisioning: { state: "not_applicable" }, initial: await mintMaster(request) });
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await endOnServer(request, await page.evaluate(() => state.session));
   await expect(page.locator("body")).toHaveClass(/locked/, { timeout: 20_000 });
   expect(await page.evaluate(() => window.__hostCalls)).toBe(0);
@@ -101,7 +105,7 @@ test("the desktop client (no Host) does not ask for a Master session when one en
 // not sign the person back in.
 test("Loca Host: after signing out, a reload stays signed out and asks the Host for nothing", async ({ page, request }) => {
   await openPage(page, request, { provisioning: { state: "ready" }, initial: await mintMaster(request) });
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   // The sign-out line is chosen by who signed out, which the page knows once
   // its profile has loaded; signing out before that raced it (public CI).
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
@@ -116,7 +120,7 @@ test("Loca Host: after signing out, a reload stays signed out and asks the Host 
   await expect(page.locator("body")).toHaveClass(/locked/);
   await expect(page.locator("#doorline")).toContainText("reopen Loca Host");
   await expect(page.locator("#doorline")).not.toContainText("pairing code");
-  await page.waitForTimeout(2500);   // past the health poll that could ask again
+  await pass(page, 2500);   // past the health poll that could ask again
   expect(await page.evaluate(() => ({
     auth: state.authStatus, held: !!state.session, stored: localStorage.getItem("loca-admin-session"),
   }))).toEqual({ auth: "unauthenticated", held: false, stored: null });
@@ -137,7 +141,7 @@ test("Loca Host: a session the Host hands over after the person signed out is no
   await page.evaluate(() => signOutHere());
   await expect(page.locator("body")).toHaveClass(/locked/);
   release();
-  await page.waitForTimeout(1500);
+  await pass(page, 1500);
   expect(await page.evaluate(() => ({
     auth: state.authStatus, held: !!state.session, stored: localStorage.getItem("loca-admin-session"),
   }))).toEqual({ auth: "unauthenticated", held: false, stored: null });

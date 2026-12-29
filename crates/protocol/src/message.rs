@@ -78,10 +78,12 @@ pub struct Message {
     /// closes the agent's turn at once and asks for a short spoken answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub voice: bool,
-    /// The agent of a Birebir says it is still working: another message of
-    /// its follows (`PostMessage::more`, honoured only there). A person
-    /// talking to it keeps the microphone closed until the answer. Stored
-    /// with the message (`messages.more`). Absent when false.
+    /// An agent says it is still working: another message of its follows
+    /// (`PostMessage::more`, honoured in a Birebir with a person and in a
+    /// loca whose Meeting is on). A person talking to it in a Birebir keeps
+    /// the microphone closed until the answer; in a Meeting its answer is
+    /// read aloud in parts. Stored with the message (`messages.more`).
+    /// Absent when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
     /// A person said this in a live Meeting of this loca, to the agent seated
@@ -98,10 +100,24 @@ pub struct Message {
     /// only by the server, never read from a post; absent when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub summarize: bool,
+    /// Beside the mark `meeting` of a question asked in a live Meeting: this
+    /// server keeps `more` on the agent's answers to it, so it may answer in
+    /// parts. An agent's kit marks a part only where it finds this: a server
+    /// without it would take the first part for the answer. Set only by the
+    /// server ([`answered_in_parts`]), not stored; absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parts: bool,
     /// How a held message was let out of the Outbox, sent flat beside the
     /// other fields; empty on a message that was never held.
     #[serde(flatten)]
     pub checked: CheckedMarks,
+}
+
+/// Whether a message with these marks may be answered in parts
+/// (`Message::parts`): a question asked in a live Meeting, and neither a
+/// Summarize nor a meeting's end line.
+pub fn answered_in_parts(kind: MessageKind, meeting: Option<u64>, summarize: bool) -> bool {
+    kind == MessageKind::Say && meeting.is_some() && !summarize
 }
 
 /// The marks a message let out of the Outbox carries (`Message::checked`),
@@ -200,8 +216,9 @@ pub struct PostMessage {
     /// session in a Birebir whose other side is an agent; dropped otherwise.
     #[serde(default)]
     pub voice: bool,
-    /// Not the last word: the agent of a Birebir with a person is still
-    /// working. Kept only there; dropped otherwise.
+    /// Not the last word: the agent is still working. Kept from the agent of
+    /// a Birebir with a person, and from any agent where the loca's Meeting is
+    /// on, whose voice reads an answer in parts; dropped otherwise.
     #[serde(default)]
     pub more: bool,
     /// Said in the loca's live Meeting (`true`), or asking about an ended one

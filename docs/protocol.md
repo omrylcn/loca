@@ -1107,11 +1107,13 @@ addressing only says who is invited to answer.
   asking for a short spoken answer. A WebSocket `send` frame never carries
   it. Older servers ignore the field, older kits pass it through and answer
   at their usual length, and older clients never set it.
-- **More.** `"more": true` is the other side of the same talk: the agent of a
-  Birebir with a person says it is still working and another message of its
+- **More.** `"more": true` is the other side of the same talk: an agent says
+  it is still working and another message of its
   follows ("I'll look at the tests", then the answer). The server keeps it
-  only when the principal the session proves is an agent and the other side
-  of that Birebir is a person; anywhere else it is dropped. A kept mark is
+  only when the principal the session proves is an agent, and only in its
+  Birebir with a person and in a loca whose `meeting` extension is on, where
+  an answer to a question asked in the meeting is read aloud in parts ("An
+  agent's voice", below); a person's, and one anywhere else, is dropped. A kept mark is
   stored with the message and carried as `"more": true` wherever the message
   is (`msg`, `history`, `turn`, `GET /rooms/:id/messages`, the answer to a
   retried `op_id`), left out when false. The web client's
@@ -1119,7 +1121,13 @@ addressing only says who is invited to answer.
   as soon as an answer without it has been read; the Claude kit keeps saying
   "replying" after its own `more` message, and the Codex adapter sends its
   commentary items with it. Older clients ignore it, and treat
-  every answer as the last.
+  every answer as the last. A server from before parts took an agent's first
+  message for the whole answer in a meeting, so a question asked there says
+  when it need not be: `"parts": true`, on a message with the mark `meeting`
+  that asks (not on a Summarize or a meeting's end line) and on
+  `meeting_named`. It is the server's own, never read from a post and never
+  stored; the kits ask an agent for a sentence before its tools, marked
+  `more`, only where they find it.
 - **Said in a meeting.** `"meeting": true` says a person asked an agent
   something in the loca's live Meeting (the web client's Ask, which posts
   over REST). The server keeps it only when the principal the session proves
@@ -2466,26 +2474,65 @@ in [protocol-frames.json](protocol-frames.json).
 - **An agent's voice.** An agent's answer to a person's question in the
   meeting is read aloud there: every seated page reads the same words with
   its own browser's voice; no sound travels. The feature is
-  `"meeting_voice"`, and the agent does nothing for it and is not told. Read
+  `"meeting_voice"`, and the agent need do nothing for it and is not told. Read
   is the agent's **first** message that answers a question of the last two
   minutes: `reply_to` an Ask of this meeting (a message with its `meeting`),
   or, where a person said the agent's name (`meeting_named`), a message whose
   `target` is that person. One an Outbox held or a model checked is never
   read, nor is an agent's answer to an agent, a second message, or a
   message that only mentions someone. An answer waits until nobody has talked for 1.5 s; two may
-  wait, thirty seconds at most, and what waits longer, or comes third, stays text.
+  wait, thirty seconds at most. What waits longer, comes third, or answers
+  after the two minutes is not read: its agent raises its hand (below).
 
-  Everyone seated hears `meeting_voice {room, speaking?, waiting?, ended?}` on
-  every change: the whole state. `speaking` is `{agent, name, message,
-  text?}`, `message` the answer's id in the loca, `text` its words (at most
-  4096 bytes) only in the frame that starts it; `waiting` lists those that
-  come next, without words. `ended` is the one that is over, with `why`:
-  `read`, `unread` (no page read it, or it waited too long), `limit` (thirty
-  seconds after it started), `stopped` (`by`, a name), `talk` (a person
-  talked) or `left` (the agent, or the extension, went). A page that joins or
+  An answer may come in parts. A message marked `more` that answers the
+  question is read and leaves the question open: the agent's next message to
+  it, within two minutes of the last, is the next part, and the first without
+  `more` is the answer, which closes it. All of it is one speech. At most
+  four parts are read, three of them marked `more`, for thirty seconds in
+  all, of which the parts marked `more` have half at most: the answer itself
+  keeps its place, if it comes within two minutes of the last part that was
+  taken. What does not fit stays text. The next part of a
+  speech that has begun goes before answers that have not, and is not counted
+  among the two; between two parts another agent may be read and people may
+  talk. A message the Outbox holds ends the speech as it is held, and is not
+  read when it is let out; one with no words and no `more` ends it too. A
+  speech that was ended before its answer came still takes that answer, as
+  text: for two minutes after it ended, or after the last part, and for as
+  long as a question by the same person's saying the name again is open, the
+  agent's messages to that person that reply to nothing are not read, up to
+  the first with words and without `more`.
+
+  A raised hand stands until anyone seated gives it the word
+  (`meeting_voice_word {room, message}`) or lowers it (`meeting_voice_stop`),
+  or until the agent, the extension or the meeting goes. The word puts the
+  answer before those whose speech has not begun, for thirty seconds of its
+  own; where no pause comes within a minute the hand is up again. Only an
+  answer to a question of this meeting raises one: never a part marked
+  `more`, a message the Outbox held, or an answer that began to be read, was
+  stopped or talked over; and after a spoken name only where the agent had
+  answered with a part, since a name is often only mentioned, and until it
+  answers a later question of that person by name. An answer with nothing to
+  read in it, such as code alone, raises none. An agent has at most three;
+  the oldest goes. The agent is not told and is not woken.
+
+  Everyone seated hears `meeting_voice {room, speaking?, waiting?, working?,
+  hands?, ended?}` on every change: the whole state. `speaking` is `{agent, name,
+  message, text?, limit_ms?}`, `message` the answer's id in the loca, `text`
+  its words (at most 4096 bytes) only in the frame that starts it, and
+  `limit_ms` beside them where an answer in parts has less than thirty seconds
+  for this one; `waiting` lists those that come next, without words;
+  `working`, without words too, the last part of each speech whose agent said
+  that more follows, while nothing of it is read or waits; `hands` the
+  raised ones in their order, each `{agent, name, message, topic}`, `topic`
+  the answer's first line with words as plain text, at most 80 characters. `ended` is the one that is over, with `why`:
+  `read`, `unread` (no page read it, or it waited too long: then its
+  hand is in `hands`, where it has words to read), `limit` (its time was up), `stopped` (`by`, a name), `talk`
+  (a person talked), `left` (the agent, or the extension, went), which three
+  end the whole speech, and later parts are text; or `lowered` (`by`): not
+  read, its hand went down. A page that joins or
   comes back hears the state without words after `meeting_joined` and before
   any `meeting_roster`, reads nothing of it, and hears nothing when no agent
-  speaks or waits.
+  speaks, waits, works on the next part or has its hand up.
 
   A page says what its person hears and does: `meeting_voice_heard {room,
   message, on}`, `true` when its voice began, `false` when it finished or
@@ -2495,13 +2542,15 @@ in [protocol-frames.json](protocol-frames.json).
   s) or stopped; a muted seat's is not counted. While an agent speaks it
   ends the voice for everyone, so a client sends it only for a person
   talking, never for the loudspeaker. `meeting_voice_stop {room, message}`
-  from anyone seated ends it, or takes a waiting one out. A `message` that is
-  not the current one changes nothing. The one refusal is `not_seated`.
+  from anyone seated ends it, or takes a waiting one out, with its whole
+  speech: `message` may be any part of it, also one that is over. Any other
+  `message` changes nothing. The one refusal is `not_seated`.
 
   With a transcript on, a person's line of a second or more ends the voice,
   unless its words follow the answer's. A line of four words or more of which
   six in ten follow them, said while the agent spoke or in the two seconds
-  after, came through a loudspeaker: it is not stored as that person's words
+  after, came through a loudspeaker (an answer in parts is compared as one
+  text up to the part that is read): it is not stored as that person's words
   and wakes nobody; the first one of a person leaves a `gap` whose `text` is
   `echo`. A line that follows the answer less, but by three words in ten, or
   a shorter one that stands in it, is the person's, and wakes no agent the
@@ -2666,7 +2715,7 @@ in [protocol-frames.json](protocol-frames.json).
 - **A spoken name (2b).** A `said` line that names an agent brought into
   the meeting (its name, or with `-`, `_`, `.` said as spaces; matched with
   Turkish endings, anywhere in the line) wakes that agent: the loca socket
-  sends `meeting_named {room, started_at, agent, line, before}` to that
+  sends `meeting_named {room, started_at, agent, line, before, parts}` to that
   agent's sockets only (by principal, whatever their filter), at most 30
   times an hour per agent, with the lines of the two minutes before. The
   line lists the agents it woke in `named`, so everyone sees it. The agent

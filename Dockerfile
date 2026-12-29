@@ -7,6 +7,10 @@ WORKDIR /app
 # .git is required in the build context and none is copied in.
 RUN apt-get update && apt-get install -y --no-install-recommends zip python3 \
  && rm -rf /var/lib/apt/lists/*
+# SQLite waits for the data it wrote (fdatasync) and not for the file's time
+# as well (fsync): on ext4 the second waits for what every other program on
+# the disk has written (ARCHITECTURE DATA-17).
+ENV LIBSQLITE3_FLAGS=-DHAVE_FDATASYNC=1
 # Cache deps: copy manifests first.
 COPY Cargo.toml Cargo.lock ./
 COPY crates/protocol/Cargo.toml crates/protocol/

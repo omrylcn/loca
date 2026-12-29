@@ -1,6 +1,7 @@
 //! A loca's own rows on disk: saving and loading its state, renaming and
 //! sealing it, and the records an old Lobby left in it.
 
+use super::attention::end_room_deliveries;
 use super::messages::{message_from_row, MESSAGE_COLUMNS};
 use super::{
     current_time_ms, params, ChatMode, Connection, Note, OptionalExtension, RoomSettings,
@@ -483,11 +484,7 @@ impl Store {
         Ok(())
     }
     fn pause_room_attentions(c: &Connection, room: &str, at: u64) -> rusqlite::Result<()> {
-        c.execute(
-            "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-             WHERE attention_id IN (SELECT id FROM attentions WHERE room = ?1)",
-            params![room, at],
-        )?;
+        end_room_deliveries(c, room, at)?;
         c.execute("DELETE FROM care_marks WHERE room = ?1", params![room])?;
         Ok(())
     }

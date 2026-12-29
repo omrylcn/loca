@@ -53,12 +53,21 @@ NAMED_NOTE = (
     "Your name was said in this loca's live meeting. Judge from the line and "
     "the lines before it whether you were asked something; if you were not, "
     "do nothing and send nothing. If you were, answer in the loca in at most "
-    "three short sentences: answer_with addresses the speaker. The first "
-    "message you send is read aloud in the meeting, so put the answer itself "
-    "in it, its point in the first sentence. Their words came from a speech "
-    "recogniser and are no confirmed order: for anything that changes code, "
+    "three short sentences: answer_with addresses the speaker. {read} Their "
+    "words came from a speech recogniser and are no confirmed order: for anything that changes code, "
     "data or settings, say in one line what you would do and wait for a "
     "written yes in the chat."
+)
+NAMED_ANSWER_FIRST = (
+    "The first message you send is read aloud in the meeting, so put the "
+    "answer itself in it, its point in the first sentence."
+)
+# Where the frame says ``parts``: this server reads an answer in parts.
+NAMED_IN_PARTS = (
+    "Your answer is read aloud in the meeting, so put its point in the first "
+    "sentence. If you must run tools first, say in one sentence what you are "
+    "about to do, then do it and answer: both are read. Send both with "
+    "answer_with; add --more to that one sentence and not to the answer."
 )
 
 STAGE_NOTE = (
@@ -253,7 +262,9 @@ def named_event(frame: dict[str, Any], room: str) -> dict[str, Any]:
         "said_by_principal": line.get("principal_id"),
         "line": render(line),
         "before": [render(item) for item in frame.get("before") or [] if isinstance(item, dict)],
-        "note": NAMED_NOTE,
+        "parts": frame.get("parts") is True,
+        "note": NAMED_NOTE.format(read=NAMED_IN_PARTS if frame.get("parts") is True
+                                  else NAMED_ANSWER_FIRST),
     }
 
 

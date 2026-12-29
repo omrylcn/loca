@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));

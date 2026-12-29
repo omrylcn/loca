@@ -13,6 +13,9 @@ use super::super::types::{Outcome, Refusal, SocketId};
 use super::screen::{meeting, page};
 use super::{at, frames_to, T0};
 
+mod hand;
+mod parts;
+
 const BOT: &str = "bot-a";
 const OTHER: &str = "bot-b";
 const WORDS: &str = "The build is green and Kerem can merge it today.";
@@ -26,12 +29,18 @@ struct Desk {
     heard: Option<State>,
     /// The words any starting frame carried to socket 1.
     words: Vec<Option<String>>,
+    /// How long each of them may be read, where that is not thirty seconds.
+    limits: Vec<Option<u64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct State {
     speaking: Option<u64>,
     waiting: Vec<u64>,
+    /// The last part of each speech between two of its parts.
+    working: Vec<u64>,
+    /// The answers whose agent raised its hand.
+    hands: Vec<u64>,
     ended: Option<(u64, &'static str, Option<String>)>,
 }
 
@@ -40,11 +49,15 @@ fn state(frame: &AudioServerFrame) -> Option<State> {
         AudioServerFrame::MeetingVoice {
             speaking,
             waiting,
+            working,
+            hands,
             ended,
             ..
         } => Some(State {
             speaking: speaking.as_ref().map(|s| s.message),
             waiting: waiting.iter().map(|w| w.message).collect(),
+            working: working.iter().map(|w| w.message).collect(),
+            hands: hands.iter().map(|h| h.message).collect(),
             ended: ended.as_ref().map(|e| (e.message, e.why, e.by.clone())),
         }),
         _ => None,
@@ -90,6 +103,7 @@ impl Desk {
             t: 0,
             heard: None,
             words: Vec::new(),
+            limits: Vec::new(),
         }
     }
 
@@ -105,6 +119,9 @@ impl Desk {
                 ..
             } = frame
             {
+                if answer.text.is_some() {
+                    self.limits.push(answer.limit_ms);
+                }
                 self.words.push(answer.text);
             }
         }
@@ -265,11 +282,6 @@ fn only_the_agents_own_first_free_answer_to_a_question_is_read() {
         d.asks(10, BOT);
         d.says(replying(9, 11, BOT, WORDS));
     });
-    silent("too late", &|d| {
-        d.asks(10, BOT);
-        d.pass(ANSWER_WITHIN_MS);
-        d.says(replying(10, 11, BOT, WORDS));
-    });
     silent("let out of the Outbox, and the next one too", &|d| {
         d.asks(10, BOT);
         let mut held = replying(10, 11, BOT, WORDS);
@@ -337,7 +349,7 @@ fn a_spoken_name_and_an_ask_are_one_question() {
 }
 
 #[test]
-fn two_answers_wait_their_turn_and_a_third_stays_text() {
+fn two_answers_wait_their_turn_and_a_third_is_not_read() {
     let mut desk = Desk::new();
     for (ask, agent) in [(10, BOT), (20, OTHER), (30, BOT)] {
         desk.asks(ask, agent);
@@ -377,7 +389,7 @@ fn an_answer_waits_for_a_pause_and_not_for_ever() {
     desk.pass(250);
     assert_eq!(desk.state().speaking, Some(11));
 
-    // Someone who never stops: it stays text.
+    // Someone who never stops: it is not read, and the agent raises its hand.
     let mut desk = Desk::new();
     desk.asks(10, BOT);
     desk.says(replying(10, 11, BOT, WORDS));
@@ -385,7 +397,9 @@ fn an_answer_waits_for_a_pause_and_not_for_ever() {
         desk.talks(2, true);
         desk.pass(WAIT_MS / 6);
     }
-    assert_eq!(desk.state(), ended(11, "unread", None));
+    let unread = ended(11, "unread", None);
+    let hands = vec![11];
+    assert_eq!(desk.state(), State { hands, ..unread });
 
     // A page that said its person talks and no more is not believed for long.
     let mut desk = Desk::new();

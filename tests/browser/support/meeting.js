@@ -1,4 +1,4 @@
-// The Meeting specs' stage: people and a loca on the suite's server, the audio channel answered frame by frame by the test, a fake peer connection.
+// The Meeting specs' stage: people and a loca on the file's server, the audio channel answered frame by frame by the test, a fake peer connection.
 //
 // The server side of a meeting is played by the test (fakeChannel): it sees
 // every frame the page sends and sends the contract's frames back
@@ -7,9 +7,10 @@
 // levels the test sets per slot, and changes state when told. Every name is
 // made for the test, so a spec runs again on a server already used.
 const { expect } = require("@playwright/test");
+const { personKnown } = require("./ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
-// Letters only, and apart for each test on the one server the suite shares.
+// Letters only, and apart for each test on the file's server.
 const tagOf = () => (Date.now().toString(36) + Math.random().toString(36).slice(2, 7)).replace(/\d/g, d => "abcdefghij"[d]);
 
 async function principalOf(request, name) {
@@ -49,7 +50,7 @@ async function openAs(page, who, room, { extension = true } = {}) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: session.session_token, expiresAt: session.expires_at, name }));
   }, who);
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(r => (state.rooms || []).some(x => x.room === r), room), { timeout: 15000 }).toBe(true);
   await page.evaluate(r => joinRoom(r), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);

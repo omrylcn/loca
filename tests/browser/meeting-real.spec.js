@@ -20,6 +20,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { stage, MASTER } = require("./support/meeting");
+const { personKnown } = require("./support/ready");
 
 const MEDIA_BIN = process.env.LOCA_MEDIA_BIN || "";
 const SERVER_BIN = process.env.LOCA_SERVER_BIN || path.join(__dirname, "..", "..", "target", "debug", "room-server");
@@ -126,7 +127,7 @@ async function personIn(browser, who, room) {
 }
 async function openLoca(page, room) {
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(r => (state.rooms || []).some(x => x.room === r), room), { timeout: 15_000 }).toBe(true);
   await page.evaluate(r => joinRoom(r), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
@@ -301,7 +302,7 @@ test("a reload returns to the same seat; a duplicated tab takes it, and the old 
   await expect(kerem.page.locator(`#roomList .roomitem:has([data-room="${s.room}"]) .meetingmark`)).toHaveText("2");
   // Ada reloads: the browser keeps her microphone, so the page takes the same seat back by itself.
   await ada.page.reload();
-  await expect.poll(() => ada.page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(ada.page);
   await ada.page.evaluate(r => joinRoom(r), s.room);
   await expect.poll(() => phase(ada.page), { timeout: 30_000 }).toBe("connected");
   expect(await seatOf(deniz.page, ada.who.id)).toBe(before);

@@ -53,6 +53,7 @@ fn message(id: u64, sender: &str, text: &str) -> protocol::Message {
         meeting: None,
         checked: Default::default(),
         summarize: false,
+        parts: false,
     }
 }
 

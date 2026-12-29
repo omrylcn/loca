@@ -3,11 +3,12 @@
 // Enter on it, opens that principal's card. A name whose principal this page
 // does not know stays plain text, and no name sits inside a button, link,
 // <summary> or <label>, where the row has its own action.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { openAgentWindowOf, landed } = require("./support/agentwindow");
 const { doorEmail } = require("./support/door");
 const { askCoworker } = require("./support/rules");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const tagOf = () => Math.random().toString(36).replace(/[^a-z]/g, "").slice(0, 6) || "pr";
@@ -25,7 +26,7 @@ async function masterPage(browser, request, room, viewport = { width: 1500, heig
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   if (room) {
     await page.evaluate(room => joinRoom(room), room);
     await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);

@@ -423,6 +423,10 @@ async fn summarize_keeps_the_mark_of_an_ended_transcribed_meeting_and_its_answer
         kept["summarize"], true,
         "the server says it is a Summarize: {kept}"
     );
+    // Nothing of these is read aloud, so neither is answered in parts.
+    for quiet in [&kept, &ended] {
+        assert!(quiet.get("parts").is_none(), "{quiet}");
+    }
     // Not to an agent who may not enter this loca, nor from an agent.
     super::moderation_kit::create_room(&m.base, "plain").await;
     let (_, far, _far_ws) = agent_in(&m.base, m.port, "plain", "far-bot").await;

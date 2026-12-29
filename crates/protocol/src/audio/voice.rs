@@ -8,9 +8,10 @@ use serde::Serialize;
 
 /// The feature beside `meeting` that says this server sends `meeting_voice`
 /// and takes `meeting_voice_heard`, `meeting_voice_talk` and
-/// `meeting_voice_stop`.
+/// `meeting_voice_stop`. A server that sends `hands` in it takes
+/// `meeting_voice_word`.
 pub const MEETING_VOICE_FEATURE: &str = "meeting_voice";
-/// The longest an answer is read aloud.
+/// The longest an answer is read aloud, in all its parts together.
 pub const VOICE_LIMIT_MS: u64 = 30_000;
 /// The most of an answer's text a page is sent to read, in bytes of UTF-8;
 /// the whole answer is the loca's message.
@@ -30,6 +31,24 @@ pub struct VoiceAnswer {
     /// nothing itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// How long these words may be read, in milliseconds: beside `text`,
+    /// where the answer comes in parts and less than [`VOICE_LIMIT_MS`] is
+    /// left for this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_ms: Option<u64>,
+}
+
+/// A hand an agent raised: an answer that was not read in time, and is when
+/// somebody gives it the word.
+// Deliberately not Debug: what an answer is about must not reach a log.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct VoiceHand {
+    pub agent: String,
+    pub name: String,
+    /// The answer's message id in the loca.
+    pub message: u64,
+    /// What it is about: its first line with words, cut.
+    pub topic: String,
 }
 
 /// An answer whose reading, or waiting, is over.
@@ -40,9 +59,10 @@ pub struct VoiceEnd {
     pub message: u64,
     /// `read`, `unread` (nobody's page read it, or it waited too long),
     /// `limit`, `stopped`, `talk` (a person began to talk), `left` (the agent
-    /// or the loca's Meeting went).
+    /// or the loca's Meeting went): these three end every part of it. `lowered`:
+    /// it was not read, and its agent's hand went down.
     pub why: &'static str,
-    /// The person who stopped it.
+    /// The person who stopped it, or lowered the hand.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
 }

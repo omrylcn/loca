@@ -1,8 +1,9 @@
 // My loca, behind Home, uses the ordinary live chat and composer (its My loca
 // tab), including when no agent has joined yet. Home is its only entry.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { askCoworker } = require("./support/rules");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 // An agent asks a person only where the coworker rules can be on.
@@ -42,7 +43,7 @@ async function signIn(browser, name, key, viewport) {
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -127,7 +128,7 @@ test("without a coworker My loca still has the normal chat; failed metadata retr
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   // Home opens my loca once a later read has found it (the first failed).
   await expect.poll(() => page.evaluate(() => !!myLocaRoom()), { timeout: 15000 }).toBe(true);
   await page.locator("#homeLink").click();
@@ -166,7 +167,7 @@ test("My loca: a delayed script cannot let reload bootstrap run without its depe
     expect(await page.evaluate(() => typeof doConnect)).toBe("undefined");
   } finally { release(); }
   await page.waitForLoadState("load");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   expect(page.errors).toEqual([]);
   await page.context().close();
 });
@@ -191,7 +192,7 @@ for (const rank of ["Master", "Smaster"]) {
         localStorage.setItem("loca-admin-session", JSON.stringify({ token: info.session_token, expiresAt: info.expires_at, name: "Master" }));
       }, session);
       await page.goto("/");
-      await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+      await personKnown(page);
     } else {
       const name = `ml-rook-${tag()}`;
       const r = await request.post("/smasters", { headers: MASTER, data: { name } });

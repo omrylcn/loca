@@ -1,8 +1,9 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
 const { askCoworker } = require("./support/rules");
+const { personKnown } = require("./support/ready");
 
 // An agent whose socket is still open but whose runtime stopped reporting
 // (`runtime_stale` on its `Member`, docs/protocol.md "Runtime stale") sits
@@ -80,7 +81,7 @@ async function signIn(page, name, key) {
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 }
 
 // What the server's sweep sends when the agent's runtime goes quiet or

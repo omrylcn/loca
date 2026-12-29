@@ -1,8 +1,11 @@
 //! The marks a post keeps (spoken, more, said in a meeting), decided once, before the post takes `rooms`.
 //!
 //! `post_ranked` asks [`Hub::post_marks`] before it locks `rooms` and puts
-//! the answer in the message. `voice` and `more` are the Birebir's
-//! (PROTO-10, `hub/dm.rs`). `meeting` is PROTO-12: kept only when the
+//! the answer in the message. `voice` is the Birebir's (PROTO-10,
+//! `hub/dm.rs`), and so is `more`, which an agent's message also keeps in a
+//! loca whose Meeting is on: there an answer may be read aloud in parts
+//! (MEET-13). Whether a question is open is the book's, under `audio`, and
+//! an agent's post never asks it (below). `meeting` is PROTO-12: kept only when the
 //! principal the session proves is a person seated in this loca's running
 //! meeting and `target` names an agent brought into it; its value is that
 //! meeting's `started_at`. Widened in 2a for Summarize: a person who may
@@ -26,6 +29,8 @@ pub(crate) struct Marks {
     pub(crate) meeting: Option<u64>,
     /// `meeting` was kept for Summarize (an ended meeting), not an Ask.
     pub(crate) summarize: bool,
+    /// It may be answered in parts (`protocol::Message::parts`).
+    pub(crate) parts: bool,
 }
 
 impl Hub {
@@ -48,10 +53,18 @@ impl Hub {
         };
         Marks {
             voice: body.voice && self.voice_honoured(room, writer),
-            more: body.more && self.more_honoured(room, writer),
+            more: body.more
+                && (self.more_honoured(room, writer) || self.more_in_meeting(room, writer)),
             meeting,
             summarize,
+            parts: protocol::answered_in_parts(body.kind, meeting, summarize),
         }
+    }
+
+    /// An agent's `more` in a loca whose Meeting is on.
+    fn more_in_meeting(&self, room: &str, writer: Option<&str>) -> bool {
+        let writer = writer.and_then(|writer| self.store.active_principal(writer));
+        writer.is_some_and(|writer| writer.kind == SenderType::Agent) && self.stage_allowed(room)
     }
 
     /// PROTO-12: the meeting's start, for a person seated in `room`'s

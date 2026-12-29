@@ -396,7 +396,7 @@ const meetingPanel = (() => {
       + `<span class="meeting-agentstate"></span><span class="meeting-agentreads hidden">reads the transcript</span></span><button type="button" class="btn meeting-askbtn" data-meeting="ask">${ICON.mic}Ask</button>`
       + `<button type="button" class="meeting-agentmore" data-meeting="agentMore" aria-haspopup="menu">${ICON.more}</button></div>`
       + `<p class="meeting-agentstage hidden"><span></span><button type="button" class="btn"></button></p>`
-      + `<p class="meeting-agentvoice hidden"><span></span><button type="button" class="btn meeting-voicestop" data-meeting="voiceStop"></button></p><p class="meeting-agenthold"></p>`
+      + `<p class="meeting-agentvoice hidden"><span></span><span class="meeting-voicekeys"></span></p><p class="meeting-agenthold"></p>`
       + `<div class="meeting-menu meeting-agentmenu hidden" role="menu"></div><div class="meeting-askbox hidden"></div><div class="meeting-answer hidden"></div>`;
     return el;
   }
@@ -448,15 +448,29 @@ const meetingPanel = (() => {
     button.disabled = stage.off;
   }
   // Its answer read aloud (meetingvoice.js): what is read is not announced, or a screen reader would talk over it.
+  // A button is kept while the row has a key of its id, whatever it says and whichever part it is about: a press that began lands.
+  function paintVoiceKeys(el, box, keys) {
+    const focused = box.contains(document.activeElement) ? document.activeElement : null;
+    const kept = new Map([...box.children].map(b => [b.dataset.key, b]));
+    const now = keys.map(k => {
+      const b = kept.get(k.id) || make("button", { type: "button", class: "btn meeting-voicestop", "data-key": k.id, "data-meeting": k.press });
+      put(b, k.label); attr(b, "data-arg", String(k.arg)); attr(b, "aria-label", k.title);
+      return b;
+    });
+    if (now.length === box.children.length && now.every((b, at) => b === box.children[at])) return;
+    box.replaceChildren(...now);
+    // The key that was pressed is gone. The row takes the focus and says what became of it; never the key that would undo it.
+    if (!focused) return;
+    if (now.includes(focused)) focused.focus();
+    else { attr(el, "tabindex", "-1"); el.focus(); }
+  }
   function paintVoice(el, voice) {
-    const box = el.querySelector(".meeting-agentvoice"), [text, button] = box.children;
+    const box = el.querySelector(".meeting-agentvoice"), [text, keys] = box.children, hand = !!voice?.hand;
     show(box, !!voice);
     box.classList.toggle("on", !!voice?.on);
-    put(text, voice?.text || "");
-    show(button, !!voice?.stop);
-    button.dataset.arg = voice?.stop || "";
-    put(button, voice?.label || "");
-    attr(button, "aria-label", voice?.title || null);
+    box.classList.toggle("hand", hand);
+    html(text, hand ? `<strong>Hand raised</strong> · ${esc(voice.text)}${voice.more ? ` <em>· ${voice.more} more after it</em>` : ""}` : esc(voice?.text || ""));
+    paintVoiceKeys(el, keys, voice?.keys || []);
     put(el.querySelector(".meeting-agenthold"), voice?.hold || "");
   }
   // Hear agents and the note on online voices, over the rows; the pill says who speaks in place of the loca's name.
@@ -478,11 +492,11 @@ const meetingPanel = (() => {
     const stage = el.querySelector(".meeting-agentstage");
     stage.lastChild.dataset.arg = a.id;
     paintStage(stage, a.stage);
-    html(el.querySelector(".meeting-agentface"), faceHtml(a.name, "agent", a.id));
+    html(el.querySelector(".meeting-agentface"), faceHtml(a.name, "agent", a.id) + (a.voice?.hand ? `<span class="meeting-handmark" title="Hand raised">${ICON.hand}</span>` : ""));
     show(el.querySelector(".meeting-agentreads"), reads);
     html(el.querySelector(".meeting-agentname"), personRefHtml(a.id, a.name, `@${esc(a.name)}`));
-    // Its voice line says more than "away" or "ready" could, and one that speaks is not away.
-    const state = a.voice && ["away", "ready"].includes(a.state) ? "" : a.state;
+    // Its voice line says more than "away", "ready" or "replying…" could, and one that speaks is not away. A hand may be up for an hour: it hides nothing.
+    const state = a.voice && !a.voice.hand && ["away", "ready", "replying…"].includes(a.state) ? "" : a.state;
     put(el.querySelector(".meeting-agentstate"), state);
     const askBtn = el.querySelector(".meeting-askbtn");
     askBtn.dataset.arg = a.id;
@@ -500,7 +514,7 @@ const meetingPanel = (() => {
     html(menu, agentMenuFor === a.id ? `<p class="meeting-menuhead">@${esc(a.name)}</p><button type="button" role="menuitem" class="meeting-menuitem danger" data-meeting="agentRemove" data-arg="${esc(a.id)}">${ICON.x}Remove from meeting</button>` : "");
     paintAsk(el.querySelector(".meeting-askbox"), a.asking ? ask : null);
     paintAnswer(el.querySelector(".meeting-answer"), a.asking ? null : a.answer);
-    attr(el, "aria-label", `@${a.name}, ${[state, a.voice?.text].filter(Boolean).join(", ")}${reads ? ", reads the transcript" : ""}`);
+    attr(el, "aria-label", `@${a.name}, ${[state, a.voice?.hand && "hand raised", a.voice?.text].filter(Boolean).join(", ")}${reads ? ", reads the transcript" : ""}`);
   }
   function paintAgents(t, reads) {
     paintVoices(t?.voice);

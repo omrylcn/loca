@@ -6,7 +6,7 @@
 // and a new key resumes it. The model is a fake on loopback
 // (support/fakemodel.js). Runs on the suite's invite-only server; the
 // Building's Outbox is put back as it was after each test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");

@@ -1,7 +1,135 @@
 //! Attentions and Care on disk: the Care queue, claiming and resolving an
-//! attention, and acknowledging a Care delivery.
+//! attention, and acknowledging a Care delivery. Deliveries from before
+//! attentions had a ledger get theirs here, once per database.
 
 use super::{params, Attention, AttentionStatus, Connection, OptionalExtension, Store, WaitState};
+
+/// The deliveries nobody has acknowledged, found in an index. A row of
+/// `care_outbox` carries whole messages and is kept after its answer, so
+/// the table grows past a hundred megabytes; a statement that looks for its
+/// few open rows in the table itself reads all of it, and every message
+/// waited for that.
+macro_rules! end_deliveries {
+    ($which:literal) => {
+        concat!(
+            "UPDATE care_outbox SET acked_at = ?2
+              WHERE rowid IN (SELECT rowid FROM care_outbox INDEXED BY care_outbox_delivery
+                               WHERE acked_at IS NULL)
+                AND ",
+            $which
+        )
+    };
+}
+
+/// End what is open of a condition: its attention `id`, the repetitions
+/// filed under it (`id:...`; `;` is the character after `:`), and their
+/// deliveries.
+const END_CONDITION: [&str; 2] = [
+    "UPDATE attentions INDEXED BY attentions_open SET resolved_at = ?2
+      WHERE resolved_at IS NULL AND id >= ?1 AND id < ?1 || ';'
+        AND (id = ?1 OR id >= ?1 || ':')",
+    end_deliveries!(
+        "(attention_id = ?1 OR (attention_id >= ?1 || ':' AND attention_id < ?1 || ';'))"
+    ),
+];
+const END_ONE: &str = end_deliveries!("attention_id = ?1");
+const END_ROOM: &str =
+    end_deliveries!("attention_id IN (SELECT id FROM attentions WHERE room = ?1)");
+/// What is open among the repetitions filed under `?1`.
+const OPEN_UNDER: &str = "SELECT id, signal FROM attentions INDEXED BY attentions_open
+      WHERE id >= ?1 || ':' AND id < ?1 || ';' AND resolved_at IS NULL";
+
+pub(super) fn end_condition(c: &Connection, id: &str, at: u64) -> rusqlite::Result<()> {
+    for statement in END_CONDITION {
+        c.execute(statement, params![id, at])?;
+    }
+    Ok(())
+}
+
+/// Acknowledge every open delivery filed under `room`'s attentions.
+pub(super) fn end_room_deliveries(c: &Connection, room: &str, at: u64) -> rusqlite::Result<()> {
+    c.execute(END_ROOM, params![room, at]).map(|_| ())
+}
+
+/// The statements above, for the test that asks how SQLite runs them.
+#[cfg(test)]
+pub(super) fn statements() -> impl Iterator<Item = &'static str> {
+    END_CONDITION
+        .into_iter()
+        .chain([END_ONE, END_ROOM, OPEN_UNDER])
+}
+
+/// The `building_settings` row that says `promote_deliveries_once` ran.
+const DELIVERIES_PROMOTED: &str = "care_deliveries_promoted";
+
+/// Before 0.6.10 a Care delivery had no attention to claim or resolve. Each
+/// one gets its row here, once per database: every delivery written since
+/// names its attention and is stored with it. Going through the table at
+/// every start read and rewrote more than a hundred megabytes while nobody
+/// could connect.
+pub(super) fn promote_deliveries_once(conn: &mut Connection, now: u64) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    let first = tx.execute(
+        "INSERT OR IGNORE INTO building_settings (key, value, updated_by_principal, updated_at)
+         VALUES (?1, 'done', NULL, ?2)",
+        params![DELIVERIES_PROMOTED, now as i64],
+    )?;
+    if first == 0 {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE care_outbox SET attention_id = id WHERE attention_id = ''",
+        [],
+    )?;
+    let without_attention = {
+        let mut stmt = tx.prepare(
+            "SELECT id, attention_id, signal, owner, created_at, acked_at FROM care_outbox o
+              WHERE NOT EXISTS (SELECT 1 FROM attentions a WHERE a.id = o.attention_id)",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, u64>(4)?,
+                row.get::<_, Option<u64>>(5)?,
+            ))
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let promoted = without_attention.len();
+    for (delivery_id, attention_id, old_json, owner, created_at, acked_at) in without_attention {
+        let mut signal: protocol::CareSignal =
+            serde_json::from_str(&old_json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    2,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+        if signal.attention_id.is_empty() {
+            signal.attention_id = attention_id.clone();
+        }
+        let signal_json = serde_json::to_string(&signal)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        tx.execute(
+            "UPDATE care_outbox SET signal = ?2 WHERE id = ?1",
+            params![delivery_id, signal_json],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO attentions
+             (id, room, signal, owner, created_at, delivered_at, claimed_by, claimed_at, resolved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, NULL)",
+            params![attention_id, signal.room, signal_json, owner, created_at, acked_at],
+        )?;
+    }
+    tx.commit()?;
+    if promoted > 0 {
+        tracing::info!(promoted, "older Care deliveries now have an attention");
+    }
+    Ok(())
+}
 
 impl Store {
     pub(in crate::store) fn resolve_wait_attentions(
@@ -12,11 +140,9 @@ impl Store {
     ) -> rusqlite::Result<()> {
         let overdue_prefix = format!("attention:{room}:wait:{waiter}");
         let cycle_ids = {
-            let mut stmt = c.prepare(
-                "SELECT id, signal FROM attentions
-                 WHERE room = ?1 AND resolved_at IS NULL",
-            )?;
-            let rows = stmt.query_map(params![room], |row| {
+            let mut stmt = c.prepare(OPEN_UNDER)?;
+            let cycles = format!("attention:{room}:wait-cycle");
+            let rows = stmt.query_map(params![cycles], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?;
             let mut ids = Vec::new();
@@ -38,16 +164,7 @@ impl Store {
             }
             ids
         };
-        c.execute(
-            "UPDATE attentions SET resolved_at = COALESCE(resolved_at, ?2)
-             WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = ?1 || ':'",
-            params![overdue_prefix, at],
-        )?;
-        c.execute(
-            "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-             WHERE attention_id = ?1 OR substr(attention_id, 1, length(?1) + 1) = ?1 || ':'",
-            params![overdue_prefix, at],
-        )?;
+        end_condition(c, &overdue_prefix, at)?;
         for id in cycle_ids {
             if let Some(signal_key) = id.strip_prefix(&format!("attention:{room}:")) {
                 c.execute(
@@ -59,11 +176,7 @@ impl Store {
                 "UPDATE attentions SET resolved_at = COALESCE(resolved_at, ?2) WHERE id = ?1",
                 params![id, at],
             )?;
-            c.execute(
-                "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-                 WHERE attention_id = ?1",
-                params![id, at],
-            )?;
+            c.execute(END_ONE, params![id, at])?;
         }
         Ok(())
     }
@@ -340,11 +453,7 @@ impl Store {
             params![id, at],
         )?;
         if changed > 0 {
-            tx.execute(
-                "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-                 WHERE attention_id = ?1",
-                params![id, at],
-            )?;
+            tx.execute(END_ONE, params![id, at])?;
         }
         tx.commit()?;
         Ok(changed > 0)

@@ -3,7 +3,7 @@
 // server's own sentence (or that the Building could not be reached) where it was made, and leaves
 // the page usable: what a redraw puts back never sends it again. Runs on the suite's invite-only
 // server; the Building's Outbox is put back after each test. Every name is invented per test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");

@@ -739,7 +739,21 @@ second one says **answers next**. Anyone may press **Stop** (or **Don't
 read** on one that waits), and talking over it for about a second stops it
 too; if you began in the same moment as it, press Stop. It reads for at most thirty seconds and leaves out code and links; the
 whole answer is in the chat, and the row says "the rest is in the answer".
-Only the first answer to a question is read: never a message that waits for
+An agent that has work to do first may say so ("Checking the last run."): its
+row then says **working on it** until the answer comes, which is read as well.
+All of it counts as one answer: thirty seconds in all, and one **Stop**, or
+**Don't read** while it works, ends the whole of it.
+
+An answer that comes more than two minutes after the question, finds no pause
+for half a minute, or is third in line is not read by itself: the agent
+**raises its hand** (✋). Its row shows what the answer is about, and anyone in
+the meeting presses **Let it speak**, and it is read at the next pause, or
+**Lower**. The answer is in the chat either way. An agent raises its hand only
+for an answer to a question asked in the meeting; for one asked by saying its
+name, only if it had said that it was at work. Who turned **Hear agents** off
+sees no hands.
+
+Only the answer to a question is read: never a message that waits for
 its coworker's approval, and nothing an agent writes by itself. **Hear
 agents**, above the agents, turns the voice off for you alone, in this
 browser.

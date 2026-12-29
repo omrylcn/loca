@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // A loca opened into a floor from the "+ new loca" panel is counted on that
 // floor's card in Building › Floors at once, without a reload or a click on
@@ -24,7 +25,7 @@ test("a loca opened into a floor shows on the floor's card without a reload", as
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "fc-master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 
   // The Floors tab is open, and the floor has no loca yet.
   await page.evaluate(() => switchTab("people"));
@@ -73,7 +74,7 @@ test("the Floors tab chosen stays when the Building is opened before the profile
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "fk-master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
   await page.evaluate(() => switchTab("people"));
   await page.locator("#btabGroups").click();
@@ -113,7 +114,7 @@ test("the sidebar's floor headings only fold; a new loca is offered the floor th
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "fn-master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   const heading = page.locator("#roomList details.floor > summary", { hasText: `fn-floor-${tag}` });
   await expect(heading).toBeVisible();
   await expect.poll(() => page.evaluate(() => state.groupsLoaded)).toBe(true);
@@ -186,14 +187,17 @@ test("a floor is renamed, archived and deleted in its window; a picked floor tha
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "fd-master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 
   // The Overview's cards say what is unread, the Ground floor's too.
   await page.locator("#brandOverview").click();
   const first = page.locator("#homeFloors [data-floor-card]").first();
   await expect(first).toContainText("Ground floor");
-  await page.evaluate(room => { state.unread[room] = 3; refreshHome(); }, ground);
-  await expect(first.locator(".homenew")).toContainText("new");
+  // Put in by hand: the page's own first reading of the unread marks may still replace it.
+  await expect(async () => {
+    await page.evaluate(room => { state.unread[room] = 3; refreshHome(); }, ground);
+    await expect(first.locator(".homenew")).toContainText("new", { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
 
   await page.locator("#floorPickSelect").selectOption(floor.id);
   await page.evaluate(() => switchTab("people"));

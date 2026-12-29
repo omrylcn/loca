@@ -5,8 +5,8 @@
 // carry `transcript` and with `meeting_text`. The stored text
 // (GET and DELETE /rooms/:id/transcript) is answered by the test as the
 // server answers for a meeting it ran (page.route), since no meeting runs on
-// the suite's server; Summarize posts to that server. Names are made per test.
-const { test, expect } = require("@playwright/test");
+// the file's server; Summarize posts to that server. Names are made per test.
+const { test, expect } = require("./support/suite")(__filename);
 const { MASTER, stage, openAs, fakeChannel, fakeMedia, roster, joinAndConnect, principalOf } = require("./support/meeting");
 
 let sockets = [], pageErrors = [];

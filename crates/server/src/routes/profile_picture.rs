@@ -56,6 +56,16 @@ fn answer(error: PictureError) -> axum::response::Response {
     refused(error, CARD_WRITERS_ONLY)
 }
 
+/// Run a picture's `write`, which waits for the disk, off the threads that
+/// serve everyone else.
+async fn aside<T: Send + 'static>(
+    write: impl FnOnce() -> Result<T, PictureError> + Send + 'static,
+) -> Result<T, PictureError> {
+    tokio::task::spawn_blocking(write)
+        .await
+        .unwrap_or(Err(PictureError::Storage))
+}
+
 /// `PUT /profile/picture` — the raw bytes of a PNG, JPEG or WebP file
 /// become the caller's own picture, checked as they are
 /// (`picture_format`). Answers the card as `PUT /profile/card` does.
@@ -70,7 +80,7 @@ pub(crate) async fn put_profile_picture(
     if let Some(wait) = upload_wait(&hub, &principal_id) {
         return wait;
     }
-    match hub.set_profile_picture(&principal_id, &body) {
+    match aside(move || hub.set_profile_picture(&principal_id, &body)).await {
         Ok(card) => Json(saved_card(&card)).into_response(),
         Err(error) => answer(error),
     }
@@ -120,7 +130,7 @@ pub(crate) async fn put_profile_picture_of(
     if let Some(wait) = upload_wait(&hub, &writer) {
         return wait;
     }
-    match hub.set_profile_picture_of(&actor, &principal, &body) {
+    match aside(move || hub.set_profile_picture_of(&actor, &principal, &body)).await {
         Ok(card) => Json(saved_card(&card)).into_response(),
         Err(error) => answer(error),
     }
@@ -134,7 +144,7 @@ pub(crate) async fn clear_own_profile_picture(
     let Some(principal_id) = request_principal(&hub, &headers) else {
         return (StatusCode::UNAUTHORIZED, "verified profile required").into_response();
     };
-    match hub.clear_own_profile_picture(&principal_id) {
+    match aside(move || hub.clear_own_profile_picture(&principal_id)).await {
         Ok(card) => Json(saved_card(&card)).into_response(),
         Err(PictureError::NoProfile) => {
             (StatusCode::UNAUTHORIZED, "verified profile required").into_response()
@@ -152,7 +162,7 @@ pub(crate) async fn clear_profile_picture_of(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let actor = hub.resolve_authority(admin_token_of(&headers), session_of(&headers));
-    match hub.clear_profile_picture_of(&actor, &principal) {
+    match aside(move || hub.clear_profile_picture_of(&actor, &principal)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => refused(
             error,

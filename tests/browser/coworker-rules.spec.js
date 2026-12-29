@@ -6,11 +6,12 @@
 // invite-only server (playwright.config.js); the Building-key refusal is in
 // building-settings.spec.js. Every name is invented per test, and each test
 // leaves the switch off.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { agentCard, openAgentWindowOf, nothingWaits, landed } = require("./support/agentwindow");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 // A notification rides the 5 s health poll: allow a couple of ticks.
@@ -35,7 +36,7 @@ async function rankPage(browser, info, name, viewport) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 

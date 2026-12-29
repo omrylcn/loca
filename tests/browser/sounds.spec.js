@@ -2,10 +2,12 @@
 // A headless browser cannot be heard, so every decision to play is written
 // to window.__soundLog (sounds.js does so only when a test put the array
 // there) and the tests read that log: which kind played, and when nothing did.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass } = require("./support/clock");
 const { provisionRooms } = require("./support/building");
 const { refreshed } = require("./support/rooms");
 const { finished } = require("./support/finished");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const ROOM = "sounds-room";
@@ -30,6 +32,7 @@ async function smasterSession(request, name) {
 async function openAs(browser, info, name, before = null) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  await ownClock(page);
   if (before) await before(page);
   await page.addInitScript(({ token, expiresAt, name }) => {
     localStorage.setItem("loca-gs-seen", "1");
@@ -37,7 +40,7 @@ async function openAs(browser, info, name, before = null) {
     window.__soundLog = [];
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -114,7 +117,7 @@ test("the Sounds section shows its defaults, saves each change to the profile an
   // Another device knows nothing locally: the profile's copy is what shows.
   await page.evaluate(() => localStorage.removeItem("loca-sounds"));
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, ROOM);
   const again = await openSounds(page);
   await expect(toggle(again, "Messages")).toBeChecked();
@@ -152,7 +155,7 @@ test("a mention and a reminder to you play the mention sound; your own words, pl
   await expect.poll(() => played(page)).toEqual(["mention"]);
 
   // A reminder addressed to you uses the same sound.
-  await page.waitForTimeout(PAST_THROTTLE);
+  await pass(page, PAST_THROTTLE);
   await page.evaluate(({ me, room }) => {
     onFrame({ t: "attention", attention: { id: "snd-att-mine", room, reason: "task_reminder", owner: me, status: "open", attempt: 1, audience: { kind: "person", name: me } } });
   }, { me, room: ROOM });
@@ -177,7 +180,7 @@ test("heard with Loca in front by default; Only when Loca is in the background q
   const put = savedSounds(page);
   await toggle(sounds, "Only when Loca is in the background").click();
   await put;
-  await page.waitForTimeout(PAST_THROTTLE);
+  await pass(page, PAST_THROTTLE);
   await mention(991002);
   expect(await played(page)).toEqual(["mention"]);
   await setHidden(page, true);
@@ -210,14 +213,14 @@ test("at most one sound of a kind every 1.5 s, each kind on its own, and nothing
   await frame(992005, "chatter, a kind of its own");
   await frame(992006, "more chatter, too soon");
   expect(await played(page)).toEqual(["mention", "message"]);
-  await page.waitForTimeout(PAST_THROTTLE);
+  await pass(page, PAST_THROTTLE);
   await frame(992007, `@${me} four`);
   expect(await played(page)).toEqual(["mention", "message", "mention"]);
 
   put = savedSounds(page);
   await toggle(sounds, "Sounds").click();
   await put;
-  await page.waitForTimeout(PAST_THROTTLE);
+  await pass(page, PAST_THROTTLE);
   await frame(992008, `@${me} five`);
   await frame(992009, "chatter");
   expect(await played(page)).toEqual(["mention", "message", "mention"]);

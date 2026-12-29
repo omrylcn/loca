@@ -1,5 +1,6 @@
 //! Tasks, goals and waits on disk.
 
+use super::attention::end_condition;
 use super::{
     params, Connection, Goal, GoalCompletion, GoalStatus, Store, Task, TaskStatus, WaitState,
 };
@@ -50,16 +51,7 @@ impl Store {
                 "DELETE FROM care_marks WHERE room = ?1 AND signal_key = ?2",
                 params![goal.room, format!("goal:{}", goal.id)],
             )?;
-            tx.execute(
-                "UPDATE attentions SET resolved_at = COALESCE(resolved_at, ?2)
-                 WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = ?1 || ':'",
-                params![attention_id, goal.progress_at],
-            )?;
-            tx.execute(
-                "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-                 WHERE attention_id = ?1 OR substr(attention_id, 1, length(?1) + 1) = ?1 || ':'",
-                params![attention_id, goal.progress_at],
-            )?;
+            end_condition(&tx, &attention_id, goal.progress_at)?;
         }
         tx.commit().inspect_err(|e| {
             tracing::error!(error = %e, room = %goal.room, goal_id = goal.id, "atomic goal progress failed")
@@ -121,16 +113,7 @@ impl Store {
                 "DELETE FROM care_marks WHERE room = ?1 AND signal_key = ?2",
                 params![task.room, format!("task:{}", task.id)],
             )?;
-            tx.execute(
-                "UPDATE attentions SET resolved_at = COALESCE(resolved_at, ?2)
-                 WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = ?1 || ':'",
-                params![attention_id, task.progress_at],
-            )?;
-            tx.execute(
-                "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-                 WHERE attention_id = ?1 OR substr(attention_id, 1, length(?1) + 1) = ?1 || ':'",
-                params![attention_id, task.progress_at],
-            )?;
+            end_condition(&tx, &attention_id, task.progress_at)?;
         }
         if let Some(goal) = goal {
             let attention_id = format!("attention:{}:goal:{}", goal.room, goal.id);
@@ -138,16 +121,7 @@ impl Store {
                 "DELETE FROM care_marks WHERE room = ?1 AND signal_key = ?2",
                 params![goal.room, format!("goal:{}", goal.id)],
             )?;
-            tx.execute(
-                "UPDATE attentions SET resolved_at = COALESCE(resolved_at, ?2)
-                 WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = ?1 || ':'",
-                params![attention_id, goal.progress_at],
-            )?;
-            tx.execute(
-                "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-                 WHERE attention_id = ?1 OR substr(attention_id, 1, length(?1) + 1) = ?1 || ':'",
-                params![attention_id, goal.progress_at],
-            )?;
+            end_condition(&tx, &attention_id, goal.progress_at)?;
         }
         tx.commit()
             .inspect_err(|e| tracing::error!(error = %e, room = %task.room, task_id = task.id, "atomic task/goal progress failed"))

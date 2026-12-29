@@ -76,7 +76,8 @@ case "$cmd" in
     while [ $# -gt 0 ]; do
       if [ "$1" = "--more" ]; then
         # Not the last word: in a Birebir talk the person's microphone stays
-        # closed until a message without it (docs/protocol.md "More").
+        # closed until a message without it, and in a Meeting the answer
+        # after it is read aloud too (docs/protocol.md "More").
         more=1
         shift
       elif [ "$1" = "--attach" ]; then

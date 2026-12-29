@@ -7,7 +7,7 @@
 // whoever changed it; names that look like HTML; and what each role is
 // offered. Runs on the suite's invite-only server, whose coworker rules are
 // turned off again after each test. Every name is invented per test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { setRules, rulesOffAfterEach } = require("./support/rules");
 const { agentInvite } = require("./support/lobby");

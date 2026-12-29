@@ -14,7 +14,7 @@
 // the measuring stops: `held` is let go in free(), the one place, and every way out of reading goes through it. The
 // person's own mute is not touched and not shown differently.
 const locaMeetingVoice = (() => {
-  const LIMIT = 400, LONGEST = 30_500, ENDED_SHOWN = 15_000, OFF_KEY = "loca-meeting-voices-off";
+  const LIMIT = 400, LIMIT_MS = 30_000, LONGEST = 30_500, ENDED_SHOWN = 15_000, ENDED_FIRST = 2000, OFF_KEY = "loca-meeting-voices-off";
   // Learning the voice in the microphone: how long, and how soon after the voice its own sound has begun.
   // It must have been quiet for a while before: one quiet reading may be a dip in a person's talk.
   const LEARN = 800, ONSET = 300, BEFORE = 500, UNMEASURED = 2500;
@@ -30,12 +30,13 @@ const locaMeetingVoice = (() => {
   const NOTICE = "Read with your browser's voice. Some voices use an online service and may send the answer's text to it.";
   const NOTICE_KEY = "loca-speech-notice";
   let out = { send: () => false, warn() {}, say() {}, changed() {}, on: () => false, muffled: () => false, carry() {}, measure() {} };
-  // speaking, waiting: as the server last said; ended: the last one over, shown for a moment; sure: said since the seat was taken.
-  let speaking = null, waiting = [], ended = null, sure = true, endedTimer = null;
+  // speaking, waiting, working (its agent said that more follows), hands (not read in time, until somebody gives the word): as the server last
+  // said; ended: the last one over, shown for a moment and at first before anything else of its agent's hands; sure: said since the seat was taken.
+  let speaking = null, waiting = [], working = [], hands = [], ended = null, sure = true, endedTimer = null, firstTimer = null;
   // mine: the answer this page reads ({ message, started }); notHere: why it does not read the one that is read.
   let mine = null, notHere = "", shortened = false;
-  // held: { since } while the microphone waits; freed: the person switched it during this answer, so it does not wait again.
-  let held = null, freed = false, unmeasured = null;
+  // held: { since } while the microphone waits; freed: the agent during whose answer the person switched it, so it does not wait again in any part.
+  let held = null, freed = "", unmeasured = null;
   // learn, of this answer: { at: when the voice began, clear: it was quiet before, top, rose: how long after it the level did, most: how far it may still
   // go, limit: what a person is louder than, once known, echo: the level is the voice's own, gap: when its last sentence began }.
   // trail: the last second's levels; room: the last quiet ones; talk: what the server was told.
@@ -57,7 +58,7 @@ const locaMeetingVoice = (() => {
 
   // ---- The microphone ----------------------------------------------------
   function hold(now) {
-    if (held || freed) return;
+    if (held || !speaking || freed === speaking.agent) return;
     held = { since: now };
     measured();
     out.carry(); out.changed();
@@ -71,7 +72,7 @@ const locaMeetingVoice = (() => {
   // Nobody would notice a person talking where the level is no longer read.
   function measured() { clearTimeout(unmeasured); unmeasured = setTimeout(free, UNMEASURED); }
   // The person switched their own microphone: it does what they said, for the rest of this answer.
-  function switched() { freed = !!speaking; clearTimeout(unmeasured); unmeasured = null; held = null; }
+  function switched() { if (speaking) freed = speaking.agent; clearTimeout(unmeasured); unmeasured = null; held = null; }
 
   // ---- This page's voice -------------------------------------------------
   function why() {
@@ -97,7 +98,9 @@ const locaMeetingVoice = (() => {
     const reason = why();
     if (reason) { decline(reason); return; }
     const run = mine = { message: answer.message, started: false };
-    locaSpeech.speak({ id: answer.message, text: answer.text }, { limit: LIMIT, meeting: NOTICE,
+    // An answer in parts has thirty seconds in all: as much of this one is read as fits in what is left of them.
+    const limit = Math.floor(LIMIT * Math.min(1, answer.limit / LIMIT_MS));
+    locaSpeech.speak({ id: answer.message, text: answer.text }, { limit, meeting: NOTICE,
       onPiece: (at, pieces, cut) => {
         if (mine !== run) return;
         if (run.started) { learn.gap = Date.now(); return; }
@@ -156,7 +159,7 @@ const locaMeetingVoice = (() => {
     const heard = between(learn.gap - GAP_BEFORE, now);
     learn.gap = 0;
     if (!held || heard.some((l, i) => i > 0 && Math.max(l, heard[i - 1]) <= quiet())) return;
-    learn.echo = false; freed = true;
+    learn.echo = false; freed = speaking.agent;
     free();
   }
   // `shown`: who meeting.js takes the person to be by the level alone ({ on }); `level`: null when muted or not
@@ -192,40 +195,50 @@ const locaMeetingVoice = (() => {
   // ---- The frames --------------------------------------------------------
   const line = value => (typeof value === "string" ? [...value].slice(0, 200).join("") : "");
   const answerOf = a => (a && line(a.agent) && Number.isSafeInteger(a.message)
-    ? { agent: line(a.agent), name: line(a.name), message: a.message, text: typeof a.text === "string" ? a.text : "" } : null);
+    ? { agent: line(a.agent), name: line(a.name), message: a.message, text: typeof a.text === "string" ? a.text : "",
+      limit: a.limit_ms > 0 ? a.limit_ms : LIMIT_MS } : null);
+  const answers = list => (Array.isArray(list) ? list : []).map(answerOf).filter(Boolean);
+  const handsOf = list => (Array.isArray(list) ? list : []).filter(answerOf).map(h => ({ ...answerOf(h), topic: line(h.topic) }));
   // True for a frame of the voice; `seatedIn`: the loca whose meeting this page holds a seat in.
   function heard(frame, seatedIn) {
     const ours = frame.t === "meeting_voice";
     // A refusal says this page is not seated any more: other frames say what the seat does next.
     if (!ours) return frame.t === "meeting_error" && String(frame.for).startsWith("meeting_voice");
     if (frame.room !== seatedIn) return true;
-    const next = answerOf(frame.speaking), was = speaking?.message;
+    const next = answerOf(frame.speaking), was = speaking?.message, up = new Set(hands.map(h => h.message)), knew = sure;
     sure = true;
-    waiting = (Array.isArray(frame.waiting) ? frame.waiting : []).map(answerOf).filter(Boolean);
+    waiting = answers(frame.waiting);
+    working = answers(frame.working);
+    hands = handsOf(frame.hands);
     if (mine && mine.message !== next?.message) silence();
     // No text: this page came in the middle of it, and shows it only.
     const starts = next && next.message !== was;
     speaking = next;
-    if (starts || !next) { free(); freed = false; learn = next ? { at: 0, clear: false, top: 0, most: 0, rose: null, limit: 0, echo: false, gap: 0 } : null; over = null; talkSince = 0; }
+    if (![next, ...waiting, ...working].some(a => a?.agent === freed)) freed = "";
+    if (starts || !next) { free(); learn = next ? { at: 0, clear: false, top: 0, most: 0, rose: null, limit: 0, echo: false, gap: 0 } : null; over = null; talkSince = 0; }
     if (starts) { notHere = ""; shortened = false; if (next.text) read(next); }
     if (answerOf(frame.ended)) finished(frame.ended, was);
     else if (starts) { ended = null; }
+    if (knew && hears()) hands.filter(h => !up.has(h.message)).forEach(h => out.say(`@${h.name} raised its hand.`));
     // The server waits only a moment for a page to say that its person talks, and a hidden tab measures seldom.
     if (waiting.length) out.measure();
     return true;
   }
   function finished(end, was) {
-    const by = line(end.by), read = was === end.message && !notHere;
-    ended = { agent: line(end.agent), text: end.why === "stopped" ? `stopped by ${by === state.name ? "you" : `@${by}`}` : end.why === "talk" ? "stopped: someone was talking"
-      : end.why === "limit" || (end.why === "read" && shortened) ? "the rest is in the answer" : "" };
-    clearTimeout(endedTimer);
+    const by = line(end.by), who = by === state.name ? "you" : `@${by}`, name = line(end.name), read = was === end.message && !notHere;
+    const lowered = end.why === "lowered", up = hears() ? hands : [];
+    ended = { agent: line(end.agent), first: true, text: end.why === "stopped" ? `stopped by ${who}` : lowered && hears() ? `hand lowered by ${who}`
+      : end.why === "talk" ? "stopped: someone was talking" : end.why === "limit" || (end.why === "read" && shortened) ? "the rest is in the answer" : "" };
+    clearTimeout(endedTimer); clearTimeout(firstTimer);
     const shown = ended;
     endedTimer = setTimeout(() => { if (ended === shown) { ended = null; out.changed(); } }, ENDED_SHOWN);
-    const name = line(end.name);
-    if (end.why === "stopped") out.say(by === state.name ? `You stopped @${name}.` : `@${by} stopped @${name}.`);
-    else if (!read && end.why !== "left") out.say(`@${name} answered in writing.`);
+    firstTimer = setTimeout(() => { shown.first = false; out.changed(); }, ENDED_FIRST);
+    const goesOn = [...waiting, ...working].some(a => a.agent === ended.agent) || up.some(h => h.message === end.message);
+    if (lowered) { if (hears()) out.say(by === state.name ? `You lowered the hand of @${name}.` : `@${by} lowered the hand of @${name}.`); }
+    else if (end.why === "stopped") out.say(by === state.name ? `You stopped @${name}.` : `@${by} stopped @${name}.`);
+    else if (!read && end.why !== "left" && !goesOn) out.say(`@${name} answered in writing.`);
   }
-  function clear() { silence(); speaking = null; waiting = []; ended = null; notHere = ""; learn = null; over = null; talkSince = 0; talk = null; freed = false; }
+  function clear() { silence(); speaking = null; waiting = []; working = []; hands = []; ended = null; notHere = ""; learn = null; over = null; talkSince = 0; talk = null; freed = ""; }
   // Seated, or seated again: the server says how it stands before the next roster, and nothing when no agent speaks.
   function seated() { sure = false; }
   function roster() { if (!sure) { clear(); sure = true; } }
@@ -234,6 +247,8 @@ const locaMeetingVoice = (() => {
     if (name === "voiceStop") {
       if (!out.send({ t: "meeting_voice_stop", message: Number(arg) })) out.warn("The meeting service is disconnected. Try again in a moment.");
       if (mine?.message === Number(arg)) silence();
+    } else if (name === "voiceWord") {
+      if (!out.send({ t: "meeting_voice_word", message: Number(arg) })) out.warn("The meeting service is disconnected. Try again in a moment.");
     } else if (name === "voiceHear") {
       setHears(!hears());
       if (mine && !hears()) decline(why());
@@ -243,12 +258,28 @@ const locaMeetingVoice = (() => {
   }
 
   // ---- What the panel shows ----------------------------------------------
+  // { text, on: it speaks now, hand: its hand is up, more: how many answers after this one, keys, hold }
+  // A key of one id is one button for as long as the row has it. Stop is the same one through all the parts of an answer (the
+  // server takes it on an earlier part too); each hand has its own two.
   function row(id, name) {
-    if (speaking?.agent === id) return { text: notHere ? `speaking · not read here: ${notHere}` : "speaking", on: true, stop: speaking.message, label: "Stop", title: `Stop @${name} speaking`,
-      hold: held ? `Your microphone waits while @${name} speaks.` : "" };
+    const says = (text, more = {}) => ({ text, on: false, hand: false, more: 0, keys: [], hold: "", ...more });
+    const key = (message, label, title, press = "voiceStop", id = press) => ({ id, press, arg: message, label, title });
+    if (speaking?.agent === id) return says(notHere ? `speaking · not read here: ${notHere}` : "speaking", { on: true, keys: [key(speaking.message, "Stop", `Stop @${name} speaking`)],
+      hold: held ? `Your microphone waits while @${name} speaks.` : "" });
+    const unread = a => [key(a.message, "Don't read", `Don't read @${name}'s answer aloud`)];
     const next = waiting.find(a => a.agent === id);
-    if (next) return { text: "answers next", on: false, stop: next.message, label: "Don't read", title: `Don't read @${name}'s answer aloud`, hold: "" };
-    return ended?.agent === id && ended.text ? { text: ended.text, on: false, stop: 0, label: "", title: "", hold: "" } : null;
+    if (next) return says("answers next", { keys: unread(next) });
+    const last = ended?.agent === id && ended.text ? says(ended.text) : null;
+    // Who does not hear the agents is told nothing of what comes next, and gives none the word.
+    if (!hears()) return last;
+    // Between two parts of its answer.
+    const more = working.find(a => a.agent === id);
+    if (more) return says("working on it", { keys: unread(more) });
+    // What became of the last one comes first: the next hand's keys stand where its own did, and a second click would press them.
+    const [up, ...later] = last && ended.first ? [] : hands.filter(h => h.agent === id);
+    if (up) return says(up.topic, { hand: true, more: later.length, keys: [key(up.message, "Let it speak", `Let @${name} speak`, "voiceWord", `word ${up.message}`),
+      key(up.message, "Lower", `Lower the hand of @${name}`, "voiceStop", `lower ${up.message}`)] });
+    return last;
   }
   // The Agents head, and the pill while an agent speaks.
   function view(agents, inSeat) {

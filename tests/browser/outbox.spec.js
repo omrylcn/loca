@@ -8,13 +8,14 @@
 // waits belongs to its loca: the Building page and the Overview show neither it nor
 // anything else of the loca behind them. Every name is
 // invented per test, so the spec runs again on a server already used.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { agentCard, openAgentWindowOf, landed } = require("./support/agentwindow");
 const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
 const { closePagesAfterEach } = require("./support/pages");
+const { inLoca } = require("./support/ready");
 closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -23,7 +24,7 @@ const MASTER = { "x-admin-token": "MASTER" };
 // (playwright.config.js). The main one shares a Building key, so there the
 // approver is told the Outbox cannot work.
 const BASE = process.env.INVITE_ONLY_URL;
-const MAIN = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT || "18787"}`;
+const MAIN = `http://127.0.0.1:${process.env.LOCA_TEST_PORT}`;
 test.use({ baseURL: BASE });
 rulesOffAfterEach(test);
 // A notice rides the 5 s health poll: allow a couple of ticks.
@@ -80,7 +81,7 @@ async function seatedReader(browser, request, room, name) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await finished(page, r => window.doConnect(r), room);
-  await expect(page.locator("#curRoom")).toHaveText(room);
+  await inLoca(page, room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   return { page, errors };
 }

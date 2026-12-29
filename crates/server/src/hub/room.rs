@@ -24,6 +24,7 @@ impl Hub {
             more: false,
             checked: Default::default(),
             summarize: false,
+            parts: false,
             kind: protocol::MessageKind::Announce,
             meeting: None,
             ts: (self.now_ms)(),

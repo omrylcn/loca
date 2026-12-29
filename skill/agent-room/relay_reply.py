@@ -8,11 +8,22 @@ message whose writer the server did not verify (no ``sender_principal``) is
 never preferred as a person's, whatever its ``sender_type`` says
 (references/authority.md). ``reply_to`` is display only: it exempts nothing
 from the Outbox or any other rule.
+
+A person's message to the agent is owed a reply. A name said in a Meeting may
+be no question at all and a screen given asks for none, so neither is owed
+one, and neither takes the answer a Codex turn has for a message that called
+the agent, whoever wrote it.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any, Iterable, NamedTuple
+
+NAMED = "meeting_named"
+SCREEN_GIVEN = "meeting_stage_given"
+# What the listener calls a message that calls the agent (listen_addressing.py).
+CALLS = ("direct_user", "addressed_agent", "broadcast", "explicit_task")
 
 
 class RelayAddress(NamedTuple):
@@ -60,13 +71,53 @@ def event_messages(event: Any) -> list[dict[str, Any]]:
     a reply addresses that person and answers no message id."""
     if not isinstance(event, dict):
         return []
-    if event.get("t") == "meeting_named":
-        return [{"t": "meeting_named", "sender": event.get("said_by"),
+    if event.get("t") == NAMED:
+        return [{"t": NAMED, "sender": event.get("said_by"),
                  "sender_type": "user", "sender_principal": event.get("said_by_principal")}]
-    if event.get("t") == "meeting_stage_given":
-        return [{"t": "meeting_stage_given", "sender": event.get("given_by"),
+    if event.get("t") == SCREEN_GIVEN:
+        return [{"t": SCREEN_GIVEN, "sender": event.get("given_by"),
                  "sender_type": "user", "sender_principal": event.get("given_by_principal")}]
     if event.get("t") == "turn":
         return [m for m in event.get("messages") or [] if isinstance(m, dict)]
     return [event] if event.get("t", "msg") == "msg" else []
 
+
+def reply_owed(record: dict[str, Any], priority: str) -> bool:
+    """Whether this delivery must be answered: what the record says itself,
+    else a person's direct call that is a message."""
+    explicit = record.get("reply_required")
+    if isinstance(explicit, bool):
+        return explicit
+    return priority == "direct_user" and not of_meeting(record["event"])
+
+
+def of_meeting(event: dict[str, Any]) -> bool:
+    """A name said or a screen given in a Meeting: no message."""
+    return event.get("t") in (NAMED, SCREEN_GIVEN)
+
+
+def _event(attention: dict[str, Any]) -> dict[str, Any]:
+    return json.loads(str(attention["event_json"]))
+
+
+def relay_address(attentions: Iterable[dict[str, Any]]) -> RelayAddress:
+    """Whom a relay for these Codex attentions addresses, and what it answers."""
+    return address_of(answered(m for each in attentions for m in event_messages(_event(each))))
+
+
+def answer_address(attentions: list[dict[str, Any]], unanswered: set[str]) -> RelayAddress:
+    """The address of a turn's final answer. While a message among them that
+    called the agent has no answer yet, it goes to a message's writer and not
+    to a person who said the agent's name meanwhile."""
+    messages = [a for a in attentions if not of_meeting(_event(a))]
+    waits = any(a["priority"] in CALLS and a["attention_id"] in unanswered for a in messages)
+    return relay_address(messages if waits else attentions)
+
+
+def let_go(attentions: list[dict[str, Any]], unanswered: set[str], ended: bool) -> list[str]:
+    """What the model lets go of with LOCA_NO_REPLY. Where a name said or a
+    screen given waits and the turn goes on (not ``ended``), it is about the
+    newest thing that waits: the rest of the turn keeps its answer."""
+    waiting = [a for a in attentions if a["attention_id"] in unanswered]
+    newest_alone = not ended and any(of_meeting(_event(a)) for a in waiting)
+    return [str(a["attention_id"]) for a in (waiting[-1:] if newest_alone else waiting)]

@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
+const { personKnown } = require("./support/ready");
 
 // The Building's caretaker (the agent the server declares in /health
 // `loca_agents`) wears a "caretaker" badge on its lines in every loca, not
@@ -92,7 +93,7 @@ test("a page restored from a stored session shows the caretaker badge too", asyn
   // No door: the stored session is resolved and the page opens signed in.
   await page.goto("/");
   await expect(page.locator("body")).not.toHaveClass(/locked|auth-pending/);
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await expect.poll(() => page.evaluate(() => state.locaAgents)).toEqual([keeper]);

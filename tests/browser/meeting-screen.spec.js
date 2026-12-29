@@ -1,7 +1,7 @@
 // A shared screen in the Meeting's page, the server's side of the audio channel played by the test and media faked
 // (support/meeting.js): who gets the key, one screen at a time, everything that stops one, what a refusal, a reload, a
 // restart and an older server do, and the stage as the sharer and the others see it. meeting-real.spec.js moves real pictures.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { stage, openAs, fakeChannel, fakeMedia, offerSdp, roster, joinAndConnect } = require("./support/meeting");
 
 const KEREM = ["kerem", "p-kerem", 2], LALE = ["lale", "p-lale", 3];
@@ -398,6 +398,33 @@ for (const [what, options] of [
     await expect(panel(page).getByRole("button", { name: "Raise hand" })).toBeVisible();
     await expect(key(page)).toHaveCount(0);
     await expect(picture(page)).toHaveCount(0);
+  });
+}
+
+for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 800 }]) {
+  test(`the five keys stay inside the panel side by side in a wide font, and the people start at its top, at ${size.width}`, async ({ page, request }) => {
+    await page.setViewportSize(size);
+    const s = await seated(page, request, { as: "smaster" });
+    await expect(key(page)).toBeVisible();
+    // The faces some themes and people choose are monospaced, wider than the sans one.
+    await page.addStyleTag({ content: "#meetingPanel, #meetingPanel * { font-family: 'DejaVu Sans Mono', 'Liberation Mono', monospace !important; }" });
+    const room = await panel(page).evaluate(el => {
+      const box = el.getBoundingClientRect(), style = getComputedStyle(el), of = e => e.getBoundingClientRect();
+      const left = box.left + parseFloat(style.paddingLeft), right = box.right - parseFloat(style.paddingRight);
+      const keys = [...el.querySelectorAll(".meeting-keys .meeting-key")].filter(k => k.getClientRects().length).map(k => {
+        const parts = [...k.querySelectorAll(".meeting-disc, .meeting-caption")].map(of);
+        return { left: Math.min(...parts.map(b => b.left)), right: Math.max(...parts.map(b => b.right)), top: Math.round(parts[0].top) };
+      });
+      return { keys: keys.length, tops: new Set(keys.map(k => k.top)).size,
+        inside: keys.every(k => k.left >= left - 1 && k.right <= right + 1),
+        apart: keys.every((k, i) => !i || k.left >= keys[i - 1].right),
+        fits: el.scrollWidth <= el.clientWidth,
+        faces: of(el.querySelector(".meeting-grid [data-person]")).top - of(el.querySelector(".meeting-head")).bottom };
+    });
+    expect(room).toMatchObject({ keys: 5, tops: 1, inside: true, apart: true, fits: true });
+    expect(room.faces).toBeLessThan(60);
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/keys-${size.width}.png` });
+    expect(s.signal.sent("meeting_join").length).toBe(1);
   });
 }
 

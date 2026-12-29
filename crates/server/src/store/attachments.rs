@@ -18,14 +18,22 @@
 //!
 //! Lifecycle/refcount/quota accounting lives in the SQLite store; this module is
 //! only the bytes on disk.
+//!
+//! Files are written and deleted by one caller at a time ([`BlobStore::turn`]),
+//! who asks the database and records there in between. The turn is taken before
+//! the store's connection and never under it, so a file waits for the disk
+//! while everything else goes on.
 
 use std::fs;
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use sha2::{Digest, Sha256};
+
+use crate::sync::RecoverMutex;
 
 const DIR_MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
@@ -38,6 +46,55 @@ const MAX_BLOB_BYTES: u64 = 32 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub struct BlobStore {
     root: PathBuf,
+    turn: Arc<Mutex<()>>,
+}
+
+/// The turn to write and delete files. While it is held no sweep takes a file
+/// and no upload adds one, so what its holder read of the database about a
+/// file's citations and the quota stays true until the holder records it.
+pub struct Turn<'a> {
+    files: &'a BlobStore,
+    _held: MutexGuard<'a, ()>,
+}
+
+impl Turn<'_> {
+    /// Store `bytes` (see `BlobStore::put`).
+    pub fn put(&self, bytes: &[u8]) -> io::Result<String> {
+        #[cfg(test)]
+        disk::reached();
+        self.files.put(bytes)
+    }
+
+    /// Delete a blob's file (see `BlobStore::delete`).
+    pub fn delete(&self, sha: &str) -> io::Result<()> {
+        #[cfg(test)]
+        disk::reached();
+        self.files.delete(sha)
+    }
+}
+
+/// Test-only: what a test asks of the moment a file is written or deleted.
+#[cfg(test)]
+pub(crate) mod disk {
+    use std::cell::RefCell;
+
+    type Asked = Box<dyn Fn()>;
+    thread_local! {
+        static ASKED: RefCell<Option<Asked>> = const { RefCell::new(None) };
+    }
+
+    /// Ask `f` at every write and delete this thread makes from here on.
+    pub(crate) fn ask(f: impl Fn() + 'static) {
+        ASKED.with(|asked| *asked.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(super) fn reached() {
+        ASKED.with(|asked| {
+            if let Some(f) = asked.borrow().as_ref() {
+                f();
+            }
+        });
+    }
 }
 
 fn is_sha256_hex(s: &str) -> bool {
@@ -91,7 +148,19 @@ impl BlobStore {
         ensure_dir(&root)?;
         set_mode(&root, DIR_MODE)?;
         ensure_dir(&root.join("tmp"))?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            turn: Arc::default(),
+        })
+    }
+
+    /// Wait for the turn to write and delete files. Never while holding the
+    /// store's connection: whoever has the turn asks for it.
+    pub fn turn(&self) -> Turn<'_> {
+        Turn {
+            files: self,
+            _held: self.turn.lock_or_recover(),
+        }
     }
 
     /// The final path for a blob, or `None` if `sha` is not well-formed sha256
@@ -121,7 +190,7 @@ impl BlobStore {
     /// Store `bytes`, returning their sha256 hex id. Idempotent (dedup); an intact
     /// existing blob is a no-op, a CORRUPT one is self-healed. Atomic + durable +
     /// `0600`. Refuses a symlink/special file at the blob path.
-    pub fn put(&self, bytes: &[u8]) -> io::Result<String> {
+    fn put(&self, bytes: &[u8]) -> io::Result<String> {
         let sha = crate::store::hex_bytes(&Sha256::digest(bytes));
         // Re-verify the directory chain on every write (cheap; catches a dir that
         // was swapped for a symlink since `new`).
@@ -361,7 +430,7 @@ impl BlobStore {
     /// a no-op (never a path). Symmetric with the O_NOFOLLOW read path: an
     /// attacker who swaps a shard dir for a symlink cannot make the sweep unlink
     /// a file outside the store.
-    pub fn delete(&self, sha: &str) -> io::Result<()> {
+    fn delete(&self, sha: &str) -> io::Result<()> {
         let Some(p) = self.path_for(sha) else {
             return Ok(());
         };

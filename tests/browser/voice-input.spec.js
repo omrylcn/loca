@@ -1,7 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
+const { personKnown, inLoca } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 let ROOM;
@@ -51,7 +52,7 @@ async function seated(page, request) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), ROOM);
-  await expect(page.locator("#curRoom")).toHaveText(ROOM);
+  await inLoca(page, ROOM);
   await expect(page.locator("#composer")).toBeVisible();
 }
 
@@ -109,7 +110,7 @@ async function signIn(page, request, room = ROOM) {
   await page.locator("#pairingCode").fill(pairing_code);
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
-  await expect(page.locator("#curRoom")).toHaveText(room);
+  await inLoca(page, room);
   await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await sit(page);
   return page.evaluate(() => state.principalId);
@@ -129,7 +130,7 @@ async function enter(page, room) {
 }
 async function reloadInto(page, room = ROOM) {
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   // The remembered choice is this person's: it is there once the page knows who that is.
   await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await enter(page, room);

@@ -3,7 +3,7 @@
 // lines, who is speaking, the roster's changes, the hand queue, the rank
 // rules that decide which controls are shown, every refusal and every way
 // out in a sentence, and "Still there?".
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 test.beforeEach(async ({ page }) => { await page.goto("/"); });
 

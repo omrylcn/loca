@@ -425,8 +425,9 @@ anchor is its e-mail.**
 **DATA-4. One SQLite connection, one transaction boundary.**
 - Rule: the store holds one connection behind one mutex
   (`Store.conn`). No connection pool, second database, ORM or async
-  database layer. One exception, which never writes: a backup reads the
-  database on a read-only connection of its own (DATA-15).
+  database layer. Two exceptions, which write no row: a backup reads the
+  database on a read-only connection of its own (DATA-15), and the
+  checkpoints run on one of theirs (DATA-17).
 - Why: ordering and atomicity are trivially correct with one writer; a
   second path makes partial commits possible.
 - Where: `crates/server/src/store.rs` (`Store::open_at`, `Store::conn`),
@@ -508,6 +509,8 @@ anchor is its e-mail.**
   (`hub/loca_kind.rs`) reads `dms`, then `groups`, one at a time: it is
   asked under any lock but those two and `deleted`, and `is_deleted`, which
   runs with `dms` held, decides Care from the id alone (`named_kind`).
+  The files' turn (DATA-13) is taken with none of them held, and only the
+  store's connection under it.
   `runtime_health` is a leaf: read under `rooms` for a roster
   (`hub/roster.rs`) and under `member_lifecycle` when a membership ends;
   nothing is taken while it is held. A person's post marked as said in a
@@ -547,8 +550,15 @@ anchor is its e-mail.**
   backups (writes go on while the database is copied); else review only.
 
 **DATA-13. A profile picture's file lives exactly as long as a card or a message cites it.**
-- Rule: the picture's file, its `attachment_blobs` row and the principal's
-  `picture` are written under the store's one lock in one transaction.
+- Rule: an upload's file, then its rows (for a picture the
+  `attachment_blobs` row and the principal's `picture`, in one transaction)
+  are written in one turn (`BlobStore::turn`), which the sweep and every
+  other write or delete of a file wait for. The turn is taken before the
+  store's connection and never under it or a hub lock, and the connection is
+  not held while a file is written or deleted: a slow disk makes the next
+  upload wait and nothing else. A deleted file's row goes right after it, so
+  a backup finds at most one row without its file. A file whose rows were not
+  kept is deleted; one a crash left between the two stays, named by no row.
   Replacing or clearing a picture deletes its file at once when nothing
   else cites it (`UNCITED`: a message, a pending upload or another card).
   A revoke, a Leave and a rank's removal clear the principal's `picture` in
@@ -558,11 +568,14 @@ anchor is its e-mail.**
 - Why: a sweep between the file and its row loses a picture; repeated
   uploads must not fill the Building between two sweeps; a card must not
   point at a file an older server's sweep removed.
-- Where: `store/profile_picture.rs`, `store/attachment_index.rs`
-  (`UNCITED`, `release_if_uncited`, `sweep_attachments`).
+- Where: `store/attachments.rs` (`Turn`), `store/profile_picture.rs`,
+  `store/attachment_index.rs` (`UNCITED`, `release_if_uncited`, `sweep_attachments`).
 - Enforced by: `ws/profile_picture` (replace, clear, suspend, revoke,
   Leave, rank and Master Agent removal, start),
-  `crates/server/src/store/tests/profile_picture.rs` (the sweep racing an upload).
+  `crates/server/src/store/tests/profile_picture.rs` (the sweep racing an upload,
+  `no_file_is_written_or_deleted_while_the_store_is_held`,
+  `a_sweep_drops_each_row_right_after_its_file`,
+  `a_file_whose_rows_were_not_kept_does_not_stay`).
 
 **DATA-14. A loca's records never go without the copy the Master was told of.**
 - Rule: a delete that keeps a copy ends the loca's waiting entry requests,
@@ -665,6 +678,33 @@ anchor is its e-mail.**
   extension off; an owner who leaves; who is told by the Building and when
   that ends; a Done taken back),
   `ws/routine_flow::an_agent_is_woken_by_the_reminder_due_while_the_server_was_down`.
+
+**DATA-17. The write-ahead log is copied into the database beside the requests.**
+- Rule: a commit only appends to the log and, when the log is due, says so;
+  a thread with a connection of its own copies it (a passive checkpoint,
+  which waits for no writer and stops none). Three things still wait for the
+  disk in a request: the first commit after a copy, for one page of the log
+  (the image builds SQLite with `fdatasync` for it); a commit that finds the
+  log far overdue, because the thread is gone or behind, so the log stays
+  bounded; and the clean-up owed after a secret copy is cleared (a key's
+  delivery, an invite's first use, an Outbox decision), which cuts the log
+  to nothing (`settle_owed_checkpoint`). A database
+  without a log, or one whose thread could not start, keeps SQLite's own
+  checkpoints, with a warning. Holding the store's connection over
+  a second is logged with the place that took it, and so is the `audio` lock
+  over 250 ms.
+- Why: the copy waits for the disk, and the commit that did it held the
+  store and mostly `rooms`: with the host's disk busy the whole Building
+  stood still for five to nine seconds, calls and Meetings too.
+- Where: `store/checkpoint.rs`, `store/held.rs`, `hub/audio/lock.rs`,
+  `Store::open_to_serve` (what `main.rs` opens), `Dockerfile`
+  (`LIBSQLITE3_FLAGS`).
+- Enforced by:
+  `store/checkpoint.rs::a_commit_that_fills_the_log_asks_and_copies_nothing`,
+  `store/checkpoint.rs::the_log_is_emptied_while_a_request_holds_the_store`,
+  `store/checkpoint.rs::a_database_without_a_log_is_served_as_it_is`,
+  `store/checkpoint.rs::a_copy_that_runs_already_does_not_stop_the_opening`;
+  the image's flag: not enforced.
 
 ## Protocol and compatibility
 
@@ -2475,7 +2515,9 @@ exist.**
   an agent gets the lines of its own stretches with its next turn (the
   kit's pull); in 2b a person saying an agent's name wakes that agent alone
   (`meeting_named`, at most 30 an hour per agent), and the line names whom
-  it woke (`named`). A speaker may strike their own line within a day. A
+  it woke (`named`). It may have asked nothing, so the kit owes it no reply,
+  and what a turn has for a message that called the agent never goes to the
+  speaker instead (`relay_reply.py`). A speaker may strike their own line within a day. A
   line that repeats an agent's answer being read aloud is not the person's
   (MEET-13).
 - Why: a transcript is a record of people's words; they must see it start,
@@ -2503,6 +2545,8 @@ exist.**
   `ws/meeting_transcript::the_extension_off_refuses_reads_pauses_the_meeting_and_deletes_nothing`,
   `ws/meeting_transcript::an_agent_pulls_what_was_said_while_it_sat_in_and_its_name_wakes_it_alone`,
   `ws/meeting_transcript::only_the_speaker_strikes_their_own_line`,
+  `skill/agent-room/tests/test_codex_meeting.py::test_a_name_that_asks_nothing_may_be_left_alone`,
+  `…::test_a_name_said_meanwhile_does_not_take_the_answer_owed_to_a_message`,
   `crates/server/src/hub/meeting/tests/fault_table.rs::no_audio_path_reads_the_store_under_the_audio_lock`.
 
 **MEET-10. One screen at a time, named by room-server, and never at the sound's cost.**
@@ -2615,13 +2659,28 @@ exist.**
 - Rule: what is read aloud is an agent's first message that answers an Ask of
   this meeting or its name said there, within two minutes; a message the
   agent's Outbox held or a model checked, a mention, an answer to an agent and a second message are
-  not. room-server sends the words to the seated pages and each page's own
+  not. A message marked `more` leaves the question open for two minutes more:
+  one question is one speech, of at most four parts and thirty seconds in
+  all, with one Stop. A message the Outbox holds ends it as it is held. The
+  book keeps a question by spoken name whose speech was ended before its
+  answer came, for two minutes and while the same person's next one is open:
+  that answer replies to nothing, is text, and is not taken for the answer
+  to the next question. The mark is kept from
+  any agent where the loca's Meeting is on (`hub/meeting/mark.rs`); whether
+  it answers an open question only the book knows. room-server sends the words to the seated pages and each page's own
   browser reads them; no sound of an agent goes through media. The book
   (`book/voice.rs`, memory only) holds one speaking answer and at most two
-  waiting, starts one after a pause in the talk, and ends it when the pages
+  waiting that have not begun, starts one after a pause in the talk, and ends it when the pages
   are done, after thirty seconds, at anyone's Stop, when a person talks, and
   when the agent or the extension goes; a page never decides it for others.
-  Only the frame that starts it carries words. The post that is read takes no
+  Such an answer that came after the two minutes, waited thirty seconds
+  without a pause or was third in line raises the agent's hand
+  (`book/voice/hand.rs`), at most three an agent: it is read when anyone seated gives it the word, and
+  goes when it is lowered or its agent or the extension goes. An answer that began, was
+  stopped or talked over, or passed the Outbox raises none, nor does a late
+  one to a spoken name whose agent had not begun to answer; nobody is
+  woken for one. Only the frame that starts an answer carries its words, and
+  that of a hand its first line, at most 80 characters. The post that is read takes no
   `audio` lock: one task per meeting with agents listens to the loca's
   broadcast (`Hub::follow_ears`). A transcript line that repeats what was
   just read is left out with a `gap` (`echo`), and wakes no agent; one that
@@ -2637,11 +2696,11 @@ exist.**
   approval must hold for the voice as for the text, and a loudspeaker must
   not put an agent's words in a person's mouth. A microphone left closed is
   worse than an echo.
-- Where: `hub/meeting/book/voice.rs`, `hub/meeting/voice.rs`,
-  `hub/meeting/echo.rs`, `crates/protocol/src/audio/voice.rs`,
+- Where: `hub/meeting/book/voice.rs`, `book/voice/hand.rs`, `book/voice/heard_line.rs`,
+  `hub/meeting/voice.rs`, `hub/meeting/echo.rs`, `crates/protocol/src/audio/voice.rs`,
   `web/assets/meetingvoice.js`, `web/assets/speech.js`.
-- Enforced by: `crates/server/src/hub/meeting/tests/voice.rs`,
-  `ws_roundtrip meeting_voice`, `tests/browser/meeting-voice.spec.js`.
+- Enforced by: `crates/server/src/hub/meeting/tests/voice.rs` and
+  `tests/voice/parts.rs`, `tests/voice/hand.rs`, `ws_roundtrip meeting_voice`, `tests/browser/meeting-voice.spec.js`.
 
 ## Testing and release
 
@@ -2761,7 +2820,7 @@ candidate for a check.
 | SRV-5 (part) | The store sends no frame | a source scan of `store/` for `ServerFrame` and broadcast senders |
 | PROTO-8 (part) | One mention grammar | test the web against `docs/mention-cases.json` |
 | PROTO-9 | One representation of the records | a source scan for a second `struct Task`/`Goal`/… |
-| DATA-4 | One SQLite connection | a test that `Connection::open` appears only in `Store::open_at` and, read-only, in `store/backups/copy.rs` |
+| DATA-4 | One SQLite connection | a test that `Connection::open` appears only in `Store::open_at`, `store/checkpoint.rs` and, read-only, in `store/backups/copy.rs` |
 | DATA-5 | Atomic compound store operations | failure-injection tests per operation |
 | DATA-10 | Hub lock order | a debug-build lock-order tracker, or a lint on nested `lock_or_recover` |
 | DATA-12 (part) | `VACUUM INTO` for live snapshots | a check of the maintainers' deployment script |

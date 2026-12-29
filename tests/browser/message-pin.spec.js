@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
+const { inLoca } = require("./support/ready");
 
 // Skip the first-open Getting Started guide (see notify-events.spec.js).
 test.beforeEach(async ({ page }) => {
@@ -35,7 +36,7 @@ test("message pin: personal, per-room, survives reload, task-independent", async
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), room);
-  await expect(page.locator("#curRoom")).toHaveText(room);
+  await inLoca(page, room);
 
   // A message to pin, through the real dispatcher.
   await page.evaluate(() =>
@@ -69,7 +70,7 @@ test("message pin: personal, per-room, survives reload, task-independent", async
   // is no longer in the freshly-loaded feed — the bar renders from the snapshot.
   await page.reload();
   await page.evaluate(room => window.doConnect(room), room);
-  await expect(page.locator("#curRoom")).toHaveText(room);
+  await inLoca(page, room);
   await expect(page.locator("#pinnedBar")).toBeVisible();
   await expect(page.locator("#pinnedContent")).toContainText("pin this important note");
 
@@ -109,7 +110,7 @@ test("pin is keyed to the real principal and re-keys after identity hydration", 
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(room => window.doConnect(room), room);
-  await expect(page.locator("#curRoom")).toHaveText(room);
+  await inLoca(page, room);
 
   // Pin a message while identity is hydrated — the key includes the principal id.
   await page.evaluate(() =>

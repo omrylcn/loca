@@ -1,4 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass } = require("./support/clock");
+
+test.beforeEach(({ page }) => ownClock(page));
 
 test("the source code link opens the public repository; Help keeps the embedded guide", async ({ page, context }) => {
   // Check real click/navigation without contacting GitHub or requiring login.
@@ -83,7 +86,7 @@ test("Desktop Host: tabbed guide auto-opens; tabs switch; dismiss persists", asy
 
 test("Client/visitor: no auto-open; Help shows the client view without Host/Master framing", async ({ page }) => {
   await page.goto("/");
-  await page.waitForTimeout(2000);
+  await pass(page, 2000);
   await expect(page.locator("#gsOverlay")).toBeHidden();
 
   await page.locator("#helpBtn").click();

@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -15,7 +16,7 @@ async function openAsMaster(page, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "tip-boss" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 }
 
 test("header icons explain themselves on hover and focus, and follow live and connection state", async ({ page, request }) => {

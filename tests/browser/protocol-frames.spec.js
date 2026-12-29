@@ -3,7 +3,7 @@
 // It reads the table and onFrame from the page the server actually serves.
 const fs = require("node:fs");
 const path = require("node:path");
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 const ROOT = path.join(__dirname, "..", "..");
 const LIST = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/protocol-frames.json"), "utf8"));
@@ -83,7 +83,7 @@ const MEETING_SPOKEN = {
   },
   "meetingscreen.js": { reads: [], sends: ["meeting_screen"] },
   "meetingstage.js": { reads: [], sends: ["meeting_stage_give", "meeting_stage_take"] },
-  "meetingvoice.js": { reads: ["meeting_voice", "meeting_error"], sends: ["meeting_voice_heard", "meeting_voice_talk", "meeting_voice_stop"] },
+  "meetingvoice.js": { reads: ["meeting_voice", "meeting_error"], sends: ["meeting_voice_heard", "meeting_voice_talk", "meeting_voice_stop", "meeting_voice_word"] },
 };
 function meetingSource(file) {
   const source = fs.readFileSync(path.join(ROOT, "web/assets", file), "utf8");

@@ -4,8 +4,9 @@
 // themselves are answered here as docs/protocol.md section 10 gives them
 // (fakeRoutines), because a period turns overdue only days after it was made;
 // the last test runs the whole way against the server.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { MASTER, stage, openAs } = require("./support/meeting");
+const { personKnown } = require("./support/ready");
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
 // Every page here reads its clock in one zone, so the words can be written out.
@@ -410,7 +411,7 @@ test("a list that cannot be read says so and is tried again on request; a closed
 
   await page.route(`**/rooms/${s.room}/routines`, route => route.fulfill({ status: 503, body: "routines need the Building's database" }));
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(r => (state.rooms || []).some(x => x.room === r), s.room)).toBe(true);
   await page.evaluate(r => joinRoom(r), s.room);
   await page.locator("#tabRoutines").click();

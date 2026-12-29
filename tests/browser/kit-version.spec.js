@@ -1,7 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
+const { personKnown } = require("./support/ready");
 
 // The kit version a connected agent sent (`kit_version`, docs/protocol.md
 // "Kit version") is shown to the Master, a Smaster and the loca's Operator
@@ -25,7 +26,7 @@ async function masterPage(browser, request) {
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: info.session_token, expiresAt: info.expires_at, room: ROOM });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page);
   return page;
 }
@@ -42,7 +43,7 @@ async function memberPage(browser, request, name) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page);
   return page;
 }
@@ -154,7 +155,7 @@ test("the loca's Operator sees an agent's kit on the roster; a Smaster on the ro
   await operator.locator("#roomToken").fill(key);
   await operator.locator("#doorEmail").fill(doorEmail(key));
   await operator.locator("#connectBtn").click();
-  await expect.poll(() => operator.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(operator);
   await join(operator);
   await expect.poll(() => operator.evaluate(() => isLocaOperator() && !isAdmin())).toBe(true);
   await expect(seat(operator).locator(".kitver")).toHaveText(`kit ${OLD_KIT}`);

@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // The sidebar's three kinds, told apart: a floor is a named group holding
 // its locas, Messages is a group of its own, and Hidden locas close the
@@ -21,7 +22,7 @@ async function openAsMaster(browser, signed, viewport) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => refreshRooms());
   return page;
 }

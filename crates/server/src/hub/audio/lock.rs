@@ -4,6 +4,7 @@
 //! is done under it must be quick: no store read (MEET-5, DATA-10). The
 //! warning measures that bound instead of estimating it.
 use std::ops::{Deref, DerefMut};
+use std::panic::Location;
 use std::sync::MutexGuard;
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,7 @@ const TOLD_EVERY: Duration = Duration::from_secs(60);
 pub(crate) struct AudioGuard<'a> {
     book: MutexGuard<'a, AudioBook>,
     since: Instant,
+    at: &'static Location<'static>,
 }
 
 #[cfg(test)]
@@ -44,6 +46,7 @@ impl Hub {
         AudioGuard {
             book,
             since: Instant::now(),
+            at: Location::caller(),
         }
     }
 }
@@ -78,6 +81,7 @@ impl Drop for AudioGuard<'_> {
             self.book.slow_hold_told = Some(now);
             tracing::warn!(
                 held_ms = held.as_millis() as u64,
+                at = %self.at,
                 "the audio lock was held over 250 ms: calls and Meetings waited behind it"
             );
         }

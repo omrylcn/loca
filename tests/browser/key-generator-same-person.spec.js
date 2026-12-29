@@ -2,7 +2,7 @@
 // The page asks as the Master types ("@name is already <Full Name>. The same
 // person? Give them a new key."), the server confirms on Generate, and the
 // answer runs the same New key as People does: the same principal.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 const MASTER = { "x-admin-token": "MASTER" };
 const unique = prefix => `${prefix}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;

@@ -1,9 +1,10 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { MASTER } = require("./support/switch");
 const { provisionRooms } = require("./support/building");
 const { refreshed } = require("./support/rooms");
 const { finished } = require("./support/finished");
+const { personKnown } = require("./support/ready");
 
 // The Messages section of the sidebar, walked as its two people use it: a
 // private conversation (a direct message in the code) is conversation only, its
@@ -198,8 +199,8 @@ test("both sides see who called the Master in", async ({ browser, request }) => 
   await expect(a.locator("#dmBar")).toContainText(`${n("ms-cw-b")} called the Master in`);
   await a.locator("#dmBar [data-bb=history]").click();
   await expect(a.locator("#dmBar")).toContainText("you allowed earlier history");
-  // b, who called, sends the Master out: the suite's server is shared, and the
-  // Master's overview elsewhere counts the conversations it was called into.
+  // b, who called, sends the Master out: the Master's overview
+  // in a later test counts the conversations it was called into.
   expect((await request.post(`/birebirs/${conversation}/master`, { headers: b, data: { action: "dismiss" } })).ok()).toBeTruthy();
   await expect(a.locator("#dmBar")).not.toContainText("called the Master in");
   await a.context().close();
@@ -251,7 +252,7 @@ async function masterPage(browser, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: m.session_token, expiresAt: m.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return { page, m };
 }
 
@@ -403,7 +404,7 @@ test("Messages folds and unfolds by its heading, and stays folded for that perso
   const errors = [];
   page.on("pageerror", error => errors.push(String(error)));
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   expect((await request.post("/birebirs", { headers: { "x-session-token": m.session_token }, data: { name: peer } })).ok()).toBeTruthy();
   await refreshed(page);
   const head = page.locator("#dmHead");
@@ -437,7 +438,7 @@ test("Messages folds and unfolds by its heading, and stays folded for that perso
 
   // A reload keeps it folded for this person.
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await refreshed(page);
   await expect(page.locator("#dmHead")).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator("#dmList")).toBeHidden();

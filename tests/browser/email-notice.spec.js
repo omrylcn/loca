@@ -5,11 +5,12 @@
 //
 // The suite's server starts empty, so this test starts its own server of
 // the same build on a copy of that Building.
-const { test, expect } = require("@playwright/test");
-const { spawn, execFileSync } = require("node:child_process");
+const { test, expect } = require("./support/suite")(__filename);
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { startServer } = require("./support/server");
 
 const FIXTURE = path.join(__dirname, "../../crates/server/tests/fixtures/upgrade-v0.13.0");
 const ROOT = "fixture-v0130-root";
@@ -29,22 +30,8 @@ function earlierBuilding() {
 }
 
 async function serve(db) {
-  const port = Number(process.env.PLAYWRIGHT_PORT || "18787") + 103;
-  const child = spawn(path.join(__dirname, "../../target/debug/room-server"), [], {
-    env: { ...process.env, PORT: String(port), BIND_ADDR: "127.0.0.1", ADMIN_TOKEN: ROOT,
-      DB_PATH: db, REQUIRE_SESSIONS: "1", LEGACY_WS_QUERY_AUTH: "0", ROOM_TOKEN: "" },
-    stdio: "ignore",
-  });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 150; i++) {
-    try { if ((await fetch(`${base}/health`)).ok) return { base, stop: () => stopped(child) }; } catch (e) { await new Promise(r => setTimeout(r, 100)); }
-  }
-  child.kill();
-  throw new Error("the upgraded server did not start");
-}
-
-function stopped(child) {
-  return new Promise(resolve => { child.once("exit", resolve); child.kill(); });
+  const base = `http://127.0.0.1:${Number(process.env.LOCA_TEST_PORT) + 103}`;
+  return { base, stop: await startServer({ url: base, log: "email-notice-upgraded", env: { ADMIN_TOKEN: ROOT, DB_PATH: db } }) };
 }
 
 async function notices(base, key) {

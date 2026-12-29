@@ -47,7 +47,8 @@
    "files": [
     "web/assets/meetingcore.js", "crates/media/", "crates/server/tests/meeting_e2e.rs",
     "crates/server/tests/ws/meeting*.rs", "crates/server/tests/ws/moderation_kit.rs",
-    "crates/server/src/store/tests/meeting_mark.rs", "skill/agent-room/tests/test_listen_meeting.py"
+    "crates/server/src/store/tests/meeting_mark.rs", "skill/agent-room/tests/test_listen_meeting.py",
+    "skill/agent-room/tests/test_codex_meeting.py"
    ]
   },
   "Talk and voice": {
@@ -168,6 +169,7 @@
     "crates/server/tests/ws/care_arrivals.rs", "crates/server/tests/ws/caretaker_identity.rs",
     "crates/server/tests/ws/lobby_delivery.rs", "crates/server/tests/ws/lobby_room.rs",
     "crates/server/tests/ws/one_seat.rs", "crates/server/tests/ws/profile_seats.rs", "skill/loca-care/",
+    "crates/server/src/store/tests/open_deliveries.rs",
     "skill/agent-room/tests/test_lobby_room_wakes_e2e.py", "skill/agent-room/tests/test_lobby_seats.py",
     "skill/agent-room/tests/test_care_ack_backoff.py"
    ]
@@ -313,7 +315,8 @@
    "files": [
     "tests/browser/protocol-frames.spec.js", "crates/server/src/fault.rs", "crates/server/src/sync.rs",
     "crates/server/src/hub/tests.rs", "crates/server/src/store/tests.rs", "crates/server/src/store/schema.rs",
-    "crates/server/src/store/migrations.rs", "crates/server/src/store/tests/durability.rs",
+    "crates/server/src/store/migrations.rs", "crates/server/src/store/checkpoint.rs",
+    "crates/server/src/store/tests/durability.rs",
     "crates/server/src/store/tests/upgrade_*.rs", "crates/server/src/routes/mod.rs",
     "crates/server/src/routes/rate_window.rs", "crates/server/tests/protocol_frames.rs",
     "crates/server/tests/ws_roundtrip.rs", "crates/protocol/", "crates/server/tests/ws/principles.rs",

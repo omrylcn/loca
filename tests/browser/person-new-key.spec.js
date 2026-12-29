@@ -2,7 +2,7 @@
 // same person (name, seats, conversations), a new key shown once, the other
 // keys ended only when the Master leaves that choice on; the person reads
 // "Your key was renewed" in their own profile.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 
 const MASTER = { "x-admin-token": "MASTER" };

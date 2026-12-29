@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { refreshed } = require("./support/rooms");
 const { finished } = require("./support/finished");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -26,7 +27,7 @@ async function openAs(browser, info, name) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -300,7 +301,7 @@ test("a closed conversation returns with a new word and stays after it is read",
   await sa.evaluate(() => refreshRooms());
   await expect(sa.locator("#dmList")).toContainText(n("rt-sb"));
   await sa.reload();
-  await expect.poll(() => sa.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(sa);
   await expect(sa.locator("#dmList")).toContainText(n("rt-sb"));
 
   // Closing answers for what was already waiting: a word that arrived before
@@ -383,7 +384,7 @@ test("an unread count read before the close does not bring a closed conversation
   // Across a reload: the stored preference still hides it...
   const principal = await sa.evaluate(() => state.principalId);
   await sa.reload();
-  await expect.poll(() => sa.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(sa);
   const stored = await sa.evaluate(principal => Object.keys(localStorage)
     .filter(key => key.startsWith("loca-room-preferences:") && key.endsWith(`:${principal}`))
     .map(key => JSON.parse(localStorage.getItem(key)).hidden), principal);

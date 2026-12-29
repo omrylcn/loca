@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // A desktop client opened with a server it cannot reach (the baked default,
 // or a Host that moved) holds no identity yet. It used to show the room view

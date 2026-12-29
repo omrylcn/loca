@@ -4,7 +4,7 @@
 // sentences before a change, what an approver may choose, a held message's
 // verdict, a released message's mark, when the Outbox is read again, the
 // lines of Settings › Outbox, and an agent's locas in its window.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 test.beforeEach(async ({ page }) => { await page.goto("/"); });
 

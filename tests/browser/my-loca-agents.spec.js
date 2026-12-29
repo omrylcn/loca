@@ -3,10 +3,11 @@
 // by them, and removes it again; with the coworker rules off (as here) they
 // remove the one they work with too (on: coworker-off.spec.js). The tab is
 // Home's alone.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { agentInvite } = require("./support/lobby");
 const { askCoworker } = require("./support/rules");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 // An agent asks a person only where the coworker rules can be on.
@@ -49,7 +50,7 @@ test("the Agents tab adds an agent with no coworker, lists it and removes it", a
   await page.locator("#roomToken").fill(personKey);
   await page.locator("#doorEmail").fill(doorEmail(personKey));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => !!myLocaRoom())).toBe(true);
   const room = await page.evaluate(() => myLocaRoom());
 

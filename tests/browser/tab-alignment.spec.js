@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // In the desktop (Tauri/WebKit) build the Chat label did not appear on the same line
 // as the others; in the web (Chromium) build it was aligned. The cause was the tabs' STRUCTURAL

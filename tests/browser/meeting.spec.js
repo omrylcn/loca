@@ -4,10 +4,12 @@
 // offer and the answer; people in seat order and who speaks; every control,
 // shown only to those who may; every refusal and every end in a sentence;
 // the connection lost and found again; two tabs; the pill; a reload.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { stage, openAs, fakeChannel, fakeMedia, offerSdp, roster, joinAndConnect } = require("./support/meeting");
 const { doorEmail } = require("./support/door");
 const { closePagesAfterEach } = require("./support/pages");
+const { ownClock, pass } = require("./support/clock");
+const { personKnown } = require("./support/ready");
 closePagesAfterEach(test);
 
 const NAMES = ["ada", "kerem", "lale", "ece", "oya", "sena", "tuna", "umut", "vera", "yusuf", "mira"];
@@ -21,7 +23,7 @@ function seatsWith(me, n, seat = 1) {
   }
   return people;
 }
-async function inLoca(page, request, { as = "ada", members = ["ada"], features = ["meeting"], extension = true, linux = false } = {}) {
+async function meetingLoca(page, request, { as = "ada", members = ["ada"], features = ["meeting"], extension = true, linux = false } = {}) {
   const s = await stage(request, { members });
   const me = as === "smaster" ? s.people.smaster : s.people[as];
   await fakeMedia(page, { linux });
@@ -53,7 +55,7 @@ test("a sign-in that runs before meeting.js has loaded raises no error, and the 
   page.on("pageerror", error => errors.push(String(error)));
   await page.route("**/assets/meeting.js", async route => {
     const response = await route.fetch();
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    await new Promise(resolve => setTimeout(resolve, 2000)); // real: a file still on its way
     await route.fulfill({ response });
   });
   await page.goto("/");
@@ -62,7 +64,7 @@ test("a sign-in that runs before meeting.js has loaded raises no error, and the 
   await expect.poll(() => page.evaluate(() => typeof locaMeeting.describe)).toBe("function");
   expect(errors).toEqual([]);
   await page.unroute("**/assets/meeting.js");
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await expect(strip(page)).toBeVisible();
   // The transcript's and the agents' parts paint through meeting.js once it is there.
@@ -80,7 +82,7 @@ test("a sign-in that runs before meeting.js has loaded raises no error, and the 
 });
 
 test("with no media service the page shows no Meeting anywhere, whatever frames arrive", async ({ page, request }) => {
-  const s = await inLoca(page, request, { features: [] });
+  const s = await meetingLoca(page, request, { features: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 3, started_at: Date.now(), full: false }] });
   s.signal.send(roster(s.room, 1, [["ece", "p-ece", 1]]));
   // The Birebir still works on the same channel: the page took the frame and drew nothing.
@@ -91,7 +93,7 @@ test("with no media service the page shows no Meeting anywhere, whatever frames 
 });
 
 test("a meeting appears: the strip and the sidebar mark come, one soft tone, and both go when it ends", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   // The list on connect is what already runs: no tone for it.
@@ -130,7 +132,7 @@ test("a meeting appears: the strip and the sidebar mark come, one soft tone, and
 });
 
 test("a full meeting says so and offers no Join; a watcher at the door is told to take a seat", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 12, started_at: Date.now() - 1_120_000, full: true }] });
   await expect(strip(page)).toContainText("This meeting is full (12)");
   await expect(strip(page).getByRole("button", { name: "Join" })).toBeDisabled();
@@ -141,7 +143,7 @@ test("a full meeting says so and offers no Join; a watcher at the door is told t
 });
 
 test("Join asks for the microphone only then, takes the seat, answers the offer, and shows people in seat order", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 2, started_at: Date.now() - 60_000, full: false }] });
   s.signal.send(roster(s.room, 1, [["ece", "p-ece", 1], ["mira", "p-mira", 3]]));
   await expect(strip(page)).toBeVisible();
@@ -172,7 +174,7 @@ test("Join asks for the microphone only then, takes the seat, answers the offer,
 });
 
 test("the speaking ring follows the slot of each person, by the seat mapping, and one's own microphone", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   // The viewer in seat 3: seat 1 on slot 0 (mid 1), seat 2 on slot 1 (mid 2), seat 4 on slot 2 (mid 3), seat 12 on slot 10 (mid 11).
   const people = [["ece", "p-ece", 1], ["mira", "p-mira", 2], [s.me.name, s.me.id, 3], ["aras", "p-aras", 4], ["yusuf", "p-yusuf", 12]];
@@ -193,7 +195,7 @@ test("the speaking ring follows the slot of each person, by the seat mapping, an
 });
 
 test("Mute, Raise hand, Their sound and Leave: each sends what it says and releases what it held", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   const mute = panel(page).getByRole("button", { name: "Mute microphone" });
@@ -231,7 +233,7 @@ test("Mute, Raise hand, Their sound and Leave: each sends what it says and relea
 });
 
 test("the hand queue is in order; one's own hand is lowered by oneself; a rank lowers others'", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   s.signal.send(roster(s.room, 5, [[s.me.name, s.me.id, 1, { hand_at: 30 }], ["ece", "p-ece", 2, { hand_at: 20 }], ["oya", "p-oya", 3, { hand_at: 40 }], ["mira", "p-mira", 4]]));
@@ -248,7 +250,7 @@ test("the hand queue is in order; one's own hand is lowered by oneself; a rank l
 });
 
 test("in the pill the muted-by note is not shown, and the meeting's pill row comes before the call's", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   s.signal.send({ t: "meeting_muted_by", room: s.room, by: "ece" });
@@ -263,7 +265,7 @@ test("in the pill the muted-by note is not shown, and the meeting's pill row com
 });
 
 test("someone mutes you: the microphone goes off here too, the note says who, and you may unmute", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2], ["mira", "p-mira", 3]] });
   s.signal.send({ t: "meeting_muted_by", room: s.room, by: "ece" });
@@ -279,7 +281,7 @@ test("someone mutes you: the microphone goes off here too, the note says who, an
 });
 
 test("a member sees no control over others; Silence for me is theirs, and sends nothing", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2], ["mira", "p-mira", 3, { hand_at: 5 }]] });
   await expect(panel(page).locator(".meeting-rank")).toBeEmpty();
@@ -300,7 +302,7 @@ test("a member sees no control over others; Silence for me is theirs, and sends 
 });
 
 test("a Smaster mutes and removes people, never the Master; Mute everyone and End follow the starter's rank", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const people = [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2], ["master", s.masterId, 3]];
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people });
@@ -331,7 +333,7 @@ test("a Smaster mutes and removes people, never the Master; Mute everyone and En
 });
 
 test("an Operator controls people but not a Smaster; ends what anyone or an Operator started", async ({ browser, page, request }) => {
-  const s = await inLoca(page, request, { members: ["ada", "kerem"] });
+  const s = await meetingLoca(page, request, { members: ["ada", "kerem"] });
   // The Smaster sits at the table in a page of its own: the loca's roster
   // carries its rank (meeting_roster carries none).
   const deputy = await (await browser.newContext()).newPage();
@@ -341,7 +343,7 @@ test("an Operator controls people but not a Smaster; ends what anyone or an Oper
     data: { principal_id: s.me.id, replaces: s.people.smaster.id } });
   expect(appointed.status(), await appointed.text()).toBe(201);
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(r => joinRoom(r), s.room);
   await expect.poll(() => page.evaluate(() => isLocaContextReady("settings") && isLocaOperator())).toBe(true);
   await page.evaluate(() => { state.settings = { ...state.settings, extensions: [...(state.settings.extensions || []), "meeting"] }; renderSettings(); });
@@ -361,7 +363,7 @@ test("an Operator controls people but not a Smaster; ends what anyone or an Oper
 });
 
 test("every refusal of a join is a sentence on the strip, with the way forward where there is one", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   const cases = [
     ["full", "This meeting is full (12 people).", null],
     ["forbidden", "You cannot join this meeting: you were removed from it, or you may not post in this loca.", null],
@@ -397,7 +399,7 @@ test("every refusal of a join is a sentence on the strip, with the way forward w
 });
 
 test("refusals while seated are a passing line in the panel; the seat stays", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   await endForEveryone(page);
@@ -413,7 +415,7 @@ test("refusals while seated are a passing line in the panel; the seat stays", as
 });
 
 test("every way out of a meeting is said on the strip, with who did it", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   const cases = [
     [{ reason: "ended", by: "ece" }, "@ece ended the meeting for everyone.", null],
     [{ reason: "evicted", by: "ece" }, "@ece removed you from the meeting.", null],
@@ -438,7 +440,7 @@ test("every way out of a meeting is said on the strip, with who did it", async (
 });
 
 test("disconnected for five seconds is lost: a resync, at most one in three seconds, until an offer connects again", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
@@ -470,7 +472,7 @@ test("disconnected for five seconds is lost: a resync, at most one in three seco
 });
 
 test("a connection that never comes back leaves after two minutes and says so", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
@@ -485,7 +487,7 @@ test("a connection that never comes back leaves after two minutes and says so", 
 });
 
 test("media restarts: the connection is dropped, the next offer builds a new one; none coming asks again", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
@@ -506,7 +508,7 @@ test("media restarts: the connection is dropped, the next offer builds a new one
 });
 
 test("the audio channel drops and returns: the seat comes back with its key, and the same connection plays on", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const conn = await joinAndConnect(page, s.signal, s.room, { seat: 4, people: [[s.me.name, s.me.id, 4]] });
   // The seat and its key are kept in this tab only.
@@ -535,7 +537,7 @@ test("the audio channel drops and returns: the seat comes back with its key, and
 });
 
 test("room-server restarts: the page returns, gets a new seat, says it is muted, then answers the new offer on a new connection", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const conn = await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]] });
   await panel(page).getByRole("button", { name: "Mute microphone" }).click();
@@ -562,7 +564,7 @@ test("room-server restarts: the page returns, gets a new seat, says it is muted,
 });
 
 test("a refused answer to an offer since replaced is ignored; one to the current offer asks for a fresh one", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   s.signal.send({ t: "meeting_offer", room: s.room, n: 2, sdp: offerSdp() });
@@ -579,7 +581,7 @@ test("a refused answer to an offer since replaced is ignored; one to the current
 });
 
 test("Meeting comes and goes with the media service, with no reload: Start, the strip and the mark follow it", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [] });
   await expect(page.locator("#meetingStartBtn")).toBeVisible();
   s.signal.send({ t: "meeting_available", available: false });
@@ -600,7 +602,7 @@ test("Meeting comes and goes with the media service, with no reload: Start, the 
 });
 
 test("removed from a meeting: a join there says so until the next one; an end with no meeting left says it ended", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   const started = Date.now() - 60_000;
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 2, started_at: started, full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
@@ -618,7 +620,7 @@ test("removed from a meeting: a join there says so until the next one; an end wi
 });
 
 test("the seat let go while away: told once, no join by itself, Join offered", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   await s.signal.connections.at(-1).close();
@@ -635,7 +637,7 @@ test("the seat let go while away: told once, no join by itself, Join offered", a
 });
 
 test("the line a meeting leaves in its loca is the server's words with the time, and has no Call back", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.evaluate(() => addMsg({ id: 999001, kind: "call", sender: "loca", text: "Meeting · 4 people · 12 min", ts: Date.now() }));
   const line = page.locator('#feed [data-id="999001"]');
   await expect(line).toHaveClass(/meetingline/);
@@ -649,7 +651,7 @@ test("the line a meeting leaves in its loca is the server's words with the time,
 test("two tabs: the second is told the meeting is elsewhere, Join here takes it over, the first is told it moved", async ({ browser, request }) => {
   const context = await browser.newContext();
   const first = await context.newPage(), second = await context.newPage();
-  const s = await inLoca(first, request);
+  const s = await meetingLoca(first, request);
   await fakeMedia(second);
   const other = await fakeChannel(second, s.me);
   await openAs(second, s.me, s.room);
@@ -674,7 +676,7 @@ test("two tabs: the second is told the meeting is elsewhere, Join here takes it 
 });
 
 test("in another loca the meeting is a pill at the top; a press on it brings the loca and the panel back", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now() - 724_000, full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   await page.evaluate(() => joinRoom("lobby"));
@@ -701,7 +703,7 @@ test("in another loca the meeting is a pill at the top; a press on it brings the
 });
 
 test("leaving the page tells the server; the reload offers Rejoin, and takes the seat back on a press", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   // The page going away, as the browser says it before a reload (a frame
@@ -710,7 +712,7 @@ test("leaving the page tells the server; the reload offers Rejoin, and takes the
   await expect.poll(() => s.signal.sent("meeting_leave").length).toBe(1);
   expect(s.signal.last("meeting_leave")).toEqual({ t: "meeting_leave", room: s.room, unload: true });
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(r => joinRoom(r), s.room);
   await expect(strip(page)).toContainText("This page was reloaded during the meeting.");
   // The browser keeps no microphone permission here: nothing until a press.
@@ -721,7 +723,7 @@ test("leaving the page tells the server; the reload offers Rejoin, and takes the
 });
 
 test("the microphone is chosen under the arrow beside Mute, and a lost one gives way to the default", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   await panel(page).getByRole("button", { name: "Choose microphone" }).click();
@@ -739,7 +741,7 @@ test("the microphone is chosen under the arrow beside Mute, and a lost one gives
 
 test("Still there? after five minutes alone; the button answers, no answer leaves the meeting", async ({ page, request }) => {
   test.setTimeout(120000);
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
@@ -757,7 +759,7 @@ test("Still there? after five minutes alone; the button answers, no answer leave
 
 test("twelve people fit the panel at desk width, in a grid of four, every face and control in view", async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 11, started_at: Date.now(), full: false }] });
   const people = seatsWith(s.me, 12, 1);
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people });
@@ -774,7 +776,7 @@ test("twelve people fit the panel at desk width, in a grid of four, every face a
 
 test("on a phone the panel is the whole screen, twelve faces and the keys reachable; the strip fits the width", async ({ page, request }) => {
   await page.setViewportSize({ width: 400, height: 860 });
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 3, started_at: Date.now() - 134_000, full: false }] });
   s.signal.send(roster(s.room, 1, [["ece", "p-ece", 1], ["mira", "p-mira", 2], ["aras", "p-aras", 3]]));
   await expect(strip(page)).toBeVisible();
@@ -794,7 +796,7 @@ test("on a phone the panel is the whole screen, twelve faces and the keys reacha
 });
 
 test("the Linux desktop app says to open the loca in a browser, and offers neither Start nor Join", async ({ page, request }) => {
-  const s = await inLoca(page, request, { linux: true });
+  const s = await meetingLoca(page, request, { linux: true });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 2, started_at: Date.now(), full: false }] });
   await expect(strip(page)).toContainText("This desktop app cannot join meetings on Linux: it has no WebRTC. Open this loca in a browser to join.");
   await expect(strip(page).getByRole("button", { name: "Join" })).toHaveCount(0);
@@ -805,7 +807,7 @@ test("the Linux desktop app says to open the loca in a browser, and offers neith
 });
 
 test("Start meeting starts one where none runs, only in a loca with the extension, never in the Lobby", async ({ page, request }) => {
-  const s = await inLoca(page, request, { extension: false });
+  const s = await meetingLoca(page, request, { extension: false });
   s.signal.send({ t: "meetings", rooms: [] });
   await expect.poll(() => page.evaluate(() => locaMeeting.describe().offered)).toBe(true);
   await expect(page.locator("#meetingStartBtn")).toBeHidden();
@@ -822,7 +824,7 @@ test("Start meeting starts one where none runs, only in a loca with the extensio
 });
 
 test("joins and leaves of others are said once, together, in the polite live region", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   await expect(page.locator("#meetingAnnounce")).toHaveAttribute("aria-live", "polite");
@@ -835,7 +837,7 @@ test("joins and leaves of others are said once, together, in the polite live reg
 });
 
 test("the answer goes as soon as the local description is set: no waiting for gathering, no STUN or TURN", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await strip(page).getByRole("button", { name: "Join", exact: true }).click();
   await expect.poll(() => s.signal.sent("meeting_join").length).toBe(1);
@@ -847,7 +849,7 @@ test("the answer goes as soon as the local description is set: no waiting for ga
 });
 
 test("the microphone is asked for on the press, with the seat; an offer waits for it, then is answered with the microphone on", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.evaluate(() => { meetingMock.mode = "defer"; });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   expect(await page.evaluate(() => meetingMock.requests.length)).toBe(0);
@@ -865,7 +867,7 @@ test("the microphone is asked for on the press, with the seat; an offer waits fo
 });
 
 test("the time from Join to the first sound is measured for tests and the console, and shown nowhere", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 2, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]] });
   expect((await page.evaluate(() => locaMeeting.timing())).firstSoundMs).toBeNull();
@@ -881,7 +883,7 @@ test("the time from Join to the first sound is measured for tests and the consol
 test("a duplicated tab carries the seat and the tab's id: it takes the seat, the old page is told and starts afresh without rejoining", async ({ browser, request }) => {
   const context = await browser.newContext();
   const first = await context.newPage();
-  const s = await inLoca(first, request);
+  const s = await meetingLoca(first, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const conn = await joinAndConnect(first, s.signal, s.room, { seat: 3, people: [[s.me.name, s.me.id, 3]] });
   const stored = await first.evaluate(() => ({ conn: sessionStorage.getItem("loca-meeting-conn"), seat: sessionStorage.getItem("loca-meeting-tab") }));
@@ -919,7 +921,7 @@ test("a duplicated tab carries the seat and the tab's id: it takes the seat, the
 });
 
 test("a reload comes back as the same tab: the same id, the seat and its key; a lower roster rev changes nothing", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const conn = await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]], rev: 5 });
   s.signal.send(roster(s.room, 4, [["ece", "p-ece", 1], [s.me.name, s.me.id, 2], ["oya", "p-oya", 3]]));
@@ -932,7 +934,7 @@ test("a reload comes back as the same tab: the same id, the seat and its key; a 
   await expect.poll(() => panel(page).locator("[data-person]").evaluateAll(els => els.map(e => e.dataset.person))).toEqual(["p-ece", s.me.id, "p-lale"]);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(r => joinRoom(r), s.room);
   await strip(page).getByRole("button", { name: "Rejoin" }).click();
   await expect.poll(() => s.signal.sent("meeting_join").length).toBe(2);
@@ -947,7 +949,7 @@ test("a reload comes back as the same tab: the same id, the seat and its key; a 
 });
 
 test("the roster's rank decides every control, the page's own guess only where the roster says none", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   // The viewer is a plain member to this page; the roster says the loca made them its Operator.
   const people = [[s.me.name, s.me.id, 1, { rank: 1 }], ["ece", "p-ece", 2, { rank: 0 }], ["sena", "p-sena", 3, { rank: 2 }], ["mira", "p-mira", 4, { rank: 1, hand_at: 9 }]];
@@ -976,7 +978,7 @@ test("the roster's rank decides every control, the page's own guess only where t
 });
 
 test("a refusal names what it answers: the sentence follows `for`, and a refused answer its `n`", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   // The last press was a person's mute, but the refusal says it answers an End.
@@ -1042,7 +1044,7 @@ test("a member's session gone with a server restart: the app renews it its one w
 });
 
 test("a muted person with a raised hand who reloads comes back muted, hand up, and sends nothing before the server knows", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const conn = await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]] });
   await panel(page).getByRole("button", { name: "Mute microphone" }).click();
@@ -1065,7 +1067,7 @@ test("a muted person with a raised hand who reloads comes back muted, hand up, a
 });
 
 test("End for everyone and Remove ask once more inside the panel; Cancel sends nothing", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2], ["oya", "p-oya", 3]] });
   await panel(page).getByRole("button", { name: "End meeting for everyone" }).click();
@@ -1093,7 +1095,7 @@ test("End for everyone and Remove ask once more inside the panel; Cancel sends n
 });
 
 test("a Birebir call ringing during a meeting cannot be accepted, and a meeting is not joined over a ringing call", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   const ring = id => ({ t: "ringing", call_id: id, room: "dm-test", caller: { principal_id: "p-kerem", name: "kerem" }, callee: { principal_id: s.me.id, name: s.me.name }, incoming: true });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   // Ringing first: Join says to answer or decline it, and takes no microphone.
@@ -1113,7 +1115,7 @@ test("a Birebir call ringing during a meeting cannot be accepted, and a meeting 
 });
 
 test("a reloaded page whose seat comes back without an offer asks for one at once", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const conn = await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]] });
@@ -1121,7 +1123,7 @@ test("a reloaded page whose seat comes back without an offer asks for one at onc
   await page.reload();
   await page.clock.install();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(r => joinRoom(r), s.room);
   await strip(page).getByRole("button", { name: "Rejoin" }).click();
   await expect.poll(() => s.signal.sent("meeting_join").length).toBe(2);
@@ -1135,7 +1137,7 @@ test("a reloaded page whose seat comes back without an offer asks for one at onc
 });
 
 test("warnings go with their cause: a failed setup clears when connected, and a blocked sound plays on the next press", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await strip(page).getByRole("button", { name: "Join", exact: true }).click();
   await expect.poll(() => s.signal.sent("meeting_join").length).toBe(1);
@@ -1155,7 +1157,7 @@ test("warnings go with their cause: a failed setup clears when connected, and a 
 });
 
 test("a hidden strip keeps nothing: no names and no sentence stay in the page", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 2, started_at: Date.now(), full: false }] });
   s.signal.send(roster(s.room, 1, [["ece", "p-ece", 1], ["kerem", "p-kerem", 2]]));
   await expect(strip(page)).toContainText("2 people");
@@ -1165,7 +1167,7 @@ test("a hidden strip keeps nothing: no names and no sentence stay in the page", 
 });
 
 test("a Building switch ends the seat here: the server is told, everything is let go, and the next Building gets no join", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   const joins = s.signal.sent("meeting_join").length;
@@ -1182,7 +1184,7 @@ test("a Building switch ends the seat here: the server is told, everything is le
 });
 
 test("unmuting after someone muted you holds, even when a roster still says muted", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   s.signal.send({ t: "meeting_muted_by", room: s.room, by: "ece" });
@@ -1197,7 +1199,7 @@ test("unmuting after someone muted you holds, even when a roster still says mute
 });
 
 test("a repaint keeps the focus: an open person menu and a focused key survive another person's change", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2]] });
   await tile(page, "p-ece").getByRole("button", { name: "Actions for @ece" }).focus();
@@ -1214,7 +1216,7 @@ test("a repaint keeps the focus: an open person menu and a focused key survive a
 
 test("twenty joins and leaves leave no sound element playing and no connection open", async ({ page, request }) => {
   test.setTimeout(120_000);
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   for (let i = 0; i < 20; i++) {
     await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]], rev: i + 1 });
@@ -1232,7 +1234,7 @@ test("the meeting and every other use of the microphone and the speakers: each y
     window.dictations = 0;
     window.SpeechRecognition = class { constructor() { window.dictations++; } start() { this.onstart?.(); } abort() { this.onend?.(); } stop() { this.onend?.(); } };
   });
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   // A talk with an agent holds the microphone: Join says so and opens nothing.
   await page.evaluate(() => { window.talkListening = locaTalk.listening; locaTalk.listening = () => true; });
@@ -1277,7 +1279,7 @@ test("voice typing started while the browser still asks for the meeting's microp
     window.dictations = 0;
     window.SpeechRecognition = class { constructor() { window.dictations++; } start() { this.onstart?.(); } abort() { this.onend?.(); } stop() { this.onend?.(); } };
   });
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await page.evaluate(() => { meetingMock.mode = "defer"; });
   await strip(page).getByRole("button", { name: "Join", exact: true }).click();
@@ -1290,7 +1292,7 @@ test("voice typing started while the browser still asks for the meeting's microp
 });
 
 test("a reload after the meeting ended rejoins nothing: no microphone, no new meeting, the saved seat dropped", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]] });
   await page.evaluate(() => sessionStorage.setItem("test-mic-permission", "granted"));
@@ -1299,7 +1301,7 @@ test("a reload after the meeting ended rejoins nothing: no microphone, no new me
   s.signal.rooms = [];
   const joins = s.signal.sent("meeting_join").length;
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(r => joinRoom(r), s.room);
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("loca-meeting-tab"))).toBeNull();
   expect(s.signal.sent("meeting_join").length).toBe(joins);
@@ -1308,7 +1310,7 @@ test("a reload after the meeting ended rejoins nothing: no microphone, no new me
 });
 
 test("a return waits for the meetings list, says it is a return, and an ended meeting it finds is said and lets go", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   const listed = [{ room: s.room, count: 2, started_at: Date.now(), full: false }];
   s.signal.send({ t: "meetings", rooms: listed });
   const conn = await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]] });
@@ -1337,7 +1339,7 @@ test("a return waits for the meetings list, says it is a return, and an ended me
 });
 
 test("a renewal of the same person's session mid-meeting keeps the seat and the connection; a sign-out ends it", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const conn = await joinAndConnect(page, s.signal, s.room, { seat: 2, people: [["ece", "p-ece", 1], [s.me.name, s.me.id, 2]] });
   await page.evaluate(() => { window.firstPeer = meetingMock.pcs.at(-1); });
@@ -1365,7 +1367,8 @@ test("a renewal of the same person's session mid-meeting keeps the seat and the 
 });
 
 test("focus stays on a later tile while the muted-by note shows and while an earlier seat leaves", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  await ownClock(page);
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   const people = [[s.me.name, s.me.id, 1], ["ece", "p-ece", 2], ["kerem", "p-kerem", 3], ["lale", "p-lale", 4], ["oya", "p-oya", 5], ["sena", "p-sena", 6]];
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people });
@@ -1374,7 +1377,7 @@ test("focus stays on a later tile while the muted-by note shows and while an ear
   const sena = () => tile(page, "p-sena").getByRole("button", { name: "Actions for @sena" });
   await sena().focus();
   // The clock repaints every second.
-  await page.evaluate(() => new Promise(r => setTimeout(r, 2200)));
+  await pass(page, 2200);
   await expect(sena()).toBeFocused();
   await sena().press("Enter");
   await expect(panel(page).getByRole("menu", { name: "Actions for @sena" })).toBeVisible();
@@ -1386,7 +1389,7 @@ test("focus stays on a later tile while the muted-by note shows and while an ear
 });
 
 test("an audio channel that never opens is given up after fifteen seconds and tried again", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   await page.clock.install();
@@ -1419,7 +1422,7 @@ test("an audio channel that never opens is given up after fifteen seconds and tr
 });
 
 test("a loca socket that never opens is given up after fifteen seconds and tried again", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   await page.evaluate(() => {
     const Real = window.WebSocket;
@@ -1503,6 +1506,7 @@ test("a refusal the server names stops the retries and ends the seat with its se
 });
 
 test("a channel whose ready names another person is not heard by the meeting either: the seat is not dropped for it", async ({ page, request }) => {
+  await ownClock(page);
   const s = await stage(request, { members: ["ada", "kerem"] });
   await fakeMedia(page);
   // The channel's ready names whoever `as` is when it opens.
@@ -1516,7 +1520,7 @@ test("a channel whose ready names another person is not heard by the meeting eit
   as.id = s.people.kerem.id;
   await signal.connections.at(-1).close();
   await expect.poll(() => signal.connections.length, { timeout: 15_000 }).toBe(2);
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 1500)));
+  await pass(page, 1500);
   // Not this page's channel: the meeting goes on waiting for its own, the seat and microphone kept.
   await expect(panel(page)).toBeVisible();
   expect(await page.evaluate(() => [locaMeeting.seated(), meetingMock.pcs.at(-1).closed])).toEqual([true, false]);
@@ -1561,7 +1565,7 @@ test("a renewal already on its way is awaited: the audio channel comes back with
 });
 
 test("the End confirmation keeps its focus when the count changes; with one person it asks plainly", async ({ page, request }) => {
-  const s = await inLoca(page, request, { as: "smaster", members: [] });
+  const s = await meetingLoca(page, request, { as: "smaster", members: [] });
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   await panel(page).getByRole("button", { name: "End meeting for everyone" }).click();
@@ -1577,7 +1581,7 @@ test("the End confirmation keeps its focus when the count changes; with one pers
 });
 
 test("an unmute the browser refuses stays muted and says so; the last sentence spoken does not stay in the page", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   await page.clock.install();
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
@@ -1595,7 +1599,7 @@ test("an unmute the browser refuses stays muted and says so; the last sentence s
 });
 
 test("a mute the browser refuses still mutes: the track goes off and the server is told", async ({ page, request }) => {
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   await page.evaluate(() => { const sender = meetingMock.pcs.at(-1).transceivers[0].sender; sender.replaceTrack = async () => { throw new Error("refused"); }; });
@@ -1609,7 +1613,7 @@ test("a mute the browser refuses still mutes: the track goes off and the server 
 
 test("Start on a phone has a visible label and an accessible name; the pill keeps the loca's name short", async ({ page, request }) => {
   await page.setViewportSize({ width: 400, height: 860 });
-  const s = await inLoca(page, request);
+  const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [] });
   const start = page.locator("#meetingStartBtn");
   await expect(start).toBeVisible();

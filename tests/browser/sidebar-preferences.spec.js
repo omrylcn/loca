@@ -1,7 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
 const { closePagesAfterEach } = require("./support/pages");
+const { personKnown } = require("./support/ready");
 closePagesAfterEach(test);
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
@@ -120,7 +121,7 @@ test("a restored session hides what its person hid before any loca is entered", 
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "rs-sa" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 
   // A conversation is opened and then closed (hidden), and a loca is hidden.
   await finished(page, () => openDm("rs-sb"));
@@ -135,7 +136,7 @@ test("a restored session hides what its person hid before any loca is entered", 
 
   // Reload. No loca is entered, and what was hidden stays hidden.
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.rooms.some(r => r.room === "preference-security") && state.dms.length)).toBeTruthy();
   expect(await page.evaluate(() => state.room)).toBeNull();
   await expect(page.locator("#dmList")).not.toContainText("rs-sb");

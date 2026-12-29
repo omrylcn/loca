@@ -1391,7 +1391,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
 name = "loca-admin"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "crossterm",
  "protocol",
@@ -1403,7 +1403,7 @@ dependencies = [
 
 [[package]]
 name = "loca-media"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "fastrand",
  "loca-sidecar",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "loca-scribe"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "fastrand",
  "loca-sidecar",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "loca-sidecar"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "protocol",
  "serde",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "axum",
  "chacha20poly1305",
@@ -2338,7 +2338,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "skill-bundles"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "serde_json",
  "sha2",

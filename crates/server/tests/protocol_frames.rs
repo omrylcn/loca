@@ -42,7 +42,7 @@ fn message() -> Value {
         "target": "proto-bot", "text": "hello", "kind": "announce", "reply_to": 6,
         "reply_to_sender": "proto-bot", "ts": NOW_MS,
         "attachments": [{"id": "a", "sha256": "a", "name": "n.txt", "mime": "text/plain", "size": 1}],
-        "voice": true, "more": true, "meeting": NOW_MS, "summarize": true, "checked_by": "proto-ayse", "checked_edited": true,
+        "voice": true, "more": true, "meeting": NOW_MS, "summarize": true, "parts": true, "checked_by": "proto-ayse", "checked_edited": true,
         "checked_model": "proto/model", "checked_advised": true
     })
 }
@@ -201,6 +201,7 @@ server_frames! {
         agent: "pr_bot".into(),
         line: meeting_line(),
         before: vec![meeting_line()],
+        parts: true,
     },
     MeetingStageGiven => ServerFrame::MeetingStageGiven {
         room: "proto-room".into(),
@@ -587,6 +588,7 @@ fn message_fields(message: &protocol::Message) -> BTreeSet<String> {
             more,
             meeting,
             summarize,
+            parts,
             checked,
         }
     );
@@ -1059,6 +1061,7 @@ fn every_audio_client_frame_is_listed_with_its_fields() {
             | F::MeetingVoiceHeard { .. }
             | F::MeetingVoiceTalk { .. }
             | F::MeetingVoiceStop { .. }
+            | F::MeetingVoiceWord { .. }
             | F::MeetingTranscript { .. }
             | F::MeetingLeaveOut { .. }
             | F::MeetingCallable { .. }
@@ -1169,6 +1172,7 @@ fn voice_answer(text: Option<String>) -> protocol::audio::VoiceAnswer {
         agent: "pr_bot".into(),
         name: "proto-bot".into(),
         message: 7,
+        limit_ms: text.is_some().then_some(15_000),
         text,
     }
 }
@@ -1255,6 +1259,13 @@ fn meeting_server_samples() -> Vec<(&'static str, protocol::audio::AudioServerFr
                 room: room(),
                 speaking: Some(voice_answer(Some("Green.".into()))),
                 waiting: vec![voice_answer(None)],
+                working: vec![voice_answer(None)],
+                hands: vec![protocol::audio::VoiceHand {
+                    agent: "pr_bot".into(),
+                    name: "proto-bot".into(),
+                    message: 5,
+                    topic: "Green.".into(),
+                }],
                 ended: Some(protocol::audio::VoiceEnd {
                     agent: "pr_bot".into(),
                     name: "proto-bot".into(),
@@ -1446,6 +1457,11 @@ fn every_meeting_server_frame_is_listed_with_its_fields() {
                     "fields of VoiceAnswer"
                 );
                 assert_eq!(
+                    names(&wire["hands"][0]),
+                    listed_fields(&types["VoiceHand"]),
+                    "fields of VoiceHand"
+                );
+                assert_eq!(
                     names(&wire["ended"]),
                     listed_fields(&types["VoiceEnd"]),
                     "fields of VoiceEnd"
@@ -1516,6 +1532,7 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
         json!({"t": "meeting_voice_heard", "room": "r", "message": 7, "on": true}),
         json!({"t": "meeting_voice_talk", "room": "r", "on": true}),
         json!({"t": "meeting_voice_stop", "room": "r", "message": 7}),
+        json!({"t": "meeting_voice_word", "room": "r", "message": 7}),
         json!({"t": "meeting_transcript", "room": "r", "on": true}),
         json!({"t": "meeting_leave_out", "room": "r", "out": true}),
         json!({"t": "meeting_callable", "room": "r"}),
@@ -1597,6 +1614,9 @@ fn every_meeting_client_frame_is_listed_with_its_fields() {
             F::MeetingVoiceTalk { room, on } => ("MeetingVoiceTalk", !room.is_empty() && on),
             F::MeetingVoiceStop { room, message } => {
                 ("MeetingVoiceStop", !room.is_empty() && message == 7)
+            }
+            F::MeetingVoiceWord { room, message } => {
+                ("MeetingVoiceWord", !room.is_empty() && message == 7)
             }
             F::MeetingTranscript { room, on } => ("MeetingTranscript", !room.is_empty() && on),
             F::MeetingLeaveOut { room, out } => ("MeetingLeaveOut", !room.is_empty() && out),

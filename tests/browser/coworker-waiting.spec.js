@@ -6,7 +6,7 @@
 // Approve records it. Runs on the suite's invite-only server
 // (playwright.config.js), as coworker-rules.spec.js does. Every name is
 // invented per test, and each test leaves the switch off.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { askCoworker } = require("./support/rules");

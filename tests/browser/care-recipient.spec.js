@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { resetMasterSeats } = require("./support/master-seats");
+const { personKnown } = require("./support/ready");
 
 // In Care the line above the box is the one word on whom a message reaches:
 // one that names nobody asks nobody, the caretaker included (PRINCIPLES: it
@@ -31,7 +32,7 @@ test("in Care a message that names nobody asks nobody; the caretaker's name puts
       localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
     }, { token: info.session_token, expiresAt: info.expires_at, name: boss });
     await page.goto("/");
-    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    await personKnown(page);
     const health = await (await request.get("/health")).json();
     const care = health.loca_agent_room, keeper = health.loca_agents[0];
     await page.evaluate((room) => joinRoom(room), care);

@@ -53,8 +53,10 @@ first header sentence; the glossary turns product words into code names).
 
 Every file in `crates/server/tests/ws/` is a module of
 `crates/server/tests/ws_roundtrip.rs`: filter by module name, there is no
-`--test` per file. `playwright.config.js` starts its own server with
-`cargo run` on port 18787, one worker, so the first run compiles.
+`--test` per file. Playwright builds the server once, then starts two for each
+spec file with empty data (`tests/browser/support/suite.js`): one with a
+Building key, one invite-only. No file meets what another left. More workers
+at once: `--workers=2`.
 
 ## Rules that bite
 
@@ -127,8 +129,12 @@ feature page still matches the code, and what changed since.
 - A browser spec that waits for one of the page's async functions (`openDm`) uses
   `finished(page, name => openDm(name), name)` from `tests/browser/support/finished.js`:
   Chromium may collect the promise an awaited `page.evaluate` waits on.
-- Browser specs that wait on the page's 5 s health tick need a longer timeout than
-  the default; the suite raises `NOTIFICATION_RATE_LIMIT` for its one shared server.
+- Every browser spec file runs on two servers of its own, empty at its start
+  (`tests/browser/support/suite.js`); the tests of one file share them. The two that
+  need media beside the server start their own (`meeting-call`, `meeting-real`).
+- A browser spec does not sit out a poll, a retry or a time limit: `ownClock(page)`
+  before `goto`, then `pass(page, ms)` or `soon(page, read)`
+  (`tests/browser/support/clock.js`). `make quick` refuses a real wait of a second or more.
 - `docs/code-map.md` is never merged by hand: take either side, run `make code-map`.
 - A user-facing doc and the code can disagree (feature pages note known cases);
   the code wins, and the doc is fixed in its own change.

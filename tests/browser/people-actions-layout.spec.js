@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // People: a member row's actions (Message · Suspend · Revoke) stay inside
 // their own column. They used to spill left out of a 170px column and lie
@@ -17,7 +18,7 @@ async function masterPage(browser, request, viewport) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "pa-master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
   return page;
 }

@@ -13,6 +13,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { MASTER, tagOf, principalOf, fakeMedia, offerSdp } = require("./meeting");
+const { personKnown } = require("./ready");
 const { expect } = base;
 
 const SERVER_BIN = process.env.LOCA_SERVER_BIN || path.join(__dirname, "..", "..", "..", "target", "debug", "room-server");
@@ -120,7 +121,7 @@ async function pageOf(browser, who, { room = "", viewport = { width: 1280, heigh
     Peer.prototype.setLocalDescription = async function (desc) { await set.call(this, desc); queueMicrotask(() => this.state("connected")); };
   }, who);
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   if (room) await enter(page, room);
   return page;
 }

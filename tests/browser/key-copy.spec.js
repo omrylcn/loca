@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -26,7 +27,7 @@ test("Key generator Copy works without a secure context, and the copied Smaster 
     };
   }, { token: m.session_token, expiresAt: m.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => switchTab("people"));
   await page.locator("#btabKeys").click();
   await page.locator("#keyKind").selectOption("smaster");
@@ -47,7 +48,7 @@ test("Key generator Copy works without a secure context, and the copied Smaster 
   await door.locator("#roomToken").fill(copied);
   await door.locator("#doorEmail").fill(doorEmail(copied));
   await door.locator("#connectBtn").click();
-  await expect.poll(() => door.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(door);
   await expect.poll(() => door.evaluate(() => state.name)).toBe("copy-check");
   await door.close();
 });

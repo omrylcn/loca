@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // Live ends by itself for one of two reasons, and the chat says which. The
 // server sends `live-expired:<s>` after <s> seconds in which nobody wrote

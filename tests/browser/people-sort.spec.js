@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // People: when each one joined the Building is a column, and a press on a
 // column's heading orders the table by it; a second press turns it round,

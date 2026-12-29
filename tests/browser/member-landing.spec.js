@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass, soon } = require("./support/clock");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
@@ -19,6 +20,7 @@ function locaSocketRoom(ws) {
 const MASTER = { "x-admin-token": "MASTER" };
 
 test.beforeEach(async ({ page }) => {
+  await ownClock(page);
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
 });
 
@@ -46,7 +48,7 @@ async function expectSeatedIn(page, room) {
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await expect(page.locator("#connDot")).toHaveAttribute("aria-label", "connected");
-  // The browser keeps the key for the next load only after the seat is taken.
+  // The browser keeps the key for the next load, and the loca with it.
   await expect.poll(() => page.evaluate(() => localStorage.getItem("loca-seat"))).toBeTruthy();
 }
 
@@ -68,6 +70,46 @@ test("a member with an invite lands in its loca, not in Care, and again after a 
   await page.reload();
   await expectSeatedIn(page, "landing-own");
   expect(await sidebarRooms(page)).not.toContain("iye");
+});
+
+test("a page reloaded before its locas came keeps the key", async ({ page, request }) => {
+  await provisionRooms(request, ["landing-early"]);
+  const key = await admit(request, "landing-swift");
+  await invite(request, "landing-early", "landing-swift");
+  const locas = url => url.pathname === "/rooms";
+  await page.route(locas, () => {});  // asked, and not answered before the reload
+
+  await signIn(page, "human", "landing-swift", key);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("loca-seat") || "null")?.roomToken)).toBe(key);
+  expect(await page.evaluate(() => state.room)).not.toBe("landing-early");
+
+  await page.unroute(locas);
+  await page.reload();
+  await expectSeatedIn(page, "landing-early");
+});
+
+test("a page reloaded early after a rename keeps the last loca too", async ({ page, request }) => {
+  await provisionRooms(request, ["landing-renamed-a", "landing-renamed-b"]);
+  const key = await admit(request, "landing-renamed");
+  await invite(request, "landing-renamed-a", "landing-renamed");
+  await invite(request, "landing-renamed-b", "landing-renamed");
+  await signIn(page, "human", "landing-renamed", key);
+  await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
+  await page.evaluate(() => doConnect("landing-renamed-b"));
+  await expectSeatedIn(page, "landing-renamed-b");
+  // A rename leaves the kept seat with the name it was made with.
+  const seat = () => page.evaluate(() => JSON.parse(localStorage.getItem("loca-seat")));
+  await page.evaluate(() => localStorage.setItem("loca-seat",
+    JSON.stringify({ ...JSON.parse(localStorage.getItem("loca-seat")), name: "landing-former" })));
+
+  const locas = url => url.pathname === "/rooms";
+  await page.route(locas, () => {});  // asked, and not answered before the next reload
+  await page.reload();
+  await expect.poll(async () => (await seat()).name).toBe("landing-renamed");
+  expect((await seat()).room).toBe("landing-renamed-b");
+  await page.unroute(locas);
+  await page.reload();
+  await expectSeatedIn(page, "landing-renamed-b");
 });
 
 test("a member lands in its last loca while it may enter it, else its first seat", async ({ page, request }) => {
@@ -164,7 +206,7 @@ for (const [failure, fulfil] of [
     await expect(page.locator("#subStatus")).toHaveText("could not read your locas — trying again");
     await expect(page.locator("#curRoom")).toHaveText("no loca open");
     // Past the first retry (2 s): still no door tried, Care least of all.
-    await page.waitForTimeout(3000);
+    await pass(page, 3000);
     expect(await page.evaluate(() => ({ room: state.room, ws: state.ws }))).toEqual({ room: null, ws: null });
     expect(sockets).toEqual([]);
 
@@ -265,7 +307,7 @@ test("a rank's remembered loca is not tried while the list of locas cannot be re
   page.on("websocket", ws => { const loca = locaSocketRoom(ws); if (loca !== undefined) sockets.push(loca); });
   await page.reload();
   await expect(page.locator("#subStatus")).toHaveText("could not read your locas — trying again");
-  await page.waitForTimeout(3000);
+  await pass(page, 3000);
   expect(sockets).toEqual([]);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("loca-seat")).room)).toBe("landing-rank-kept");
   await page.unroute(roomsListOnly);
@@ -297,7 +339,7 @@ test("a list of locas that answers late does not move a person out of the loca i
   await page.evaluate(() => joinRoom("landing-late-b"));
   await expectSeatedIn(page, "landing-late-b");
   release();
-  await page.waitForTimeout(1500);
+  await pass(page, 1500);
   expect(await page.evaluate(() => state.room)).toBe("landing-late-b");
   await page.unroute(roomsListOnly);
 });
@@ -339,7 +381,9 @@ test("a member whose loca is sealed moves to its other loca, is told so, and kee
   // Closing (archiving) alone moves nobody: the loca is read-only, not gone.
   const archived = await request.put("/rooms/leave-sealed/settings", { headers: MASTER, data: { archived: true } });
   expect(archived.ok()).toBeTruthy();
-  await page.waitForTimeout(1000);
+  // The page has heard of it; a move would come after its next look at the locas.
+  await soon(page, () => page.evaluate(() => !!state.settings?.archived)).toBe(true);
+  await pass(page, 2500);
   expect(await page.evaluate(() => state.room)).toBe("leave-sealed");
 
   expect((await request.delete("/rooms/leave-sealed", { headers: MASTER })).status()).toBe(204);
@@ -414,7 +458,7 @@ test("a loca the member opens itself while the page announces a move wins over t
   await page.evaluate(() => joinRoom("leave-own-picked"));
   await expectSeatedIn(page, "leave-own-picked");
   // Past the announced move (800 ms): the person's own choice stands.
-  await page.waitForTimeout(1500);
+  await pass(page, 1500);
   expect(await page.evaluate(() => state.room)).toBe("leave-own-picked");
 });
 

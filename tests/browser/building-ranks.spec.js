@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { closePagesAfterEach } = require("./support/pages");
+const { personKnown } = require("./support/ready");
 closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -28,7 +29,7 @@ async function openAs(page, info, name) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 }
 
 test("Building lists the Master and every Smaster by name, with the rank beside it", async ({ page, request }) => {
@@ -150,7 +151,7 @@ test("a rename carries the rank's past messages, live in every open feed and aft
     }
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => joinRoom("rename-room"));
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await page.fill("#msg", "said under the old name");
@@ -165,7 +166,7 @@ test("a rename carries the rank's past messages, live in every open feed and aft
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: watcher.session_token, expiresAt: watcher.expires_at });
   await other.goto("/");
-  await expect.poll(() => other.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(other);
   await other.evaluate(() => joinRoom("rename-room"));
   const otherSender = other.locator("#feed .row", { hasText: "said under the old name" }).locator(".sender");
   await expect(otherSender).toHaveText("ui-said-before");
@@ -182,7 +183,7 @@ test("a rename carries the rank's past messages, live in every open feed and aft
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("loca-admin-session")).name)).toBe("ui-said-after");
   await expect(page.locator("#name")).toHaveValue("ui-said-after");
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => joinRoom("rename-room"));
   await expect(mine).toHaveText("ui-said-after");
   await other.close();
@@ -229,7 +230,7 @@ test("the operator wears its title on every line it writes, like the lead", asyn
     localStorage.setItem("loca-seated-rooms", JSON.stringify(["optag-room"]));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => joinRoom("optag-room"));
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await page.fill("#msg", "operator line");
@@ -329,7 +330,7 @@ test("a rename relabels only the renamer's messages by id; the by-name frame rel
 
   // A reload reads the same labels from the server.
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate((r) => joinRoom(r), room);
   await expect(senderOf(deputyWords)).toHaveText("ui-own-after");
   await expect(senderOf(memberWords)).toHaveText("ui-own-shared");

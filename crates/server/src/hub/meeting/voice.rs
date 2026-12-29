@@ -2,14 +2,14 @@
 //!
 //! MEET-13. A post never takes the `audio` lock (DATA-10), so nothing here
 //! hangs on it: while a meeting has an agent, one task (its ear) listens to
-//! the loca's broadcast like any reader and hands the book the messages and
-//! the spoken names. The book decides everything else (`book/voice.rs`);
+//! the loca's broadcast like any reader and hands the book the messages, the
+//! spoken names and the lines of what the Outbox holds. The book decides everything else (`book/voice.rs`);
 //! [`Hub::voice_tick`] gives it the time every 250 ms. Nothing is stored,
 //! and no word of an answer is logged.
 use std::collections::{BTreeSet, HashMap};
 
 use protocol::audio::AudioClientFrame;
-use protocol::ServerFrame;
+use protocol::{OutboxLineState, ServerFrame};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::broadcast::Receiver;
 use tokio::task::JoinHandle;
@@ -51,7 +51,10 @@ pub(super) fn of(frame: &AudioClientFrame) -> bool {
     use AudioClientFrame as F;
     matches!(
         frame,
-        F::MeetingVoiceHeard { .. } | F::MeetingVoiceTalk { .. } | F::MeetingVoiceStop { .. }
+        F::MeetingVoiceHeard { .. }
+            | F::MeetingVoiceTalk { .. }
+            | F::MeetingVoiceStop { .. }
+            | F::MeetingVoiceWord { .. }
     )
 }
 
@@ -69,6 +72,9 @@ pub(super) fn act(
         AudioClientFrame::MeetingVoiceTalk { room, on } => book.voice_talk(now, socket, room, *on),
         AudioClientFrame::MeetingVoiceStop { room, message } => {
             book.voice_stop(now, socket, (room, *message))
+        }
+        AudioClientFrame::MeetingVoiceWord { room, message } => {
+            book.voice_word(now, socket, (room, *message))
         }
         _ => Ok(Outcome::default()),
     }
@@ -108,6 +114,10 @@ impl Hub {
                 let out = book.voice_message(now, room, message);
                 self.meeting_deliver(audio, out);
             }
+            ServerFrame::Outbox { line } if line.state == OutboxLineState::Waiting => {
+                let out = book.voice_held(now, room, line);
+                self.meeting_deliver(audio, out);
+            }
             ServerFrame::MeetingNamed {
                 started_at,
                 agent,
@@ -144,9 +154,11 @@ impl Hub {
 async fn listen(hub: Hub, room: String, mut loca: Receiver<ServerFrame>) {
     loop {
         match loca.recv().await {
-            Ok(frame @ (ServerFrame::Msg { .. } | ServerFrame::MeetingNamed { .. })) => {
-                hub.voice_hears(&room, &frame);
-            }
+            Ok(
+                frame @ (ServerFrame::Msg { .. }
+                | ServerFrame::MeetingNamed { .. }
+                | ServerFrame::Outbox { .. }),
+            ) => hub.voice_hears(&room, &frame),
             Ok(_) => {}
             Err(RecvError::Lagged(missed)) => {
                 tracing::warn!(

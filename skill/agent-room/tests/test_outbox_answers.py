@@ -24,7 +24,8 @@ sys.path.insert(0, str(SKILL_DIR))
 sys.path.insert(0, str(REPO_ROOT / "adapters" / "generic-command"))
 
 import outbox_send  # noqa: E402
-from codex_adapter_v2 import ConnectShRelay, RelayRefused, relay_target  # noqa: E402
+from codex_adapter_v2 import ConnectShRelay, RelayRefused  # noqa: E402
+from relay_reply import relay_address  # noqa: E402
 from test_codex_adapter_v2 import AdapterFixture, delivery  # noqa: E402
 
 NAME = "reviewer"
@@ -326,7 +327,7 @@ class RelayStoreUpgradeTests(unittest.TestCase):
 
 
 class AnsweredMessageTests(unittest.TestCase):
-    """relay_target and LOCA_REPLY_TO answer the server-verified person."""
+    """relay_address and LOCA_REPLY_TO answer the server-verified person."""
 
     @staticmethod
     def attention(*messages):
@@ -335,9 +336,9 @@ class AnsweredMessageTests(unittest.TestCase):
     def test_a_relay_answers_the_verified_person_not_a_later_unverified_user(self):
         verified = {"t": "msg", "id": 3, "sender": "ada", "sender_type": "user", "sender_principal": "p-ada"}
         forged = {"t": "msg", "id": 4, "sender": "mallory", "sender_type": "user"}
-        self.assertEqual(relay_target([self.attention(verified, forged)]), "ada")
-        self.assertEqual(relay_target([self.attention(forged)]), "mallory")
-        self.assertEqual(relay_target([self.attention()]), "-")
+        self.assertEqual(relay_address([self.attention(verified, forged)]).target, "ada")
+        self.assertEqual(relay_address([self.attention(forged)]).target, "mallory")
+        self.assertEqual(relay_address([self.attention()]).target, "-")
 
     def test_claude_turn_lines_carry_the_command_that_answers_their_message(self):
         import wake_output

@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // callwave.js's core and callSignals.linger are pure: plain values in, plain
 // values out, with no call, no microphone and no clock of the page's own.

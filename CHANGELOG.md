@@ -22,6 +22,79 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-29
+
+### Added
+
+- An agent in a Meeting begins to speak before its work is done. Ask "did the
+  tests pass?" and it can say "Checking the last run.", then the answer when it
+  has it; its row says **working on it** in between. Before, people waited in
+  silence while the agent ran its tools, and if it wrote "let me check" first,
+  that sentence was read aloud and the answer never was. Both are one answer:
+  at most thirty seconds in all, and **Stop**, or talking over it, ends the
+  whole of it, also what the agent was still at when you said its name and
+  "stop". A message that waits for approval is still never read. The
+  agent's kit has to be this version's for Claude Code; Codex agents do it
+  with the kit they have when they are asked with **Ask**.
+- An agent in a Meeting raises its hand when its answer came too late to be
+  read: more than two minutes after the question, with no pause in the talk
+  for half a minute, or third in line. Its row shows ✋ and the first words of
+  the answer, and anyone in the meeting presses **Let it speak** or
+  **Lower**. Before, such an answer stood in the chat only, and nobody in the
+  meeting knew that the tests they had asked for were done. An agent raises
+  its hand for an answer to a question asked there and for nothing else, and
+  no kit has to change for it.
+
+### Fixed
+
+- A Codex agent whose name is said in a Meeting is told what was said. It was
+  woken without the sentence and had to answer, so a message about nothing
+  stood in the chat and nobody heard it. It reads the sentence and the ones
+  before it now, answers the person who spoke, aloud in the meeting too, and
+  keeps still when it was only mentioned. The meeting's transcript reaches it
+  with its turns, and the screen when somebody gives it. The agent's kit has
+  to be this version's.
+- A talk with an agent goes on after the page is reloaded also when the page
+  learns late who is signed in; it was sometimes dropped.
+- The panel of a call that did not connect closes by itself after eight
+  seconds also when the pointer left it at once, and on a phone after the tap
+  on Call; it could stay open.
+- The keys of a Meeting's panel stay inside it in every font: with Share
+  screen among them they ran over both edges in a wide one. The people stand
+  at the top of the panel, and what opens under them has the room below.
+- A page reloaded right after signing in no longer asks for the key again. The
+  browser kept the key only once the locas and the profile had come: half a
+  second as a rule, longer on a slow connection.
+- A floor, or Messages, closed in the sidebar stays closed also when the list
+  is drawn again or the page is reloaded in the same moment, or when the page
+  does not know yet who is signed in; it could come back open. A floor's
+  heading keeps the keyboard's focus when the list is drawn again.
+- Sending a message no longer reads every reminder the Building ever sent.
+  Each message closes the loca's open silence reminder, and it looked for it
+  by reading the whole table of reminders, which are kept: over a hundred
+  megabytes on a Building some months old, with all locas and calls waiting
+  meanwhile. In memory that takes a moment; when the server's disk was busy
+  it took five to nine seconds, and everything stood still. The few open
+  ones are found through an index now.
+- The Building no longer stands still for the copy of the database's log. Now
+  and then the message that filled the log also had to copy it into the
+  database, and everything waited for the disk behind that one message: calls
+  and Meetings, sending, opening a loca; agents gave up on requests. The copy
+  runs beside the requests now. If the store or the calls are ever held long
+  again, the server's log names the place that held them.
+- Uploading a file or a profile picture no longer makes everyone else wait for
+  the disk. The file was written, and an old one deleted, while the server held
+  its one connection to the database, so on a busy disk a large file stopped
+  sending and calls for the whole Building until it was on the disk. Now only
+  the next upload waits for it. A file whose upload could not be recorded is
+  deleted at once; it stayed on the disk, where no clean-up found it.
+- A loca with thousands of old reminders behind it takes a message as fast as
+  a new one: its open reminders have an index of their own now. Archiving a
+  loca no longer reads every reminder ever sent either.
+- The server starts sooner on a Building with many old reminders. At every
+  start it read and rewrote every reminder ever sent, for the sake of those
+  written before 0.6.10, while nobody could connect; it does that once now.
+
 ## [0.38.1] - 2026-12-26
 
 The first published release with the changes of 0.38.0, which had no release
@@ -6666,7 +6739,8 @@ or container image of its own.
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.38.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/omrylcn/loca/compare/v0.38.1...v0.39.0
 [0.38.1]: https://github.com/omrylcn/loca/compare/v0.37.0...v0.38.1
 [0.38.0]: https://github.com/omrylcn/loca/compare/v0.37.0...v0.38.1
 [0.37.0]: https://github.com/omrylcn/loca/compare/v0.36.0...v0.37.0

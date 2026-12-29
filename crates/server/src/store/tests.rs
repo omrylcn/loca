@@ -18,6 +18,7 @@ mod master_agent_roles;
 mod meeting_mark;
 mod member_keys;
 mod notification_limit;
+mod open_deliveries;
 mod operator_founder;
 mod operator_seats;
 mod outbox_bound;
@@ -640,6 +641,27 @@ fn legacy_care_outbox_is_promoted_to_attention_ledger() {
             .any(|snapshot| snapshot.room == "proj"),
         "an attention-only loca must be discovered after restart"
     );
+    // The next start leaves the deliveries alone: it neither gives them an
+    // attention again nor writes them again.
+    store
+        .conn()
+        .unwrap()
+        .execute_batch(
+            "DELETE FROM attentions WHERE id = 'legacy-delivery';
+             UPDATE care_outbox SET signal = signal || ' ';",
+        )
+        .unwrap();
+    drop(store);
+    let store = Store::open(Some(path.to_str().expect("db path"))).expect("reopen");
+    assert!(store.attentions("proj").is_empty());
+    let as_left: bool = store
+        .conn()
+        .unwrap()
+        .query_row("SELECT signal LIKE '% ' FROM care_outbox", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(as_left, "a start rewrote a delivery it had promoted before");
 }
 
 fn care_signal(id: &str, attention_id: &str, room: &str) -> CareSignal {

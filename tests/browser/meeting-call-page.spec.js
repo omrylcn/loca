@@ -1,5 +1,5 @@
 // Calling a person into a Meeting, one page against a server the test plays (support/meeting.js): what each frame draws, the keyboard, names that try to be markup, refusals, a dropped channel and an older server.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { stage, openAs, fakeChannel, fakeMedia, offerSdp, roster, joinAndConnect } = require("./support/meeting");
 
 const ADA = { principal_id: "p-ada", name: "ada", seated: true, calling: false };

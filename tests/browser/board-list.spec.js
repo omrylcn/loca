@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
+const { personKnown } = require("./support/ready");
 
 // The Loca Board's List and Board views: filters for Mine, holder and
 // stage, sort by last change (default), number or stage; the choice of view
@@ -27,7 +28,7 @@ async function memberPage(browser, request, name, room, viewport) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   return page;
@@ -95,7 +96,7 @@ test("the chosen view is remembered by this browser", async ({ browser, request 
   await bob.locator('#boardTools [data-board-view="list"]').click();
   await expect(bob.locator("#taskList .boardlist")).toBeVisible();
   await bob.reload();
-  await expect.poll(() => bob.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(bob);
   await bob.evaluate(room => joinRoom(room), room);
   await expect.poll(() => bob.evaluate(() => extensionOn("board"))).toBe(true);
   await bob.locator("#tabBoard").click();

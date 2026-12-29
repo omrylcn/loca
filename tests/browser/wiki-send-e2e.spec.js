@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
+const { personKnown } = require("./support/ready");
 
 test("real Wiki send and editor request persist in room history without claiming model acceptance", async ({ page, request }) => {
   const room = "wiki-send-e2e", admin = { "x-admin-token": "MASTER" };
@@ -31,7 +32,7 @@ test("real Wiki send and editor request persist in room history without claiming
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "operator" }));
   }, { token: operator.session_token, expiresAt: operator.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   // Use actual authenticated agent sockets. Single deliveries are `msg`, not

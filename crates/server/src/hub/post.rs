@@ -264,8 +264,7 @@ impl Hub {
             .flatten();
         let r = Self::room_mut(&mut rooms, room, &self.default_settings);
         if let Some(id) = op_id.as_deref() {
-            let key = (scope.key.clone(), id.to_string());
-            if let Some(message) = r.operations.get(&key) {
+            if let Some(message) = r.operations.get(&(scope.key.clone(), id.to_string())) {
                 return Ok(message.clone());
             }
         }
@@ -299,6 +298,7 @@ impl Hub {
             more: marks.more,
             meeting: marks.meeting,
             summarize: marks.summarize,
+            parts: marks.parts,
             checked: body.server.checked.into(),
         };
         // Nothing leaves a direct message (PRINCIPLES "Birebir"). A group loca calls its

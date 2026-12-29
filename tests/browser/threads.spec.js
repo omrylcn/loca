@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 // Reply threads (threads.js): a message others answered wears
 // "N replies · last at HH:MM"; the thread opens in This Loca's place on a
@@ -22,7 +23,7 @@ async function masterPage(browser, request, room, viewport) {
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: info.session_token, expiresAt: info.expires_at, room });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   // The loca's history has been drawn: what is seeded next comes after it.

@@ -2,14 +2,16 @@
 //!
 //! The bytes are content-addressed like a room attachment's
 //! (`attachments::BlobStore`, `attachment_blobs`), so one quota counts both.
-//! Every write here holds the store's single connection lock from the quota
-//! check to the last row, in one transaction, so the sweep
-//! (`sweep_attachments`) can never delete a deduplicated file between the
-//! file write and the row that cites it. A picture that is replaced or
-//! cleared is deleted at once when nothing else cites it (`UNCITED`), so
-//! repeated uploads cannot fill the Building between two sweeps.
+//! Every write here has the files' turn (`BlobStore::turn`) from the quota
+//! check to the last row, so the sweep (`sweep_attachments`) can never delete
+//! a deduplicated file between the file write and the row that cites it; the
+//! store's connection is not held while a file is written or deleted. A
+//! picture that is replaced or cleared is deleted at once when nothing else
+//! cites it (`UNCITED`), so repeated uploads cannot fill the Building between
+//! two sweeps.
 
-use super::attachment_index::{building_has_room, release_if_uncited, row_exists, sha_hex};
+use super::attachment_index::{building_has_room, row_exists, sha_hex};
+use super::attachments::BlobStore;
 use super::profile_card::{card_of, tell_in, CardTeller, CardWritten};
 use super::{params, OptionalExtension, PrincipalIdentity, Store};
 
@@ -61,7 +63,7 @@ pub struct PictureSetter<'a> {
 /// The picture a principal shows now, or `None` for a principal that is
 /// not active (`suspended_too`: not one that holds its card).
 fn picture_of(
-    tx: &rusqlite::Transaction<'_>,
+    c: &rusqlite::Connection,
     principal_id: &str,
     suspended_too: bool,
 ) -> rusqlite::Result<Option<Option<String>>> {
@@ -70,7 +72,7 @@ fn picture_of(
     } else {
         "p.disabled_at IS NULL"
     };
-    tx.query_row(
+    c.query_row(
         &format!("SELECT p.picture FROM principals p WHERE p.id = ?1 AND {reach}"),
         params![principal_id],
         |row| row.get::<_, Option<String>>(0),
@@ -99,9 +101,10 @@ impl Store {
     /// Make `bytes` (already checked, `picture_format`) the active
     /// principal's picture, set by `setter` (someone else's tells the person
     /// in the same transaction). The picture shown already, sent again,
-    /// changes nothing: not its recorded setter, and nobody is told. The file, its blob row and the principal's row are written
-    /// under one hold of the connection lock and one transaction; the
-    /// picture it replaces is deleted when nothing else cites it.
+    /// changes nothing: not its recorded setter, and nobody is told. The file
+    /// is written first, then its blob row and the principal's row in one
+    /// transaction; the picture it replaces is deleted when nothing else
+    /// cites it.
     pub(crate) fn set_profile_picture(
         &self,
         principal_id: &str,
@@ -114,26 +117,63 @@ impl Store {
         let Some(blobs) = self.blobs.as_ref() else {
             return Err(PictureStoreError::Disabled);
         };
-        let Some(mut c) = self.conn() else {
-            return Err(PictureStoreError::Disabled);
-        };
         let sha = sha_hex(bytes);
         let size = bytes.len() as u64;
+        let files = blobs.turn();
+        {
+            let Some(c) = self.conn() else {
+                return Err(PictureStoreError::Disabled);
+            };
+            if picture_of(&c, principal_id, false)
+                .map_err(storage)?
+                .is_none()
+            {
+                return Err(PictureStoreError::NoProfile);
+            }
+            let stored = row_exists(&c, "SELECT 1 FROM attachment_blobs WHERE sha = ?1", &sha)
+                .map_err(storage)?;
+            if !stored && !building_has_room(&c, size, building_max).map_err(storage)? {
+                return Err(PictureStoreError::QuotaBuilding);
+            }
+        }
+        // An identical blob already stored is verified and kept (`put` is
+        // idempotent and heals a corrupt copy).
+        files.put(bytes).map_err(|error| {
+            tracing::error!(%error, "profile picture file could not be written");
+            self.drop_unrecorded(&files, &sha);
+            PictureStoreError::Storage
+        })?;
+        let (written, old) = self
+            .record_picture(principal_id, setter, &sha, mime, size, now)
+            .inspect_err(|_| self.drop_unrecorded(&files, &sha))?;
+        if let Some(old) = old.filter(|old| *old != sha) {
+            // Still this write's turn: nothing cites it since the commit.
+            if let Err(error) = self.release_if_uncited(&files, &old) {
+                tracing::warn!(%error, "a replaced profile picture is left for the sweep");
+            }
+        }
+        Ok(written)
+    }
+
+    /// The rows of a picture whose file is written, in one transaction, and
+    /// the picture they replace. The person is asked for again: a revoke may
+    /// have come while the file was written.
+    fn record_picture(
+        &self,
+        principal_id: &str,
+        setter: PictureSetter<'_>,
+        sha: &str,
+        mime: &str,
+        size: u64,
+        now: u64,
+    ) -> Result<(CardWritten, Option<String>), PictureStoreError> {
+        let Some(mut c) = self.conn() else {
+            return Err(PictureStoreError::Storage);
+        };
         let tx = c.transaction().map_err(storage)?;
         let Some(old) = picture_of(&tx, principal_id, false).map_err(storage)? else {
             return Err(PictureStoreError::NoProfile);
         };
-        let stored = row_exists(&tx, "SELECT 1 FROM attachment_blobs WHERE sha = ?1", &sha)
-            .map_err(storage)?;
-        if !stored && !building_has_room(&tx, size, building_max).map_err(storage)? {
-            return Err(PictureStoreError::QuotaBuilding);
-        }
-        // An identical blob already stored is verified and kept (`put` is
-        // idempotent and heals a corrupt copy).
-        blobs.put(bytes).map_err(|error| {
-            tracing::error!(%error, "profile picture file could not be written");
-            PictureStoreError::Storage
-        })?;
         tx.execute(
             "INSERT OR IGNORE INTO attachment_blobs (sha, mime, size, created_at)
              VALUES (?1, ?2, ?3, ?4)",
@@ -142,7 +182,7 @@ impl Store {
         .map_err(storage)?;
         // The picture shown already, sent again: nothing changes, its
         // setter included, and nobody is told.
-        let changed: &[&'static str] = if old.as_deref() == Some(sha.as_str()) {
+        let changed: &[&'static str] = if old.as_deref() == Some(sha) {
             &[]
         } else {
             &["picture"]
@@ -157,17 +197,13 @@ impl Store {
         let told = tell_in(&tx, setter.teller, changed).map_err(storage)?;
         let card = card_of(&tx, principal_id).map_err(storage)?;
         tx.commit().map_err(storage)?;
-        if let Some(old) = old.filter(|old| *old != sha) {
-            // Still under the lock: nothing can cite it between the commit and here.
-            if let Err(error) = release_if_uncited(&c, blobs, &old) {
-                tracing::warn!(%error, "a replaced profile picture is left for the sweep");
-            }
-        }
-        Ok(CardWritten {
+        let changed = !changed.is_empty();
+        let written = CardWritten {
             card,
-            changed: !changed.is_empty(),
+            changed,
             told,
-        })
+        };
+        Ok((written, old))
     }
 
     /// Clear the picture of a principal that holds its card (a suspended one
@@ -179,6 +215,7 @@ impl Store {
         principal_id: &str,
         teller: CardTeller<'_>,
     ) -> Result<CardWritten, PictureStoreError> {
+        let files = self.blobs.as_ref().map(BlobStore::turn);
         let Some(mut c) = self.conn() else {
             return Err(PictureStoreError::Disabled);
         };
@@ -193,8 +230,9 @@ impl Store {
         let told = tell_in(&tx, teller, changed).map_err(storage)?;
         let card = card_of(&tx, principal_id).map_err(storage)?;
         tx.commit().map_err(storage)?;
-        if let (Some(old), Some(blobs)) = (old, self.blobs.as_ref()) {
-            if let Err(error) = release_if_uncited(&c, blobs, &old) {
+        drop(c);
+        if let (Some(old), Some(files)) = (old, files) {
+            if let Err(error) = self.release_if_uncited(&files, &old) {
                 tracing::warn!(%error, "a cleared profile picture is left for the sweep");
             }
         }

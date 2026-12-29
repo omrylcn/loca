@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock } = require("./support/clock");
 const { doorEmail } = require("./support/door");
 const { closePagesAfterEach } = require("./support/pages");
 closePagesAfterEach(test);
@@ -190,6 +191,7 @@ test("a 500 on approve plus a failing refresh keeps the request and stays recove
 // ---------------------------------------------------------------------------
 const { MASTER, smasterKey, freshDoor, switchTo, settle, openSignInForm } = require("./support/switch");
 const { provisionRooms } = require("./support/building");
+const { inLoca, personKnown } = require("./support/ready");
 
 // Ask from the door as `name`; resolves with the request's id and secret
 // (read from the server's answer, which only the page holds otherwise).
@@ -214,7 +216,8 @@ async function serverView(request, asked) {
 }
 
 async function signedInAs(page, name) {
-  await expect.poll(() => page.evaluate(() => state.authStatus === "authenticated" ? state.name : null)).toBe(name);
+  await personKnown(page);
+  expect(await page.evaluate(() => state.name)).toBe(name);
 }
 
 function countAcks(page) {
@@ -296,6 +299,7 @@ test("a browser that cannot keep the seat does not acknowledge the key", async (
     };
   });
   const page = await context.newPage();
+  await ownClock(page);
   const acks = countAcks(page);
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
@@ -325,6 +329,7 @@ test("another key for the same name does not acknowledge a key this browser did 
     };
   });
   const page = await context.newPage();
+  await ownClock(page);
   const acks = countAcks(page);
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
@@ -346,7 +351,7 @@ test("another key for the same name does not acknowledge a key this browser did 
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("jr-two"));
-  await expect(page.locator("#curRoom")).toHaveText("jr-two");
+  await inLoca(page, "jr-two");
   await signedInAs(page, "jr-twokeys");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("loca-seat")).roomToken)).toBe(token);
   await settle(page, 1500);

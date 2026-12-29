@@ -1,13 +1,9 @@
-// Before any spec of a run (one shard): the Master's seats in a known state
-// (support/master-seats.js). The web server is up before this runs.
-const { request } = require("@playwright/test");
-const { resetMasterSeats } = require("./master-seats");
+// Before the first spec: the server the specs start (support/suite.js) is the
+// one of this tree. LOCA_SERVER_BIN names a built one instead.
+const { execFileSync } = require("node:child_process");
+const path = require("node:path");
 
-module.exports = async function globalSetup(config) {
-  const context = await request.newContext({ baseURL: config.projects[0].use.baseURL });
-  try {
-    await resetMasterSeats(context);
-  } finally {
-    await context.dispose();
-  }
+module.exports = async function globalSetup() {
+  if (process.env.LOCA_SERVER_BIN) return;
+  execFileSync("cargo", ["build", "--quiet", "-p", "server"], { cwd: path.join(__dirname, "../../.."), stdio: "inherit" });
 };

@@ -5,7 +5,7 @@
 // alone.
 const fs = require("node:fs");
 const path = require("node:path");
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 const ROOT = path.join(__dirname, "..", "..");
 const CASES = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/mention-cases.json"), "utf8")).cases;

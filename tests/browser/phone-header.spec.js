@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
+const { personKnown } = require("./support/ready");
 
 // A loca's screen on a phone, 390 and 320 wide: the way back, the name, the
 // connection dot and the info button stand on one line; the Lead's tools fit
@@ -18,7 +19,7 @@ async function sessionPage(browser, info, name) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 

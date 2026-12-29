@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
+const { personKnown } = require("./support/ready");
 
 // A direct message's Notes: its one extension, always on. Its two people
 // see the Notes tab beside Chat and Files, write notes alike and see each
@@ -32,7 +33,7 @@ async function openAs(browser, info, name, viewport = { width: 1280, height: 860
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -225,7 +226,7 @@ test("a direct message keeps Notes for its two people: shown beside Chat and Fil
 
   // After a reload the New note form names the person who writes, not a role.
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await openConversation(page, b);
   await page.locator("#tabNotes").click();
   await expect(cardOf(page, "plan")).toBeVisible();

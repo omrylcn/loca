@@ -314,7 +314,7 @@ pub type TestHook = Arc<dyn Fn() + Send + Sync>;
 ///    `deleted` (under `dms`) and the store's connection are taken under them. `loca_kind`
 ///    takes `dms`, then `groups`, one at a time: never ask it with either or `deleted` held.
 ///    `runtime_health` is a leaf: under `rooms` (`roster.rs`) or `member_lifecycle`.
-/// 6. The store's connection, last, under any of the above.
+/// 6. The store's connection, last, under any of the above, or under the files' turn (`BlobStore::turn`), which is taken with no lock held.
 ///
 /// A door decision (`enter_decision`, via `is_banned`) takes `rooms` itself,
 /// so callers decide reachability before they take `rooms`

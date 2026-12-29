@@ -283,6 +283,10 @@ pub(super) const CORE_SCHEMA: &str = r#"
             );
             CREATE INDEX IF NOT EXISTS attentions_room
                 ON attentions(room, created_at, id);
+            -- The few open ones: a loca keeps its ended reminders, thousands
+            -- of them, and every message asks what is open.
+            CREATE INDEX IF NOT EXISTS attentions_open
+                ON attentions(id) WHERE resolved_at IS NULL;
             CREATE TABLE IF NOT EXISTS rooms (
                 room TEXT PRIMARY KEY,
                 mode TEXT NOT NULL,        -- JSON ChatMode

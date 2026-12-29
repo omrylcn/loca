@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { inLoca } = require("./support/ready");
 
 test.beforeEach(async ({ page, request }) => {
   await provisionRooms(request, ["e2e", "general"]);
@@ -32,7 +33,7 @@ test("a Turkish file name and an HTML file upload under their own names", async 
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("e2e"));
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await inLoca(page, "e2e");
 
   await page.locator("#attachInput").setInputFiles([
     { name: "çalışma notu ğ.md", mimeType: "text/markdown", buffer: Buffer.from("# not\n") },

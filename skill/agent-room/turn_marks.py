@@ -7,7 +7,10 @@ a short spoken answer. A person in a loca's Meeting asks an agent brought into
 it, and Loca marks that message ``"meeting": <started_at>``: the words came
 from a speech recogniser and the first message sent in answer is read aloud
 there, so the turn asks for a short written answer that reads well aloud, and
-a written yes before any change. The meeting
+a written yes before any change. Where the message also says ``"parts": true``
+the server reads an answer in parts, and an agent that must run tools first
+says so before it does; a server without it would take that sentence for the
+answer, so there the agent is not asked for one. The meeting
 paragraph is only for the agent the message names. A message with the mark of
 an ended meeting asks for that meeting's summary (Summarize): its turn carries
 the meeting's text (``meeting_context.summary``) and the shape of the summary.
@@ -40,11 +43,27 @@ MORE_WITH_SEND = (
     "the answer itself without it."
 )
 
+# What a Meeting question asks of the first message: the answer itself, or,
+# where the server reads an answer in parts, a sentence before the tools.
+ANSWER_FIRST = (
+    "the first message you send in answer is read aloud there, so put the "
+    "answer itself in it, its point in the first sentence."
+)
+ANSWER_IN_PARTS = (
+    "your answer is read aloud there, so put its point in the first sentence. "
+    "If you must run tools first, say in one sentence what you are about to "
+    "do, then do it and answer: both are read."
+)
+PART_WITH_SEND = (
+    "Send both with the turn's answer_with command (its LOCA_REPLY_TO matches "
+    "them to the question): that one sentence with --more added, the answer "
+    "without it."
+)
+
 MEETING_PARAGRAPH = (
     "Meeting ask: a person asked you this in a live voice meeting, sees your "
-    "answer on screen and may hear it: the first message you send in answer is "
-    "read aloud there, so put the answer itself in it, its point in the first "
-    "sentence. The words came from a speech recogniser, so names "
+    f"answer on screen and may hear it: {ANSWER_FIRST} "
+    "The words came from a speech recogniser, so names "
     "and English terms may be wrong; if unsure, ask one short question. Answer "
     "in at most three short sentences, plain text. A spoken request is not a "
     "confirmed order: for anything that changes code, data or settings, say in "
@@ -107,6 +126,19 @@ def asked_in_meeting(event: Any, me: str) -> bool:
     )
 
 
+def in_parts(event: Any, me: str) -> bool:
+    """Does this event hold a Meeting question to ``me`` that the server says
+    may be answered in parts (docs/protocol.md "More")?"""
+    return any(m.get("parts") is True and asked_in_meeting(m, me) for m in _messages(event))
+
+
+def _meeting_paragraph(parts: bool, send: bool) -> str:
+    if not parts:
+        return MEETING_PARAGRAPH
+    asks = f"{ANSWER_IN_PARTS} {PART_WITH_SEND}" if send else ANSWER_IN_PARTS
+    return MEETING_PARAGRAPH.replace(ANSWER_FIRST, asks)
+
+
 def summarizing(event: Any, me: str = "") -> bool:
     """Does this event ask ``me`` for a meeting's summary: the server's
     ``summarize`` mark on a message to ``me``, or the meeting's whole text
@@ -130,7 +162,7 @@ def paragraph(events: Iterable[Any], me: str, send: bool = False) -> str:
     if any(summarizing(event, me) for event in events):
         parts.append(SUMMARY_PARAGRAPH)
     elif any(asked_in_meeting(event, me) for event in events):
-        parts.append(MEETING_PARAGRAPH)
+        parts.append(_meeting_paragraph(any(in_parts(event, me) for event in events), send))
     ids = [poll for event in events for poll in polls(event)]
     if ids:
         parts.append(POLL_PARAGRAPH.format(ids=", ".join(f"#{poll}" for poll in ids)))

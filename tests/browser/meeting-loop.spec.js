@@ -8,7 +8,7 @@
 // spec listens to what meeting.js plays for each person and checks the
 // pitch: the right person on the right slot; and that the speaking ring
 // follows whoever sends sound.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { stage, openAs, fakeChannel } = require("./support/meeting");
 
 test.use({

@@ -317,7 +317,8 @@ pub enum ServerFrame {
     /// A person said this agent's name in the loca's Meeting (2b): sent only
     /// to the sockets of `agent` (a principal id). `line` is what they said,
     /// `before` the lines of the two minutes before it. It wakes the agent,
-    /// which judges whether it was asked something.
+    /// which judges whether it was asked something. `parts`: it may answer in
+    /// parts (`Message::parts`); always true from this server.
     #[serde(rename = "meeting_named")]
     MeetingNamed {
         room: String,
@@ -325,6 +326,7 @@ pub enum ServerFrame {
         agent: String,
         line: audio::MeetingLine,
         before: Vec<audio::MeetingLine>,
+        parts: bool,
     },
     /// A person in the loca's Meeting gave this agent the stage: sent only to
     /// the sockets of `agent` (a principal id). It wakes the agent, which

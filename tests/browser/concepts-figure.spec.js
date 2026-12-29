@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // The map of the Building (Building → Floor → Loca, who is who) in Getting
 // Started. It is docs/concepts-at-a-glance.svg drawn inline, so it takes the

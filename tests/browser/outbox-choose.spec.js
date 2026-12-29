@@ -6,7 +6,7 @@
 // Accept sends the level its select shows, of those the Building allows, and
 // then nothing asks. While the rules are off no notice has a button. Every
 // name is invented per test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");

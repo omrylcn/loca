@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { finished } = require("./support/finished");
+const { inLoca } = require("./support/ready");
 const MASTER = { "x-admin-token": "MASTER" };
 
 // A message's bar keeps react and reply; pin, Listen, Save to Notes and Copy
@@ -25,7 +26,7 @@ async function signIn(page, request) {
   await page.locator("#pairingCode").fill(pairing_code);
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
-  await expect(page.locator("#curRoom")).toHaveText(room);
+  await inLoca(page, room);
   await expect.poll(() => page.evaluate(() => extensionOn("notes"))).toBe(true);
 }
 // A message through the real dispatcher, once the loca's socket is open: opening clears the feed.

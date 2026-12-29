@@ -12,6 +12,7 @@ pub(crate) mod meeting_text;
 #[path = "polls.rs"]
 pub(crate) mod polls;
 
+use super::attention::end_condition;
 use super::{
     attachments_from_json, attachments_to_json, kind_str, params, parse_kind, parse_sender_type,
     sender_type_str, ChatMode, Connection, Message, MessageReaction, OptionalExtension,
@@ -28,6 +29,9 @@ pub(super) const MESSAGE_COLUMNS: &str =
 /// One stored message, from a row that selected `MESSAGE_COLUMNS`. The
 /// author it replies to is the hub's to resolve, never stored.
 pub(super) fn message_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
+    let kind = parse_kind(&r.get::<_, String>(8)?);
+    let meeting = r.get(15)?;
+    let summarize = r.get::<_, Option<i64>>(16)?.is_some_and(|v| v != 0);
     Ok(Message {
         id: r.get(0)?,
         room: r.get(1)?,
@@ -38,7 +42,7 @@ pub(super) fn message_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
         reply_to: r.get(6)?,
         reply_to_sender: None,
         ts: r.get(7)?,
-        kind: parse_kind(&r.get::<_, String>(8)?),
+        kind,
         attachments: attachments_from_json(r.get::<_, Option<String>>(9)?),
         sender_principal: r.get(10)?,
         voice: r.get::<_, Option<i64>>(11)?.is_some_and(|v| v != 0),
@@ -49,8 +53,9 @@ pub(super) fn message_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
             checked_model: r.get(17)?,
             checked_advised: r.get::<_, Option<i64>>(18)?.is_some_and(|v| v != 0),
         },
-        meeting: r.get(15)?,
-        summarize: r.get::<_, Option<i64>>(16)?.is_some_and(|v| v != 0),
+        meeting,
+        summarize,
+        parts: protocol::answered_in_parts(kind, meeting, summarize),
     })
 }
 
@@ -393,17 +398,7 @@ impl Store {
             "DELETE FROM care_marks WHERE room = ?1 AND signal_key = 'silence'",
             params![room],
         )?;
-        c.execute(
-            "UPDATE attentions SET resolved_at = COALESCE(resolved_at, ?2)
-             WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = ?1 || ':'",
-            params![prefix, at],
-        )?;
-        c.execute(
-            "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-             WHERE attention_id = ?1
-                OR substr(attention_id, 1, length(?1) + 1) = ?1 || ':'",
-            params![prefix, at],
-        )?;
+        end_condition(c, &prefix, at)?;
         Ok(())
     }
     pub fn message_by_operation(

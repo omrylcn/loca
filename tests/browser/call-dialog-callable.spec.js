@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // "+ call" offers only whom a call would take: the server answers
 // GET /rooms/{loca}/callable with the call's own checks, so a full loca
@@ -11,7 +12,7 @@ const { test, expect } = require("@playwright/test");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
-// Letters only: keeps each test's names apart on the suite's one server.
+// Letters only: keeps each test's names apart on the file's server.
 const tagOf = () => Date.now().toString(36).replace(/\d/g, d => "abcdefghij"[d]);
 
 async function rankSession(request, name) {
@@ -37,7 +38,7 @@ async function openAs(browser, info, name, room) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await page.evaluate(() => setSidebarView("loca"));

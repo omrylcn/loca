@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass } = require("./support/clock");
 
 // A desktop client whose remembered server does not answer keeps what it
 // holds and retries: a server that is down is not a sign-out. Two things were
@@ -12,6 +13,8 @@ const { test, expect } = require("@playwright/test");
 const UNREACHABLE = "http://127.0.0.1:9";
 const KEY = "lk_held_elsewhere";
 const SESSION = "st_held_elsewhere";
+
+test.beforeEach(({ page }) => ownClock(page));
 
 function remember(page, what, extra = {}) {
   return page.addInitScript(({ server, what, key, session, extra }) => {
@@ -45,7 +48,7 @@ test("a remembered seat at an unreachable server can be left for another address
   await expect(other).toBeVisible();
   // The retries go on, and the button they leave is the one first shown.
   await other.evaluate(el => { el.dataset.first = "1"; });
-  await page.waitForTimeout(4_500);
+  await pass(page, 4_500);
   await expect(page.locator("body")).toHaveClass(/auth-pending/);
   await expect(other).toHaveAttribute("data-first", "1");
 
@@ -61,7 +64,7 @@ test("a remembered seat at an unreachable server can be left for another address
   await expect(page.locator("#doorline")).toContainText("sign in with your key");
   await expect(page.locator("#masterEntryButton")).toBeVisible();
   // The retrying is over: the page stays at the sign-in page.
-  await page.waitForTimeout(2_500);
+  await pass(page, 2_500);
   await expect(page.locator("body")).toHaveClass(/locked/);
   await expect(page.locator("body")).not.toHaveClass(/auth-pending/);
   expect(leaked).toEqual([]);

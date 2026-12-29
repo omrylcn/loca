@@ -218,6 +218,19 @@ class NamedTests(unittest.TestCase):
              "line": said(8, "Peki backend'e soralım", named=["backend"]),
              "before": [said(7, "412 ne durumda?", name="Deniz")]}
 
+    def test_the_note_asks_for_a_sentence_before_the_tools_only_where_the_server_reads_parts(self):
+        note = lambda frame: listen_meeting.named_event(frame, "desk")["note"]
+        parts = note({**self.FRAME, "parts": True})
+        self.assertIn("Send both with answer_with; add --more to that one sentence and not to the answer", parts)
+        self.assertNotIn("put the answer itself in it", parts)
+        for older in (self.FRAME, {**self.FRAME, "parts": "true"}, {**self.FRAME, "parts": None}):
+            self.assertIn("put the answer itself in it", note(older))
+            self.assertNotIn("--more", note(older))
+        for each in (parts, note(self.FRAME)):
+            self.assertIn("do nothing and send nothing", each)
+            self.assertIn("written yes", each)
+            self.assertNotIn("{", each)
+
     def test_a_spoken_name_is_a_direct_turn_answering_its_speaker(self):
         event = listen_meeting.named_event(self.FRAME, "desk")
         self.assertNotIn("id", event, "a meeting line never moves the message cursor")

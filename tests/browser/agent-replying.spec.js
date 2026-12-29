@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
+const { personKnown } = require("./support/ready");
 
 // An agent's runtime says it is replying (`POST /rooms/:id/typing`, its own
 // loca session): the room shows "<agent> is typing…", and the agent's message
@@ -39,7 +40,7 @@ test("an agent that is replying shows as typing until its message arrives", asyn
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: info.session_token, expiresAt: info.expires_at, room: ROOM });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), ROOM);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
 

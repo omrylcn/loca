@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
+const { personKnown, inLoca } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -14,7 +15,7 @@ async function masterPage(browser, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -54,7 +55,7 @@ test("the Vault tab: those who run the loca write the rules, a participant reads
   await reader.locator("#roomToken").fill(invite.token);
   await reader.locator("#doorEmail").fill(doorEmail(invite.token));
   await reader.evaluate((room) => window.doConnect(room), room);
-  await expect(reader.locator("#curRoom")).toHaveText(room);
+  await inLoca(reader, room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
   await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal", "Vault"]);
   await reader.locator("#tabVault").click();

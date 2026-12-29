@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
-const { MASTER, settle, openSignInForm } = require("./support/switch");
+const { MASTER, openSignInForm } = require("./support/switch");
+const { ownClock, pass, soon, pageNow } = require("./support/clock");
 const { provisionRooms } = require("./support/building");
 
 // A signed-in page whose session ends on the server (it expired, or it was
@@ -15,6 +16,7 @@ const ROOM = "renew-room";
 async function door(browser) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  await ownClock(page);
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
   const dialogs = [];
   page.on("dialog", dialog => { dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
@@ -37,7 +39,7 @@ async function signInHuman(page, name, key, room) {
   await page.evaluate(r => { doConnect(r); }, room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
-  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);
+  await soon(page, () => page.evaluate(() => !!state.session && state.ws && state.ws.readyState)).toBe(1);
 }
 
 // Record whether the door is ever shown from now on.
@@ -83,7 +85,7 @@ test(`a ${kind} sign-in whose session ended on the server takes a new one and ca
   // on a socket whose session has ended makes the server close that socket
   // at once. Let the burst end first, so the socket stays open as an idle
   // one does and the poll's /rooms read is what sees the session gone.
-  await expect.poll(() => page.evaluate(() => typingSent), { timeout: 10_000 }).toBe(false);
+  await soon(page, () => page.evaluate(() => typingSent)).toBe(false);
   await watchDoor(page);
   const before = exchanges.length;
 
@@ -109,20 +111,20 @@ test(`a ${kind} sign-in whose session ended on the server takes a new one and ca
   await held.arrived;
   // Both triggers fire while the exchange is out: the socket is closed by the
   // server and retried, and the poll reads /rooms and is refused.
-  await expect.poll(() => page.evaluate(() => !state.ws || state.ws.readyState !== 1), { timeout: 20_000 }).toBe(true);
-  await expect.poll(() => refusedReads.length, { timeout: 15_000 }).toBeGreaterThan(0);
-  await settle(page, 3000);
+  await soon(page, () => page.evaluate(() => !state.ws || state.ws.readyState !== 1)).toBe(true);
+  await soon(page, () => refusedReads.length).toBeGreaterThan(0);
+  await pass(page, 3000);
   expect(exchanges.length - before).toBe(1);
   held.release();
 
   // A new session, accepted by the server; the socket open; the loca and the
   // draft where they were; no door; and that one exchange only.
-  await expect.poll(() => page.evaluate(() => state.session), { timeout: 15_000 }).not.toBe(s1);
-  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);
+  await soon(page, () => page.evaluate(() => state.session)).not.toBe(s1);
+  await soon(page, () => page.evaluate(() => !!state.session && state.ws && state.ws.readyState)).toBe(1);
   const s2 = await page.evaluate(() => state.session);
   expect(await whoami(request, s2)).toBe(200);
   expect(await whoami(request, s1)).toBe(401);
-  await settle(page, 6000);   // past the next poll and a reconnect
+  await pass(page, 6000);   // past the next poll and a reconnect
   expect(await page.evaluate(() => state.session)).toBe(s2);
   expect(exchanges.length - before).toBe(1);
   const now = await page.evaluate(() => ({
@@ -171,16 +173,16 @@ test(`a ${kind} sign-in whose session ended mid-typing takes a new one and carri
 
   expect((await request.delete("/sessions", { headers: { "x-session-token": s1 } })).status()).toBe(204);
   await held.arrived;
-  await settle(page, 6000);   // past the next poll and the socket's retry
+  await pass(page, 6000);   // past the next poll and the socket's retry
   expect(exchanges.length - before).toBe(1);
   held.release();
 
-  await expect.poll(() => page.evaluate(() => state.session), { timeout: 15_000 }).not.toBe(s1);
-  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);
+  await soon(page, () => page.evaluate(() => state.session)).not.toBe(s1);
+  await soon(page, () => page.evaluate(() => !!state.session && state.ws && state.ws.readyState)).toBe(1);
   const s2 = await page.evaluate(() => state.session);
   expect(await whoami(request, s2)).toBe(200);
   expect(await whoami(request, s1)).toBe(401);
-  await settle(page, 6000);   // past the next poll and a reconnect
+  await pass(page, 6000);   // past the next poll and a reconnect
   expect(await page.evaluate(() => state.session)).toBe(s2);
   expect(exchanges.length - before).toBe(1);
   const now = await page.evaluate(() => ({
@@ -214,9 +216,9 @@ test(`a member ${end} while signed in is locked out once, with a true sentence, 
     : await request.delete(`/members/${encodeURIComponent(id)}`, { headers: MASTER });
   expect(ended.ok()).toBeTruthy();
 
-  await expect(page.locator("body")).toHaveClass(/locked/, { timeout: 30_000 });
+  await soon(page, () => page.locator("body").getAttribute("class").then(c => c || "")).toMatch(/locked/);
   await expect(page.locator("#doorline")).toHaveText("your key no longer opens this Building.if the Master gave you a new key, sign in with it.");
-  await settle(page, 12_000);   // two polls and several reconnect periods
+  await pass(page, 12_000);   // two polls and several reconnect periods
   expect(exchanges.length - before).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.body.classList.contains("locked"))).toBe(true);
   expect(dialogs).toEqual([]);
@@ -241,9 +243,9 @@ test("a Master pairing session that ended asks at the door again, without trying
   const before = exchanges.length;
 
   expect((await request.delete("/sessions", { headers: { "x-session-token": master } })).status()).toBe(204);
-  await expect(page.locator("body")).toHaveClass(/locked/, { timeout: 30_000 });
+  await soon(page, () => page.locator("body").getAttribute("class").then(c => c || "")).toMatch(/locked/);
   await expect(page.locator("#doorline")).toContainText("your session ended");
-  await settle(page, 6000);
+  await pass(page, 6000);
   expect(exchanges.length - before).toBe(0);
   expect(dialogs).toEqual([]);
   expect(errors).toEqual([]);
@@ -307,8 +309,8 @@ test(`a renewal still out for the last person is not joined by the next one (it 
 
   // B's session ends too; B is renewed on their own while A's is still held.
   expect((await request.delete("/sessions", { headers: { "x-session-token": b1 } })).status()).toBe(204);
-  await expect.poll(() => page.evaluate(() => state.session), { timeout: 30_000 }).not.toBe(b1);
-  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 20_000 }).toBe(1);
+  await soon(page, () => page.evaluate(() => state.session)).not.toBe(b1);
+  await soon(page, () => page.evaluate(() => !!state.session && state.ws && state.ws.readyState)).toBe(1);
   const b2 = await page.evaluate(() => state.session);
   expect(await whoami(request, b2)).toBe(200);
   expect(exchanges.a).toBe(2);   // A's sign-in and A's held renewal
@@ -316,7 +318,7 @@ test(`a renewal still out for the last person is not joined by the next one (it 
 
   // Now A's comes back.
   heldA.release(outcome);
-  await settle(page, 6000);
+  await pass(page, 6000);
   const now = await page.evaluate(() => ({
     session: state.session, name: state.name, room: state.room, auth: state.authStatus,
     locked: document.body.classList.contains("locked"), doorShown: window.__doorShown, ws: state.ws && state.ws.readyState,
@@ -324,7 +326,7 @@ test(`a renewal still out for the last person is not joined by the next one (it 
   expect(now).toEqual({ session: b2, name: `${tag}-b`, room, auth: "authenticated", locked: false, doorShown: false, ws: 1 });
   expect(await whoami(request, b2)).toBe(200);
   if (outcome === "success") {
-    await expect.poll(() => whoami(request, heldA.token), { timeout: 10_000 }).toBe(401);
+    await soon(page, () => whoami(request, heldA.token)).toBe(401);
   }
   expect(exchanges.a).toBe(2);
   expect(exchanges.b).toBe(2);
@@ -351,19 +353,19 @@ test("a renewal that failed at the network is tried again by itself and the page
   const attempts = [];
   await page.route("**/sessions", async route => {
     if (route.request().method() !== "POST") return route.fallback();
-    attempts.push(Date.now());
+    attempts.push(await pageNow(page));
     if (attempts.length === 1) return route.abort("connectionreset");
     return route.fallback();
   });
 
   expect((await request.delete("/sessions", { headers: { "x-session-token": s1 } })).status()).toBe(204);
-  await expect.poll(() => attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  await soon(page, () => attempts.length).toBeGreaterThan(0);
   // The network is back from the second attempt on: the session and the
   // socket come back by themselves.
-  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 30_000 }).toBe(1);
+  await soon(page, () => page.evaluate(() => !!state.session && state.ws && state.ws.readyState)).toBe(1);
   const s2 = await page.evaluate(() => state.session);
   expect(await whoami(request, s2)).toBe(200);
-  await settle(page, 6000);
+  await pass(page, 6000);
   expect(attempts.length).toBe(2);
   const now = await page.evaluate(() => ({
     session: state.session, room: state.room, draft: document.getElementById("msg").value,
@@ -390,13 +392,13 @@ test("while the network stays down, the renewal is tried at most once per poll a
   let down = true;
   await page.route("**/sessions", async route => {
     if (route.request().method() !== "POST") return route.fallback();
-    attempts.push(Date.now());
+    attempts.push(await pageNow(page));
     return down ? route.abort("connectionreset") : route.fallback();
   });
 
   expect((await request.delete("/sessions", { headers: { "x-session-token": s1 } })).status()).toBe(204);
-  await expect.poll(() => attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  await settle(page, 22_000);   // several polls with the network down
+  await soon(page, () => attempts.length).toBeGreaterThan(0);
+  await pass(page, 22_000);   // several polls with the network down
   // It keeps trying, but no faster than the 5 s poll.
   expect(attempts.length).toBeGreaterThanOrEqual(3);
   expect(attempts.length).toBeLessThanOrEqual(6);
@@ -413,7 +415,7 @@ test("while the network stays down, the renewal is tried at most once per poll a
 
   // The network comes back: so do the session and the socket.
   down = false;
-  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 20_000 }).toBe(1);
+  await soon(page, () => page.evaluate(() => !!state.session && state.ws && state.ws.readyState)).toBe(1);
   expect(await whoami(request, await page.evaluate(() => state.session))).toBe(200);
   expect(dialogs).toEqual([]);
   expect(errors).toEqual([]);
@@ -430,21 +432,21 @@ test("a renewal another trigger just made is not made again by the next poll", a
   await signInHuman(page, name, key, room);
   const s1 = await page.evaluate(() => state.session);
   const attempts = [], ticks = [];
-  page.on("request", r => { if (r.url().endsWith("/health")) ticks.push(Date.now()); });
-  await page.route("**/sessions", route => {
+  page.on("request", r => { if (r.url().endsWith("/health")) ticks.push(1); });
+  await page.route("**/sessions", async route => {
     if (route.request().method() !== "POST") return route.fallback();
-    attempts.push(Date.now());
+    attempts.push(await pageNow(page));
     return route.abort("connectionreset");
   });
   // Just after a poll, the session ends and another trigger (as a socket the server closed does) renews it
   // two and a half seconds before the next poll: that poll leaves the owed renewal to the one after.
   const seen = ticks.length;
-  await expect.poll(() => ticks.length, { timeout: 10_000 }).toBeGreaterThan(seen);
+  await soon(page, () => ticks.length).toBeGreaterThan(seen);
   expect((await request.delete("/sessions", { headers: { "x-session-token": s1 } })).status()).toBe(204);
-  await page.evaluate(() => new Promise(r => setTimeout(r, 2500)));
+  await pass(page, 2500);
   await page.evaluate(() => confirmSession());
-  await expect.poll(() => attempts.length, { timeout: 10_000 }).toBeGreaterThan(0);
-  await settle(page, 12_000);
+  await soon(page, () => attempts.length).toBeGreaterThan(0);
+  await pass(page, 12_000);
   expect(attempts.length).toBeGreaterThanOrEqual(2);
   for (let i = 1; i < attempts.length; i++) expect(attempts[i] - attempts[i - 1]).toBeGreaterThan(3500);
   expect(dialogs).toEqual([]);
@@ -465,7 +467,7 @@ test("a /whoami the server cannot answer (503) is \"try later\": the session is 
   const before = exchanges.length;
   await page.route("**/whoami", route => route.fulfill({ status: 503, body: "The server could not check the session now; try again." }));
   await page.evaluate(() => confirmSession());
-  await page.evaluate(() => new Promise(r => setTimeout(r, 1500)));
+  await pass(page, 1500);
   expect(ended).toEqual([]);
   expect(exchanges.length).toBe(before);
   expect(await page.evaluate(() => state.session)).toBe(s1);

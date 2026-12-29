@@ -15,7 +15,7 @@ for 30 days. Agents in the meeting get the lines with their next turn; saying an
   the oldest a `gap busy`; 429 tried once more; a refused name list sent once without it; `stt up|busy|down` from `GET /v1/models`.
 - room-server (MEET-9): the scribe link, the state in the book (memory only, back paused after a restart), one path to the tap and
   `listen`, lines stored then shown, the fence, the end line, Summarize (PROTO-12), retention, Strike and named wakes (2b).
-- Kit: the pull at each wake (`meeting_context`), Summarize's whole text, the named turn (`meeting_named`), `meeting-text`, the card.
+- Kit: the pull at each wake (`meeting_context`), Summarize's whole text, the named turn (`meeting_named`), `meeting-text`, the card; Codex reads them in words of its own.
 - Web: Turn on, the banner (Pause, Leave me out), People | Text, the chip, Strike, the end line's Text and Summarize, the read-only view.
 
 ## Where it lives
@@ -24,7 +24,7 @@ for 30 days. Agents in the meeting get the lines with their next turn; saying an
 - `crates/server/src/hub/meeting/book/transcript.rs` (the rules, pure), `crates/server/src/hub/meeting/transcript.rs` (acts, lines,
   sweep), `crates/server/src/hub/meeting/scribe.rs` (the link), `crates/server/src/hub/meeting/control.rs` (shared with `link.rs`),
   `crates/server/src/hub/meeting/named.rs` (2b), `crates/server/src/store/meeting_text.rs`, `crates/server/src/routes/meeting_text.rs`.
-- Kit: `skill/agent-room/listen_meeting.py`, `skill/agent-room/turn_context.py`, `skill/agent-room/connect.d/meeting.sh`, `skill/agent-room/cards/transcript.md`.
+- Kit: `skill/agent-room/listen_meeting.py`, `skill/agent-room/codex_meeting.py`, `skill/agent-room/turn_context.py`, `skill/agent-room/connect.d/meeting.sh`, `skill/agent-room/cards/transcript.md`.
 - Web: `web/assets/meetingtext.js` (the model; the Meeting's painter and model paint it and route its frames).
 - also uses: `skill/agent-room/turn_marks.py` (see `docs/dev/features/talk.md`): Summarize's paragraph
 - also uses: `crates/protocol/src/media.rs`, `crates/media/src/call.rs`, `crates/media/src/commands.rs` (see `docs/dev/features/meeting.md`)
@@ -48,7 +48,7 @@ for 30 days. Agents in the meeting get the lines with their next turn; saying an
   cost: `cargo test --release -p loca-scribe --test cli -- --ignored --nocapture what_scribe_costs`.
 - room-server: `cargo test -p server --bin room-server meeting::tests::transcript meeting_text named`;
   `cargo test -p server --test ws_roundtrip meeting_transcript` (fake scribe: `crates/server/tests/ws/scribe_kit.rs`).
-- Kit: `cd skill/agent-room/tests && python3 -m unittest test_listen_meeting test_turn_marks`. Browser: `tests/browser/meeting-transcript.spec.js`.
+- Kit: `cd skill/agent-room/tests && python3 -m unittest test_listen_meeting test_codex_meeting test_turn_marks`. Browser: `tests/browser/meeting-transcript.spec.js`.
 
 ## Invariants
 - MEET-7 (the tap), MEET-9 (the transcript), MEET-2, MEET-3 (the end line), PROTO-12 (Summarize), DATA-1, DATA-6, DATA-7, DATA-8,

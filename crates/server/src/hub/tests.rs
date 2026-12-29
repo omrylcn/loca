@@ -1057,6 +1057,7 @@ fn critical_message_counter_includes_sealed_history() {
                 meeting: None,
                 checked: Default::default(),
                 summarize: false,
+                parts: false,
                 ts: 1,
                 attachments: vec![],
             },
@@ -1215,6 +1216,7 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         meeting: None,
         checked: Default::default(),
         summarize: false,
+        parts: false,
         ts: 1,
         attachments: Vec::new(),
     };
@@ -1246,6 +1248,7 @@ fn a_reply_to_a_caretaker_is_addressed_once() {
         more: false,
         checked: Default::default(),
         summarize: false,
+        parts: false,
         ..base.clone()
     };
     assert!(hub.addressed_caretakers(&non_caretaker).is_empty());
@@ -5130,6 +5133,7 @@ fn an_operation_stored_under_the_previous_rest_key_is_answered_once_and_only_to_
                     meeting: None,
                     checked: Default::default(),
                     summarize: false,
+                    parts: false,
                     ts: 1_767_225_600_000 + id,
                     attachments: vec![],
                 },
@@ -5266,6 +5270,7 @@ fn a_record_with_no_writer_under_a_shared_name_answers_neither_namesake() {
                 meeting: None,
                 checked: Default::default(),
                 summarize: false,
+                parts: false,
                 ts: 1_767_225_660_000,
                 attachments: vec![],
             },
