@@ -128,7 +128,7 @@ test("a file card on a phone breaks its name between words, never inside one", a
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(room => addMsg({
     id: 93001, room, sender: "deniz", sender_type: "user", text: "the list for Friday", ts: Date.now(),
-    attachments: [{ id: "f".repeat(64), name: "release-checklist.md", mime: "text/markdown", size: 2048 }],
+    attachments: [{ id: "f".repeat(64), name: "release-checklist.md", mime: "text/plain", size: 2048 }],
   }), ROOM);
   const card = page.locator("#feed .attachchip");
   await expect(card).toBeVisible();
@@ -154,6 +154,20 @@ test("a file card on a phone breaks its name between words, never inside one", a
   const download = await card.getByRole("button", { name: "Download release-checklist.md", exact: true }).boundingBox();
   expect(download.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
   expect(name.width).toBeGreaterThan(download.width);
-  await page.screenshot({ path: test.info().outputPath("w027-phone-file-card.png") });
+  // The card goes by the room the conversation has: at every width its name
+  // has a column to read in and both buttons stay inside it. The last ones
+  // are a tablet and a small window, whose sidebar takes a third of them.
+  for (const width of [390, 360, 320, 768, 820, 1100]) {
+    await page.setViewportSize({ width, height: 844 });
+    const edge = await card.boundingBox();
+    const named = await card.locator(".aname").boundingBox();
+    expect(named.width, `the name at ${width} px`).toBeGreaterThan(50);
+    for (const word of ["Open", "Download"]) {
+      const button = await card.getByRole("button", { name: `${word} release-checklist.md`, exact: true }).boundingBox();
+      expect(button.x, `${word} at ${width} px`).toBeGreaterThanOrEqual(edge.x);
+      expect(button.x + button.width, `${word} at ${width} px`).toBeLessThanOrEqual(edge.x + edge.width);
+    }
+    await page.screenshot({ path: test.info().outputPath(`w027-file-card-${width}.png`) });
+  }
   await page.close();
 });

@@ -705,11 +705,11 @@ pub(crate) fn hashed_id(prefix: &str, value: &str) -> String {
 /// `prefix` followed by `bytes` bytes from the operating system's random
 /// source, in hex: every secret and every random id the server mints.
 pub(crate) fn random_token(prefix: &str, bytes: usize) -> String {
-    use rand::{rngs::OsRng, RngCore, TryRngCore};
+    use rand::{rand_core::UnwrapErr, rngs::SysRng, Rng};
 
     let mut random = vec![0_u8; bytes];
     // A failure to read the source panics, as `fill_bytes` always did.
-    OsRng.unwrap_err().fill_bytes(&mut random);
+    UnwrapErr(SysRng).fill_bytes(&mut random);
     format!("{prefix}{}", hex_bytes(&random))
 }
 
