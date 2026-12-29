@@ -226,6 +226,7 @@ function joinRoom(room) {
   // for a tab). `history`: the feed is cleared and rebuilt from the history.
   document.dispatchEvent(new CustomEvent("loca-view", { detail: { room, tab: state.tab, history: true } }));
   revokeInlineAttachmentUrls();
+  closeReaders();
   $("feed").innerHTML = "";
   loadPinned(); // this room's personal pin (localStorage), if any
   state.attentions = {};
@@ -394,6 +395,15 @@ function openWs() {
   };
 }
 
+// The person of this page was put out of the loca: what they read of it closes.
+function onKicked(f) {
+  if (f.name !== state.name) return;
+  closeReaders();
+  addSys(f.banned ? "you were banned from this loca" : "you were kicked from the table");
+  if (state.ws) { state.ws.onclose = null; state.ws.close(); }
+  setStatus(f.banned ? "banned" : "kicked", false);
+}
+
 // The server gave this tab's seat to a newer connection of the same identity:
 // another tab or device, or the agent runtime holding the same key (last
 // writer wins, PRINCIPLES). Reconnecting by itself would take the seat back
@@ -480,6 +490,7 @@ const WEB_FRAME_HANDLING = {
   mentat: "handled",
   outbox: "handled", poll: "handled",
   routine: "handled", routine_removed: "handled",
+  leaderboard: "handled", leaderboard_removed: "handled",
   memoryversion: "ignored: a freshness checkpoint for runtimes that inject memory into a model",
   turn: "ignored: sent only on filter=mentions; the browser opens filter=all",
   caretaker: "ignored: never on the wire; the server delivers it as msg",
@@ -509,6 +520,7 @@ const OWNED_FRAMES = {
   vault: f => onVaultFrame(f), lesson: f => onLessonFrame(f), mentat: f => onMentatFrame(f),
   outbox: f => outbox.onFrame(f), poll: f => polls.onFrame(f),
   routine: f => routines.onFrame(f), routine_removed: f => routines.onFrame(f),
+  leaderboard: f => leaderboards.onFrame(f), leaderboard_removed: f => leaderboards.onFrame(f),
 };
 // One more unread message in `room`: the count, and whether it names you or
 // is a call you missed (the sidebar says those apart).
@@ -658,13 +670,7 @@ function onFrame(f, from) {
   else if (Object.hasOwn(OWNED_FRAMES, f.t)) { OWNED_FRAMES[f.t](f); }
   else if (f.t === "mod") { state.mod = f.state; renderMembers(); }
   else if (f.t === "evicted") { onEvicted(f, from); }
-  else if (f.t === "kicked") {
-    if (f.name === state.name) {
-      addSys(f.banned ? "you were banned from this loca" : "you were kicked from the table");
-      if (state.ws) { state.ws.onclose = null; state.ws.close(); }
-      setStatus(f.banned ? "banned" : "kicked", false);
-    }
-  }
+  else if (f.t === "kicked") { onKicked(f); }
 }
 
 // Who is at the table now: drawn, and told to the page (talk.js follows its

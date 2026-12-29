@@ -67,12 +67,12 @@
     "crates/admin/src/main.rs": 1023,
     "crates/server/src/hub.rs": 1242,
     "crates/server/src/hub/groups.rs": 1310,
-    "crates/server/src/hub/mentat.rs": 1295,
+    "crates/server/src/hub/mentat.rs": 1294,
     "crates/server/src/store/identity.rs": 1054,
     "skill/agent-room/attention_store.py": 1892,
     "skill/agent-room/codex_adapter_v2.py": 1741,
-    "skill/agent-room/connect.sh": 1006,
-    "skill/agent-room/listen.py": 1933,
+    "skill/agent-room/connect.sh": 1005,
+    "skill/agent-room/listen.py": 1932,
     "web/assets/profile.js": 1165,
     "web/index.html": 1222
   },
@@ -102,7 +102,7 @@
     "crates/server/src/hub/sessions.rs::create_session_scoped": 194,
     "crates/server/src/hub/work/task.rs::update_task_as": 171,
     "crates/server/src/main.rs::main": 280,
-    "crates/server/src/router.rs::router": 367,
+    "crates/server/src/router.rs::router": 359,
     "crates/server/src/routes/lobby.rs::lobby_ws_session": 164,
     "crates/server/src/store.rs::open_at": 282,
     "crates/server/src/store/keys.rs::key_ledger": 259,
@@ -123,14 +123,14 @@
     "skill/agent-room/attention_store.py::AttentionStore.ingest_inbox": 143,
     "skill/agent-room/codex_adapter_v2.py::PersistentCodexAdapter.dispatch_one": 164,
     "skill/agent-room/join_request.py::do_onboard": 159,
-    "skill/agent-room/listen.py::main": 1115,
+    "skill/agent-room/listen.py::main": 1114,
     "skill/agent-room/listen.py::main.lobby_watch": 187,
-    "skill/agent-room/listen.py::main.watch": 341,
+    "skill/agent-room/listen.py::main.watch": 340,
     "skill/agent-room/runtime_agent.py::main": 421,
     "skill/agent-room/runtime_consumer.py::main": 190,
     "skill/agent-room/runtime_consumer.py::run_delivery": 124,
     "web/assets/session.js::takeSessionFor": 136,
-    "web/assets/socket.js::onFrame": 129
+    "web/assets/socket.js::onFrame": 123
   },
   "hub_mutex_fields": {
     "admin_pairing": 1,
@@ -264,6 +264,10 @@
     "crates/server/src/store/migrations.rs": 1,
     "crates/server/src/store/smasters.rs": 1,
     "crates/server/src/ws.rs": 1
+  },
+  "skill_md_extension_sections": {},
+  "skill_md_lines": {
+    "skill/agent-room/SKILL.md": 1175
   },
   "swallowed_errors": {
     "desktop/src-tauri/src/shims/keychain.js": 12,

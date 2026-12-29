@@ -114,19 +114,19 @@ fn url_origin(url: &tauri::Url) -> String {
     }
 }
 
-// A top-level navigation stays in the app's own origin, or is refused. A blob:
-// URL the page itself made (blob:<app origin>/<uuid>) is the app's own: the
-// web UI saves and opens attachments through such URLs (chat.js
-// attachmentChip, openAttachment), and some engines ask this handler about
-// them. The server serves attachments only as png, jpeg, webp, pdf and
-// text/plain, so such a document runs no script.
+// A navigation stays in the app's own origin, or is refused; some engines ask
+// this handler for the page's frames too. A blob: URL the page itself made
+// (blob:<app origin>/<uuid>) is the app's own: the web UI saves attachments
+// through such URLs (chat.js saveAttachment). about:srcdoc is a frame whose
+// text the page wrote itself: the file viewer draws a shared HTML file in one,
+// sandboxed with no permission (fileviewer.js), so it runs no script.
 fn may_navigate(url: &tauri::Url) -> bool {
     if url.scheme() == "blob" {
         return tauri::Url::parse(url.path())
             .map(|inner| url_origin(&inner) == APP_ORIGIN)
             .unwrap_or(false);
     }
-    url_origin(url) == APP_ORIGIN
+    url.as_str() == "about:srcdoc" || url_origin(url) == APP_ORIGIN
 }
 
 // What the window may save to disk: only a file the page itself made
@@ -726,6 +726,8 @@ mod admin_token_boundary {
         // A blob the page itself made (an attachment saved or opened).
         let own_blob = format!("blob:{APP_ORIGIN}/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e");
         assert!(may_navigate(&tauri::Url::parse(&own_blob).unwrap()));
+        // The file viewer's frame, whose text the page wrote.
+        assert!(may_navigate(&tauri::Url::parse("about:srcdoc").unwrap()));
         for other in [
             "blob:https://loca.example.com/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",
             "blob:http://127.0.0.1:8787/0b5c1f2e-3d4a-4b6c-8d7e-9f0a1b2c3d4e",

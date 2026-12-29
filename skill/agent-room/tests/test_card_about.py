@@ -229,7 +229,8 @@ class CardAboutTest(unittest.TestCase):
         sessions = [path for method, path, _ in self.fake.seen if (method, path) == ("POST", "/sessions")]
         self.assertLessEqual(len(sessions), 1, self.fake.seen)
         reads = [path for method, path, _ in self.fake.seen if method == "GET"]
-        self.assertEqual(sorted(reads), ["/profile", "/profile/coworker", "/rooms/sb-dev/settings"])
+        self.assertEqual(sorted(reads), ["/profile", "/profile/coworker",
+                                         "/rooms/sb-dev/cards?name=quill-bot", "/rooms/sb-dev/settings"])
 
     def test_on_a_server_older_than_about_the_nudge_leads_to_its_refusal(self):
         # Its card answer looks like an empty About (the field is absent), and

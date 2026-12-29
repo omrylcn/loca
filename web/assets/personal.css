@@ -134,20 +134,20 @@
 :root[data-density="compact"] .composer { padding: 7px 10px; }
 /* Large text: reading surfaces only, so the chrome keeps its layout. */
 :root[data-font-size="large"] .body, :root[data-font-size="large"] .row .txt,
-:root[data-font-size="large"] .composer textarea#msg { font-size: 15px; }
+:root[data-font-size="large"] .composer textarea#msg, :root[data-font-size="large"] .notereader .nbody, :root[data-font-size="large"] .note .nbody,
+:root[data-font-size="large"] .fvmarkdown { font-size: 15px; }
 :root[data-font-size="large"] .line .sender { font-size: 13px; }
-:root[data-font-size="large"] .note .nbody { font-size: 14px; }
 :root[data-font-size="large"] .wikibody { font-size: 17px; }
 /* Small and larger text: the same reading surfaces, one step either side. */
 :root[data-font-size="small"] .body, :root[data-font-size="small"] .row .txt,
-:root[data-font-size="small"] .composer textarea#msg { font-size: 12px; }
+:root[data-font-size="small"] .composer textarea#msg, :root[data-font-size="small"] .notereader .nbody, :root[data-font-size="small"] .note .nbody,
+:root[data-font-size="small"] .fvmarkdown { font-size: 12px; }
 :root[data-font-size="small"] .line .sender { font-size: 11px; }
-:root[data-font-size="small"] .note .nbody { font-size: 11px; }
 :root[data-font-size="small"] .wikibody { font-size: 14px; }
 :root[data-font-size="larger"] .body, :root[data-font-size="larger"] .row .txt,
-:root[data-font-size="larger"] .composer textarea#msg { font-size: 17px; }
+:root[data-font-size="larger"] .composer textarea#msg, :root[data-font-size="larger"] .notereader .nbody, :root[data-font-size="larger"] .note .nbody,
+:root[data-font-size="larger"] .fvmarkdown { font-size: 17px; }
 :root[data-font-size="larger"] .line .sender { font-size: 15px; }
-:root[data-font-size="larger"] .note .nbody { font-size: 16px; }
 :root[data-font-size="larger"] .wikibody { font-size: 19px; }
 /* Spacious density: the compact rules' mirror, more air in the same places. */
 :root[data-density="spacious"] .rooms { padding: 12px 0; }

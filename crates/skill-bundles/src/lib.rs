@@ -6,6 +6,8 @@
 
 include!(concat!(env!("OUT_DIR"), "/skill_bundles_data.rs"));
 
+pub mod cards;
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 

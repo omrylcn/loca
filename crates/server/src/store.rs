@@ -71,6 +71,7 @@ mod held;
 mod identity;
 mod kept_folders;
 mod keys;
+pub(crate) mod leaderboards;
 mod lessons;
 mod loca_files;
 pub(crate) mod loca_removal;

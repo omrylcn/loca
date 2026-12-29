@@ -46,10 +46,9 @@ const MENTAT_QUESTIONS_MAX: u32 = 100;
 /// pauses itself: a mentat that is connected but does not answer must not
 /// use up everybody's turn.
 const MENTAT_SILENT_PAUSE: u8 = 2;
-/// The extensions a mentat room is born with, and the ones it never takes:
-/// it is a place to consult, not to hand out work.
+/// The extensions a mentat room is born with. Those it never takes are
+/// `NOT_IN_A_MENTAT_ROOM` of `routes/extensions.rs`.
 const MENTAT_EXTENSIONS: [&str; 2] = ["wiki", "vault"];
-pub const MENTAT_NO_EXTENSIONS: [&str; 5] = ["board", "focus", "live", "meeting", "routines"];
 
 /// A mentat room as the hub keeps it, on its `Room`.
 #[derive(Debug, Clone)]

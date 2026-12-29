@@ -32,13 +32,20 @@ pub struct ExtensionSpec {
     /// sent.
     #[serde(skip)]
     pub frames: &'static [&'static str],
+    /// The id of its card in `skill/agent-room/cards/manifest.json`: the
+    /// short manual an agent is given where the extension is on
+    /// (`GET /rooms/:id/cards`). Every extension has one; a test holds it.
+    /// Not sent.
+    #[serde(skip)]
+    pub card: &'static str,
 }
 
 /// The extension catalog, in tab order: the one registry of extensions. The
 /// catalog answer (`GET /extensions`), the extension fence, the web's tabs and
 /// the tests that enumerate extensions all read it. Future extensions
 /// (AGENT.md, skills, hooks) are new entries here; nothing else in the list
-/// changes.
+/// changes. Each one ships its card beside it
+/// (`docs/dev/features/extension-cards.md`).
 pub const EXTENSIONS: &[ExtensionSpec] = &[
     ExtensionSpec {
         id: "notes",
@@ -49,6 +56,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         tab_key: Some("notes"),
         routes: &["notes"],
         frames: &["note", "notewarn"],
+        card: "notes",
     },
     ExtensionSpec {
         id: "focus",
@@ -60,6 +68,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         tab_key: Some("tasks"),
         routes: &["goals"],
         frames: &["goal"],
+        card: "focus",
     },
     ExtensionSpec {
         id: "board",
@@ -72,6 +81,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         // Focus. Turning it off keeps every task for when it comes back.
         routes: &["tasks"],
         frames: &["task"],
+        card: "board",
     },
     ExtensionSpec {
         id: "journal",
@@ -82,6 +92,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         tab_key: Some("journal"),
         routes: &["journal"],
         frames: &["journal"],
+        card: "journal",
     },
     ExtensionSpec {
         id: "wiki",
@@ -92,6 +103,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         tab_key: Some("wiki"),
         routes: &["wiki"],
         frames: &[],
+        card: "wiki",
     },
     ExtensionSpec {
         id: "live",
@@ -104,6 +116,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         // {"live": true}`, which the settings route refuses while it is off.
         routes: &[],
         frames: &[],
+        card: "live",
     },
     ExtensionSpec {
         id: "vault",
@@ -114,6 +127,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         tab_key: Some("vault"),
         routes: &["vault"],
         frames: &["vault", "lesson"],
+        card: "vault",
     },
     ExtensionSpec {
         id: "meeting",
@@ -128,6 +142,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         // that a person gave it the stage.
         routes: &["meeting"],
         frames: &["meeting_stage_given"],
+        card: "meeting",
     },
     ExtensionSpec {
         id: "transcript",
@@ -142,6 +157,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         // inert without it: nothing transcribes but a running meeting.
         routes: &["transcript"],
         frames: &["meeting_named"],
+        card: "transcript",
     },
     ExtensionSpec {
         id: "routines",
@@ -154,6 +170,20 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         // needs neither the Board nor a Lead.
         routes: &["routines"],
         frames: &["routine", "routine_removed"],
+        card: "routines",
+    },
+    ExtensionSpec {
+        id: "leaderboard",
+        name: "Leaderboard",
+        tab: Some("Leaderboard"),
+        summary: "Attempts at a defined piece of work, each with its test results, ranked by the loca's rules.",
+        default_on_new: false,
+        tab_key: Some("leaderboard"),
+        // Each attempt is its own record, entered by its submitter with no
+        // approval; it needs neither the Board nor a Lead.
+        routes: &["leaderboards"],
+        frames: &["leaderboard", "leaderboard_removed"],
+        card: "leaderboard",
     },
 ];
 

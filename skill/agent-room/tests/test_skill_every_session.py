@@ -69,14 +69,22 @@ class EverySessionTests(unittest.TestCase):
         flat = " ".join(head.split())
         for text in (
             'connect.sh context "$SERVER" "$ROOM" "$NAME"',
-            'connect.sh vault "$SERVER" "$ROOM" "$NAME"',
-            "After a new session or context compaction, reacquire the current snapshot",
+            'connect.sh cards "$SERVER" "$ROOM" "$NAME"',
+            'connect.sh card "$SERVER" "$ROOM" "$NAME"',
         ):
             self.assertIn(text, flat, text)
         role = flat.split("### Your role and what is switched on", 1)[1]
         role = role.split("###", 1)[0]
         self.assertIn("after a context compaction", role)
+        # The listener outlives a session and gives each card once.
+        self.assertIn("at the start of a session in each loca", role)
         self.assertIn("references/authority.md", role)
+        self.assertIn("`role_context`", role)
+        # What moved into the cards is read again from them (test_role_context).
+        cards = SKILL_DIR / "cards"
+        self.assertIn("connect.sh vault SERVER ROOM NAME", (cards / "vault.md").read_text(encoding="utf-8"))
+        wiki = " ".join((cards / "wiki.md").read_text(encoding="utf-8").split())
+        self.assertIn("After a new session or a context compaction, reacquire the current snapshot", wiki)
 
     def test_each_moved_rule_is_stated_once(self):
         text = skill_bytes().decode("utf-8")

@@ -132,7 +132,7 @@ test("a file card on a phone breaks its name between words, never inside one", a
   }), ROOM);
   const card = page.locator("#feed .attachchip");
   await expect(card).toBeVisible();
-  await expect(card).toHaveAttribute("aria-label", "Download release-checklist.md");
+  await expect(card.getByRole("button", { name: "Download release-checklist.md", exact: true })).toBeVisible();
   // The name as it is drawn, line by line.
   const lines = await card.locator(".aname").evaluate(el => {
     const text = el.firstChild, range = document.createRange(), out = [];
@@ -148,10 +148,10 @@ test("a file card on a phone breaks its name between words, never inside one", a
   });
   expect(lines.join("")).toBe("release-checklist.md");
   for (const line of lines.slice(0, -1)) expect(line).toMatch(/[-_. ]$/);
-  // On a phone the name has the card's width: Download sits under it, not
-  // beside it in a column a few letters wide.
+  // On a phone the name has the card's width: Open and Download sit under
+  // it, not beside it in a column a few letters wide.
   const name = await card.locator(".aname").boundingBox();
-  const download = await card.locator(":scope > span:last-child").boundingBox();
+  const download = await card.getByRole("button", { name: "Download release-checklist.md", exact: true }).boundingBox();
   expect(download.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
   expect(name.width).toBeGreaterThan(download.width);
   await page.screenshot({ path: test.info().outputPath("w027-phone-file-card.png") });

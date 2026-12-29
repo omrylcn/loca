@@ -241,7 +241,8 @@ async fn the_catalog_gives_the_board_a_tab_after_focus() {
             "vault",
             "meeting",
             "transcript",
-            "routines"
+            "routines",
+            "leaderboard"
         ]
     );
     let board = &list[2];

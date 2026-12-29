@@ -58,15 +58,15 @@ fn not_yours() -> axum::response::Response {
         .into_response()
 }
 
-/// Who asks, as far as routines care: their principal, and whether they may
-/// change routines.
-struct Caller {
-    principal: Option<String>,
-    manages: bool,
+/// Who asks, as far as routines (and leaderboards) care: their principal,
+/// and whether they may change them, which is one check for both.
+pub(super) struct Caller {
+    pub(super) principal: Option<String>,
+    pub(super) manages: bool,
 }
 
 impl Caller {
-    fn of(hub: &Hub, room: &str, headers: &HeaderMap) -> Self {
+    pub(super) fn of(hub: &Hub, room: &str, headers: &HeaderMap) -> Self {
         let session = hub.session_identity(session_of(headers));
         Self {
             principal: hub.caller_principal(

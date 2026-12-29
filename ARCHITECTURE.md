@@ -706,6 +706,27 @@ anchor is its e-mail.**
   `store/checkpoint.rs::a_copy_that_runs_already_does_not_stop_the_opening`;
   the image's flag: not enforced.
 
+**DATA-18. A leaderboard changes in one transaction, and a page is only ever told of the board as it stands.**
+- Rule: a rules change and an attempt are each checked against the board
+  inside the transaction that writes them: whether it is open, one value per
+  metric, the participant's limit, and that metrics keep their number, order,
+  direction and units once there is an attempt. Both raise the board's `rev`.
+  The board is then read back and ranked with no lock of the hub held, since
+  it may hold thousands of attempts and every loca waits for `rooms`; its
+  frame leaves under `rooms`, and only while `rev` is still the one read:
+  whoever changed the board meanwhile sends the newer one. An attempt is its
+  submitter's by the principal their credential proves, whichever credential
+  that is, never by a name.
+- Why: two attempts at the limit at once, or an attempt while the rules
+  change, would leave a table nobody could trust; a page that got an older
+  board last would keep showing it.
+- Where: `store/leaderboards.rs` (`change_leaderboard`, `insert_attempt`),
+  `hub/work/leaderboard.rs` (`board_changed`), `hub/work/leaderboard_rank.rs`.
+- Enforced by: `hub/work/tests/leaderboard.rs` (two attempts at the limit at
+  once; the order of the frames under attempts and changes at the same time;
+  a loca renamed and one deleted), `ws/leaderboards` (metrics under attempts,
+  an agent with only its invite, a named taker who left).
+
 ## Protocol and compatibility
 
 **PROTO-1. One list of frames, kept true by four checks.**
@@ -995,10 +1016,22 @@ exist.**
   (`script-src 'self'`, without `'unsafe-inline'`). Styles are allowed from
   the same origin and inline (`style-src 'self' 'unsafe-inline'`), and
   `index.html` uses a few `style` attributes. Every asset the shell names is
-  compiled into the binary and served with its content type.
+  compiled into the binary and served with its content type. An HTML file
+  shared in a loca is drawn only in an iframe whose `sandbox` attribute is
+  empty (no scripts, an opaque origin, no forms, no pop-ups). The page parses
+  it first, for two seconds and eight megabytes of markup at most, and takes
+  out its scripts, frames, templates, `<noscript>`s, `<link>`s, `<base>`,
+  `<meta http-equiv>`s and every link's address, then puts first a policy that
+  loads nothing (`default-src 'none'`, inline styles and `data:` pictures
+  only), and repeats this until a second reading changes nothing; what does
+  not settle is shown as text. Markdown is
+  drawn with every character of the file escaped; every other shared text is
+  drawn as text nodes.
 - Why: an injected script in a loca would act with the reader's session.
-- Where: `routes/static_assets.rs` (the policy), `web/index.html`.
-- Enforced by: `ws/server::web_shell_has_security_headers_and_http_bodies_are_bounded`.
+- Where: `routes/static_assets.rs` (the policy), `web/index.html`,
+  `web/assets/fileviewer.js` (a shared HTML file).
+- Enforced by: `ws/server::web_shell_has_security_headers_and_http_bodies_are_bounded`;
+  `tests/browser/file-viewer.spec.js` (a shared HTML file runs and loads nothing).
 
 **SEC-7. The relay secret never leaves the server.**
 - Rule: `LOCA_TURN_SECRET` is read only by the server. A browser gets one
@@ -2130,6 +2163,25 @@ exist.**
   [monitoring](docs/monitoring.md).
 - Enforced by: `make delivery-check` and `make wiki-native-check`, which
   are opt-in and not part of `make check`; otherwise review only.
+
+**KIT-5. A card's text is read as text from outside the kit.**
+- Rule: the server supplies the cards an agent is given about extensions
+  and roles (`GET /rooms/:id/cards`), and the kit reads them in one place,
+  `role_context.served_from_list`, for a turn and for `connect.sh` alike:
+  known shape only, each field and their number bounded, no control or
+  invisible character, the version of the text that was kept. What the
+  agent sees says that the text comes from the Building and never outranks
+  its operator, the Loca skill or Loca's principles. A read that fails
+  takes away no card that still holds.
+- Why: a card reaches the model on every agent of the Building. A long or
+  hidden text there would be the widest way into all of them, and a passing
+  error would tell them that what is on is off.
+- Where: `skill/agent-room/role_context.py`,
+  `skill/agent-room/served_cards.py`, `skill/agent-room/connect.d/cards.sh`.
+- Enforced by: `skill/agent-room/tests/test_served_cards.py`,
+  `skill/agent-room/tests/test_card_commands.py`; which cards apply is one
+  table for the server and the kit
+  (`skill/agent-room/tests/fixtures/card_cases.json`).
 
 ## Calls and voice
 

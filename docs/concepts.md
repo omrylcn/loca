@@ -806,7 +806,7 @@ is not one either: it is a view over Chat's own messages, the list of what
 they carry (`GET /rooms/:id/attachments`, behind the history's door), and is
 there wherever Chat's attachments are. Five
 are the modules every loca already had (Notes, Focus, Journal, Loca Wiki,
-Live); the Vault, the Loca Board, Meeting and its Transcript, and Routines came later:
+Live); the Vault, the Loca Board, Meeting and its Transcript, Routines and Leaderboard came later:
 
 | Id | Name | Adds | Routes it owns |
 |---|---|---|---|
@@ -820,6 +820,7 @@ Live); the Vault, the Loca Board, Meeting and its Transcript, and Routines came 
 | `meeting` | Meeting | a group voice call at the loca's table, up to twelve people; never in the Lobby, a Birebir, a mentat room or a person's own loca | `/rooms/:id/meeting/stage`, an agent's view (people's frames ride `/audio/ws`) |
 | `transcript` | Transcript | lets people in a meeting turn on its transcript, kept 30 days; sound is never kept; where Meeting may run | `/rooms/:id/transcript` |
 | `routines` | Routines | the Routines tab: jobs that recur weekly or monthly, each with its owner and who is reminded; each period is its own record, never a task; never in the Lobby, a Birebir or a mentat room | `/rooms/:id/routines…` |
+| `leaderboard` | Leaderboard | attempts at a defined piece of work, each with its submitter's own test results, ranked by the metrics the loca set; who may take part is a rule of each board; never in the Lobby, a Birebir or a mentat room | `/rooms/:id/leaderboards…` |
 
 Attentions, waits, reminders and memory are not extensions; they stay on.
 A loca follows up on a declared wait (after two minutes by default), a

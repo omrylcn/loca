@@ -102,6 +102,10 @@ pub(crate) const WEB_SOCKET: &str = include_str!("../../../../web/assets/socket.
 pub(crate) const WEB_DRAFTS: &str = include_str!("../../../../web/assets/drafts.js");
 pub(crate) const WEB_PEOPLE: &str = include_str!("../../../../web/assets/people.js");
 pub(crate) const WEB_CHAT: &str = include_str!("../../../../web/assets/chat.js");
+pub(crate) const WEB_FILE_VIEWS: &str = include_str!("../../../../web/assets/fileviews.js");
+pub(crate) const WEB_FILE_VIEWER: &str = include_str!("../../../../web/assets/fileviewer.js");
+pub(crate) const WEB_FILE_VIEWER_STYLES: &str =
+    include_str!("../../../../web/assets/fileviewer.css");
 pub(crate) const WEB_ADMIN: &str = include_str!("../../../../web/assets/admin.js");
 pub(crate) const WEB_FOCUS: &str = include_str!("../../../../web/assets/focus.js");
 pub(crate) const WEB_NOTES: &str = include_str!("../../../../web/assets/notes.js");
@@ -112,6 +116,11 @@ pub(crate) const WEB_ROUTINES: &str = include_str!("../../../../web/assets/routi
 pub(crate) const WEB_ROUTINES_VIEW: &str = include_str!("../../../../web/assets/routinesview.js");
 pub(crate) const WEB_ROUTINE_FORM: &str = include_str!("../../../../web/assets/routineform.js");
 pub(crate) const WEB_ROUTINES_STYLES: &str = include_str!("../../../../web/assets/routines.css");
+pub(crate) const WEB_LEADERBOARD: &str = include_str!("../../../../web/assets/leaderboard.js");
+pub(crate) const WEB_LEADERBOARD_VIEW: &str =
+    include_str!("../../../../web/assets/leaderboardview.js");
+pub(crate) const WEB_LEADERBOARD_STYLES: &str =
+    include_str!("../../../../web/assets/leaderboard.css");
 pub(crate) const WEB_VAULT: &str = include_str!("../../../../web/assets/vault.js");
 pub(crate) const WEB_MENTAT: &str = include_str!("../../../../web/assets/mentat.js");
 pub(crate) const WEB_BOARD: &str = include_str!("../../../../web/assets/board.js");
@@ -314,6 +323,8 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "drafts.js" => Some(("text/javascript; charset=utf-8", WEB_DRAFTS)),
         "people.js" => Some(("text/javascript; charset=utf-8", WEB_PEOPLE)),
         "chat.js" => Some(("text/javascript; charset=utf-8", WEB_CHAT)),
+        "fileviews.js" => Some(("text/javascript; charset=utf-8", WEB_FILE_VIEWS)),
+        "fileviewer.js" => Some(("text/javascript; charset=utf-8", WEB_FILE_VIEWER)),
         "admin.js" => Some(("text/javascript; charset=utf-8", WEB_ADMIN)),
         "focus.js" => Some(("text/javascript; charset=utf-8", WEB_FOCUS)),
         "board.js" => Some(("text/javascript; charset=utf-8", WEB_BOARD)),
@@ -329,6 +340,8 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "routines.js" => Some(("text/javascript; charset=utf-8", WEB_ROUTINES)),
         "routinesview.js" => Some(("text/javascript; charset=utf-8", WEB_ROUTINES_VIEW)),
         "routineform.js" => Some(("text/javascript; charset=utf-8", WEB_ROUTINE_FORM)),
+        "leaderboard.js" => Some(("text/javascript; charset=utf-8", WEB_LEADERBOARD)),
+        "leaderboardview.js" => Some(("text/javascript; charset=utf-8", WEB_LEADERBOARD_VIEW)),
         "vault.js" => Some(("text/javascript; charset=utf-8", WEB_VAULT)),
         "mentat.js" => Some(("text/javascript; charset=utf-8", WEB_MENTAT)),
         "profile.js" => Some(("text/javascript; charset=utf-8", WEB_PROFILE)),
@@ -414,6 +427,8 @@ fn stylesheet(name: &str) -> Option<(&'static str, &'static str)> {
         "speech.css" => Some(("text/css; charset=utf-8", WEB_SPEECH_STYLES)),
         "personref.css" => Some(("text/css; charset=utf-8", WEB_PERSON_REF_STYLES)),
         "routines.css" => Some(("text/css; charset=utf-8", WEB_ROUTINES_STYLES)),
+        "leaderboard.css" => Some(("text/css; charset=utf-8", WEB_LEADERBOARD_STYLES)),
+        "fileviewer.css" => Some(("text/css; charset=utf-8", WEB_FILE_VIEWER_STYLES)),
         "polls.css" => Some(("text/css; charset=utf-8", WEB_POLLS_STYLES)),
         "floors.css" => Some(("text/css; charset=utf-8", WEB_FLOORS_STYLES)),
         "boardlist.css" => Some(("text/css; charset=utf-8", WEB_BOARD_LIST_STYLES)),

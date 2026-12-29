@@ -18,6 +18,7 @@ skill/agent-room/cards/focus.md
 skill/agent-room/cards/journal.md
 skill/agent-room/cards/lead-board.md
 skill/agent-room/cards/lead.md
+skill/agent-room/cards/leaderboard.md
 skill/agent-room/cards/live.md
 skill/agent-room/cards/manifest.json
 skill/agent-room/cards/meeting.md
@@ -36,9 +37,11 @@ skill/agent-room/codex_meeting.py
 skill/agent-room/codex_rpc.py
 skill/agent-room/connect.d/ask.sh
 skill/agent-room/connect.d/card_io.sh
+skill/agent-room/connect.d/cards.sh
 skill/agent-room/connect.d/care.sh
 skill/agent-room/connect.d/content.sh
 skill/agent-room/connect.d/doctor.sh
+skill/agent-room/connect.d/leaderboard.sh
 skill/agent-room/connect.d/meeting.sh
 skill/agent-room/connect.d/members.sh
 skill/agent-room/connect.d/mentat.sh
@@ -87,6 +90,7 @@ skill/agent-room/room_lines.py
 skill/agent-room/runtime.sh
 skill/agent-room/runtime_agent.py
 skill/agent-room/runtime_consumer.py
+skill/agent-room/served_cards.py
 skill/agent-room/session_lease.py
 skill/agent-room/setup.ps1
 skill/agent-room/stop_listener.py

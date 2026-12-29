@@ -478,24 +478,21 @@ body.audio-call-back #feed .callline .callback { display: inline-grid; place-ite
 #feed .attachments { gap: 10px; margin-top: 8px; }
 #feed .attachimg { width: 200px; height: 130px; max-width: 100%; object-fit: cover; box-sizing: border-box;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
-#feed .attachchip { display: inline-grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 0;
-  align-items: center; align-self: flex-end; max-width: min(100%, 360px); min-height: 52px; box-sizing: border-box;
-  padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+#feed .attachchip { display: inline-grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 0;
+  align-items: center; align-self: flex-end; max-width: min(100%, 440px); min-height: 52px; box-sizing: border-box;
+  padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
   color: var(--txt); font-size: 14px; font-family: inherit; text-align: left; }
-#feed .attachchip:hover { border-color: var(--dim); }
-#feed .attachchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #feed .attachchip .aglyph { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; width: 30px; height: 36px;
   border-radius: 4px; background: var(--panel2); color: var(--muted); font-weight: 600; font-size: 9px; font-family: inherit; letter-spacing: .02em; }
 #feed .attachchip[data-ext="pdf"] .aglyph { background: var(--bad); color: var(--on-bad); }
 #feed .attachchip .aname { grid-column: 2; grid-row: 1; font-weight: 600; line-height: 1.3; }
 #feed .attachchip .asize { grid-column: 2; grid-row: 2; color: var(--dim); font-size: 12px; }
-#feed .attachchip > span:last-child { grid-column: 3; grid-row: 1 / 3; color: var(--dim); font-size: 12px; }
-#feed .attachchip:hover > span:last-child { color: var(--txt); }
+/* Open and Download stand at the card's end. */
+#feed .attachchip .aacts { grid-column: 3; grid-row: 1 / 3; display: flex; gap: 6px; }
 /* On a phone the card is narrow: the name takes its whole width and breaks
-   between words, and Download goes under it, beside the size. */
+   between words, and the buttons go on a line under the size. */
 @media (max-width: 760px) {
-  #feed .attachchip .aname { grid-column: 2 / 4; }
-  #feed .attachchip > span:last-child { grid-row: 2; }
+  #feed .attachchip .aacts { grid-column: 2; grid-row: 3; margin-top: 6px; }
 }
 /* Tables and code in a message. */
 #feed .markdown .tablewrap { max-width: 620px; margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }

@@ -214,6 +214,20 @@
       "fields": { "id": "u64" },
       "when": "A routine was deleted (Routines extension), its periods with it. filter=all only."
     },
+    "leaderboard": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::Leaderboard",
+      "fields": { "leaderboard": "Leaderboard" },
+      "when": "A leaderboard was defined, its rules changed, it was closed or reopened, or an attempt at it was submitted or withdrawn (Leaderboard extension): its whole state with its table. A client keeps the higher rev. can_take, you and attempts are absent: they depend on the reader or are read on demand. It wakes nobody. filter=all only."
+    },
+    "leaderboard_removed": {
+      "socket": "loca",
+      "layer": "loca",
+      "source": "ServerFrame::LeaderboardRemoved",
+      "fields": { "id": "u64" },
+      "when": "A leaderboard was deleted (Leaderboard extension), its attempts with it. filter=all only."
+    },
     "goal": {
       "socket": "loca",
       "layer": "loca",
@@ -1342,6 +1356,55 @@
         "note": "string"
       },
       "optional": ["done_by", "done_at", "note"]
+    },
+    "Leaderboard": {
+      "fields": {
+        "id": "u64",
+        "room": "string",
+        "title": "string",
+        "description": "string",
+        "metrics": "LeaderboardMetric[]",
+        "takers": "everyone | agents | people | named",
+        "named": "string[]",
+        "attempt_limit": "u32",
+        "open": "bool",
+        "created_by": "string",
+        "created_at": "u64",
+        "rev": "u64",
+        "standings": "LeaderboardStanding[]",
+        "can_take": "bool",
+        "you": "string",
+        "attempts": "LeaderboardAttempt[]"
+      },
+      "optional": ["description", "attempt_limit", "can_take", "you", "attempts"]
+    },
+    "LeaderboardMetric": {
+      "fields": {
+        "name": "string",
+        "unit": "string",
+        "better": "higher | lower"
+      },
+      "optional": ["unit"]
+    },
+    "LeaderboardStanding": {
+      "fields": {
+        "rank": "u32",
+        "best": "LeaderboardAttempt",
+        "attempts": "u32"
+      }
+    },
+    "LeaderboardAttempt": {
+      "fields": {
+        "id": "u64",
+        "board": "u64",
+        "by": "string",
+        "name": "string",
+        "kind": "agent | user",
+        "values": "f64[]",
+        "note": "string",
+        "at": "u64"
+      },
+      "optional": ["note"]
     }
   }
 }

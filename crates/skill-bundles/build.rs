@@ -6,6 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "build/cards.rs"]
+mod cards;
+
 fn emit_rerun_for_tree(dir: &Path) {
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
@@ -86,4 +89,9 @@ fn main() {
 
     let out = out_dir.join("skill_bundles_data.rs");
     std::fs::write(&out, generated).expect("write generated skill bundle table");
+
+    cards::generate(
+        &root.join("skill/agent-room/cards"),
+        &out_dir.join("cards_data.rs"),
+    );
 }

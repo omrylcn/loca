@@ -6,13 +6,45 @@
 //! - `PUT /rooms/:id/extensions {"enabled": [...]}` — replace the set.
 //! - `PUT|DELETE /rooms/:id/extensions/:ext` — add or remove one.
 //!
+//! - `GET /rooms/:id/cards` — the extensions' and roles' cards that apply to
+//!   the caller here (`extension_cards.rs`).
+//!
 //! Changes are for the loca's appointed Operator, the Master and Smasters.
 //! The fence below refuses every route of an extension that is off.
+use super::extension_cards::get_cards;
 use super::rooms::is_room_operator_req;
 use crate::{
     admin_token_of, hub, room_decision_of, session_of, HashMap, HeaderMap, Hub, IntoResponse, Json,
     Path, Query, RoomAccess, SenderType, State, StatusCode,
 };
+
+/// The extensions a mentat room never takes: it is a place to consult, not to
+/// hand out work or to compete.
+const NOT_IN_A_MENTAT_ROOM: [&str; 6] = [
+    "board",
+    "focus",
+    "leaderboard",
+    "live",
+    "meeting",
+    "routines",
+];
+
+/// The extension routes and the cards, merged whole into the public router
+/// before its fences.
+pub(crate) fn routes() -> axum::Router<Hub> {
+    use axum::routing::{get, put};
+    axum::Router::new()
+        .route("/extensions", get(extension_catalog))
+        .route(
+            "/rooms/{id}/extensions",
+            get(get_extensions).put(put_extensions),
+        )
+        .route(
+            "/rooms/{id}/extensions/{ext}",
+            put(add_extension).delete(remove_extension),
+        )
+        .route("/rooms/{id}/cards", get(get_cards))
+}
 
 /// The one refusal every disabled extension gives, reads and writes alike.
 /// The Loca Board's says plainly what is off, in front of the shared words.
@@ -94,7 +126,7 @@ fn room_view(hub: &Hub, room: &str, headers: &HeaderMap) -> serde_json::Value {
 }
 
 /// `GET /extensions` — the catalog, for the create screen.
-pub(crate) async fn extension_catalog() -> impl IntoResponse {
+async fn extension_catalog() -> impl IntoResponse {
     Json(serde_json::json!({
         "catalog": protocol::EXTENSIONS,
         "defaults": protocol::default_new_extensions(),
@@ -102,7 +134,7 @@ pub(crate) async fn extension_catalog() -> impl IntoResponse {
 }
 
 /// `GET /rooms/:id/extensions`.
-pub(crate) async fn get_extensions(
+async fn get_extensions(
     State(hub): State<Hub>,
     access: RoomAccess,
     headers: HeaderMap,
@@ -182,20 +214,16 @@ fn apply(
         )
             .into_response();
     };
-    // A mentat room is a place to consult, not to hand out work.
     let asked: Vec<&str> = match edit {
         hub::ExtensionEdit::Replace(list) => list.iter().map(String::as_str).collect(),
         hub::ExtensionEdit::Add(one) => vec![one],
         hub::ExtensionEdit::Remove(_) => Vec::new(),
     };
-    if hub.is_mentat_room(room)
-        && asked
-            .iter()
-            .any(|id| hub::MENTAT_NO_EXTENSIONS.contains(id))
-    {
+    if hub.is_mentat_room(room) && asked.iter().any(|id| NOT_IN_A_MENTAT_ROOM.contains(id)) {
         return (
             StatusCode::CONFLICT,
-            "a mentat room takes no Loca Board, Focus, Live, Meeting or Routines: it is a place to consult",
+            "a mentat room takes no Loca Board, Focus, Leaderboard, Live, Meeting or Routines: \
+             it is a place to consult",
         )
             .into_response();
     }
@@ -235,7 +263,7 @@ fn apply(
 }
 
 /// `PUT /rooms/:id/extensions {"enabled": [...]}` — replace the whole set.
-pub(crate) async fn put_extensions(
+async fn put_extensions(
     State(hub): State<Hub>,
     access: RoomAccess,
     headers: HeaderMap,
@@ -252,7 +280,7 @@ pub(crate) async fn put_extensions(
 }
 
 /// `PUT /rooms/:id/extensions/:ext` — add one.
-pub(crate) async fn add_extension(
+async fn add_extension(
     State(hub): State<Hub>,
     access: RoomAccess,
     headers: HeaderMap,
@@ -269,7 +297,7 @@ pub(crate) async fn add_extension(
 }
 
 /// `DELETE /rooms/:id/extensions/:ext` — remove one. Its records stay.
-pub(crate) async fn remove_extension(
+async fn remove_extension(
     State(hub): State<Hub>,
     access: RoomAccess,
     headers: HeaderMap,

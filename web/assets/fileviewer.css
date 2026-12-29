@@ -1,0 +1,146 @@
+/* The file viewer's dialog (fileviewer.js) and its views, and the Open and Download buttons of a file chip in Chat. */
+/* Drawn like the floor window (floors.css): a panel card with a head, a row of
+   tabs and a body that scrolls, theme tokens only. On a phone it is a full sheet. */
+
+/* ── One small button style: an icon and a word. */
+.fvbtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--txt);
+  font-family: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.fvbtn svg { flex: 0 0 auto; color: var(--muted); }
+.fvbtn:hover { border-color: var(--muted); background: var(--panel2); }
+.fvbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fvbtn:disabled { opacity: .6; cursor: progress; }
+
+/* ── A file under a message: tile, name, size, then Open and Download. */
+.attachchip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; max-width: 100%; min-height: 44px;
+  padding: 6px 8px 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2);
+  color: var(--accent2); font: 11px var(--mono); }
+.attachchip .aglyph { color: var(--muted); font-weight: 600; }
+.attachchip .aname { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; unicode-bidi: isolate;
+  overflow-wrap: break-word; }
+.attachchip button.aname { cursor: pointer; }
+.attachchip button.aname:hover { text-decoration: underline; }
+.attachchip button.aname:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.attachchip .asize { color: var(--dim); }
+.attachchip .aacts { display: inline-flex; gap: 6px; }
+.attachchip .fvbtn { height: 28px; padding: 0 9px; background: var(--panel); font-size: 12px; }
+
+/* ── The dialog. */
+.fileviewer { box-sizing: border-box; display: none; flex-direction: column; width: min(980px, calc(100vw - 32px));
+  height: min(780px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; overflow: hidden; border: 0;
+  border-radius: 16px; background: var(--panel); color: var(--txt); font-family: var(--font-sans, inherit); font-size: 14px;
+  box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent); }
+.fileviewer[open] { display: flex; }
+.fileviewer::backdrop { background: color-mix(in srgb, #000 55%, transparent); }
+.fvhead { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 14px 14px 12px 20px; }
+.fvtile { flex: 0 0 auto; display: grid; place-items: center; width: 34px; height: 40px; border-radius: 6px;
+  background: var(--panel2); color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .02em; }
+.fvtitle { flex: 1 1 auto; min-width: 0; }
+.fvtitle h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fvsub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.fvacts { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.fvclose { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
+  border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.fvclose:hover, .fvclose:focus-visible { background: var(--panel2); color: var(--txt); outline: none; }
+.fvclose:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+
+/* ── Tabs on the left, the shown view's tools on the right. */
+.fvtabs { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+.fvtabs[hidden] { display: none; }
+.fvtabs [role=tablist] { display: flex; gap: 4px; overflow-x: auto; }
+.fvtab { flex: 0 0 auto; height: 38px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: transparent;
+  color: var(--muted); font-family: inherit; font-size: 14px; cursor: pointer; }
+.fvtab[aria-selected="true"] { color: var(--txt); border-bottom-color: var(--accent); font-weight: 600; }
+.fvtab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fvtools { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fvtoolset { display: flex; align-items: center; gap: 8px; }
+.fvtoolset[hidden] { display: none; }
+.csvfilter { box-sizing: border-box; width: 200px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--txt); font-family: inherit; font-size: 13px; color-scheme: var(--scheme); }
+.csvfilter:focus { outline: none; border-color: var(--accent); }
+
+/* ── The body: the shown view, scrolled within the dialog. */
+.fvbody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.fvbody:focus, .csvscroll:focus { outline: none; }
+.fvbody:focus-visible, .csvscroll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.fvpanel[hidden] { display: none !important; }
+.fvnote { margin: 0; padding: 14px 20px; color: var(--muted); font-size: 14px; }
+.fvnote:empty { display: none; }
+.fvnote.error { color: var(--bad); }
+.fverror { margin: 12px 20px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); border-radius: 8px;
+  background: color-mix(in srgb, var(--bad) 7%, var(--panel)); color: var(--txt); font-size: 13px; overflow-wrap: anywhere; }
+
+/* Plain text: monospaced, each line numbered in a gutter the copy leaves out. */
+.fvplain { --fv-gutter: 3ch; margin: 0; padding: 12px 20px 16px 0; list-style: none; counter-reset: fvline;
+  font: 12.5px/1.6 var(--font-mono, var(--mono)); color: var(--txt); }
+.fvplain li { position: relative; min-height: 1.6em; padding-left: calc(var(--fv-gutter) + 32px); white-space: pre-wrap;
+  overflow-wrap: anywhere; counter-increment: fvline; }
+.fvplain li::before { content: counter(fvline); position: absolute; left: 0; width: calc(var(--fv-gutter) + 12px); padding-right: 8px;
+  border-right: 1px solid var(--line); color: var(--dim); text-align: right; user-select: none; }
+.fvplain li.fvbad { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.fvmore { margin: 0; padding: 0 20px 16px; color: var(--muted); font-size: 13px; }
+
+/* Markdown at the size Chat reads, Appearance's text size included (personal.css). */
+.fvmarkdown { max-width: 760px; padding: 18px 24px 24px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.fvmarkdown h1 { font-size: 1.45em; } .fvmarkdown h2 { font-size: 1.25em; } .fvmarkdown h3 { font-size: 1.1em; }
+.fvmarkdown table, .fvmarkdown code.inline, .fvmarkdown pre.code { font-size: .92em; }
+.fvmarkdown pre.code { padding: 10px 12px; border-radius: 8px; background: var(--panel2); overflow-x: auto; }
+
+/* HTML: the file's own page, on white as a browser draws it. */
+.fileviewer iframe { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: #fff; }
+
+/* JSON: a tree of folds, coloured by the theme. */
+.jsontree, .jsontree ul { margin: 0; padding: 0; list-style: none; }
+.jsontree { padding: 12px 20px 16px; font: 12.5px/1.65 var(--font-mono, var(--mono)); color: var(--txt); }
+.jsontree ul { padding-left: 18px; border-left: 1px solid var(--panel2); margin-left: 5px; }
+.jsontree li { overflow-wrap: anywhere; }
+.jsontree summary { cursor: pointer; list-style: none; }
+.jsontree summary::-webkit-details-marker { display: none; }
+.jsontree summary::before { content: ""; display: inline-block; width: 0; height: 0; margin: 0 6px 1px -12px;
+  border: 4px solid transparent; border-left: 5px solid var(--muted); border-right: 0; transition: transform .1s; }
+.jsontree details[open] > summary::before { transform: rotate(90deg); }
+.jsontree summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.jsontree > li { padding-left: 12px; }
+.jsontree .jkey, .jsontree .jstr { unicode-bidi: isolate; }
+.jsontree .jkey { color: var(--accent2); }
+.jsontree .jstr { color: var(--human); }
+.jsontree .jnum { color: var(--agent); }
+.jsontree .jbool, .jsontree .jnull { color: var(--iye); }
+.jsontree .jpunct { color: var(--muted); }
+.jsontree .jcount { margin: 0 6px; padding: 0 6px; border-radius: 9px; background: var(--panel2); color: var(--muted); font-size: 11px; }
+.jsontree .jshut { color: var(--muted); }
+.jsontree details[open] > summary .jshut { display: none; }
+.jsontree .jend { display: block; }
+.jsontree .jmore { color: var(--muted); font-style: italic; }
+
+/* CSV: a table whose head stays at the top as it scrolls. */
+.csvwrap { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.csvcount { margin: 0; padding: 8px 20px; color: var(--muted); font-size: 12.5px; }
+.csvscroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 16px; }
+.csvtable { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.csvtable th { position: sticky; top: 0; z-index: 1; padding: 0; background: var(--panel2); border-bottom: 1px solid var(--line); text-align: left; }
+.csvtable th button { display: flex; align-items: center; gap: 4px; width: 100%; height: 34px; padding: 0 10px; border: 0; background: none;
+  color: var(--txt); font: 600 13px var(--font-sans, inherit); white-space: nowrap; cursor: pointer; }
+.csvtable th button::after { content: ""; width: 10px; color: var(--muted); }
+.csvtable th[aria-sort="ascending"] button::after { content: "▲"; font-size: 9px; }
+.csvtable th[aria-sort="descending"] button::after { content: "▼"; font-size: 9px; }
+.csvtable th button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.csvtable td { max-width: 420px; padding: 6px 10px; border-bottom: 1px solid var(--panel2); vertical-align: top; white-space: pre-wrap;
+  overflow-wrap: anywhere; }
+.csvtable td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.csvtable tbody tr:hover td { background: color-mix(in srgb, var(--panel2) 50%, transparent); }
+
+@media (max-width: 760px) {
+  .fileviewer { width: 100%; height: 100%; border-radius: 0; }
+  .fvhead { flex-wrap: wrap; padding: 10px 8px 10px 14px; gap: 10px; }
+  .fvacts .fvbtn, .fvclose, .attachchip .fvbtn { height: 40px; }
+  .fvclose { width: 40px; }
+  .fvtabs { flex-wrap: wrap; gap: 0 8px; padding: 0 14px; }
+  /* The filter takes a line of its own; Copy stays beside the tabs. */
+  .fvtools:has(.fvtoolset:not([hidden]) .csvfilter) { margin-left: 0; width: 100%; padding-bottom: 8px; }
+  .fvtools .fvtoolset:has(.csvfilter), .csvfilter { flex: 1 1 auto; width: 100%; }
+  .fvplain, .jsontree { padding-right: 12px; }
+  .fvplain li { padding-left: calc(var(--fv-gutter) + 26px); }
+  .fvmarkdown { padding: 14px 16px 20px; }
+  .csvcount, .csvscroll { padding-left: 14px; padding-right: 14px; }
+}

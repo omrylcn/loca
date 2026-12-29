@@ -194,6 +194,27 @@
       ]
     },
     {
+      "word": "leaderboard",
+      "meaning": "a defined piece of work of a loca with the metrics its attempts are measured by and who may take part; each attempt carries its submitter's own results and is ranked at once (the leaderboard extension)",
+      "identifiers": ["leaderboards", "leaderboard_attempts", "LeaderboardRecord", "Takers", "standings", "takes_part"],
+      "homes": [
+        {"path": "crates/server/src/routes/leaderboards.rs", "symbol": "pub(crate) fn routes() -> axum::Router<Hub>"},
+        {"path": "crates/server/src/store/leaderboards.rs", "symbol": "pub(crate) fn insert_attempt("},
+        {"path": "crates/server/src/hub/work/leaderboard.rs", "symbol": "pub fn submit_attempt("},
+        {"path": "crates/server/src/hub/work/leaderboard_rank.rs", "symbol": "pub(crate) fn standings("}
+        ]
+      },
+      {
+      "word": "extension card",
+      "meaning": "the short manual an agent is given where an extension is on or a role holds; kept in skill/agent-room/cards, embedded by the server and served per caller; not a profile card",
+      "identifiers": ["cards/manifest.json", "served_cards", "get_cards", "role_context", "CARDS"],
+      "homes": [
+        {"path": "crates/skill-bundles/src/cards.rs", "symbol": "pub struct Card {"},
+        {"path": "crates/server/src/routes/extension_cards.rs", "symbol": "pub(crate) async fn get_cards("},
+        {"path": "skill/agent-room/served_cards.py", "symbol": "def room_state("}
+      ]
+    },
+    {
       "word": "lesson",
       "meaning": "what went wrong once, proposed as a line for the Vault and written there when accepted",
       "identifiers": ["lesson", "LessonProposal"],
@@ -225,11 +246,11 @@
     {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "sendpost", "session", "socket", "clipboard"]},
     {"feature": "Page frame: sidebar, Home, the Loca Overview, search, loca header", "stems": ["styles", "sidebar", "home", "overview", "myloca", "mylocaagents", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
     {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
-    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "messagecopy", "feed", "composer", "drafts", "addressing", "threads", "caretaker", "polls", "pollview"]},
+    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "messagecopy", "feed", "fileviewer", "fileviews", "composer", "drafts", "addressing", "threads", "caretaker", "polls", "pollview"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "callscreen", "calltones", "callwave", "screenview", "talk"]},
     {"feature": "Meeting (a loca's group voice call)", "stems": ["meeting", "meetingcall", "meetingcore", "meetingpanel", "meetingscreen", "meetingstage", "meetingstart", "meetingtable", "meetingtext", "meetingvoice"]},
-    {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, Routines, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "routines", "routinesview", "routineform", "page-content"]},
+    {"feature": "A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, Routines, Leaderboard, memory, mentat", "stems": ["files", "notes", "focus", "continuity", "board", "boardlist", "boardmove", "taskview", "vault", "wiki", "memory", "mentat", "routines", "routinesview", "routineform", "leaderboard", "leaderboardview", "page-content"]},
     {"feature": "Managing a loca", "stems": ["admin", "extensions", "identity", "locadelete", "locamenu", "calldialog", "page-manage"]},
     {"feature": "People, seats and Birebir", "stems": ["people", "roster", "seats", "personref", "keepfocus", "personactions", "dm", "ranks", "kitversion", "avatar", "picture", "pictureview", "coworker", "coworkerrules", "coworkercore", "coworkermanage", "coworkeroutbox", "agentwindow", "agentlocas", "personsections", "outbox", "outboxcore", "outboxpolicy", "outboxpanel", "outboxmarks"]},
     {"feature": "Building view: settings, keys, floors, notifications", "stems": ["buildingsettings", "buildingoutbox", "masteragent", "deletedlocas", "backups", "keptlist", "space", "keys", "personkeys", "personemail", "groups", "floors", "floorwindow", "floorboard", "notifications", "page-people"]},

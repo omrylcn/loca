@@ -144,7 +144,7 @@ const CASES = [
     start: page => page.evaluate(() => {
       const chip = attachmentChip(state.room, { id: "att_synthetic_dl", name: "synthetic.txt", size: 3 });
       document.getElementById("feed").appendChild(chip);
-      chip.click();
+      chip.querySelector(".fvbtn").click();
     }),
   },
   {

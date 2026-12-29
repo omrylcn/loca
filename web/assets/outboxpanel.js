@@ -60,10 +60,10 @@ let outboxAgentRows = null;
     return `expires in ${plural(Math.round(minutes / 60), "hour")}`;
   }
   // A file as the readers would get it: its kind, name and size. It opens
-  // as a file opens in the chat (an image in place, text in a tab, others
+  // as a file opens in the chat (an image in place, text in the viewer, others
   // saved), read from the hold before anyone else can.
   function fileHtml(a, holdId) {
-    const ext = (/\.([a-z0-9]{1,4})$/i.exec(a.name || "")?.[1] || "file").toLowerCase();
+    const ext = fileTile(a.name);
     return `<button type="button" class="attachchip obxfile" data-ext="${esc(ext)}" data-outbox-file="${esc(a.id)}" data-outbox-hold="${Number(holdId)}"` +
       ` aria-label="Open ${esc(a.name || "file")}"><span class="aglyph" aria-hidden="true">${esc(ext.toUpperCase())}</span>` +
       `<span class="aname">${esc(a.name || "file")}</span><span class="asize">${esc(fmtBytes(a.size))}</span></button>`;
@@ -251,7 +251,7 @@ let outboxAgentRows = null;
     const h = outbox.describe().holds.find(x => x.id === holdId);
     const a = h?.attachments?.find(x => x.id === fileId);
     if (!a) return;
-    await openAttachment(state.room, a, outbox.fileNotOpened(a), (_, id, mime) => outbox.fileBlob(holdId, id, mime));
+    await openAttachment(state.room, a, outbox.fileNotOpened(a), (_, id, mime) => outbox.fileBytes(holdId, id, mime));
   }
 
   // Building › Coworker is on screen.

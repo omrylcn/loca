@@ -229,6 +229,50 @@ fn probes(room: &str) -> Vec<(&'static str, reqwest::Method, String, Option<Valu
             format!("/rooms/{room}/routines/1/undone"),
             Some(serde_json::json!({})),
         ),
+        (
+            "leaderboard",
+            Method::GET,
+            format!("/rooms/{room}/leaderboards"),
+            None,
+        ),
+        (
+            "leaderboard",
+            Method::POST,
+            format!("/rooms/{room}/leaderboards"),
+            Some(serde_json::json!({
+                "title": "t", "metrics": [{"name": "score", "better": "higher"}]
+            })),
+        ),
+        (
+            "leaderboard",
+            Method::GET,
+            format!("/rooms/{room}/leaderboards/1"),
+            None,
+        ),
+        (
+            "leaderboard",
+            Method::PATCH,
+            format!("/rooms/{room}/leaderboards/1"),
+            Some(serde_json::json!({"open": false})),
+        ),
+        (
+            "leaderboard",
+            Method::DELETE,
+            format!("/rooms/{room}/leaderboards/1"),
+            None,
+        ),
+        (
+            "leaderboard",
+            Method::POST,
+            format!("/rooms/{room}/leaderboards/1/attempts"),
+            Some(serde_json::json!({"values": [1]})),
+        ),
+        (
+            "leaderboard",
+            Method::DELETE,
+            format!("/rooms/{room}/leaderboards/1/attempts/1"),
+            None,
+        ),
     ]
 }
 
@@ -271,7 +315,8 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
             "vault",
             "meeting",
             "transcript",
-            "routines"
+            "routines",
+            "leaderboard"
         ]
     );
     assert_eq!(
@@ -463,7 +508,12 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
             body,
         )
         .await;
-        if ext == "focus" || ext == "board" || ext == "notes" || ext == "vault" || ext == "routines"
+        if ext == "focus"
+            || ext == "board"
+            || ext == "notes"
+            || ext == "vault"
+            || ext == "routines"
+            || ext == "leaderboard"
         {
             assert_eq!(status, 403, "{method} {path}: {v}");
         } else {
@@ -655,9 +705,9 @@ async fn existing_locas_keep_every_extension_across_an_upgrade() {
     for (ext, method, path, body) in probes("old") {
         let (status, v) = call(method.clone(), format!("{base}{path}"), admin, body).await;
         // An extension added to the catalog later (the Vault, the Loca Board,
-        // which now holds the tasks, Routines) is not switched on in a
-        // loca from before extensions existed.
-        if ext == "vault" || ext == "board" || ext == "routines" {
+        // which now holds the tasks, Routines, Leaderboard) is not switched
+        // on in a loca from before extensions existed.
+        if ext == "vault" || ext == "board" || ext == "routines" || ext == "leaderboard" {
             assert!(fenced(status, &v), "{method} {path}: {status} {v}");
             continue;
         }
