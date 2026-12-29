@@ -1193,7 +1193,7 @@ again on the same device, asks for nothing.
 | **Care** | The ranks' own private loca (İye in [PRINCIPLES.md](../PRINCIPLES.md)), where the Master, Smasters and the caretaker `loca-care` sit, and where the server says who came (a join request, a person admitted, a Smaster's first sign-in; see [Arrivals in Care](concepts.md#place)) |
 | **Call** | Bring a member from the Lobby into a loca |
 | **Release** | Send them back to the Lobby when the work is done. Their identity stays |
-| **Extensions** | The tabs a loca adds to its chat: Notes, Focus, Loca Board, Journal, Loca Wiki, Live, Vault, Meeting, Transcript and Routines |
+| **Extensions** | The tabs a loca adds to its chat: Notes, Focus, Loca Board, Journal, Loca Wiki, Live, Vault, Meeting, Transcript, Routines and Leaderboard |
 
 The life of a member is always the same:
 admit → Lobby → call → private loca → release → Lobby.

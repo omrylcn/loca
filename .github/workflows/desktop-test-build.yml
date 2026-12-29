@@ -115,7 +115,7 @@ jobs:
       # As in the release build, without releaseId or a token: tauri-action
       # then only builds the bundles and uploads nothing.
       - name: Build installers
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           LOCA_DEFAULT_SERVER: ${{ matrix.flavor == 'host' && 'http://127.0.0.1:8787' || '' }}
         with:

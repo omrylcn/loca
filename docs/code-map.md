@@ -371,7 +371,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/outbox/gate.rs` — The Outbox gate every agent message passes in `post_ranked`: deliver it, or hold it for the agent's approver and answer the receipt. — ~300 lines
 - `crates/server/src/hub/outbox/here.rs` — What an agent's Outbox is in one loca: its approver's level there, else the agent's default, never below the Building's least. — ~300 lines
 - `crates/server/src/hub/outbox/locas.rs` — An agent's Outbox level per loca as its approver reads and sets it: the locas it is in, the level chosen for each, the default. — ~300 lines
-- `crates/server/src/hub/outbox/sealed.rs` [SEC-12] — The Outbox model's key sealed at rest (SEC-12): XChaCha20-Poly1305 under a key derived from the root key, bound to the model's origin. — ~100 lines
+- `crates/server/src/hub/outbox/sealed.rs` [SEC-12] — The Outbox model's key sealed at rest (SEC-12): XChaCha20-Poly1305 under a key derived from the root key, bound to the model's origin. — ~200 lines
 - `crates/server/src/hub/outbox/settings.rs` [SEC-12] — The Outbox in Building › Settings › Outbox: the model connection, its key and Test, the Building rules, and the two least policies. — ~500 lines
 - `crates/server/src/hub/outbox/view.rs` — A held message as its approver reads it: the hold, the loca it waits in, and how many would read it there. — ~100 lines
 

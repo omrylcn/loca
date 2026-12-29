@@ -18,7 +18,7 @@ protocol = { path = "../protocol" }
 loca-sidecar = { path = "../sidecar" }
 # Pinned exactly: the Opus decoder (pure Rust, no C, BSD-3-Clause; SILK decode and concealment
 # bit-exact with libopus 1.6.1 by its own reference tests). Its encoder makes the tests' fixtures.
-opus-pure = "=0.2.6"
+opus-pure = "=0.2.7"
 # The HTTP client of the speech-to-text endpoint, blocking, in scribe's two worker threads; the same
 # crate and version loca-admin uses.
 ureq = "=3.6.0"

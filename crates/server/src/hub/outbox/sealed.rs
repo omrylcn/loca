@@ -13,7 +13,7 @@
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand::RngCore;
+use rand::Rng;
 
 use crate::rootkey::derive;
 use crate::store::outbox::model::SealedKey;
@@ -56,13 +56,13 @@ pub fn seal(root: &str, key: &str, origin: &str) -> Option<SealedKey> {
     if root.is_empty() {
         return None;
     }
-    let mut salt = vec![0u8; 16];
-    let mut nonce = vec![0u8; 24];
+    let mut salt = [0u8; 16];
+    let mut nonce = [0u8; 24];
     rand::rng().fill_bytes(&mut salt);
     rand::rng().fill_bytes(&mut nonce);
     let sealed = cipher(root, &salt)
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &XNonce::from(nonce),
             Payload {
                 msg: key.as_bytes(),
                 aad: &aad(origin),
@@ -71,8 +71,8 @@ pub fn seal(root: &str, key: &str, origin: &str) -> Option<SealedKey> {
         .ok()?;
     Some(SealedKey {
         sealed,
-        nonce,
-        salt,
+        nonce: nonce.to_vec(),
+        salt: salt.to_vec(),
     })
 }
 
@@ -80,12 +80,13 @@ pub fn seal(root: &str, key: &str, origin: &str) -> Option<SealedKey> {
 /// does not open (another root key, another Building's copy, another
 /// origin, damaged bytes).
 pub fn open(root: &str, sealed: &SealedKey, origin: &str) -> Option<ModelKey> {
-    if root.is_empty() || sealed.nonce.len() != 24 {
+    if root.is_empty() {
         return None;
     }
+    let nonce: [u8; 24] = sealed.nonce.as_slice().try_into().ok()?;
     let bytes = cipher(root, &sealed.salt)
         .decrypt(
-            XNonce::from_slice(&sealed.nonce),
+            &XNonce::from(nonce),
             Payload {
                 msg: &sealed.sealed,
                 aad: &aad(origin),
@@ -127,5 +128,38 @@ mod tests {
         damaged.sealed[0] ^= 1;
         assert!(open("root-one", &damaged, here).is_none(), "damaged bytes");
         assert!(seal("", &key, here).is_none(), "no root key, no seal");
+    }
+
+    /// A database keeps its sealed key across upgrades: this one was sealed
+    /// by 0.40.0 (chacha20poly1305 0.10) and must open under every later
+    /// version of the libraries, or the Master would have to enter it again.
+    #[test]
+    fn a_key_sealed_by_an_earlier_release_still_opens() {
+        let sealed = SealedKey {
+            sealed: vec![
+                167, 202, 38, 249, 154, 85, 126, 112, 224, 111, 76, 248, 75, 89, 97, 177, 69, 234,
+                64, 165, 156, 234, 248, 167, 17, 37, 192, 23, 117, 183, 212, 29, 196,
+            ],
+            nonce: vec![
+                223, 65, 91, 250, 52, 196, 16, 114, 226, 228, 231, 87, 246, 167, 249, 78, 185, 132,
+                87, 35, 21, 201, 66, 243,
+            ],
+            salt: vec![
+                216, 62, 196, 41, 249, 254, 151, 91, 229, 106, 235, 94, 103, 120, 196, 10,
+            ],
+        };
+        let opened = open("root-one", &sealed, "https://models.example.test:443").unwrap();
+        assert_eq!(opened.bearer(), "Bearer made-up-model-key");
+        for nonce in [&sealed.nonce[..23], &[]] {
+            let short = SealedKey {
+                nonce: nonce.to_vec(),
+                ..sealed.clone()
+            };
+            assert!(
+                open("root-one", &short, "https://models.example.test:443").is_none(),
+                "a nonce of {} bytes",
+                nonce.len()
+            );
+        }
     }
 }

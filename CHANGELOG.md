@@ -22,6 +22,29 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-30
+
+### Changed
+
+- Loca stands on newer versions of its libraries: tokio, socket2, zip, and
+  the ones that make its random keys (rand 0.10) and seal the Outbox model's
+  key (chacha20poly1305 0.11). The container image is built with Rust 1.100
+  on the current Debian 12. Nothing changes for a user or an operator: a key
+  is still minted from the operating system's random source, and an Outbox
+  model key sealed by an earlier release still opens, so nobody has to enter
+  it again.
+
+### Fixed
+
+- The buttons of a file's card stay inside the card where the conversation
+  is narrow: on a phone, on a tablet, and beside a call's panel. Since a text
+  file can be opened in the page (0.40.0) its card has **Open** beside
+  **Download**. On a phone the two stood across the card's right edge; on a
+  tablet they left the file's name a column one letter wide. The card goes by
+  the room it has now, not by the screen's width: the name takes a whole
+  line, the buttons share one under it, or take one each where even that is
+  too narrow.
+
 ## [0.40.0] - 2026-12-29
 
 ### Added
@@ -6810,7 +6833,8 @@ or container image of its own.
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.40.1...HEAD
+[0.40.1]: https://github.com/omrylcn/loca/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/omrylcn/loca/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/omrylcn/loca/compare/v0.38.1...v0.39.0
 [0.38.1]: https://github.com/omrylcn/loca/compare/v0.37.0...v0.38.1
