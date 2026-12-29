@@ -43,6 +43,8 @@ LOCA_FRAMES = {
     "task": _FILTERED,
     "routine": _FILTERED + "; a routine's reminder reaches the agent as care",
     "routine_removed": _FILTERED,
+    "leaderboard": _FILTERED + "; an agent reads the boards with the leaderboard command",
+    "leaderboard_removed": _FILTERED,
     "goal": _FILTERED,
     "attention": _FILTERED,
     "wait": _FILTERED,

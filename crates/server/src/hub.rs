@@ -78,7 +78,7 @@ pub use loca_name::LocaNameError;
 pub use loca_removal::{CopyError, LocaRemovalError};
 pub use master_agent::MasterAgentError;
 pub use master_agent_admissions::AdmissionError;
-pub use mentat::{FoundMentatError, MentatError, MENTAT_NO_EXTENSIONS};
+pub use mentat::{FoundMentatError, MentatError};
 pub use notes::NoteError;
 pub use notifications::{NotificationAudience, NotificationError, NOTIFICATION_SEND_LIMIT};
 pub use post::{PollCaller, PollReject, PollStanding, PostRank};

@@ -790,6 +790,7 @@ function showLobbyWait(
   if (!isBuildingView()) $("curRoom").textContent = title;
   $("roomAvatar").textContent = title === "Lobby" ? "L" : "…";
   revokeInlineAttachmentUrls();
+  closeReaders();
   state.msgs = []; state.seen = new Set(); state.lastId = 0; lastDayKey = null;
   $("feed").innerHTML = "";
   addSys(words);

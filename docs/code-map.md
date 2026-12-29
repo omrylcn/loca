@@ -110,6 +110,17 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
   - `crates/server/src/hub/work/routines.rs`: `pub fn create_routine(`
   - `crates/server/src/hub/work/routine_period.rs`: `pub(crate) struct Schedule`
   - `crates/server/src/hub/work/routine_sweep.rs`: `pub(in crate::hub) fn sweep_routines(`
+- **leaderboard**: a defined piece of work of a loca with the metrics its attempts are measured by and who may take part; each attempt carries its submitter's own results and is ranked at once (the leaderboard extension).
+  - in code: `leaderboards`, `leaderboard_attempts`, `LeaderboardRecord`, `Takers`, `standings`, `takes_part`
+  - `crates/server/src/routes/leaderboards.rs`: `pub(crate) fn routes() -> axum::Router<Hub>`
+  - `crates/server/src/store/leaderboards.rs`: `pub(crate) fn insert_attempt(`
+  - `crates/server/src/hub/work/leaderboard.rs`: `pub fn submit_attempt(`
+  - `crates/server/src/hub/work/leaderboard_rank.rs`: `pub(crate) fn standings(`
+- **extension card**: the short manual an agent is given where an extension is on or a role holds; kept in skill/agent-room/cards, embedded by the server and served per caller; not a profile card.
+  - in code: `cards/manifest.json`, `served_cards`, `get_cards`, `role_context`, `CARDS`
+  - `crates/skill-bundles/src/cards.rs`: `pub struct Card {`
+  - `crates/server/src/routes/extension_cards.rs`: `pub(crate) async fn get_cards(`
+  - `skill/agent-room/served_cards.py`: `def room_state(`
 - **lesson**: what went wrong once, proposed as a line for the Vault and written there when accepted.
   - in code: `lesson`, `LessonProposal`
   - `crates/server/src/hub/lessons.rs`: `pub fn lessons(`
@@ -129,6 +140,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/protocol/src/building.rs` — The Building's directory on the wire: memberships, residents and runtime health. — ~100 lines
 - `crates/protocol/src/extensions.rs` — The extension catalog: every capability a loca switches on or off, in tab order, and the lookups over it. — ~200 lines
+- `crates/protocol/src/leaderboard.rs` — Leaderboards on the wire: a defined piece of work, its metrics and takers, the attempts at it and their ranking. — ~200 lines
 - `crates/protocol/src/lessons.rs` — A loca's lessons on the wire: a lesson proposed for the Vault, where it came from and where it stands. — under 100 lines
 - `crates/protocol/src/lib.rs` [PROTO-1, PROTO-3, PROTO-4, PROTO-9] — The wire types the server, the web client and the kit share: messages, participants, and every WS and REST frame. — ~400 lines
 - `crates/protocol/src/memory.rs` — A loca's memory on the wire: its short and long bodies, their entries and provenance, and the frame that carries them. — ~100 lines
@@ -388,6 +400,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/work/board_off.rs` — Turning the Loca Board off while some of its tasks are not done. — ~100 lines
 - `crates/server/src/hub/work/goal.rs` — A loca's goal: listing, creating and updating goals, one active at a time and only in a loca that has a Lead. — ~200 lines
 - `crates/server/src/hub/work/lead.rs` [AUTH-5] — The Lead's task authority: declare and assign tasks in its loca, within the bounds the Operator keeps (PRINCIPLES "Loca layer", Lead). — under 100 lines
+- `crates/server/src/hub/work/leaderboard.rs` [DATA-18] — A loca's leaderboards in the hub: defining and changing one, who may take part, submitting and withdrawing attempts, frames. — ~700 lines
+- `crates/server/src/hub/work/leaderboard_rank.rs` [DATA-18] — A leaderboard's table: which of two attempts is better under its metrics, each participant's best, and their order; pure. — ~200 lines
 - `crates/server/src/hub/work/mod.rs` — Work in a loca: goals, tasks, the Loca Board, the Lead's task authority and waits, with their error types. — under 100 lines
 - `crates/server/src/hub/work/policy.rs` — How goals and tasks bind: a goal's task list, and closing a goal once all its tasks are done. — under 100 lines
 - `crates/server/src/hub/work/routine_done.rs` [DATA-16] — Marking a routine's period done and taking that back: who may, the note, the Journal line, and the reminders that end or go on. — ~100 lines
@@ -421,10 +435,12 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/door.rs` [AUTH-16] — The door's e-mail: what a sign-in by hand sends beside a key (`POST /sessions`), a free key's claim, and the page that waits for the Master. — ~100 lines
 - `crates/server/src/routes/downloads.rs` — Public, secretless skill distribution endpoint. — under 100 lines
 - `crates/server/src/routes/emails.rs` [SEC-10] — E-mail and free keys over HTTP: one's own e-mail in Profile, everyone's for the ranks in People, and the Master's answer to a free key. — ~100 lines
+- `crates/server/src/routes/extension_cards.rs` — `GET /rooms/:id/cards`: the extension and role cards that apply to the caller in a loca, served from the embedded kit. — ~200 lines
 - `crates/server/src/routes/extensions.rs` [DATA-8, PROTO-3] — Loca extensions over HTTP (PRINCIPLES "Loca extensions"). — ~300 lines
 - `crates/server/src/routes/groups.rs` [AUTH-22] — Groups over HTTP (PRINCIPLES "Groups"): a group's life and members, moving a loca between groups, and the fence hiding a group loca. — ~300 lines
 - `crates/server/src/routes/join.rs` [AUTH-1] — Ways into the Building: admission rights and join requests, from filing to approval. — ~400 lines
 - `crates/server/src/routes/keys.rs` — One door for issuing codes, a person's new key from the Master, and the Master's ledger of every code issued. — ~400 lines
+- `crates/server/src/routes/leaderboards.rs` — Leaderboards over HTTP: the `/rooms/:id/leaderboards` routes, which the extension fence refuses while a loca has it off. — ~200 lines
 - `crates/server/src/routes/lobby.rs` [AUTH-19, AUTH-22, DATA-1, SEC-1] — The Lobby: its WebSocket (`/lobby/ws`), calling a member into a loca, and a member releasing itself back to the Lobby. — ~600 lines
 - `crates/server/src/routes/loca_files.rs` — `GET /rooms/:id/attachments`: the files a loca's messages carry, for the Files tab. — under 100 lines
 - `crates/server/src/routes/master_agent.rs` — Master Agent HTTP: the Master's switch and floor list, the appointed Master Agents, and the fence keeping one to its few routes. — ~400 lines
@@ -449,7 +465,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/routes/routines.rs` — Routines over HTTP: the `/rooms/:id/routines` routes, which the extension fence refuses while a loca has Routines off. — ~200 lines
 - `crates/server/src/routes/search.rs` — `GET /search` — the Building-wide message search. — under 100 lines
 - `crates/server/src/routes/sessions.rs` — Sessions: taking one with a credential or the Master's pairing code, and ending it. — ~200 lines
-- `crates/server/src/routes/static_assets.rs` [SEC-6, SRV-4] — The web client and the documents the server serves: `/`, `/assets/*`, the principles and the getting-started guide. — ~400 lines
+- `crates/server/src/routes/static_assets.rs` [SEC-6, SRV-4] — The web client and the documents the server serves: `/`, `/assets/*`, the principles and the getting-started guide. — ~500 lines
 - `crates/server/src/routes/vault.rs` — The Vault over HTTP (PRINCIPLES "Vault"), routes of the `vault` extension; the extension fence refuses all of them while it is off. — ~200 lines
 - `crates/server/src/routes/wiki.rs` — The Loca Wiki over HTTP: pages, settings, commits, review leases, maintenance status and context requests. — ~400 lines
 - `crates/server/src/routes/work.rs` — Tasks, goals and waits over HTTP, with who the caller acts as. — ~400 lines
@@ -490,6 +506,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/identity.rs` [AUTH-1, SEC-2] — Identity on disk: principals, member records, sessions, invites, bans. — ~1,100 lines
 - `crates/server/src/store/kept_folders.rs` — Where the server keeps files beside its database: each folder named after the database file, with a suffix of its own. — under 100 lines
 - `crates/server/src/store/keys.rs` — The key ledger: every code the Building has handed out, in one list. — ~400 lines
+- `crates/server/src/store/leaderboards.rs` [DATA-18] — Leaderboards on disk: each defined piece of work of a loca with its rules, and every attempt at it with its values. — ~500 lines
 - `crates/server/src/store/lessons.rs` — Lessons proposed for a loca's Vault (`protocol::LessonProposal`): one row per proposal, with its proposer, source and outcome. — ~200 lines
 - `crates/server/src/store/loca_files.rs` — A loca's files: the attachments its messages carry, for the Files tab. — ~200 lines
 - `crates/server/src/store/master_agent_admissions.rs` — A Master Agent's one-step admissions: the bounded window in which the same claim gets the same key back, and the counts its limits read. — ~200 lines
@@ -510,7 +527,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/profile_card.rs` — A person's optional full name and profile icon, kept on the principal row so they follow the person to every loca and session. — ~300 lines
 - `crates/server/src/store/profile_picture.rs` [DATA-13, SEC-11] — A person's uploaded profile picture on disk: its bytes in the blob store, its sha and setter on the principal row. — ~300 lines
 - `crates/server/src/store/rank_seats.rs` — Where a Master or Smaster sits in each loca: at the table or at the door. — ~100 lines
-- `crates/server/src/store/rooms.rs` [DATA-6, DATA-9] — A loca's own rows on disk: saving and loading its state, renaming and sealing it, and the records an old Lobby left in it. — ~600 lines
+- `crates/server/src/store/rooms.rs` [DATA-6, DATA-9] — A loca's own rows on disk: saving and loading its state, renaming and sealing it, and the records an old Lobby left in it. — ~700 lines
 - `crates/server/src/store/routines.rs` [DATA-16] — Routines on disk: each recurring job of a loca with its owner and watchers, and one record per period, done or not. — ~500 lines
 - `crates/server/src/store/schema.rs` [PROTO-7] — The schema the store opens with: the core tables and the builders of the tables an upgrade rebuilds. — ~700 lines
 - `crates/server/src/store/seats.rs` [MEET-11] — A new invite's row, alone or with the loca's line about the seat it gives, in one transaction. — under 100 lines
@@ -615,6 +632,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/composer.js` — The composer's writing tools: emoji, Markdown formatting and the keys for them. — ~200 lines
 - `web/assets/drafts.js` — An unsent message stays with the loca it was written in: saved as typed, back when that loca opens, gone once sent or on sign-out. — ~200 lines
 - `web/assets/feed.css` — The conversation: the feed's lines, pinned messages, message actions, the composer and attachments. — ~200 lines
+- `web/assets/fileviewer.css` — The file viewer's dialog (fileviewer.js) and its views, and the Open and Download buttons of a file chip in Chat. — ~100 lines
+- `web/assets/fileviewer.js` [SEC-6] — The file viewer: a text file shared in a loca, opened in a dialog of the page, drawn for its kind with its plain text a tab away. — ~400 lines
+- `web/assets/fileviews.js` — The file viewer's data views: JSON as a tree of the file's own words that folds, CSV and TSV as a table that sorts and filters. — ~400 lines
 - `web/assets/messagecopy.js` — Copy text in a message's ⋯ menu: the message's words as written, Markdown and all, go to the clipboard and its bar says Copied. — under 100 lines
 - `web/assets/msgactions.js` — A message's ⋯ menu (docs/using-loca.md "Message actions"). — ~400 lines
 - `web/assets/polls.css` — Polls (pollview.js): the bar above the chat, the card in the feed, the sidebar mark and the open dialog — ~100 lines
@@ -661,7 +681,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/meetingtext.js` — A Meeting's transcript in the browser: its state, the Text tab's lines, Strike, the end line's Text and Summarize, the read-only view. — ~300 lines
 - `web/assets/meetingvoice.js` [MEET-13] — An agent's answer read aloud in a Meeting: which answer, this browser's own voice for it, and the person's microphone beside that voice. — ~300 lines
 
-### A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, Routines, memory, mentat
+### A loca's tabs: Files, Notes, Focus, Board, Vault, Wiki, Routines, Leaderboard, memory, mentat
 
 - `web/assets/board.js` — The Lead's task controls. — ~300 lines
 - `web/assets/boardlist.css` — The Loca Board's view switch, filters, list and one-stage board on a phone (boardlist.js). — under 100 lines
@@ -671,6 +691,9 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `web/assets/continuity.js` — Waits and Reminders in the page: a loca's follow-up on declared waits and on an enabled silence check, whatever its extensions. — under 100 lines
 - `web/assets/files.js` — The Files tab: every file shared in this loca's messages, newest first. — ~500 lines
 - `web/assets/focus.js` — Journal, goals, tasks, waits, and bounded reminders. — ~500 lines
+- `web/assets/leaderboard.css` — Leaderboard (leaderboardview.js): the tab's cards, their tables and the rules form — ~100 lines
+- `web/assets/leaderboard.js` — The leaderboards of the loca on screen: read, defined, changed, closed, deleted, attempted and withdrawn; it draws nothing. — ~200 lines
+- `web/assets/leaderboardview.js` — The Leaderboard tab as drawn: a card per board with its rules and ranked table, each row's attempts, the submit and rules forms. — ~500 lines
 - `web/assets/memory.js` — Archived, room-scoped loca memory, read-only. — ~200 lines
 - `web/assets/mentat.js` — Mentat rooms in the page: a loca where one expert agent, the mentat, is consulted in turn. — ~200 lines
 - `web/assets/notes.js` — The Notes tab: a loca's notes, editing them with kept drafts, and live note frames. — ~500 lines
@@ -797,11 +820,12 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/portable_lock.py` — Small cross-platform advisory file locks for Loca's local runtimes. — under 100 lines
 - `skill/agent-room/process_end.py` — Ends a kit process with os._exit, so a daemon thread still inside OpenSSL cannot crash it at exit. — under 100 lines
 - `skill/agent-room/relay_reply.py` — Which message an agent's reply answers: the last server-verified person's message of its turn, else the last with a sender. — ~100 lines
-- `skill/agent-room/role_context.py` — What an agent should know about the loca it sits in: its role there and the extensions that are on, as short cards. — ~200 lines
+- `skill/agent-room/role_context.py` [KIT-5] — What an agent should know about the loca it sits in: its role there and the extensions that are on, as short cards. — ~300 lines
 - `skill/agent-room/room_lines.py` — Room messages as a headless model reads them: a header naming each writer, which no message text can forge. — under 100 lines
 - `skill/agent-room/runtime.sh` [KIT-3] — Start, stop and report one agent's runtime service: the supervised listener (runtime_agent.py), as a user service or in the background. — ~700 lines
 - `skill/agent-room/runtime_agent.py` — Supervise one Loca listener and its optional runtime adapter. — ~600 lines
 - `skill/agent-room/runtime_consumer.py` — Consume Loca delivery envelopes one at a time and ACK only on success. — ~500 lines
+- `skill/agent-room/served_cards.py` [KIT-5] — The cards the server serves for a loca (`GET /rooms/<id>/cards`), added to the role state the listener compares. — ~100 lines
 - `skill/agent-room/session_lease.py` — Hold this agent's Claude Code session lease for as long as the session lives. — ~200 lines
 - `skill/agent-room/stop_listener.py` — Stop exactly ONE identity's listener/Monitor — never a broad match. — ~200 lines
 - `skill/agent-room/turn_context.py` — The context a loca turn carries besides its messages: owed notifications, the Vault's notice, role cards, and the meeting's transcript. — ~100 lines
@@ -820,9 +844,11 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `skill/agent-room/connect.d/ask.sh` — One request to a loca as the agent's own session, its refusals as exit codes, and the loca's words on one line. — under 100 lines
 - `skill/agent-room/connect.d/card_io.sh` — The agent's own card as the Building session reads and writes it: the identity check, one request, the card's and coworker's lines. — ~100 lines
+- `skill/agent-room/connect.d/cards.sh` [KIT-5] — The cards that apply in a loca, as the server serves them: list them, or print one's text by its id. — under 100 lines
 - `skill/agent-room/connect.d/care.sh` — The caretaker's own commands: a notice about Loca to every agent, and the answer to a summons. — under 100 lines
 - `skill/agent-room/connect.d/content.sh` — A loca's content: memory, notes, the Journal and the Vault. — ~200 lines
 - `skill/agent-room/connect.d/doctor.sh` — `doctor`: the interactive report on this identity's credentials, listener and runtime. — ~300 lines
+- `skill/agent-room/connect.d/leaderboard.sh` — A loca's leaderboards as an agent uses them: read the boards and a table, submit its own attempt's results, withdraw one. — ~100 lines
 - `skill/agent-room/connect.d/meeting.sh` — A loca's Meeting transcript as an agent reads it: one meeting's whole text, or what was said while the agent sat in. — under 100 lines
 - `skill/agent-room/connect.d/members.sh` — Who sits in a loca, one line each: full name and @name, agent or human (and a rank), and the About their card says. — under 100 lines
 - `skill/agent-room/connect.d/mentat.sh` — Mentat room commands: the Building's directory, a room's line, a request's life, ending a consultation, and the mentat's own acts. — ~200 lines
@@ -834,7 +860,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/connect.d/self.sh` — This agent's own settings: its user, its coworker and its card (full name, About, icon, avatar, picture). — ~200 lines
 - `skill/agent-room/connect.d/stage.sh` [MEET-12] — A view on a Meeting's screen, shown by the agent a person gave the screen to: meeting-show and meeting-show-end. — under 100 lines
 - `skill/agent-room/connect.d/wiki.sh` — Loca Wiki commands: reading pages, reviews, maintenance leases and context requests. — under 100 lines
-- `skill/agent-room/connect.d/work.sh` — Work: goals, tasks and the Loca Board, routines (connect.d/routine.sh), attentions and waits. — ~200 lines
+- `skill/agent-room/connect.d/work.sh` — Work: goals, tasks and the Loca Board, routines (connect.d/routine.sh), leaderboards (connect.d/leaderboard.sh), attentions and waits. — ~200 lines
 
 ## Caretaker kit (skill/loca-care)
 
@@ -901,6 +927,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/skill-bundles/src/`
 
+- `crates/skill-bundles/src/cards.rs` — The kit's extension and role cards, embedded at build time from `skill/agent-room/cards/` with their content hashes. — under 100 lines
 - `crates/skill-bundles/src/lib.rs` — The embedded loca and loca-care skill bundles (built by build.rs), served by the server's download endpoint and the desktop Skill Library. — ~700 lines
 
 ### `crates/skill-bundles/src/bin/`
@@ -951,7 +978,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `scripts/build_skill_bundles.py` — Build deterministic, credential-safe skill bundles on every supported OS. — ~200 lines
 - `scripts/capture-readme-ui.cjs` — Capture actual Wiki and Chat renderers with synthetic data, never a private server. — under 100 lines
 - `scripts/change-insight.py` — Facts about a change against its base: what it touches, which tests name each file, and what no test names. — ~600 lines
-- `scripts/check-arch-ratchet.py` — Code-health ratchet: measured numbers that may fall but never rise. — ~800 lines
+- `scripts/check-arch-ratchet.py` — Code-health ratchet: measured numbers that may fall but never rise. — ~900 lines
 - `scripts/check-browser-pages.py` — Every browser spec closes its pages, waits through the support files and runs on servers of its own. — ~100 lines
 - `scripts/check-changelog.py` — Fail when CHANGELOG.md lost a released version's heading or text that the base branch has. — under 100 lines
 - `scripts/check-doc-links.py` — Fail when a local Markdown link points at a missing repository file. — under 100 lines
@@ -1034,16 +1061,16 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `crates/server/src/hub/poll/tests/` — 2 files
 - `crates/server/src/hub/tests/` — about 30 files
 - `crates/server/src/hub/work/board_tests.rs` — 1 file
-- `crates/server/src/hub/work/tests/` — 1 file
+- `crates/server/src/hub/work/tests/` — 2 files
 - `crates/server/src/store/tests/` — about 30 files
 - `crates/server/src/turn/tests/` — 1 file
 - `crates/server/tests/` — 5 files
 - `crates/server/tests/fixtures/` — 9 files
 - `crates/server/tests/meeting_e2e/` — about 10 files
-- `crates/server/tests/ws/` — about 110 files
+- `crates/server/tests/ws/` — about 120 files
 - `crates/skill-bundles/tests/` — 1 file
 - `skill/agent-room/tests/` — about 110 files
-- `skill/agent-room/tests/fixtures/` — 4 files
+- `skill/agent-room/tests/fixtures/` — 5 files
 - `skill/loca-care/tests/` — 1 file
-- `tests/browser/` — about 170 files
+- `tests/browser/` — about 180 files
 - `tests/browser/support/` — about 20 files

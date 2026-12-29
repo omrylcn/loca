@@ -81,7 +81,7 @@ from listen_replying import (  # noqa: F401 — re-exported: `listen.X` names th
     ReplyingPulse,
     holds_own_answer,
 )
-import role_context
+import served_cards
 from listen_meeting import MEETING_TURNS, MeetingPull, http_fetch
 from process_end import exit_after
 from turn_context import VAULT_CHANGED, TurnContext, vault_notice  # noqa: F401 — re-exported
@@ -915,7 +915,7 @@ def main():
     vault_known = {}
     vault_owed = {}
     # What the agent's role and the loca's extensions are per loca
-    # (role_context.room_state), and what its model has been told of them.
+    # (served_cards.room_state), and what its model has been told of them.
     # A difference is owed to its next real turn there, as cards. The Lobby
     # room has no extensions and no Lead: it is never given cards.
     role_known = {}
@@ -1208,12 +1208,11 @@ def main():
                 room_mentat = False
                 try:
                     settings = fetch_room_settings(wurl)
-                    current_lead = str(settings.get("lead") or "").casefold() == (
-                        requested_name.casefold()
-                    )
+                    state_now = served_cards.room_state(settings, requested_name, not in_lobby and wurl)
+                    current_lead = state_now["lead"]
                     if not in_lobby:
-                        role_known[room] = role_context.room_state(settings, requested_name)
-                        room_mentat = bool(role_known[room].get("mentat"))
+                        role_known[room] = state_now
+                        room_mentat = bool(state_now.get("mentat"))
                     turn_limit = runtime_turn_max(wurl, settings)
                     # A change made while this listener was away is owed
                     # too; the first connect only learns the revision.
@@ -1268,7 +1267,7 @@ def main():
                         # next real turn here carries the cards that changed.
                         changed = f.get("settings")
                         if isinstance(changed, dict):
-                            state_now = role_context.room_state(changed, requested_name)
+                            state_now = served_cards.room_state(changed, requested_name, not in_lobby and wurl)
                             if not in_lobby:
                                 role_known[room] = state_now
                             current_lead = state_now["lead"]
@@ -1397,8 +1396,8 @@ def main():
                         ):
                             try:
                                 refreshed = fetch_room_settings(wurl)
-                                refreshed_state = role_context.room_state(
-                                    refreshed, requested_name
+                                refreshed_state = served_cards.room_state(
+                                    refreshed, requested_name, not in_lobby and wurl
                                 )
                                 if not in_lobby:
                                     role_known[room] = refreshed_state

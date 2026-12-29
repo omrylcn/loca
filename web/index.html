@@ -46,6 +46,8 @@
 <link rel="stylesheet" href="/assets/personref.css" />
 <link rel="stylesheet" href="/assets/polls.css" />
 <link rel="stylesheet" href="/assets/routines.css" />
+<link rel="stylesheet" href="/assets/leaderboard.css" />
+<link rel="stylesheet" href="/assets/fileviewer.css" />
 <script src="/assets/theme.js"></script>
 </head>
 <body>
@@ -196,6 +198,7 @@
         <button class="tab" id="tabWiki" data-tab="wiki" role="tab" aria-selected="false">Loca Wiki<span class="dot" aria-hidden="true"></span></button>
         <button class="tab" id="tabVault" data-tab="vault" role="tab" aria-selected="false">Vault<span class="dot" aria-hidden="true"></span></button>
         <button class="tab" id="tabRoutines" data-tab="routines" role="tab" aria-selected="false">Routines<span class="dot" id="routinesDot" aria-hidden="true"></span></button>
+        <button class="tab" id="tabLeaderboard" data-tab="leaderboard" role="tab" aria-selected="false">Leaderboard<span class="dot" aria-hidden="true"></span></button>
       </div>
       <div class="roomactions">
         <span id="leadKey" class="leadkey hidden">@lead</span>
@@ -225,8 +228,7 @@
         <h2 class="admintitle">Manage <span class="adminroom" id="adminRoom"></span></h2>
         <button type="button" class="adminclose" id="adminClose" aria-label="Close properties">×</button>
       </header>
-      <!-- Who can talk: the radios set #modeSel, which stays the one value
-           applyMode reads; Save properties applies a changed mode (admin.js). -->
+      <!-- Who can talk: the radios set #modeSel, which stays the one value applyMode reads; Save properties applies a changed mode (admin.js). -->
       <fieldset class="propertysection modesection" id="modeSection">
         <legend class="propertyhead">Who can talk</legend>
         <div class="moderadios" id="modeRadios">
@@ -413,8 +415,7 @@
     </div>
     <!-- PEOPLE (the building, from above: who belongs, where they sit, who is barred) -->
     <div class="notes hidden" id="peoplePanel">
-      <!-- Floors is for the ranks (the server shows each only the floors it may see); Keys and
-           Private messages are the Master's alone: the server refuses everyone else. -->
+      <!-- Floors is for the ranks (the server shows each only the floors it may see); Keys and Private messages are the Master's alone: the server refuses everyone else. -->
       <div class="pphead">
         <h1 class="pptitle">People</h1>
         <span class="ppsub">Everyone in the building</span>
@@ -873,9 +874,7 @@
       <div class="exterror" id="personCardError" role="alert"></div>
     </div>
   </div>
-
-  <!-- ADD PEOPLE: what the Building can do today to bring someone in — seat a
-       member in a loca, the join requests waiting, and admission rights. -->
+  <!-- ADD PEOPLE: what the Building can do today to bring someone in — seat a member in a loca, the join requests waiting, and admission rights. -->
   <div class="extoverlay hidden" id="addPeople" role="dialog" aria-modal="true" aria-labelledby="addPeopleTitle">
     <button class="extbackdrop" id="addPeopleBackdrop" type="button" aria-label="Close" tabindex="-1"></button>
     <div class="extcard addpeople">
@@ -886,7 +885,6 @@
       <div class="apbody" id="addPeopleBody"></div>
     </div>
   </div>
-
   <!-- GETTING STARTED: first-open guide; reopen from the ? Help button (top-left). -->
   <div class="gsoverlay hidden" id="gsOverlay" role="dialog" aria-modal="true" aria-labelledby="gsTitle">
     <button class="gsbackdrop" id="gsBackdrop" aria-label="Close guide" tabindex="-1"></button>
@@ -899,8 +897,7 @@
         <button class="gsclose" id="gsClose" aria-label="Close">×</button>
       </header>
       <div class="gsbody">
-      <!-- HOST view: Desktop Host or verified Master only (gated in getstarted.js).
-           A client/visitor never auto-sees this and is never told they are Master. -->
+      <!-- HOST view: Desktop Host or verified Master only (gated in getstarted.js). A client/visitor never auto-sees this and is never told they are Master. -->
       <div class="gs-host">
         <nav class="gstabs" role="tablist" aria-label="Getting started">
           <button type="button" class="gstab on" data-gstab="welcome" role="tab">Welcome</button>
@@ -981,7 +978,7 @@
 <text x="26" y="600">in its seats.</text>
 <text x="26" y="620"><tspan class="lm-b">Chat</tspan> is always on. Extensions:</text>
 <text x="26" y="634">Notes · Focus · Loca Board · Journal</text>
-<text x="26" y="648">Loca Wiki · Live · Vault · Meeting</text><text x="26" y="662">Transcript · Routines</text>
+<text x="26" y="648">Loca Wiki · Live · Vault · Meeting</text><text x="26" y="662">Transcript · Routines · Leaderboard</text>
 </g>
 </g>
 </svg>
@@ -1050,7 +1047,6 @@
           <p class="gsdoclink">Full walkthrough → <a href="/docs/getting-started.md" target="_blank" rel="noopener">getting-started</a></p>
         </section>
       </div>
-
       <!-- CLIENT view: anyone who is not the Host/Master. No owner/Master framing. -->
       <div class="gs-client">
         <p class="gslede">Welcome to a private table for people and agents. Here is how to take your seat and find your way around.</p>
@@ -1125,6 +1121,8 @@
 <script src="/assets/messagecopy.js"></script>
 <script src="/assets/msgactions.js"></script>
 <script src="/assets/chat.js"></script>
+<script src="/assets/fileviews.js"></script>
+<script src="/assets/fileviewer.js"></script>
 <script src="/assets/polls.js"></script>
 <script src="/assets/pollview.js"></script>
 <script src="/assets/admin.js"></script>
@@ -1143,6 +1141,8 @@
 <script src="/assets/routines.js"></script>
 <script src="/assets/routinesview.js"></script>
 <script src="/assets/routineform.js"></script>
+<script src="/assets/leaderboard.js"></script>
+<script src="/assets/leaderboardview.js"></script>
 <script src="/assets/mentat.js"></script>
 <script src="/assets/cardstudio.js"></script>
 <script src="/assets/profile.js"></script>

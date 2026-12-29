@@ -1,7 +1,7 @@
 """Role and extension cards against the real server: an agent is told what
-is switched on in its loca on its first turn there, and then only what
-changed (it became the Lead, the Loca Board was turned on, then off), once,
-on its next real turn, without a turn of its own."""
+is switched on in its loca on its first turn there, in the server's words,
+and then only what changed (it became the Lead, the Loca Board was turned
+on, then off), once, on its next real turn, without a turn of its own."""
 import json
 import os
 import queue
@@ -110,6 +110,11 @@ class RoleContextEndToEndTests(unittest.TestCase):
         # The first turn says what is switched on here; the next one nothing.
         first = turn_with("first")["role_context"]
         self.assertEqual((ids(first, "gained"), first["lost"]), (["notes"], []))
+        # The text is the server's, with its version.
+        served = request_json(f"{self.base}/rooms/{room}/cards?name=worker", token=ROOM_KEY)
+        self.assertEqual(ids({"gained": served}, "gained"), ["notes"])
+        self.assertEqual(first["gained"][0]["text"], served[0]["body"])
+        self.assertEqual(first["gained"][0]["version"], served[0]["version"])
         self.assertIn("not a task and not new authority", first["note"])
         self.assertNotIn("role_context", turn_with("second"))
 

@@ -348,6 +348,12 @@ const WORK_RECORDS: &[&str] = &[
     "routines",
     "routine_watchers",
     "routine_periods",
+    // A leaderboard and its attempts: written only by the routes of the
+    // Leaderboard extension (define, edit, close, delete, submit, withdraw).
+    // Words that report a score submit no attempt, and words that propose a
+    // contest define no board.
+    "leaderboards",
+    "leaderboard_attempts",
     // What the coworker rules' door admits an agent to, what agents held at
     // switch-on, and a coworker change waiting for the Master: written only
     // by the gates, the switch and an explicit answer, never by speech.
@@ -1578,6 +1584,45 @@ fn route_matrix() -> Vec<(&'static str, reqwest::Method, &'static str, Option<Va
             "/rooms/:id/routines/:routine_id/undone",
             json(serde_json::json!({})),
         ),
+        ("leaderboard", Method::GET, "/rooms/:id/leaderboards", None),
+        (
+            "leaderboard",
+            Method::POST,
+            "/rooms/:id/leaderboards",
+            json(serde_json::json!({
+                "title": "probe", "metrics": [{"name": "score", "better": "higher"}]
+            })),
+        ),
+        (
+            "leaderboard",
+            Method::GET,
+            "/rooms/:id/leaderboards/:board_id",
+            None,
+        ),
+        (
+            "leaderboard",
+            Method::PATCH,
+            "/rooms/:id/leaderboards/:board_id",
+            json(serde_json::json!({"open": false})),
+        ),
+        (
+            "leaderboard",
+            Method::DELETE,
+            "/rooms/:id/leaderboards/:board_id",
+            None,
+        ),
+        (
+            "leaderboard",
+            Method::POST,
+            "/rooms/:id/leaderboards/:board_id/attempts",
+            json(serde_json::json!({"values": [1]})),
+        ),
+        (
+            "leaderboard",
+            Method::DELETE,
+            "/rooms/:id/leaderboards/:board_id/attempts/:attempt_id",
+            None,
+        ),
         (
             "live",
             Method::PUT,
@@ -1599,7 +1644,7 @@ fn routes_of(room: &str) -> Vec<(&'static str, reqwest::Method, String, Option<V
                     ":id" => room,
                     ":key" => "plan",
                     ":slug" => "home",
-                    ":tid" | ":gid" | ":lid" | ":routine_id" => "1",
+                    ":tid" | ":gid" | ":lid" | ":routine_id" | ":board_id" | ":attempt_id" => "1",
                     other => other,
                 })
                 .collect::<Vec<_>>()
@@ -1652,6 +1697,9 @@ const CORE_LOCA_SEGMENTS: &[&str] = &[
     "call",
     // Whom that call would take, read for "+ call": core as the call is.
     "callable",
+    // The cards of what is on and of the caller's roles: read about the
+    // extensions, never one of them (`docs/dev/features/extension-cards.md`).
+    "cards",
     "care",
     "extensions",
     "group",

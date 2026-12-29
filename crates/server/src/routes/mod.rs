@@ -21,10 +21,12 @@ mod dm;
 mod door;
 mod downloads;
 mod emails;
+mod extension_cards;
 mod extensions;
 mod groups;
 mod join;
 mod keys;
+mod leaderboards;
 mod lobby;
 mod loca_files;
 mod loca_removal;
@@ -107,10 +109,7 @@ pub(crate) use downloads::{download_skill_bundle, skill_bundle_manifest, skill_b
 pub(crate) use emails::{
     approve_key_claim, own_email, people_emails, refuse_key_claim, set_own_email, set_person_email,
 };
-pub(crate) use extensions::{
-    add_extension, extension_catalog, extension_fence, extension_off, get_extensions,
-    put_extensions, remove_extension,
-};
+pub(crate) use extensions::{extension_fence, extension_off, routes as extension_routes};
 pub(crate) use groups::{
     create_group_route, delete_group_route, get_group, group_fence, group_log_route, list_groups,
     person_routes as group_person_routes, preview_loca_group_route, set_loca_group_route,
@@ -124,6 +123,7 @@ pub(crate) use join::{
 pub(crate) use keys::{
     give_new_key_route, issue_key, list_keys, rename_smaster_route, revoke_key_route,
 };
+pub(crate) use leaderboards::routes as leaderboard_routes;
 pub(crate) use lobby::{call_routes, lobby_ws_handler, release_self_from_loca};
 pub(crate) use loca_files::list_loca_files;
 pub(crate) use loca_removal::copies::{

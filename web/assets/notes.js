@@ -375,6 +375,11 @@ function openNoteReader(key) {
     reader.id = "noteReader";
     reader.className = "notereader";
     reader.setAttribute("aria-labelledby", "noteReaderKey");
+    reader.innerHTML = `<div class="readerbox">
+      <div class="readerhead"><div class="readertitle"><h2 class="nkey" id="noteReaderKey"></h2><span class="ntitle"></span></div>
+        <button type="button" class="readerclose" data-reader-close aria-label="Close">${FILE_ICON.close}</button></div>
+      <div class="readerbody" tabindex="0" role="region" aria-labelledby="noteReaderKey"><div class="nbody markdown"></div></div>
+      <div class="nmeta"></div></div>`;
     // Outside means pressed and let go on the backdrop: a drag that selects
     // text and ends outside the note does not close it.
     let pressed = null;
@@ -386,18 +391,28 @@ function openNoteReader(key) {
     reader.addEventListener("close", () => $("noteList").querySelector(`[data-read="${CSS.escape(reader.dataset.key)}"]`)?.focus());
     document.body.appendChild(reader);
   }
+  delete reader.dataset.drawn;
   fillNoteReader(reader, key);
   if (!reader.open) reader.showModal();
+  // The note holds the focus, so the arrow and page keys scroll it.
+  const body = reader.querySelector(".readerbody");
+  body.scrollTop = 0;
+  body.focus();
 }
+// The note's words as they are now. Its frame stays, so a note that changes
+// under its reader keeps their place and the keyboard, and another note that
+// does, all of it.
 function fillNoteReader(reader, key) {
-  const n = state.notes[key];
-  const title = n.title && n.title !== key ? `<span class="ntitle">${esc(n.title)}</span>` : "";
+  const n = state.notes[key], drawn = JSON.stringify([state.room, key, n.id, n.rev]);
+  if (reader.dataset.drawn === drawn) return;
+  reader.dataset.drawn = drawn;
   reader.dataset.key = key;
-  reader.innerHTML = `<div class="readerbox">
-    <div class="readerhead"><div><h2 class="nkey" id="noteReaderKey">${esc(key)}</h2>${title}</div>
-      <button type="button" class="iconbtn" data-reader-close aria-label="Close">✕</button></div>
-    <div class="nbody markdown">${renderMarkdown(n.body)}</div>
-    <div class="nmeta">${esc(n.updated_by)} · ${esc(relativeTime(n.updated_at))} · rev ${n.rev}</div></div>`;
+  const title = reader.querySelector(".ntitle"), says = Boolean(n.title && n.title !== key);
+  reader.querySelector(".nkey").textContent = key;
+  title.textContent = says ? n.title : "";
+  title.classList.toggle("hidden", !says);
+  reader.querySelector(".nbody").innerHTML = renderMarkdown(n.body);
+  reader.querySelector(".nmeta").textContent = `${n.updated_by} · ${relativeTime(n.updated_at)} · rev ${n.rev}`;
 }
 
 // "New note" beside the explanation: the form is always open below the

@@ -294,12 +294,12 @@ const OWN: KindPolicy = KindPolicy {
 
 impl KindPolicy {
     /// Whether a loca of this kind may carry extension `id`: Meeting and its
-    /// Transcript only where a meeting may run, Routines only where there
-    /// are seats to own one (`extensions.rs`).
+    /// Transcript only where a meeting may run, Routines and Leaderboard only
+    /// where there are seats to own one or take part (`extensions.rs`).
     pub fn takes_extension(&self, id: &str) -> bool {
         match id {
             "meeting" | "transcript" => self.meeting,
-            "routines" => self.routines,
+            "routines" | "leaderboard" => self.routines,
             _ => true,
         }
     }

@@ -36,7 +36,7 @@
 #   connect.sh mentat-end  <server> <room> <name> [--answered yes|partly|no] # end the consultation inside
 #   connect.sh mentat-merge <server> <room> <name> <from> <into>   # the mentat joins two waiting requests
 #   connect.sh mentat-pause|mentat-resume <server> <room> <name>   # the mentat freezes or resumes its line
-#   connect.sh context     <server> <room> <name>                  # who you are here (coworker, About), your role and what is on
+#   connect.sh context|cards|card <server> <room> <name> [id]     # who you are here and what is on; the cards that apply; one card (connect.d/cards.sh)
 #   connect.sh goals       <server> <room>                         # current/history goals
 #   connect.sh brief       <server> <room>                         # the loca in a few lines: Goal, decisions waiting, in progress, blocked, landed
 #   connect.sh tasks       <server> <room> [--mine <name>]         # declared tasks; --mine: unfinished ones given to <name>
@@ -50,6 +50,7 @@
 #   connect.sh waits       <server> <room>                         # explicit dependency waits
 #   connect.sh wait|wait-clear <server> <room> <name> [<waiting_for> <reason>] # declare a wait, end yours
 #   connect.sh routines|routine-done|routine-undone <server> <room> <name> [<id>[@<period>] [note]] # what recurs here, mark yours done, take it back (connect.d/routine.sh)
+#   connect.sh leaderboard <server> <room> <name> [show|submit|withdraw <id> ...] # the loca's leaderboards, your attempt's results (connect.d/leaderboard.sh)
 #   connect.sh replying    <server> <room> <name> on|off  (ephemeral "replying…")
 #   connect.sh announce    <server> <room> <name> <text>           # something the loca must know
 #   connect.sh poll|vote|poll-add|polls|poll-close <server> <room> <name> ... # open a poll, vote, read them, close yours (connect.d/poll.sh)
@@ -85,9 +86,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 _LOCA_ENV_PINNED=0
-if [ "${LOCA_ENV+x}" = x ]; then
-  _LOCA_ENV_PINNED=1
-fi
+[ "${LOCA_ENV+x}" = x ] && _LOCA_ENV_PINNED=1
 _identity_stem() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_'; }
 
 # All credential mutations share credentials.py's advisory lock and atomic
@@ -228,7 +227,7 @@ _load_credential_file() {
 # selection as their final credential boundary.
 _requested_identity=""
 case "${1:-}" in
-  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve|poll|vote|poll-add|polls|poll-close|routines|routine-done|routine-undone)
+  listen|send|release|note-create|note-update|memory-short|memory-append|wait|wait-clear|replying|task-take|task-done|task-new|task-assign|task-go|task-nogo|wiki|wiki-review|wiki-remove|wiki-page|wiki-claim|wiki-finish|wiki-renew|wiki-ready|wiki-context|wiki-requests|wiki-request|wiki-accept|wiki-offer|journal|vault|context|cards|card|lesson-propose|mentat-ask|mentat-join|mentat-withdraw|mentat-end|mentat-merge|mentat-pause|mentat-resume|announce|attention-claim|attention-resolve|poll|vote|poll-add|polls|poll-close|routines|routine-done|routine-undone|leaderboard)
     _requested_identity="${4:-}"
     ;;
   session|status|reconnect|notifications|notify-agents|care-answer|owner|coworker|coworker-set|profile|profile-set|first-reply|mentats|await-call|session-lease|move-server)
@@ -860,7 +859,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/wiki.sh"
     ;;
 
-  memory|memory-short|memory-append|memory-entries|notes|note-get|note-create|note-update|journal|vault|context|lessons|lesson-propose|meeting-text|meeting-show|meeting-show-end)
+  memory|memory-short|memory-append|memory-entries|notes|note-get|note-create|note-update|journal|vault|context|cards|card|lessons|lesson-propose|meeting-text|meeting-show|meeting-show-end)
     # shellcheck disable=SC1091 # connect.d/content.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/content.sh"
     ;;
@@ -869,7 +868,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     . "$SCRIPT_DIR/connect.d/mentat.sh"
     ;;
 
-  goals|brief|routines|routine-done|routine-undone|tasks|task|task-take|task-done|task-new|task-assign|task-go|task-nogo|attentions|attention-claim|attention-resolve|waits|wait|wait-clear)
+  goals|brief|routines|routine-done|routine-undone|leaderboard|tasks|task|task-take|task-done|task-new|task-assign|task-go|task-nogo|attentions|attention-claim|attention-resolve|waits|wait|wait-clear)
     # shellcheck disable=SC1091 # connect.d/work.sh is checked on its own
     . "$SCRIPT_DIR/connect.d/work.sh"
     ;;

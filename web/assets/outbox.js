@@ -297,14 +297,14 @@ const outbox = (() => {
     return { ...policy, agent, mine: policy?.you_approve === true, available: policy?.available !== false };
   }
   // A held file's bytes, for the approver before deciding (GET
-  // /outbox/{hold}/attachments/{file}): an object URL of the type the page
-  // states, which the caller revokes (chat.js openAttachment).
-  async function fileBlob(holdId, fileId, mime) {
+  // /outbox/{hold}/attachments/{file}): a Blob of the type the page states
+  // (chat.js openAttachment).
+  async function fileBytes(holdId, fileId, mime) {
     const r = await requestBytes(`/outbox/${encodeURIComponent(holdId)}/attachments/${encodeURIComponent(fileId)}`);
     current().fileRefused = r.ok ? 0 : r.status;
     if (!r.ok) throw new Error(`held file ${r.status}`);
     const bytes = await r.blob();
-    return URL.createObjectURL(new Blob([bytes], { type: attachmentBlobType(mime ?? bytes.type) }));
+    return new Blob([bytes], { type: attachmentBlobType(mime ?? bytes.type) });
   }
 
   // What a file that did not open says (chat.js openAttachment's `report`):
@@ -375,6 +375,6 @@ const outbox = (() => {
 
   return {
     load, describe, decide, startEdit, draft, cancelEdit, askDiscard, keep, isNotice,
-    onFrame, linesOf, readPolicy, setShown, fileBlob, fileNotOpened, say, readsEvery,
+    onFrame, linesOf, readPolicy, setShown, fileBytes, fileNotOpened, say, readsEvery,
   };
 })();

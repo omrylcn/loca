@@ -513,7 +513,7 @@ test("a page that approves nothing reads no list on a frame, and a reconnect dra
 // A one-pixel PNG, a real image the server's sniff accepts.
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
-test("the approver opens a held file before deciding: an image in place, text in a tab, from the hold", async ({ browser, request }) => {
+test("the approver opens a held file before deciding: an image in place, text in the viewer, from the hold", async ({ browser, request }) => {
   const s = await stage(request);
   const ids = [];
   for (const [name, type, data] of [["pixel.png", "image/png", PIXEL], ["plan.txt", "text/plain", Buffer.from("the plan in plain words\n")]]) {
@@ -549,10 +549,12 @@ test("the approver opens a held file before deciding: an image in place, text in
   await expect(approver.page.locator("#obxStatus")).toHaveText("That message was decided; its files are no longer held.");
   await approver.page.unroute(fileUrl);
 
-  // Text opens in a tab of its own.
-  const tab = approver.page.context().waitForEvent("page");
+  // Text opens in the page's file viewer, read from the hold too.
   await row.getByRole("button", { name: "Open plan.txt" }).click();
-  await expect((await tab).locator("body")).toContainText("the plan in plain words");
+  const viewer = approver.page.getByRole("dialog", { name: "plan.txt", exact: true });
+  await expect(viewer.locator(".fvplain")).toHaveText("the plan in plain words");
+  await viewer.getByRole("button", { name: "Close" }).click();
+  await expect(viewer).toHaveCount(0);
   expect(reads).toEqual([`/outbox/${holdId}/attachments/${ids[0]}`, `/outbox/${holdId}/attachments/${ids[0]}`, `/outbox/${holdId}/attachments/${ids[1]}`]);
   expect(approver.errors).toEqual([]);
 });

@@ -76,6 +76,29 @@ fn routine_period() -> Value {
     })
 }
 
+/// A leaderboard with every optional field filled.
+fn leaderboard() -> Value {
+    json!({
+        "id": 2, "room": "proto-room", "title": "Fund returns", "description": "Against the reference set.",
+        "metrics": [leaderboard_metric(), {"name": "runtime", "better": "lower"}],
+        "takers": "named", "named": ["pr_taker"], "attempt_limit": 3, "open": true,
+        "created_by": "proto-ayse", "created_at": NOW_MS, "rev": 5,
+        "standings": [{"rank": 1, "best": leaderboard_attempt(), "attempts": 2}],
+        "can_take": true, "you": "pr_taker", "attempts": [leaderboard_attempt()]
+    })
+}
+
+fn leaderboard_metric() -> Value {
+    json!({"name": "accuracy", "unit": "%", "better": "higher"})
+}
+
+fn leaderboard_attempt() -> Value {
+    json!({
+        "id": 9, "board": 2, "by": "pr_taker", "name": "proto-bot", "kind": "agent",
+        "values": [97.5, 120.0], "note": "cargo test -q", "at": NOW_MS
+    })
+}
+
 fn settings() -> RoomSettings {
     RoomSettings {
         lead: Some("proto-bot".into()),
@@ -173,6 +196,8 @@ server_frames! {
     },
     Routine => ServerFrame::Routine { routine: de(routine()) },
     RoutineRemoved => ServerFrame::RoutineRemoved { id: 3 },
+    Leaderboard => ServerFrame::Leaderboard { leaderboard: de(leaderboard()) },
+    LeaderboardRemoved => ServerFrame::LeaderboardRemoved { id: 2 },
     Goal => ServerFrame::Goal {
         goal: de(json!({"id": 1, "room": "proto-room", "outcome": "o", "created_by": "proto-ayse",
             "completion": "manual", "status": "active", "created_at": NOW_MS})),
@@ -323,37 +348,57 @@ fn poll_types_match_the_list() {
     );
 }
 
+/// `T` carries exactly the fields `types` lists for `name`, and leaves out
+/// exactly the optional ones.
+fn check_type<T>(name: &str, full: Value)
+where
+    T: serde::de::DeserializeOwned + serde::Serialize,
+{
+    let listed = &frame_list()["types"][name];
+    let optional: BTreeSet<String> = listed["optional"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|field| field.as_str().map(str::to_string))
+        .collect();
+    let mut least = full.clone();
+    for field in &optional {
+        least.as_object_mut().unwrap().remove(field);
+    }
+    let full = serde_json::to_value(de::<T>(full)).unwrap();
+    let least = serde_json::to_value(de::<T>(least)).unwrap();
+    let fields = listed_fields(listed);
+    assert_eq!(names(&full), fields, "fields of {name}");
+    let left_out: BTreeSet<String> = fields.difference(&names(&least)).cloned().collect();
+    assert_eq!(left_out, optional, "fields of {name} that may be absent");
+}
+
 /// `Routine` and its periods carry exactly the fields `types` lists, and
 /// leave out exactly the optional ones.
 #[test]
 fn routine_types_match_the_list() {
-    fn check<T>(name: &str, full: Value)
-    where
-        T: serde::de::DeserializeOwned + serde::Serialize,
-    {
-        let listed = &frame_list()["types"][name];
-        let optional: BTreeSet<String> = listed["optional"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|field| field.as_str().map(str::to_string))
-            .collect();
-        let mut least = full.clone();
-        for field in &optional {
-            least.as_object_mut().unwrap().remove(field);
-        }
-        let full = serde_json::to_value(de::<T>(full)).unwrap();
-        let least = serde_json::to_value(de::<T>(least)).unwrap();
-        let fields = listed_fields(listed);
-        assert_eq!(names(&full), fields, "fields of {name}");
-        let left_out: BTreeSet<String> = fields.difference(&names(&least)).cloned().collect();
-        assert_eq!(left_out, optional, "fields of {name} that may be absent");
-    }
-    check::<protocol::Routine>("Routine", routine());
-    check::<protocol::RoutinePeriod>("RoutinePeriod", routine_period());
+    check_type::<protocol::Routine>("Routine", routine());
+    check_type::<protocol::RoutinePeriod>("RoutinePeriod", routine_period());
     assert_eq!(
         frame_list()["server_frames"]["routine"]["fields"]["routine"],
         "Routine"
+    );
+}
+
+/// `Leaderboard`, its metrics, standings and attempts carry exactly the
+/// fields `types` lists, and leave out exactly the optional ones.
+#[test]
+fn leaderboard_types_match_the_list() {
+    check_type::<protocol::Leaderboard>("Leaderboard", leaderboard());
+    check_type::<protocol::LeaderboardMetric>("LeaderboardMetric", leaderboard_metric());
+    check_type::<protocol::LeaderboardAttempt>("LeaderboardAttempt", leaderboard_attempt());
+    check_type::<protocol::LeaderboardStanding>(
+        "LeaderboardStanding",
+        leaderboard()["standings"][0].clone(),
+    );
+    assert_eq!(
+        frame_list()["server_frames"]["leaderboard"]["fields"]["leaderboard"],
+        "Leaderboard"
     );
 }
 

@@ -18,7 +18,7 @@ work. It also decides what the model is told, and when. A user starts it with `/
   - Claude, on `/loca`: `SKILL.md`; after a compaction Claude Code gives back about its first 20,000 bytes, which
     hold "Every session". Each wake: a frame line, then at most 8 turns and 24,000 bytes, each text cut at 4,000.
   - Codex never reads `SKILL.md`: each attention brings `attention_prompt` (with `READING_RULE`), each thread
-    `developer_instructions`. Both: on a loca's first turn and a change, role and extension cards (3,000 characters at most); a Vault
+    `developer_instructions`. Both: on a loca's first turn and a change, role and extension cards, the server's (`docs/dev/features/extension-cards.md`; 6,000 characters at most); a Vault
     change, its notice; Building notifications; a spoken turn, the voice paragraph; a Lead's turn, the Goal in one line (`goal_context.py`, `owed` decides for both).
 
 ## Where it lives

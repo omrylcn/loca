@@ -80,6 +80,7 @@ function clearPersonWords() {
   window.locaVoiceRecipients?.reset();
   window.resetSpeechOutput?.();
   revokeInlineAttachmentUrls();
+  closeReaders();
   state.msgs = []; state.seen = new Set(); state.lastId = 0; lastDayKey = null;
   $("feed").innerHTML = "";
   resetFilesForRoom();   // the Files tab's names and previews (files.js)

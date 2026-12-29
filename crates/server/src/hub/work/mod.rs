@@ -9,6 +9,11 @@ pub use board_off::{BoardOff, OpenTasks, Unfinished};
 mod board_tests;
 mod goal;
 mod lead;
+mod leaderboard;
+mod leaderboard_rank;
+#[cfg(test)]
+#[path = "tests/leaderboard.rs"]
+mod leaderboard_tests;
 mod policy;
 mod routine_done;
 pub(in crate::hub) mod routine_period;

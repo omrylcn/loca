@@ -68,6 +68,10 @@ KIND_HOME = ("crates/server/src/hub/loca_kind.rs", "crates/server/src/hub/loca_k
 DUP_WINDOW = 8  # normalized lines
 DUP_EXT = (".rs", ".js", ".py", ".sh", ".css")
 BROWSER_SPECS = "tests/browser/"
+# The agent skill every session reads whole; each extension explains itself
+# in its own card (skill/agent-room/cards/), never here.
+SKILL_MD = "skill/agent-room/SKILL.md"
+EXTENSION_CATALOG = "crates/protocol/src/extensions.rs"
 
 
 # ---------------------------------------------------------------- the tree
@@ -235,6 +239,13 @@ CHECKS = (
           "a copied block is a rule that will be changed in one place and not in the other",
           counts=f"runs of {DUP_WINDOW} code lines (whitespace collapsed; blank, comment and bracket lines skipped) "
                  f"in more than one place of the non-test {' '.join(DUP_EXT)} files, every place counted, per file pair"),
+    Check("skill_md_lines", f"Lines of {SKILL_MD}", False,
+          "an agent reads the whole skill every session; an extension's manual belongs in its card, which "
+          "reaches the agent only where the extension is on",
+          counts=f"newline characters in {SKILL_MD}"),
+    Check("skill_md_extension_sections", f"{SKILL_MD} headings that name an extension", False,
+          "a section per extension grows the skill with every extension; its card says it instead",
+          counts=f"`##`/`###` headings of {SKILL_MD} that hold an extension id or name of {EXTENSION_CATALOG}"),
     Check("browser_unwaited_reads", "Browser specs that read the page once where they must wait for it", False,
           "a value read once races the page that is still drawing it; 3 of the 27 red full gates from "
           "2026-12-10 to 12-17 were browser tests failing so",
@@ -465,6 +476,10 @@ def measure(root: Path) -> dict[str, dict[str, int]]:
     for p in paths:
         if p.startswith(BROWSER_SPECS) and p.endswith(".js") and p not in hidden:
             count("browser_unwaited_reads", p, unwaited_reads(read(root, p)))
+    skill = read(root, SKILL_MD) if SKILL_MD in paths else ""
+    count("skill_md_lines", SKILL_MD, skill.count("\n"))
+    for heading in extension_headings(skill, read(root, EXTENSION_CATALOG)):
+        found["skill_md_extension_sections"][heading] = 1
     found["central_function_branches"] = central_branches(text)
     found["duplicated_8_line_windows"] = duplicated_windows(text)
     found["web_shadowed_names"] = shadowed_names(text)
@@ -486,6 +501,20 @@ def measure(root: Path) -> dict[str, dict[str, int]]:
     for name in sorted(assets ^ embedded):
         found["asset_registry_mismatch"][f"{name} (web/assets vs {STATIC_ASSETS})"] = 1
     return {key: dict(sorted(items.items())) for key, items in found.items()}
+
+
+def extension_headings(skill: str, catalog: str) -> list[str]:
+    """The `##`/`###` headings of the skill that hold a word of an extension's
+    id or its whole name, as the catalog lists them."""
+    body = catalog.split("pub const EXTENSIONS", 1)[-1].split("\n];", 1)[0]
+    words = {w.lower() for w in re.findall(r'\bid: "([^"]+)"', body)}
+    names = [n.lower() for n in re.findall(r'\bname: "([^"]+)"', body)]
+    found = []
+    for heading in re.findall(r"^#{2,3} (.+)$", skill, re.M):
+        text = heading.lower()
+        if words & set(re.findall(r"[a-z]+", text)) or any(re.search(rf"\b{re.escape(name)}\b", text) for name in names):
+            found.append(heading.strip())
+    return found
 
 
 def number(check: Check, items: dict[str, int]) -> int:

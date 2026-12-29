@@ -16,6 +16,7 @@ import sys
 from typing import Any, NamedTuple
 
 import role_context
+import served_cards
 
 # How an agent hears that its loca's rules changed. The Vault informs; it
 # does not command: the notice is loca context on the agent's next real turn,
@@ -81,6 +82,8 @@ class TurnContext:
             event = {**event, "vault_context": owed_vault}
         # Role and extension cards, once per change (role_context.py).
         role_now = self.role_known.get(room)
+        if role_now is not None:
+            role_now = self.role_known[room] = served_cards.read_again(room, role_now)
         if role_now is not None and self.role_told.get(room) != role_now:
             try:
                 owed_role = role_context.packet(room, self.role_told.get(room), role_now)

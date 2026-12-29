@@ -134,7 +134,8 @@ class RemotePackageTests(unittest.TestCase):
             kit = self._extract_release_kit(Path(tmp))
             manifest = REPO_DIR / "scripts/skill-bundle-files.txt"
             instructions = (kit / "loca/SKILL.md").read_text()
-            self.assertIn("maintained, source-linked summary", instructions)
+            self.assertIn("connect.sh cards", instructions)
+            self.assertIn("maintained, source-linked summary", (kit / "loca/cards/wiki.md").read_text())
             self.assertNotIn("### If you are the Memory Owner", instructions)
             self.assertNotIn("memory-short", instructions)
             editor_contract = (kit / "loca/references/loca-wiki.md").read_text()

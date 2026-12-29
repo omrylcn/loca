@@ -1957,6 +1957,8 @@ mod dm_notes;
 mod downloads;
 #[path = "ws/email_anchor.rs"]
 mod email_anchor;
+#[path = "ws/extension_cards.rs"]
+mod extension_cards;
 #[path = "ws/extensions.rs"]
 mod extensions;
 #[path = "ws/groups.rs"]
@@ -1973,6 +1975,8 @@ mod keys;
 mod kit_version;
 #[path = "ws/lead_tasks.rs"]
 mod lead_tasks;
+#[path = "ws/leaderboards.rs"]
+mod leaderboards;
 #[path = "ws/leave_building.rs"]
 mod leave_building;
 #[path = "ws/lessons.rs"]

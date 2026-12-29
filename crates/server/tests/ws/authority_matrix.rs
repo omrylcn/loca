@@ -1255,6 +1255,11 @@ const ROWS: &[Row] = &[
     row("GET /rooms/:id/mode", Rule::Room, &[]).current(),
     row("GET /rooms/:id/settings", Rule::Room, &[]).current(),
     row("GET /rooms/:id/extensions", Rule::Room, &[]).current(),
+    // A card grants nothing: whoever may enter reads how to use what is on.
+    // current behaviour, not stated in PRINCIPLES: a direct message's fence
+    // keeps it out, as every route it does not list; an agent there reads
+    // the Notes card its kit ships.
+    row("GET /rooms/:id/cards", Rule::Feature, &[]).current(),
     row("GET /rooms/:id/attentions", Rule::Room, &[]).current(),
     row("GET /rooms/:id/waits", Rule::Room, &[]).current(),
     // --- Management: Operator, Master, Smaster --------------------------
@@ -1534,6 +1539,33 @@ const ROWS: &[Row] = &[
         &[],
     )
     .absent(),
+    // Leaderboards: whoever may enter reads a loca's boards; its Operator,
+    // the Master and Smasters define, change, close and delete them, the
+    // Lead not. Whoever the board's rules let take part submits an attempt
+    // and withdraws their own; the board named here is not there. That
+    // one is defined, taken part in and withdrawn is `ws/leaderboards`.
+    row("GET /rooms/:id/leaderboards", Rule::Feature, &[]),
+    row("POST /rooms/:id/leaderboards", Rule::Manage, &[]),
+    row("GET /rooms/:id/leaderboards/:board_id", Rule::Feature, &[]).absent(),
+    row("PATCH /rooms/:id/leaderboards/:board_id", Rule::Manage, &[]).absent(),
+    row(
+        "DELETE /rooms/:id/leaderboards/:board_id",
+        Rule::Manage,
+        &[],
+    )
+    .absent(),
+    row(
+        "POST /rooms/:id/leaderboards/:board_id/attempts",
+        Rule::Feature,
+        &[],
+    )
+    .absent(),
+    row(
+        "DELETE /rooms/:id/leaderboards/:board_id/attempts/:attempt_id",
+        Rule::Feature,
+        &[],
+    )
+    .absent(),
     row("GET /rooms/:id/vault", Rule::Feature, &[]),
     row("GET /rooms/:id/vault/history", Rule::Feature, &[]),
     row("PUT /rooms/:id/vault", Rule::Manage, &[]).merits(),
@@ -1722,6 +1754,16 @@ const MERGED_ROUTERS: &[(&str, &str, &str)] = &[
     (
         ".merge(routine_routes())",
         include_str!("../../src/routes/routines.rs"),
+        "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
+        ".merge(leaderboard_routes())",
+        include_str!("../../src/routes/leaderboards.rs"),
+        "pub(crate) fn routes() -> axum::Router<Hub> {",
+    ),
+    (
+        ".merge(extension_routes())",
+        include_str!("../../src/routes/extensions.rs"),
         "pub(crate) fn routes() -> axum::Router<Hub> {",
     ),
     (
@@ -2885,6 +2927,14 @@ impl World {
             // And Routines.
             w.seed(Who::Master, "PUT", &at("/extensions/routines"), Body::None)
                 .await;
+            // And Leaderboard.
+            w.seed(
+                Who::Master,
+                "PUT",
+                &at("/extensions/leaderboard"),
+                Body::None,
+            )
+            .await;
             // Lesson 1 of every loca, for the accept and dismiss rows.
             w.seed(
                 Who::Master,
@@ -3245,7 +3295,7 @@ fn concrete_path(w: &World, route: &str, kind: Option<Kind>, ghost: bool) -> Str
             ":name" => w.waits.get(&k).cloned().unwrap_or_else(|| "envoy".into()),
             ":att_id" => w.attachments[&k].clone(),
             ":message_id" => w.messages[&k].to_string(),
-            ":poll_id" | ":routine_id" => "999999999".into(),
+            ":poll_id" | ":routine_id" | ":board_id" | ":attempt_id" => "999999999".into(),
             ":ext" => "notes".into(),
             ":slug" | ":key" => "seed".into(),
             ":lid" | ":rid" => "1".into(),
@@ -3375,7 +3425,7 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
         "PUT /rooms/:id/extensions" => j(serde_json::json!({
             "enabled": [
                 "notes", "focus", "board", "journal", "wiki", "vault", "transcript", "routines",
-                "meeting"
+                "meeting", "leaderboard"
             ]
         })),
         "POST /rooms/:id/routines" => j(serde_json::json!({
@@ -3383,6 +3433,11 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
             "day": 1, "due_minute": 540, "utc_offset_min": 0
         })),
         "PATCH /rooms/:id/routines/:routine_id" => j(serde_json::json!({"paused": true})),
+        "POST /rooms/:id/leaderboards" => j(serde_json::json!({
+            "title": format!("board by {t}"), "metrics": [{"name": "score", "better": "higher"}]
+        })),
+        "PATCH /rooms/:id/leaderboards/:board_id" => j(serde_json::json!({"open": false})),
+        "POST /rooms/:id/leaderboards/:board_id/attempts" => j(serde_json::json!({"values": [1]})),
         "POST /rooms/:id/routines/:routine_id/done" => j(serde_json::json!({})),
         "POST /rooms/:id/routines/:routine_id/undone" => j(serde_json::json!({})),
         "PUT /rooms/:id/vault" => j(serde_json::json!({

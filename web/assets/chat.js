@@ -606,22 +606,24 @@ function attachmentBlobType(mime) {
   if (kind === "text/plain") return "text/plain;charset=utf-8";
   return ATTACHMENT_IMAGE_TYPES.includes(kind) ? kind : "application/octet-stream";
 }
-// Only text and images are opened in a tab; every other kind is saved.
+// Only text and images open in the page; every other kind is saved.
 function attachmentViewable(mime) { return attachmentBlobType(mime) !== "application/octet-stream"; }
+function attachmentIsText(mime) { return attachmentBlobType(mime).startsWith("text/plain"); }
 // The GET is membership-gated, so an <img src>/<a href> (which can't carry the
-// session header) won't work; fetch WITH the header and hand back a same-origin
-// object URL of a blob whose type the page states (attachmentBlobType), never
-// one the browser guesses. The CALLER owns revoking it.
-async function fetchAttachmentBlob(room, id, mime) {
+// session header) won't work; fetch WITH the header and hand back a Blob whose
+// type the page states (attachmentBlobType), never one the browser guesses.
+async function readAttachmentBytes(room, id, mime) {
   const r = await fetch(attachmentBlobUrl(room, id), { headers: adminHeaders({}) });
   if (!r.ok) throw new Error(`attachment ${r.status}`);
   const bytes = await r.blob();
-  return URL.createObjectURL(new Blob([bytes], { type: attachmentBlobType(mime ?? bytes.type) }));
+  return new Blob([bytes], { type: attachmentBlobType(mime ?? bytes.type) });
 }
-// Save an attachment as a file: fetched with the session, handed over as an
-// object URL the page made, and that URL revoked once the save has had time.
-async function saveAttachment(room, a, fetchBlob = fetchAttachmentBlob) {
-  const url = await fetchBlob(room, a.id, a.mime);
+// The same bytes as a same-origin object URL. The CALLER owns revoking it.
+async function fetchAttachmentBlob(room, id, mime) { return URL.createObjectURL(await readAttachmentBytes(room, id, mime)); }
+// Save an attachment as a file: its bytes (`readBytes`, fetched with the
+// session) handed over as an object URL the page made, revoked once the save has had time.
+async function saveAttachment(room, a, readBytes = readAttachmentBytes) {
+  const url = URL.createObjectURL(await readBytes(room, a.id, a.mime));
   const link = document.createElement("a");
   link.href = url;
   link.download = (a.name || "attachment").split(/[\\/]/).pop() || "attachment";
@@ -640,8 +642,7 @@ function closeAttachmentPreview() {
   view.dialog.remove();
   if (view.focus?.isConnected) view.focus.focus();
 }
-document.addEventListener("loca-locked", closeAttachmentPreview);
-async function previewAttachment(room, a, report, fetchBlob = fetchAttachmentBlob) {
+async function previewAttachment(room, a, report, readBytes = readAttachmentBytes) {
   closeAttachmentPreview();
   const gen = state.buildingGen, dialog = document.createElement("dialog");
   dialog.className = "imagepreview";
@@ -659,7 +660,7 @@ async function previewAttachment(room, a, report, fetchBlob = fetchAttachmentBlo
   document.body.appendChild(dialog);
   dialog.showModal();
   try {
-    const url = await fetchBlob(room, a.id, a.mime);
+    const url = URL.createObjectURL(await readBytes(room, a.id, a.mime));
     if (attachmentPreview !== view || buildingStale(gen) || state.room !== room) {
       URL.revokeObjectURL(url);
       if (attachmentPreview === view) closeAttachmentPreview();
@@ -677,62 +678,58 @@ async function previewAttachment(room, a, report, fetchBlob = fetchAttachmentBlo
     return false;
   }
 }
-// Images open in this page; text opens a tab, other kinds download. The
-// desktop shell saves text too. `report` hears refusals; `fetchBlob` reads the
-// bytes (outbox.js: a held file); the promise says whether it was opened or saved.
-async function openAttachment(room, a, report = addSys, fetchBlob = fetchAttachmentBlob) {
-  if (ATTACHMENT_IMAGE_TYPES.includes(attachmentBlobType(a.mime))) return previewAttachment(room, a, report, fetchBlob);
+// Images and text open in this page (text in fileviewer.js); other kinds are
+// saved. `report` hears refusals; `readBytes` reads the bytes (outbox.js: a
+// held file); the promise says whether it was opened or saved.
+async function openAttachment(room, a, report = addSys, readBytes = readAttachmentBytes) {
+  if (ATTACHMENT_IMAGE_TYPES.includes(attachmentBlobType(a.mime))) return previewAttachment(room, a, report, readBytes);
+  if (attachmentIsText(a.mime)) return openFileViewer(room, a, report, readBytes);
   const gen = state.buildingGen;
-  const name = a.name || "attachment";
-  if (window.__LOCA_DESKTOP__ === true || !attachmentViewable(a.mime)) {
-    try {
-      await saveAttachment(room, a, fetchBlob);
-      return true;
-    } catch (_) {
-      if (!buildingStale(gen)) report(`could not save ${name}`);
-      return false;
-    }
-  }
-  const tab = window.open("", "_blank");
-  if (!tab) {
-    report(`the browser blocked the new tab for ${name}; allow pop-ups for this page, or use Download`);
-    return false;
-  }
-  tab.opener = null;
   try {
-    const url = await fetchBlob(room, a.id, a.mime);
-    if (buildingStale(gen)) { URL.revokeObjectURL(url); tab.close(); return false; }
-    tab.location.replace(url);
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    await saveAttachment(room, a, readBytes);
     return true;
   } catch (_) {
-    tab.close();
-    if (!buildingStale(gen)) report(`could not open ${name}`);
+    if (!buildingStale(gen)) report(`could not save ${a.name || "attachment"}`);
     return false;
   }
 }
+// The word on a file's tile (pdf, png…): its name's extension, else "file".
+function fileTile(name) { return (/\.([a-z0-9]{1,4})$/i.exec(name || "")?.[1] || "file").toLowerCase(); }
+// A file under a message: its kind, name and size, Download, and for text
+// Open (the name opens it too), shown in the page by fileviewer.js.
 function attachmentChip(room, a) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "attachchip";
-  // The file's kind on its tile (PDF, PNG…), as the redesign draws a file.
-  const ext = (/\.([a-z0-9]{1,4})$/i.exec(a.name || "")?.[1] || "file").toLowerCase();
-  btn.dataset.ext = ext;
-  btn.innerHTML = `<span class="aglyph" aria-hidden="true">${esc(ext.toUpperCase())}</span><span class="aname">${esc(a.name || a.id.slice(0, 8))}</span><span class="asize">${fmtBytes(a.size)}</span><span>↓ Download</span>`;
-  btn.title = `${esc(a.mime || "")}`;
-  btn.setAttribute("aria-label", `Download ${a.name || "attachment"}`);
-  btn.addEventListener("click", async () => {
-    btn.disabled = true;
-    const gen = state.buildingGen;
+  const chip = document.createElement("div");
+  chip.className = "attachchip";
+  const ext = fileTile(a.name);
+  const name = a.name || "attachment", opens = attachmentIsText(a.mime);
+  chip.dataset.ext = ext;
+  chip.title = a.mime || "";
+  chip.innerHTML = `<span class="aglyph" aria-hidden="true">${esc(ext.toUpperCase())}</span><${opens ? 'button type="button"' : "span"} class="aname">${esc(a.name || a.id.slice(0, 8))}</${opens ? "button" : "span"}><span class="asize">${fmtBytes(a.size)}</span>`;
+  const save = fileViewerButton("download", "Download", `Download ${name}`);
+  // `run` starts first: a viewer it opens takes the focus it will give back.
+  const act = (button, run, failed) => button.addEventListener("click", async () => {
+    const gen = state.buildingGen, running = run();
+    button.disabled = true;
     try {
-      await saveAttachment(room, a);
+      await running;
     } catch (_) {
-      if (!buildingStale(gen)) addSys(`could not download ${a.name || "attachment"}`);
+      if (!buildingStale(gen)) addSys(`could not ${failed} ${name}`);
     } finally {
-      btn.disabled = false;
+      button.disabled = false;
     }
   });
-  return btn;
+  const acts = document.createElement("span");
+  acts.className = "aacts";
+  if (opens) {
+    const open = fileViewerButton("open", "Open", `Open ${name}`);
+    acts.append(open);
+    act(open, () => openAttachment(room, a), "open");
+    chip.querySelector(".aname").addEventListener("click", () => openAttachment(room, a));
+  }
+  acts.append(save);
+  chip.append(acts);
+  act(save, () => saveAttachment(room, a), "download");
+  return chip;
 }
 function renderAttachments(row, m) {
   const wrap = row.querySelector("[data-attfor]");

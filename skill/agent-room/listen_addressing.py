@@ -226,7 +226,7 @@ def should_deliver_message(message, skip_own, only_direct, current_lead,
     room where NAME is the mentat or asks (that role hears the consultation).
     The asker cannot be told apart from one inside the consultation, and need
     not be: a mentat room never takes Live (the server's
-    ``MENTAT_NO_EXTENSIONS``), so nothing kept there is Live traffic.
+    ``NOT_IN_A_MENTAT_ROOM``), so nothing kept there is Live traffic.
     """
     if skip_own and message.get("sender") == skip_own:
         return False

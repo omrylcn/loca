@@ -65,7 +65,7 @@ const filesPreviewQueue = new IntersectionObserver(onFilesPreviewVisible, { root
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", "tabFiles");
   panel.innerHTML = `
-    <p class="pageintro">Every file shared in <span id="filesPlace">this loca</span>'s messages, newest first, listed as long as its message is. Images open in a preview here; text opens in a new tab; other files download. Images up to 1 MB show a small preview, downloaded when their row comes into view.</p>
+    <p class="pageintro">Every file shared in <span id="filesPlace">this loca</span>'s messages, newest first, listed as long as its message is. Images open in a preview here and text files open in a viewer here (JSON, CSV, Markdown, HTML and plain text); other files download. Images up to 1 MB show a small preview, downloaded when their row comes into view.</p>
     <div class="filesbar" role="search">
       <input id="filesQuery" type="search" autocomplete="off" spellcheck="false"
         placeholder="Find a file by name" aria-label="Find a file by name" aria-controls="filesList">
@@ -307,7 +307,7 @@ function fillWho(who, row) {
 function fileRow(row) {
   const room = state.room;
   const name = row.name || "attachment";
-  const ext = (/\.([a-z0-9]{1,4})$/i.exec(name)?.[1] || "file").toLowerCase();
+  const ext = fileTile(name);
   const viewable = attachmentViewable(row.mime);
   const li = document.createElement("li");
   li.className = "filerow";
@@ -327,7 +327,7 @@ function fileRow(row) {
 
   const main = document.createElement("div");
   main.className = "filemain";
-  // The name uses Chat's own image preview, text tab or download path.
+  // The name uses Chat's own image preview, file viewer or download path.
   const open = document.createElement("button");
   open.type = "button";
   open.className = "filename";
@@ -335,7 +335,7 @@ function fileRow(row) {
   label.textContent = name;
   open.appendChild(label);
   open.title = ATTACHMENT_IMAGE_TYPES.includes(attachmentBlobType(row.mime)) ? `Preview ${name}`
-    : viewable ? `Open ${name} in a new tab` : `Download ${name}`;
+    : viewable ? `View ${name}` : `Download ${name}`;
   open.setAttribute("aria-label", viewable ? `Open ${name}` : `Save ${name}`);
   const meta = document.createElement("span");
   meta.className = "filemeta";
@@ -358,20 +358,21 @@ function fileRow(row) {
 
   const acts = document.createElement("div");
   acts.className = "fileacts";
-  const save = document.createElement("button");
-  save.type = "button";
-  save.className = "pagebutton";
-  save.textContent = "Download";
-  save.setAttribute("aria-label", `Download ${name}`);
+  // Open, for a file the page shows (an image's preview, a text file's viewer).
+  const view = fileViewerButton("open", "Open", `Open ${name} here`);
+  view.classList.add("pagebutton");
+  const save = fileViewerButton("download", "Download", `Download ${name}`);
+  save.classList.add("pagebutton");
   const show = document.createElement("button");
   show.type = "button";
   show.className = "pagebutton";
   show.textContent = "Show in chat";
   show.setAttribute("aria-label", `Show the message with ${name} in Chat`);
-  acts.append(save, show);
+  acts.append(...(viewable ? [view] : []), save, show);
 
   open.addEventListener("click", () => fileAct(li, open, viewable ? "Opening…" : "Downloading…",
     report => openAttachment(room, row, report)));
+  view.addEventListener("click", () => fileAct(li, view, "Opening…", report => openAttachment(room, row, report)));
   save.addEventListener("click", () => fileAct(li, save, "Downloading…", report =>
     saveAttachment(room, row).then(() => true, () => { report(`could not download ${name}`); return false; })));
   show.addEventListener("click", () => showFileInChat(li, row));
@@ -382,14 +383,14 @@ function fileRow(row) {
 
 // One act on a row's file: busy while its bytes load, and what went wrong
 // said at the row (not in the hidden Chat feed). `run` gets the reporter and
-// must be called at once, inside the click, so a new tab is allowed.
+// is called first, while the button still has the focus a viewer gives back.
 async function fileAct(li, button, busy, run) {
   const gen = state.buildingGen;
   let trouble = "";
   rowNotice(li, busy, false);
+  const done = run(text => { trouble = text; });
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
-  const done = run(text => { trouble = text; });
   try {
     await done;
   } finally {

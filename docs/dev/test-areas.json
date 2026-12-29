@@ -25,7 +25,7 @@
   "crates/server/src/store/outbox/bound.rs", "crates/server/src/routes/outbox_model.rs",
   "crates/server/src/hub/meeting/ask.rs", "crates/server/src/hub/meeting/channel.rs",
   "crates/server/src/hub/meeting/eligibility.rs", "crates/server/src/hub/work/routines.rs",
-  "skill/agent-room/join_request.py",
+  "crates/server/src/hub/work/leaderboard.rs", "skill/agent-room/join_request.py",
   "skill/agent-room/connect.d/onboarding.sh", "skill/agent-room/move_server.py"
  ],
  "also": {
@@ -67,7 +67,8 @@
     "tests/browser/attach-paste-drop.spec.js", "tests/browser/attachment-download.spec.js",
     "tests/browser/attachments-names.spec.js", "tests/browser/attachments-objecturl.spec.js",
     "tests/browser/building-search.spec.js", "tests/browser/chat-rows.spec.js",
-    "tests/browser/composer-tools.spec.js", "tests/browser/files-tab.spec.js", "tests/browser/live-expired.spec.js",
+    "tests/browser/composer-tools.spec.js", "tests/browser/file-viewer.spec.js", "tests/browser/files-tab.spec.js",
+    "tests/browser/live-expired.spec.js",
     "tests/browser/loca-drafts.spec.js", "tests/browser/markdown-links.spec.js",
     "tests/browser/mention-grammar.spec.js", "tests/browser/message-actions.spec.js",
     "tests/browser/message-copy.spec.js", "tests/browser/message-pin.spec.js",
@@ -90,7 +91,8 @@
    "what": "what a loca writes down: notes, rules, lessons, memory, the Wiki",
    "pages": ["notes"],
    "files": [
-    "tests/browser/memory-panel.spec.js", "tests/browser/vault.spec.js", "tests/browser/wiki-panel.spec.js",
+    "tests/browser/memory-panel.spec.js", "tests/browser/note-reader.spec.js", "tests/browser/vault.spec.js",
+    "tests/browser/wiki-panel.spec.js",
     "tests/browser/wiki-send-e2e.spec.js", "web/assets/memory.js", "web/assets/vault.js", "web/assets/wiki.js",
     "crates/server/src/*/content.rs", "crates/server/src/*/lessons.rs", "crates/server/src/*/memory.rs",
     "crates/server/src/*/vault.rs", "crates/server/src/*wiki*", "crates/protocol/src/lessons.rs",
@@ -100,8 +102,8 @@
    ]
   },
   "Board, Focus and routines": {
-   "what": "tasks and their review, goals, waits, reminders, routines",
-   "pages": ["routines"],
+   "what": "tasks and their review, goals, waits, reminders, routines, leaderboards",
+   "pages": ["routines", "leaderboard"],
    "files": [
     "tests/browser/board-list.spec.js", "tests/browser/board-off.spec.js", "tests/browser/canonical-identity.spec.js",
     "tests/browser/continuity-core.spec.js", "tests/browser/lead-tasks.spec.js",
@@ -119,7 +121,8 @@
     "crates/server/tests/ws/loca_board_name.rs", "crates/server/tests/ws/review_history.rs",
     "crates/server/tests/ws/task_board.rs", "crates/server/tests/ws/task_view.rs", "crates/server/tests/ws/work.rs",
     "skill/agent-room/tests/test_brief.py", "skill/agent-room/tests/test_goal_context.py",
-    "skill/agent-room/tests/test_routine_commands.py", "skill/agent-room/tests/test_task_commands.py"
+    "skill/agent-room/tests/test_routine_commands.py", "skill/agent-room/tests/test_task_commands.py",
+    "skill/agent-room/tests/test_leaderboard_commands.py"
    ]
   },
   "Locas": {
@@ -328,8 +331,9 @@
   },
   "Agent kit": {
    "what": "the skill an agent runs: connecting, listening, waking, its commands, its bundles",
-   "pages": ["agent-kit"],
+   "pages": ["agent-kit", "extension-cards"],
    "files": [
+    "crates/server/tests/ws/extension_cards.rs",
     "tests/browser/kit-version.spec.js", "web/assets/kitversion.js", "crates/server/src/hub/kit_version.rs",
     "crates/server/src/routes/downloads.rs", "crates/server/tests/ws/downloads.rs",
     "crates/server/tests/ws/kit_version.rs", "skill/", "adapters/"

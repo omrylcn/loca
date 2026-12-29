@@ -195,17 +195,18 @@ test("opening: text reads as UTF-8 and images preview in place; a PDF or a ZIP d
   await expect(rowNames(page)).toHaveCount(4);
   const context = page.context();
 
-  // Text: a new tab that reads the bytes as UTF-8, not as the browser guesses.
-  let popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Open notlar.txt" }).click();
-  let tab = await popup;
-  await tab.waitForURL(/^blob:/);
-  await expect(tab.locator("body")).toHaveText(TURKISH.trim());
-  expect(await tab.evaluate(() => [document.contentType, document.characterSet])).toEqual(["text/plain", "UTF-8"]);
-  await tab.close();
+  // Text: the file viewer of this page, which reads the bytes as UTF-8, not
+  // as the browser guesses; no tab opens.
+  const textTabs = context.pages().length;
+  await page.getByRole("button", { name: "Open notlar.txt", exact: true }).click();
+  const textView = page.getByRole("dialog", { name: "notlar.txt", exact: true });
+  await expect(textView.locator(".fvplain")).toHaveText(TURKISH.trim());
+  expect(context.pages().length).toBe(textTabs);
+  await page.keyboard.press("Escape");
+  await expect(textView).toHaveCount(0);
   // An image: Files shares Chat's authenticated preview, without leaving.
   const imageTabs = context.pages().length;
-  await page.getByRole("button", { name: "Open photo.png" }).click();
+  await page.getByRole("button", { name: "Open photo.png", exact: true }).click();
   const preview = page.getByRole("dialog", { name: "photo.png", exact: true });
   await expect(preview).toBeVisible();
   await expect.poll(() => preview.locator("img").evaluate(img => img.naturalWidth)).toBe(8);
@@ -222,21 +223,19 @@ test("opening: text reads as UTF-8 and images preview in place; a PDF or a ZIP d
   await page.waitForTimeout(300);
   expect(context.pages().length).toBe(tabs);
 
-  // Busy while the bytes load; a refused fetch closes the tab and is said at
-  // the row, not in the hidden Chat feed.
+  // Busy while the bytes load; a refused fetch closes the viewer and is said
+  // at the row, not in the hidden Chat feed.
   let release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route(`**/rooms/files-open/attachments/${notes}`, async route => { await held; await route.fulfill({ status: 404, body: "no such attachment in this loca" }); });
-  popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Open notlar.txt" }).click();
-  tab = await popup;
+  await page.getByRole("button", { name: "Open notlar.txt", exact: true }).click();
   const row = rowOf(page, "notlar.txt");
   await expect(row.locator(".filerowstatus")).toHaveText("Opening…");
   await expect(row.locator(".filename")).toBeDisabled();
   release();
   await expect(row.locator(".filerowstatus")).toHaveText("Could not open notlar.txt.");
   await expect(row.locator(".filename")).toBeEnabled();
-  await expect.poll(() => tab.isClosed()).toBe(true);
+  await expect(textView).toHaveCount(0);
   expect(context.pages().length).toBe(tabs);
   await expect(page.locator("#feed")).not.toContainText("could not open");
   // Download failing: said at the row too.
@@ -249,7 +248,7 @@ test("opening: text reads as UTF-8 and images preview in place; a PDF or a ZIP d
 
   // Image previews do not need a pop-up permission.
   await page.evaluate(() => { window.open = () => null; });
-  await page.getByRole("button", { name: "Open photo.png" }).click();
+  await page.getByRole("button", { name: "Open photo.png", exact: true }).click();
   await expect(preview).toBeVisible();
   await expect(rowOf(page, "photo.png").locator(".filerowstatus")).toHaveText("");
   await page.keyboard.press("Escape");
@@ -484,13 +483,12 @@ test("a direct message offers Files beside Chat and Notes: its two people list, 
   await page.locator("#filesQuery").press("Escape");
   await expect(rowNames(page)).toHaveCount(4);
 
-  // Open: text in a new tab, read as UTF-8.
-  const popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Open sketch.txt" }).click();
-  const tab = await popup;
-  await tab.waitForURL(/^blob:/);
-  await expect(tab.locator("body")).toHaveText(TURKISH.trim());
-  await tab.close();
+  // Open: text in the viewer, read as UTF-8.
+  await page.getByRole("button", { name: "Open sketch.txt", exact: true }).click();
+  const textView = page.getByRole("dialog", { name: "sketch.txt", exact: true });
+  await expect(textView.locator(".fvplain")).toHaveText(TURKISH.trim());
+  await page.keyboard.press("Escape");
+  await expect(textView).toHaveCount(0);
 
   await page.locator("#filesQuery").blur();
   await page.screenshot({ path: shot("dm-files-desktop.png") });

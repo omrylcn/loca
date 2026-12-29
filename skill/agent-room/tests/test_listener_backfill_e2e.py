@@ -290,9 +290,13 @@ class DurableBackfillEndToEndTests(unittest.TestCase):
                         for delivery in chat_deliveries
                     )
                 )
+                # The loca's cards come once, with the first turn, and have a
+                # limit of their own (role_context.PACKET_CHAR_LIMIT).
+                cards = [d["event"].pop("role_context", None) for d in deliveries]
+                self.assertEqual([i for i, given in enumerate(cards) if given], [0])
                 self.assertLess(
                     max(len(json.dumps(delivery)) for delivery in deliveries),
-                    10_000,
+                    5_000,
                 )
 
                 # The persisted cursor is the chat replay boundary. A clean

@@ -10,6 +10,8 @@ pub mod scribe;
 pub use building::*;
 mod memory;
 pub use memory::*;
+mod leaderboard;
+pub use leaderboard::*;
 mod lessons;
 pub use lessons::*;
 mod mentat;
@@ -288,6 +290,17 @@ pub enum ServerFrame {
     /// A routine was deleted, its periods with it.
     #[serde(rename = "routine_removed")]
     RoutineRemoved {
+        id: u64,
+    },
+    /// A leaderboard changed (Leaderboard extension): defined, its rules
+    /// edited, closed or reopened, an attempt submitted or withdrawn. Its
+    /// state with its table, so a page shows it at once; it wakes nobody.
+    Leaderboard {
+        leaderboard: Leaderboard,
+    },
+    /// A leaderboard was deleted, its attempts with it.
+    #[serde(rename = "leaderboard_removed")]
+    LeaderboardRemoved {
         id: u64,
     },
     /// The loca's goal was created or changed.

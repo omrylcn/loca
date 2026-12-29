@@ -44,8 +44,14 @@ test("the + screen ticks the defaults and creates the loca with the chosen set",
   await expect(defaults).toHaveCount(4); // Chat (fixed) + notes, journal, wiki
   expect(await defaults.evaluateAll(rows => rows.map(r => [r.disabled ? "chat" : r.value, r.checked, r.disabled])))
     .toEqual([["chat", true, true], ["notes", true, false], ["journal", true, false], ["wiki", true, false]]);
+  // Add offers the rest of the server's catalog, none ticked. The catalog itself
+  // is the server's test; a new extension changes no list here. The Loca Board
+  // needs a Lead, so it is not offered before there is a loca.
+  const { catalog, defaults: ticked } = await (await request.get("/extensions", { headers: MASTER })).json();
+  const offered = catalog.map(spec => spec.id).filter(id => !ticked.includes(id) && id !== "board");
+  expect(offered).toContain("focus");
   expect(await page.locator("#extCreateAdd input").evaluateAll(rows => rows.map(r => [r.value, r.checked])))
-    .toEqual([["focus", false], ["live", false], ["vault", false], ["meeting", false], ["transcript", false], ["routines", false]]);
+    .toEqual(offered.map(id => [id, false]));
   await expect(page.locator("#extCreateTabs")).toHaveText("Tabs in this loca: Chat · Notes · Journal · Loca Wiki");
 
   // Add Focus, drop the Wiki: the tabs line follows.

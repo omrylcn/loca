@@ -24,11 +24,11 @@ fn port_of(loca: &Loca) -> u16 {
     loca.base.rsplit(':').next().unwrap().parse().unwrap()
 }
 
-type Ws =
+pub(super) type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// `name`'s socket in `proj`; `query` adds the runtime's own filter.
-async fn socket(loca: &Loca, seat: &Seat, name: &str, query: &str) -> Ws {
+pub(super) async fn socket(loca: &Loca, seat: &Seat, name: &str, query: &str) -> Ws {
     connect_ws_protocols(
         format!(
             "ws://127.0.0.1:{}/ws?room=proj&name={name}{query}",

@@ -835,5 +835,32 @@ class ShadowedNameTests(Fixture):
         self.assertIn("placeRowMenu (keys.js, menu.js): 0 -> 1 (+1)", self.check(ROSE))
 
 
+class SkillManualTests(Fixture):
+    """SKILL.md, read whole every session, may not grow, and no extension
+    gets a section in it: each one's card says how to use it."""
+
+    files = {
+        "skill/agent-room/SKILL.md": "# loca\n\n## Every session\n\nRules.\n\n## Good to know\n",
+        "crates/protocol/src/extensions.rs": (
+            'pub const EXTENSIONS: &[ExtensionSpec] = &[\n'
+            '    ExtensionSpec { id: "board", name: "Loca Board" },\n'
+            '    ExtensionSpec { id: "live", name: "Live" },\n];\n'),
+    }
+
+    def test_the_skill_may_not_grow(self):
+        self.assertEqual(self.baseline()["skill_md_lines"], {"skill/agent-room/SKILL.md": 7})
+        self.write("skill/agent-room/SKILL.md", "# loca\n\n## Every session\n\nRules.\nMore.\n\n## Good to know\n")
+        self.assertIn("skill/agent-room/SKILL.md: 7 -> 8 (+1)", self.check(ROSE))
+
+    def test_an_extension_section_fails_and_a_word_inside_another_does_not(self):
+        self.assertEqual(self.baseline()["skill_md_extension_sections"], {})
+        self.write("skill/agent-room/SKILL.md", "## Start here: delivery\n### The Loca Board\n")
+        out = self.check(ROSE)
+        self.assertIn("The Loca Board: 0 -> 1", out)
+        self.assertNotIn("delivery: 0", out)
+        self.write("skill/agent-room/SKILL.md", "## Live mode\n")
+        self.assertIn("Live mode: 0 -> 1", self.check(ROSE))
+
+
 if __name__ == "__main__":
     unittest.main()

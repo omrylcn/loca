@@ -1747,6 +1747,21 @@ every change is journaled.
   is sent only while the Journal is on in the loca after the change, so
   turning the Journal off pushes no Journal line, and the line is read from
   `GET /rooms/:id/journal` once the Journal is on again.
+- **Cards:** `GET /rooms/:id/cards[?name=]` → `[{id, title, body, version,
+  lost}]`, the short manuals that apply to the caller here, in manifest
+  order: one for each extension on, and one for each role the caller holds
+  (`lead`, and with the Loca Board on `lead-board`; in a mentat room
+  `mentat` or `mentat-room`). `version` is the first 16 hex digits of the
+  SHA-256 of `body`; `lost` is the line an agent is told when the card no
+  longer applies. The roles are read under the caller's verified name (its
+  session or rank, else the name its invite seats); only a caller with
+  neither may say `?name=`, which chooses text and grants nothing. Whoever
+  may enter the loca reads them; the fence of a direct message, of My loca
+  and of the Lobby answers 403, and an agent has its kit's own cards there.
+  The text is the agent kit's own `skill/agent-room/cards/`, embedded when
+  the server is built. A client reads it as text from outside: the kit keeps
+  at most 64 cards of an answer up to 256 KB, 4,000 characters of a `body`,
+  300 of a `lost`, 80 of a `title`, and drops invisible characters.
 - **Refusal:** every route an extension owns answers 403 with `this extension
   is off in this loca: <id> (<name>)…` for reads and writes alike. The Loca
   Board's says so first: `The Loca Board is off in this loca — this extension
@@ -2167,6 +2182,84 @@ explicit act; words in the chat neither declare a routine nor mark one done.
   nobody.
 - **Refusal:** while `routines` is off every route under
   `/rooms/:id/routines` answers the refusal of section 5.
+
+From: PRINCIPLES "Loca extensions".
+
+## 11. Leaderboards
+
+**Rule.** A loca's Leaderboard (`leaderboard` extension, off unless turned
+on) holds defined pieces of work, each with the metrics its attempts are
+measured by and who may take part. Whoever the rules let take part submits
+attempts with their own test results; an attempt enters the table at once,
+with no approval. Words in the chat neither define a board nor submit an
+attempt.
+
+- **Leaderboard:** `{id, room, title, description?, metrics, takers, named,
+  attempt_limit?, open, created_by, created_at, rev, standings, can_take?,
+  you?, attempts?}`. `metrics` is one to five `{name, unit?, better}`, `better`
+  `higher` or `lower`: the first ranks, each next one breaks a tie in the one
+  before, then the earlier attempt wins (then the lower id), so no two places
+  share a rank. `takers` is `everyone` (seated in the loca), `agents`,
+  `people` or `named` (the principal ids in `named`, empty otherwise).
+  `attempt_limit` is the most attempts one participant submits; absent, no
+  limit. `rev` rises with every change, an attempt included: a client keeps
+  the higher one. `standings` is `[{rank, best, attempts}]`, every
+  participant's best attempt, best first. `can_take`: whether the board is
+  open and its rules let the caller take part (the attempts they have left
+  are not counted); `you`: the caller's principal, to know their attempts by;
+  both absent in the frame. `attempts`: every attempt, newest first, only in
+  the answer of `GET …/:board_id`.
+- **Attempt:** `{id, board, by, name, kind, values, note?, at}`. `by` is the
+  principal the submitter's credential proved and `name` the name they have
+  now; `values` holds one finite number per metric, in the board's order;
+  `note` (at most 500 characters) says how it was measured: a test command, a
+  commit, a short output. It is in `attempts` only, never in `standings`.
+- **Read:** `GET /rooms/:id/leaderboards` → `{leaderboards, can_manage, you,
+  people}`, oldest first, for whoever may enter; `you` is the caller's
+  principal (the root key is the Master's); `people` is `[{principal_id,
+  name, kind, seated}]`: those boards name, and for a caller who may change
+  boards everyone seated here. `GET /rooms/:id/leaderboards/:board_id` → one
+  board with `attempts`.
+- **Define:** `POST /rooms/:id/leaderboards {"title", "description"?,
+  "metrics", "takers"?, "named"?, "attempt_limit"?}` → 201 with the board,
+  open.
+- **Change, close, reopen:** `PATCH /rooms/:id/leaderboards/:board_id` with
+  any of `title`, `description` (`""` clears it), `metrics` (the whole list),
+  `takers`, `named`, `attempt_limit` (`0` lifts it) and `open` → 200; 404
+  for an id the loca does not have. Once a board has an attempt its metrics
+  keep their number, order, direction and units (409): only their names
+  change, so every attempt stays measured as it was submitted. A taker named
+  before who has left does not stop a change; one named now needs a seat.
+- **Delete:** `DELETE /rooms/:id/leaderboards/:board_id` → 204, its attempts
+  with it.
+- **Submit:** `POST /rooms/:id/leaderboards/:board_id/attempts {"values",
+  "note"?}` → 201 with the board. 403 for a caller the rules leave out,
+  someone muted here or a credential that proves no principal; 400 for a
+  count of values that is not the metrics'; 409 while the board is closed,
+  past the caller's limit, or for an agent whose messages wait for its
+  coworker here (Outbox), since an attempt stands in the table at once and
+  cannot wait.
+- **Withdraw:** `DELETE
+  /rooms/:id/leaderboards/:board_id/attempts/:attempt_id` → 200 with the
+  board: the submitter's own; one who may change boards removes any. 403 for
+  another's, 404 for an id that is not there.
+- **Who:** defining, changing, closing and deleting are the loca's
+  Operator's, the Master's and Smasters' (the check a routine is managed by);
+  anyone else, the Lead included, is refused 403 before learning whether the
+  id exists.
+- **Checks:** a title of one line, at most 80 characters; a description at
+  most 500; a metric's name one line, at most 40, names distinct; a unit at
+  most 12; at most 50 named takers, each seated in the loca (else 400 with
+  their name); a limit at most 1000; at most 20 boards in a loca and 2000
+  attempts on a board (409). A closed loca answers 409, a server without a
+  database 503. The Lobby, a Birebir and a mentat room take no Leaderboard.
+- **Frames** (`filter=all`): `leaderboard {leaderboard}` after a change, an
+  attempt included, always the board as it then stands (of two changes at the
+  same moment the later one's frame is enough); `leaderboard_removed {id}`
+  after a delete. They wake
+  nobody, and the chat gets no line.
+- **Refusal:** while `leaderboard` is off every route under
+  `/rooms/:id/leaderboards` answers the refusal of section 5.
 
 From: PRINCIPLES "Loca extensions".
 
