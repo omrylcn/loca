@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass } = require("./support/clock");
 const { doorEmail } = require("./support/door");
 const { openSignInForm, signOut } = require("./support/switch");
 const { finished } = require("./support/finished");
@@ -97,6 +98,7 @@ test(`a session renewal held at the ${c.hold} and ending in ${c.outcome} leaves 
 
   const context = await browser.newContext();
   const page = await context.newPage();
+  await ownClock(page);
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
   const dialogs = [];
   page.on("dialog", dialog => { dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
@@ -143,7 +145,7 @@ test(`a session renewal held at the ${c.hold} and ending in ${c.outcome} leaves 
   await hold.release();
   await hold.finished;
   // Longer than the one safe retry a send makes (350 ms) and its answer.
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 1200)));
+  await pass(page, 1200);
 
   const now = await page.evaluate(() => ({
     session: state.session, name: state.name, auth: state.authStatus, admin: state.adminSession,

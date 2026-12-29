@@ -3,7 +3,8 @@
 // talked. Two real pages and the real
 // call service: the caller rings from a second call connection of its own
 // (no microphone is needed to ring), the person called sees it on the page.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 const MASTER = { "x-admin-token": "MASTER" };
 
 async function person(request, name, fullName) {
@@ -48,7 +49,7 @@ async function openAs(browser, who, room, { micRefused = false } = {}) {
       value: () => Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" })) });
   });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(async room => { await fetchDms(); joinRoom(room); }, room);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
   return page;
@@ -234,7 +235,7 @@ test("Call back is offered only where a call can start: not while a call rings",
   expect(await line.locator(".callback").evaluate(b => getComputedStyle(b).display)).not.toBe("none");
   // A call ringing in this tab: Call back steps aside. (The server spaces
   // one person's invites two seconds apart.)
-  await caller.waitForTimeout(2_100);
+  await caller.waitForTimeout(2_100); // real: the server's clock spaces the invites
   const id = await ring(caller, p.room);
   await expect(callee.locator("#audioCallAccept")).toBeVisible();
   expect(await line.locator(".callback").evaluate(b => getComputedStyle(b).display)).toBe("none");

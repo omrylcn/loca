@@ -25,11 +25,12 @@ from codex_connect import (  # noqa: F401 — re-exported: `codex_adapter_v2.X` 
     ConnectShReplying,
     RelayRefused,
 )
+import codex_meeting
 import goal_context
 import notification_state
 import role_context
 from notification_state import context_ids, plan_context, read_cached
-from relay_reply import RelayAddress, address_of, answered
+from relay_reply import RelayAddress, answer_address, let_go, of_meeting, relay_address
 from room_lines import READING_RULE, context_line, one_line, owner_name
 from turn_marks import turn_text
 from wiki_state import agent_event
@@ -106,15 +107,6 @@ def control_command(attention: dict[str, Any]) -> str:
     if event.get("t") != "control":
         return ""
     return str(event.get("cmd") or "")
-
-
-def relay_address(attentions: list[dict[str, Any]]) -> RelayAddress:
-    """Whom a relay for these attentions addresses, and what it answers."""
-    return address_of(answered(m for attention in attentions for m in delivery_messages(attention)))
-
-
-def relay_target(attentions: list[dict[str, Any]]) -> str:
-    return relay_address(attentions).target
 
 
 def bounded_context_text(
@@ -349,9 +341,10 @@ def attention_prompt(
         if attention["reply_required"]
         else "Reply only if the event requires a useful user-visible response."
     )
+    event = json.loads(str(attention["event_json"]))
     silence_rule = (
-        ""
-        if attention["reply_required"]
+        ""  # What a Meeting gave says itself how to let it go (codex_meeting.py).
+        if attention["reply_required"] or of_meeting(event)
         else f"If no useful room reply is warranted AND there is no unanswered "
         f"reply-required attention in this turn, respond exactly {NO_REPLY_SENTINEL}. "
     )
@@ -364,7 +357,6 @@ def attention_prompt(
             "already happened."
         )
     signal = care_signal(attention)
-    event = json.loads(str(attention["event_json"]))
     event_kind = event.get("t")
     if signal is not None:
         body = care_prompt_body(attention, signal, context)
@@ -389,8 +381,9 @@ def attention_prompt(
             f"{bounded_context_text(attention, context)}"
         )
     else:
+        said = codex_meeting.turn_body(event, attention, identity)
         body = (
-            "Bounded room context:\n"
+            (f"{said}\n\n" if said else "") + "Bounded room context:\n"
             f"{bounded_context_text(attention, context)}"
         )
     goal = "" if signal is not None else goal_context.text_of(context)
@@ -399,6 +392,7 @@ def attention_prompt(
     if notifications is None:
         notifications = notification_packet(attention)[0]
     body += notification_text(notifications)
+    body += codex_meeting.transcript_text(event)
     body += vault_text(attention) + role_text(attention) + turn_text(event, identity)
     return (
         f"Loca attention for {identity} in {room_phrase(str(attention['room']))}.\n"
@@ -1325,6 +1319,8 @@ class PersistentCodexAdapter:
             address = relay_address(attentions)
         if not attention_ids:
             return
+        if relay_kind == "final":
+            address = answer_address(attentions, self.store.uncovered_final_attention_ids(turn_id))
         bundle_ids = list(
             dict.fromkeys(
                 str(attention["bundle_id"]) for attention in attentions
@@ -1378,11 +1374,10 @@ class PersistentCodexAdapter:
                 relay_kind="no_reply",
                 status="suppressed",
             )
-            self.store.mark_turn_no_reply(
-                turn_id,
-                self.owner,
-                self.epoch,
-            )
+            waiting = self.store.uncovered_final_attention_ids(turn_id)
+            ended = item.get("phase") == "final_answer"
+            waived = let_go(self.store.accepted_for_turn(turn_id), waiting, ended)
+            self.store.mark_turn_no_reply(turn_id, self.owner, self.epoch, waived)
             return
         phase = item.get("phase")
         if phase == "commentary":

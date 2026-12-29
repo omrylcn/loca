@@ -293,6 +293,8 @@ function loadRoomPreferences() {
   const place = window.__LOCA_LOCK_SERVER__ === true ? "host" : serverBase();
   const key = `loca-room-preferences:${place}:${principal}`;
   if (key === roomPreferenceKey) return state.roomPreferences;
+  // What was folded here before the page knew the person is theirs too.
+  const early = roomPreferenceKey ? [] : state.roomPreferences.collapsed;
   roomPreferenceKey = key;
   try {
     const parsed = JSON.parse(localStorage.getItem(key) || "{}");
@@ -301,11 +303,12 @@ function loadRoomPreferences() {
       hidden: Array.isArray(parsed.hidden) ? parsed.hidden : [],
       order: Array.isArray(parsed.order) ? parsed.order : [],
       // The floors this viewer closed in "Your Locas", by floor key.
-      collapsed: Array.isArray(parsed.collapsed) ? parsed.collapsed : [],
+      collapsed: [...new Set([...(Array.isArray(parsed.collapsed) ? parsed.collapsed : []), ...early])],
     };
   } catch (error) {
-    state.roomPreferences = { pinned: [], hidden: [], order: [], collapsed: [] };
+    state.roomPreferences = { pinned: [], hidden: [], order: [], collapsed: early };
   }
+  if (early.length) saveRoomPreferences();
   return state.roomPreferences;
 }
 
@@ -316,8 +319,8 @@ function saveRoomPreferences() {
 }
 
 // Close or open a floor of "Your Locas" for this viewer. Kept with the rest
-// of the sidebar's personal order, and so cleared with the identity; before
-// the identity is known it lasts for this page only.
+// of the sidebar's personal order, and so cleared with the identity; one made
+// before the identity is known is kept once it is (loadRoomPreferences).
 function setFloorCollapsed(key, collapsed) {
   const prefs = loadRoomPreferences();
   const others = prefs.collapsed.filter(value => value !== key);
@@ -360,26 +363,26 @@ function drawFold(details, folded, { label, unread = 0 }) {
   if (details.open !== !folded) details.open = !folded;
 }
 
-// Keep a fold made on the heading for this viewer, then `redraw`. A
-// <details> also fires `toggle` later for a state the page drew itself
-// (by then the viewer's preferences may have loaded, or the list been
-// redrawn): only a change from what was drawn counts, or it would write
+// Keep a fold made on the heading for this viewer, then `redraw`: at once,
+// as `open` changes. The `toggle` event comes a task later, and a list
+// redrawn or a page left in between lost the fold. Only a change from what
+// was drawn counts, not a state the page drew itself, or that would write
 // "open" over a stored fold.
 function watchFold(details, key, redraw) {
-  details.addEventListener("toggle", () => {
-    // Never drawn yet: the browser's own toggle for the markup's `open`, as
-    // the page loads, not a person's.
+  new MutationObserver(() => {
+    // Never drawn yet: not a person's doing.
     if (details.dataset.drawnOpen === undefined) return;
     if (String(details.open) === details.dataset.drawnOpen || !details.isConnected) return;
     details.dataset.drawnOpen = String(details.open);
     setFloorCollapsed(key, !details.open);
     redraw(details.open);
-  });
+  }).observe(details, { attributeFilter: ["open"] });
 }
 
 function renderRooms() {
   renderLobbyRoomLink();
   const list = $("roomList"), held = heldLocaMenu();
+  const focusedFloor = document.activeElement?.closest?.("#roomList .floor > summary")?.parentElement.dataset.floor;
   list.innerHTML = "";
   if (floorRevealFor) {
     const rm = state.rooms.find(r => r.room === floorRevealFor);
@@ -469,13 +472,9 @@ function renderRooms() {
       details.append(head, ...floor.rooms.map(roomItem));
       // Open or closed is this viewer's own (kept with the sidebar order).
       drawFold(details, collapsed, { label: floorSaysFloor(floor) ? `${floor.name} floor` : floor.name, unread });
-      watchFold(details, floor.key, () => {
-        const focused = document.activeElement === head;
-        renderRooms();
-        if (focused) [...$("roomList").querySelectorAll("details.floor")]
-          .find(d => d.dataset.floor === floor.key)?.querySelector("summary")?.focus();
-      });
+      watchFold(details, floor.key, renderRooms);
       list.appendChild(details);
+      if (floor.key === focusedFloor) head.focus({ preventScroll: true });
     }
   }
   if (searching && !list.children.length) {

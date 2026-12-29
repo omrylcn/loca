@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // Building › Ranks: beside a Smaster the Master has Remove (no Rename: a
 // Smaster names themselves at sign-in). Remove asks in words under the row.
@@ -16,7 +17,7 @@ async function masterPage(browser, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "rs-master" }));
   }, { token: signed.session_token, expiresAt: signed.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
   await page.evaluate(() => switchTab("people"));
   return page;

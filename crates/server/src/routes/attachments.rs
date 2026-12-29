@@ -98,7 +98,13 @@ pub(crate) async fn upload_attachment(
         .map(|v| filename_header(v.as_bytes()));
     let name = sanitize_filename(raw_name.as_deref(), sniffed);
 
-    match hub.put_pending_attachment(&access.room, &uploader, &name, sniffed, &body) {
+    // The write waits for the disk, off the threads that serve everyone else.
+    let stored = tokio::task::spawn_blocking(move || {
+        hub.put_pending_attachment(&access.room, &uploader, &name, sniffed, &body)
+    })
+    .await
+    .unwrap_or(Err(store::AttachError::Storage));
+    match stored {
         Ok(att) => (StatusCode::CREATED, Json(att)).into_response(),
         Err(store::AttachError::Disabled) => (
             StatusCode::SERVICE_UNAVAILABLE,

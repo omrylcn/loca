@@ -1,7 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
+const { personKnown } = require("./support/ready");
 
 // "At the table" in the 320px sidebar: one line per person. The row used to
 // fold in two, with the lead diamond, release and three emoji buttons
@@ -46,7 +47,7 @@ async function masterPage(browser, request, viewport) {
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: info.session_token, expiresAt: info.expires_at, room: ROOM });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page);
   return page;
 }
@@ -69,7 +70,7 @@ async function memberPage(browser, request, name, viewport, { operator = false, 
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, room);
   return page;
 }
@@ -263,7 +264,7 @@ test("a participant is offered Message and Call only; the loca's Operator also m
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: session.session_token, expiresAt: session.expires_at, name: participant, room });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, room);
   await expect(seat(page, seated)).toHaveCount(1);
   await expect.poll(() => page.evaluate(() => state.profile?.loca?.room)).toBe(room);
@@ -323,7 +324,7 @@ test("a moderation the server refuses says why in the feed", async ({ browser, r
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: session.session_token, expiresAt: session.expires_at, name: smaster, room });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, room);
   await seat(page, target).locator("[data-seat-menu]").click();
   await page.locator("#seatMenu [data-seat-ask='kick']").click();

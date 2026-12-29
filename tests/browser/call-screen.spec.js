@@ -1,7 +1,8 @@
 // Screen sharing in a Birebir call between two real pages: the real server, real WebRTC on loopback with Chromium's
 // fake microphone, and a moving canvas standing in for the screen a person would choose.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { closePagesAfterEach } = require("./support/pages");
+const { personKnown } = require("./support/ready");
 closePagesAfterEach(test);
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -72,7 +73,7 @@ async function openAs(browser, who, room, { share = "canvas", old = false, route
     } });
   }, { ...who, share });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(async room => { await fetchDms(); joinRoom(room); }, room);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
   return page;

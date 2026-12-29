@@ -101,6 +101,9 @@ const locaTalk = (() => {
     keep(record) { try { sessionStorage.setItem(RESUME_KEY, JSON.stringify(record)); return true; } catch { return false; } },
     drop() { try { sessionStorage.removeItem(RESUME_KEY); return true; } catch { return false; } },
   };
+  // The kept talk is over with: taken up, too old, another's, or left behind
+  // by a talk started by hand or by signing out.
+  const resumeOver = () => { resumeRecord.drop(); resumeDone = true; };
   const NOT_READ = "Not read: you spoke again.";
   const HIDDEN = "Paused: this tab is hidden. Press Unmute to talk.";
   const TYPING = "Paused while you type by voice. Press Unmute to talk.";
@@ -146,6 +149,7 @@ const locaTalk = (() => {
   async function start({ resumed = false, held = false, readOut = true, pressed = true } = {}) {
     const dm = here();
     if (!agentDm(dm) || dm.read_only) return;
+    resumeOver();
     if (talk?.room === dm.room && talk.state !== "ended") { changed(); return; }
     stop();
     window.cancelVoiceInput?.();
@@ -200,17 +204,17 @@ const locaTalk = (() => {
     const record = resumeRecord.read();
     if (!record) { resumeDone = true; return; }
     if (!reloaded() || Date.now() - Number(record.at || 0) > RESUME_MS) {
-      resumeRecord.drop(); resumeDone = true; return;
+      resumeOver(); return;
     }
-    if (state.authStatus !== "authenticated") return;
+    // Signed in, but the page has not read yet who that is: "loca-person" tells.
+    if (state.authStatus !== "authenticated" || !state.principalId) return;
     if (record.server !== state.server || record.principal !== state.principalId) {
-      resumeRecord.drop(); resumeDone = true; return;
+      resumeOver(); return;
     }
     const dm = here();
     if (record.room !== state.room || !agentDm(dm) || !state.session) return;
     if (isBuildingView() || document.body.classList.contains("locked")) return;
     if (!(state.members || []).some(p => p.principal_id === dm.peer_principal)) return;
-    resumeRecord.drop(); resumeDone = true;
     start({ resumed: true, held: !!record.held, readOut: record.readOut !== false });
   }
   // The lock is held until released, or until the tab closes or crashes.
@@ -813,7 +817,8 @@ const locaTalk = (() => {
   document.addEventListener("loca-message", event => arrived(event.detail));
   document.addEventListener("loca-typers", event => typers(event.detail));
   for (const type of ["loca-view", "loca-members", "loca-dms", "loca-call-offer", "loca-building-cleared", "loca-locked"]) document.addEventListener(type, sync);
-  for (const type of ["loca-view", "loca-members", "loca-dms"]) document.addEventListener(type, resumeAfterReload);
+  for (const type of ["loca-view", "loca-members", "loca-dms", "loca-person"]) document.addEventListener(type, resumeAfterReload);
+  document.addEventListener("loca-building-cleared", () => { if (state.authStatus === "unauthenticated") resumeOver(); });
   // Voices a browser lists late: a talk started without one reads aloud now,
   // unless the person chose with Their sound.
   document.addEventListener("loca-voices", () => {

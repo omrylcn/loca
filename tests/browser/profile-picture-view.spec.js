@@ -1,7 +1,7 @@
 // A person's picture opened large: the person card's and the Profile panel's
 // big avatar, when it wears a picture, is a button that shows the picture in
 // a dialog over the page; Escape or × closes it and the card stays open.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const zlib = require("zlib");
 const { provisionRooms } = require("./support/building");
 

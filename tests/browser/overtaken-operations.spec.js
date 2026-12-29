@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { MASTER, smasterKey, freshDoor, signInWithKey, expectSignedInAs, switchTo, settle, expectStill } = require("./support/switch");
 const { finished } = require("./support/finished");
 

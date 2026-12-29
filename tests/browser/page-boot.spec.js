@@ -1,7 +1,7 @@
 // A page restored from a stored session, on a slow connection, with or
 // without a remembered seat: it learns who it is only once its scripts are
 // there to draw it, so a rank's tools are there; and an account menu opened before the profile came shows it.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 const MASTER = { "x-admin-token": "MASTER" };
 

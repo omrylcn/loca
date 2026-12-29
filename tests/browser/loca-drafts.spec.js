@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // An unsent message belongs to the loca it was written in and to the person
 // who wrote it (drafts.js): never in another loca, never another person's,
@@ -35,7 +36,7 @@ async function pageOf(context, who) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: who.info.session_token, expiresAt: who.info.expires_at, name: who.name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -64,7 +65,7 @@ test("an unsent message stays in its own loca", async ({ browser, request }) => 
 
   await known(page);
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await open(page, a);
   await expect(msg).toHaveValue("half a thought for A");
 
@@ -133,7 +134,7 @@ test("a session the server ended leaves the box empty for the next person, and t
     await page.locator("#name").fill(who.name);
     await page.locator("#roomToken").fill(who.token);
     await page.evaluate(room => { doConnect(room); }, a);
-    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    await personKnown(page);
     await expect.poll(() => page.evaluate(() => state.room)).toBe(a);
     await known(page);
     expect(await page.evaluate(() => state.name)).toBe(who.name);

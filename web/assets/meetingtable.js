@@ -101,18 +101,21 @@ const locaMeetingTable = (() => {
     }
     refresh();
   }
+  // A part of an answer (`more`): the answer itself is still to come, and may be held.
+  const goesOn = message => message.more === true;
   function cardOf(ask) {
     if (!ask) return null;
-    if (ask.reply) return answerCard(ask.reply);
+    if (ask.reply && !goesOn(ask.reply)) return answerCard(ask.reply);
     if (ask.held) return { held: true, name: ask.name, text: `Answered · waiting for @${ask.held.approver}`, ts: Number(ask.held.since || 0) };
     if (ask.dropped) return { held: true, name: ask.name, text: "Answer not sent.", ts: 0 };
+    if (ask.reply) return answerCard(ask.reply);
     return Date.now() - ask.at >= WAIT_MS && ask.newest ? answerCard(ask.newest) : null;
   }
   // `checked`: the marks of how it came out of the Outbox (outboxmarks.js).
   const answerCard = m => ({ id: Number(m.id), name: m.sender, text: String(m.text || ""), ts: Number(m.ts || 0),
     checked: { checked_by: m.checked_by, checked_edited: m.checked_edited, checked_model: m.checked_model, checked_advised: m.checked_advised } });
   function stateOf(agent, ask, room) {
-    if (ask?.held && !ask.reply) return `answered · waiting for @${ask.held.approver}`;
+    if (ask?.held && (!ask.reply || goesOn(ask.reply))) return `answered · waiting for @${ask.held.approver}`;
     if (room === state.room && typers.includes(agent.name)) return "replying…";
     if (ask && !ask.reply && !ask.newest && !ask.dropped && Date.now() - ask.at < WAIT_MS) return "asked · waiting";
     const member = room === state.room ? (state.members || []).find(m => m.principal_id === agent.principal_id) : null;

@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 async function adminSession(request) {
   const pairing = await request.post("/pairings?ttl_hours=1", {
@@ -64,7 +65,7 @@ test("building resident refresh updates the live lobby without a reload", async 
   }));
 
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => switchTab("people"));
   const late = page.locator("#peopleList .prow").filter({ hasText: "late-agent" }).locator(".pstatuses");
   await expect(late).toHaveText("disconnectedunverified");
@@ -162,7 +163,7 @@ test("the header says one waits in the Lobby, also after the Overview and the Bu
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "operator" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.rooms.length)).toBeGreaterThan(0);
   const line = page.locator("#subStatus");
   for (const tab of ["home", "people"]) {

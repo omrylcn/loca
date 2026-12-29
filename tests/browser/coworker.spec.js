@@ -3,9 +3,10 @@
 // the person card shows an agent's coworker (a person, or the Master again
 // once that person left) and a person's agent coworkers. Every name is
 // invented per test, so the spec runs again on a server already used.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { askCoworker } = require("./support/rules");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 // A notification rides the 5 s health poll: allow a couple of ticks.
@@ -33,7 +34,7 @@ async function masterPage(browser, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -236,7 +237,7 @@ test("a signed-in page reloads into its seat without a page error, and the card 
   await expect.poll(() => master.evaluate(() => state.room)).toBe("iye");
 
   await master.reload();
-  await expect.poll(() => master.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(master);
   await expect.poll(() => master.evaluate(() => state.room)).toBe("iye");
   const section = await openCard(master, await principalOf(request, name));
   await expect(section.locator(".grpmember")).toContainText("the Master");

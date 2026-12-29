@@ -325,16 +325,18 @@ body.audio-call-open #locaInfo { display: none !important; }
 .meeting-key.stop .meeting-disc { border-color: var(--bad); background: var(--bad); color: var(--on-bad); }
 .meeting-key[aria-pressed="true"] .meeting-disc { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--panel)); }
 .meeting-key[aria-disabled="true"] { cursor: default; opacity: .6; }
-/* Five keys, inside the panel's margins. */
-.meeting-keys:has(.meeting-share) { gap: 8px; }
+/* Up to five keys in equal columns inside the panel's margins, whatever the font: a caption that is wider takes a second line. */
+#meetingPanel:not(.minimized) .meeting-keys { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 72px); gap: 8px; }
+#meetingPanel:not(.minimized) .meeting-keys > * { justify-self: center; max-width: 100%; }
+#meetingPanel:not(.minimized) .meeting-keys .meeting-caption { white-space: normal; text-align: center; }
 .meeting-key[data-meeting="hand"][aria-pressed="true"] .meeting-disc { border-color: var(--warn); color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
 .meeting-caption { font-size: 12px; line-height: 16px; white-space: nowrap; }
 #meetingPanel .meeting-fold { --key: 32px; }
 .meeting-fold .meeting-disc { border-color: transparent; background: none; color: var(--muted); }
 .meeting-fold .meeting-caption, #meetingPanel:not(.minimized) .meeting-unfold, #meetingPanel:not(.minimized) .meeting-pillline { display: none; }
 #meetingPanel button:focus-visible, #meetingPanel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-/* The people, in seat order, four to a row. */
-.meeting-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 8px; margin-top: auto; padding-top: 24px; }
+/* The people, in seat order, four to a row, from the top: what opens under them (Call someone, the agents) has the room below. */
+.meeting-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 8px; padding-top: 24px; }
 .meeting-tile { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
 .meeting-facebox { position: relative; display: grid; }
 .meeting-face { display: grid; border-radius: 50%; transition: box-shadow .1s linear; }
@@ -447,7 +449,8 @@ body.meeting-open #locaInfo { display: none !important; }
 .meeting-agentlist { margin: 6px 0 0; padding: 0; list-style: none; }
 .meeting-agent { position: relative; padding: 6px 0; }
 .meeting-agentrow { display: flex; align-items: center; gap: 10px; }
-.meeting-agentface { display: grid; flex: none; }
+.meeting-agentface { position: relative; display: grid; flex: none; }
+.meeting-agentface .meeting-handmark { top: -6px; right: -6px; width: 18px; height: 18px; }
 .meeting-agentface .avatar { width: 30px; height: 30px; font-size: 15px; }
 .meeting-addable .meeting-agentface .avatar { width: 24px; height: 24px; font-size: 13px; }
 .meeting-agentwho { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
@@ -460,8 +463,15 @@ body.meeting-open #locaInfo { display: none !important; }
 .meeting-agentstage .btn { padding: 3px 10px; font-size: 12px; }
 /* Its answer read aloud (meetingvoice.js). */
 .meeting-agentvoice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 0 40px; font-size: 12px; color: var(--muted); }
+.meeting-voicekeys { display: flex; flex-wrap: wrap; gap: 8px; }
+.meeting-voicekeys:empty { display: none; }
+/* Its hand is up: what the answer is about over the two keys. */
+.meeting-agentvoice.hand { gap: 6px; }
+.meeting-agentvoice.hand > span:first-child { flex-basis: 100%; min-width: 0; line-height: 18px; overflow-wrap: anywhere; color: var(--txt); }
+.meeting-agentvoice.hand strong { font-weight: 600; color: var(--warn); }
+.meeting-agentvoice.hand em { font-style: normal; color: var(--muted); }
 .meeting-agentvoice.hidden, .meeting-voicestop.hidden, .meeting-hear.hidden, .meeting-voicenote.hidden { display: none; }
-.meeting-agentvoice.on span { color: var(--agent); font-weight: 600; }
+.meeting-agentvoice.on > span:first-child { color: var(--agent); font-weight: 600; }
 .meeting-voicestop { flex: none; padding: 3px 10px; font-size: 12px; }
 .meeting-agenthold { margin: 4px 0 0 40px; font-size: 12px; color: var(--warn); }
 .meeting-agenthold:empty { display: none; }
@@ -534,7 +544,7 @@ body.meeting-open #locaInfo { display: none !important; }
   .meeting-pillvoice { flex: 1; justify-content: space-between; }
   .meeting-pillsays { white-space: normal; }
   .meeting-hear { min-height: 44px; }
-  .meeting-agentvoice .meeting-voicestop { margin-left: auto; }
+  .meeting-agentvoice:not(.hand) .meeting-voicekeys { margin-left: auto; }
 }
 /* The transcript (meetingtext.js decides). The panel's middle (banner, tabs, faces or Text, agents) scrolls; the keys stay in view. */
 #meetingPanel .meeting-foot { margin-top: 12px; }

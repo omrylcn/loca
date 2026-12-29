@@ -1,7 +1,7 @@
 // The appearance choices added after theme/accent/density/font_size: a font,
 // four text sizes and three densities. Each one is checked by the computed
 // style of a known element, not only by the attribute that carries it.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 
 const ROOM = "appearance-choices-room";

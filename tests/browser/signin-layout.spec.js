@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 for (const width of [390, 1280]) {
   test(`sign-in fields share theme and fit at ${width}px`, async ({ page }, testInfo) => {

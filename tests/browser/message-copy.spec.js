@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
+const { inLoca } = require("./support/ready");
 const MASTER = { "x-admin-token": "MASTER" };
 
 // Copy text in a message's ⋯ menu (messagecopy.js) puts the words as they
@@ -23,7 +24,7 @@ async function signIn(page, request) {
   await page.locator("#pairingCode").fill(pairing_code);
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
-  await expect(page.locator("#curRoom")).toHaveText(room);
+  await inLoca(page, room);
 }
 async function say(page, message) {
   await page.evaluate(m => window.onFrame({ t: "msg", message: { ts: Date.now(), ...m } }), message);

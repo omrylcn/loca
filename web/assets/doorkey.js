@@ -146,11 +146,8 @@ async function cancelDoorClaim() {
 // A reload comes back to the same wait: the key is kept where a seat's is,
 // and the reload signs in with it as with any remembered key.
 function rememberWaitingKey() {
-  try {
-    localStorage.setItem("loca-seat", JSON.stringify({ name: state.name || "operator", roomToken: state.roomToken, room: null }));
-  } catch (e) {
-    $("doorClaimStatus").textContent = "Waiting for the Master… (this browser cannot keep it across a reload: keep the page open)";
-  }
+  if (keepSeat(null)) return;
+  $("doorClaimStatus").textContent = "Waiting for the Master… (this browser cannot keep it across a reload: keep the page open)";
 }
 
 // Every five seconds: how does the key stand? Anything but "waiting" (the

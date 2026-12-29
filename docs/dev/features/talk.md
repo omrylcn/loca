@@ -26,7 +26,7 @@ read aloud by the browser's voice. No sound leaves the browser; the server is no
 - `skill/agent-room/listen_replying.py`: a Claude agent's "replying", kept on after its own `more` (90 s at most).
 
 ## Wire
-- `POST /rooms/:id/messages` with `"voice": true` (person) or `"more": true` (agent); never on a WebSocket `send`.
+- `POST /rooms/:id/messages` with `"voice": true` (person) or `"more": true` (agent; also kept where a loca's Meeting is on, see `docs/dev/features/meeting-voice.md`); never on a WebSocket `send`.
 - Read back on `msg`, `history`, `turn`; `typing` (replying) ends the wait. `docs/protocol.md` "Spoken", "More".
 
 ## How a user reaches it

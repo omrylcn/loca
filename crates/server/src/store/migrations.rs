@@ -15,7 +15,7 @@ use super::{
 pub(super) fn once_fixes(conn: &mut Connection, now: u64) -> rusqlite::Result<()> {
     super::preferences::sounds::sounds_in_front_once(conn, now)?;
     super::operators::close_seats_of_disabled_once(conn, now)?;
-    Ok(())
+    super::attention::promote_deliveries_once(conn, now)
 }
 
 /// Add one column to an existing table while the store opens. A database that

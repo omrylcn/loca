@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 test("Smaster browser login derives Building authority from its credential", async ({ page, request }) => {
   const response = await request.post("/smasters", {
@@ -114,7 +115,7 @@ test("human request approval preserves type through membership and browser sessi
   const approved = await request.post("/join-requests/" + request_id + "/approve", { headers: root });
   expect(approved.ok()).toBeTruthy();
   await expect(page.locator("#whoami")).toContainText("human-approved");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   const identity = await page.evaluate(async () => {
     const r = await fetch("/profile", { headers: adminHeaders({}) });
     return r.json();

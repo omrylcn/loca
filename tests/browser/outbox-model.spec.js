@@ -8,7 +8,7 @@
 // /outbox is read again only while a verdict is coming. Runs on the suite's
 // invite-only server, whose door proves every writer; the Building's Outbox
 // is put back as it was after each test. Every name is invented per test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { setRules, rulesOffAfterEach } = require("./support/rules");
 const { doorEmail } = require("./support/door");
@@ -329,10 +329,10 @@ test("send: an agent's answer in a Meeting arrives on its card with the model's 
   const ada = { name: `om-lale-${t}` };
   try {
     expect((await request.put(`/people/${s.agents.backend.id}/outbox-policy`, { headers: s.page.h, data: { check: "send" } })).ok()).toBeTruthy();
-    await admit(request, ada.name, "user");
+    const key = await admit(request, ada.name, "user");
     const invite = await request.post(`/rooms/${s.names.room}/invites`, { headers: MASTER, data: { name: ada.name, kind: "user" } });
     expect(invite.ok(), await invite.text()).toBeTruthy();
-    const taken = await request.post("/sessions", { headers: { "x-room-token": (await invite.json()).token }, data: { name: ada.name, kind: "user" } });
+    const taken = await request.post("/sessions", { headers: { "x-room-token": key }, data: { name: ada.name, kind: "user" } });
     ada.session = await taken.json();
     ada.id = await principalOf(request, ada.name);
     await page.addInitScript(() => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });

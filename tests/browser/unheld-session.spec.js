@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock } = require("./support/clock");
 const { doorEmail } = require("./support/door");
 const { MASTER, smasterKey, freshDoor, openSignInForm, signInWithKey, expectSignedInAs, signOut, settle, expectStill } = require("./support/switch");
 
@@ -26,6 +27,7 @@ const { MASTER, smasterKey, freshDoor, openSignInForm, signInWithKey, expectSign
 async function shellDoor(browser) {
   const context = await browser.newContext({ bypassCSP: true });
   const page = await context.newPage();
+  await ownClock(page);
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
   const dialogs = [];
   page.on("dialog", dialog => { dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
@@ -634,96 +636,67 @@ test(`a message sent before taking one's seat again, answered ${answer}, is sent
 // server), and the person is told what happened.
 //
 // This needs an invite-only Building (REQUIRE_INVITE=1, no ROOM_TOKEN), as in
-// production: the suite's server sets a building key, and a session taken
-// without a loca then reaches every loca, so no loca would refuse it. The
-// test starts its own server of the same build for that.
-const { spawn } = require("node:child_process");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-
-async function inviteOnlyServer() {
-  const port = Number(process.env.PLAYWRIGHT_PORT || "18787") + 101;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loca-invite-only-"));
-  const child = spawn(path.join(__dirname, "../../target/debug/room-server"), [], {
-    env: { ...process.env, PORT: String(port), BIND_ADDR: "127.0.0.1", ADMIN_TOKEN: "MASTER",
-      DB_PATH: path.join(dir, "loca.sqlite3"), REQUIRE_INVITE: "1", REQUIRE_SESSIONS: "1",
-      LEGACY_WS_QUERY_AUTH: "0", ROOM_TOKEN: "" },
-    stdio: "ignore",
-  });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
-    try { if ((await fetch(`${base}/health`)).ok) return { base, stop: () => child.kill() }; } catch (e) {}
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  child.kill();
-  throw new Error("invite-only server did not start");
-}
-
+// production: on the file's other server, which has a building key, a session
+// taken without a loca reaches every loca, so no loca would refuse it.
 test("a member whose invite for this loca is revoked keeps their session and is told so", async ({ browser, request }) => {
-  test.setTimeout(60_000);
-  const server = await inviteOnlyServer();
-  try {
-    const at = p => `${server.base}${p}`;
-    const room = "uhd-room";
-    const name = "uhd-member";
-    const TEXT = "uhd-line-after-invite-revoked-4b2e";
-    expect((await request.post(at("/rooms"), { headers: MASTER, data: { name: room } })).status()).toBe(201);
-    const member = await (await request.post(at("/members"), { headers: MASTER, data: { name, kind: "user" } })).json();
-    // The invite is named by its id in management URLs, never by itself.
-    const invite = (await (await request.post(at(`/rooms/${room}/invites`), { headers: MASTER, data: { name, kind: "user" } })).json()).id;
-    expect(invite).toMatch(/^ivid_/);
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
-    const dialogs = [];
-    page.on("dialog", dialog => { dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
-    const errors = [];
-    page.on("pageerror", error => errors.push(String(error)));
-    const held = new Set();
-    let exchanges = 0;
-    let deletes = 0;
-    page.on("request", sent => {
-      const token = sent.headers()["x-session-token"];
-      if (token) held.add(token);
-      if (new URL(sent.url()).pathname === "/sessions") {
-        if (sent.method() === "POST") exchanges++;
-        if (sent.method() === "DELETE") deletes++;
-      }
-    });
-    await page.goto(at("/"));
-    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
-    await page.locator("#name").fill(name);
-    await page.locator("#roomToken").fill(member.token);
-    await page.locator("#doorEmail").fill(doorEmail(member.token));
-    await page.evaluate(r => { doConnect(r); }, room);
-    await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
-    await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);
-    const s1 = await page.evaluate(() => state.session);
-    const who = async token => (await request.get(at("/whoami"), { headers: { "x-session-token": token } })).status();
-    exchanges = 0;
+  const at = p => `${process.env.INVITE_ONLY_URL}${p}`;
+  const room = "uhd-room";
+  const name = "uhd-member";
+  const TEXT = "uhd-line-after-invite-revoked-4b2e";
+  expect((await request.post(at("/rooms"), { headers: MASTER, data: { name: room } })).status()).toBe(201);
+  const member = await (await request.post(at("/members"), { headers: MASTER, data: { name, kind: "user" } })).json();
+  // The invite is named by its id in management URLs, never by itself.
+  const invite = (await (await request.post(at(`/rooms/${room}/invites`), { headers: MASTER, data: { name, kind: "user" } })).json()).id;
+  expect(invite).toMatch(/^ivid_/);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await ownClock(page);
+  await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
+  const dialogs = [];
+  page.on("dialog", dialog => { dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
+  const errors = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  const held = new Set();
+  let exchanges = 0;
+  let deletes = 0;
+  page.on("request", sent => {
+    const token = sent.headers()["x-session-token"];
+    if (token) held.add(token);
+    if (new URL(sent.url()).pathname === "/sessions") {
+      if (sent.method() === "POST") exchanges++;
+      if (sent.method() === "DELETE") deletes++;
+    }
+  });
+  await page.goto(at("/"));
+  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("unauthenticated");
+  await page.locator("#name").fill(name);
+  await page.locator("#roomToken").fill(member.token);
+  await page.locator("#doorEmail").fill(doorEmail(member.token));
+  await page.evaluate(r => { doConnect(r); }, room);
+  await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
+  await expect.poll(() => page.evaluate(() => !!state.session && state.ws && state.ws.readyState), { timeout: 15_000 }).toBe(1);
+  const s1 = await page.evaluate(() => state.session);
+  const who = async token => (await request.get(at("/whoami"), { headers: { "x-session-token": token } })).status();
+  exchanges = 0;
 
-    // Only this loca's invite is revoked; the membership and its session stay.
-    expect((await request.delete(at(`/rooms/${room}/invites/${encodeURIComponent(invite)}`), { headers: MASTER })).ok()).toBeTruthy();
-    expect(await who(s1)).toBe(200);
-    await page.fill("#msg", TEXT);
-    await page.keyboard.press("Enter");
+  // Only this loca's invite is revoked; the membership and its session stay.
+  expect((await request.delete(at(`/rooms/${room}/invites/${encodeURIComponent(invite)}`), { headers: MASTER })).ok()).toBeTruthy();
+  expect(await who(s1)).toBe(200);
+  await page.fill("#msg", TEXT);
+  await page.keyboard.press("Enter");
 
-    await expect(page.locator("#feed")).toContainText("you are no longer in this loca — you are still signed in", { timeout: 10_000 });
-    await settle(page, 1500);
-    expect(await page.evaluate(() => document.getElementById("msg").value)).toContain(TEXT);
-    // No exchange, nothing ended, the same session, and no valid session the
-    // page does not hold.
-    expect(exchanges).toBe(0);
-    expect(deletes).toBe(0);
-    const current = await page.evaluate(() => state.session);
-    expect(current).toBe(s1);
-    for (const token of held) expect(await who(token)).toBe(token === current ? 200 : 401);
-    expect(await page.evaluate(() => document.body.classList.contains("locked"))).toBe(false);
-    expect(dialogs).toEqual([]);
-    expect(errors).toEqual([]);
-    await context.close();
-  } finally {
-    server.stop();
-  }
+  await expect(page.locator("#feed")).toContainText("you are no longer in this loca — you are still signed in", { timeout: 10_000 });
+  await settle(page, 1500);
+  expect(await page.evaluate(() => document.getElementById("msg").value)).toContain(TEXT);
+  // No exchange, nothing ended, the same session, and no valid session the
+  // page does not hold.
+  expect(exchanges).toBe(0);
+  expect(deletes).toBe(0);
+  const current = await page.evaluate(() => state.session);
+  expect(current).toBe(s1);
+  for (const token of held) expect(await who(token)).toBe(token === current ? 200 : 401);
+  expect(await page.evaluate(() => document.body.classList.contains("locked"))).toBe(false);
+  expect(dialogs).toEqual([]);
+  expect(errors).toEqual([]);
+  await context.close();
 });

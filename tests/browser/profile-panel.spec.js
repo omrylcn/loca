@@ -2,7 +2,7 @@
 // your floors), how you are signed in (Session and access), and the look
 // (Theme, Reading). Each section shows what the server answered and nothing
 // it did not; each new choice applies at once and survives a reload.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 const { MASTER, smasterKey } = require("./support/switch");

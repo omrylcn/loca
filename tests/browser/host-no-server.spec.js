@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass } = require("./support/clock");
 
 // When Loca Host's own server does not start, the shell gives its page no
 // server address (main.rs page_server) and says why (__LOCA_HOST_PROVISIONING__).
@@ -7,6 +8,8 @@ const { test, expect } = require("@playwright/test");
 // and not its own origin. It shows the failure instead.
 
 const BAKED = "http://127.0.0.1:8787";
+
+test.beforeEach(({ page }) => ownClock(page));
 
 async function openHost(page, baseURL, server) {
   const asked = [];
@@ -36,10 +39,10 @@ async function openHost(page, baseURL, server) {
 
 test("Loca Host without its own server talks to no server and shows the failure", async ({ page, baseURL }) => {
   const asked = await openHost(page, baseURL, "");
-  await page.waitForTimeout(6000); // past a health-poll period
+  await pass(page, 6000); // past a health-poll period
   // Even a sign-in attempt goes nowhere.
   await page.evaluate(() => doConnect("iye"));
-  await page.waitForTimeout(1000);
+  await pass(page, 1000);
   expect(asked).toEqual([]);
   expect(await page.evaluate(() => serverBase())).toBe("");
   await expect(page.locator("#hostProvisionError")).toBeVisible();

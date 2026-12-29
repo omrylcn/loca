@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -19,7 +20,7 @@ async function expectLoginHidden(page) {
 
 test("a slow whoami never renders the login door and times out to a retry state", async ({ page }) => {
   await page.route("**/whoami", async (route) => {
-    await new Promise(resolve => setTimeout(resolve, 10_000));
+    await new Promise(resolve => setTimeout(resolve, 10_000)); // real: an answer on its way
     await route.fulfill({ status: 200, contentType: "application/json", body: '{"name":"operator"}' });
   });
 
@@ -128,7 +129,7 @@ test("moving between locas never replays stale credentials or renders login", as
 
   await page.locator('#roomList button.room:has-text("beta-switch")').click();
   await expect.poll(() => page.evaluate(() => state.room)).toBe("beta-switch");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect(page.locator("body")).not.toHaveClass(/locked|auth-pending/);
   expect(await page.evaluate(() => window.__loginSeenDuringRoomSwitch)).toBe(false);
   expect(await page.evaluate(() => localStorage.getItem("loca-admin-session"))).toBe(before);

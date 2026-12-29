@@ -3,7 +3,8 @@
 // key that is someone else's is refused, and a free key (the Master
 // generated it with no name) either makes a new person, who chooses a
 // username, or waits for the Master to say whose it is, across a reload.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const unique = prefix => `${prefix}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
@@ -115,7 +116,7 @@ test("a join request asked after a sign-in pressed with nothing typed is let in 
   expect((await request.post("/admission-stock", { headers: MASTER, data: { count: 1 } })).ok()).toBeTruthy();
   expect((await request.post(`/join-requests/${asked.request_id}/approve`, { headers: MASTER })).ok()).toBeTruthy();
   await expect(page.locator("body")).not.toHaveClass(/locked/, { timeout: 20_000 });
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => state.profile?.principal?.display_name)).toBe(name);
   await context.close();
 });

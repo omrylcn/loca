@@ -20,6 +20,7 @@ pub(crate) mod backups;
 mod building_settings;
 mod care_reply;
 mod caretakers;
+mod checkpoint;
 mod coworker_holds;
 mod coworker_list;
 mod coworker_rules;
@@ -66,6 +67,7 @@ mod claims;
 mod content;
 mod credentials;
 mod groups;
+mod held;
 mod identity;
 mod kept_folders;
 mod keys;
@@ -421,10 +423,6 @@ impl Store {
             "care_outbox",
             "attention_id TEXT NOT NULL DEFAULT ''",
         )?;
-        conn.execute(
-            "UPDATE care_outbox SET attention_id = id WHERE attention_id = ''",
-            [],
-        )?;
         // v0.9.4: Everyone reminders deliver by canonical principal. Legacy rows
         // (Lead/Person and everything written before this) keep NULL here and stay
         // on the name-based delivery path.
@@ -455,59 +453,6 @@ impl Store {
                 ON care_outbox(delivery_room, owner_principal_id, acked_at)",
             [],
         )?;
-        // v0.6.9 makes Attention a first-class product ledger. Older DBs may
-        // already contain durable Care deliveries; promote each one instead
-        // of replaying an event that cannot be claimed or resolved.
-        let tx = conn.transaction()?;
-        let legacy_rows = {
-            let mut stmt = tx.prepare(
-                "SELECT id, attention_id, signal, owner, created_at, acked_at FROM care_outbox",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, u64>(4)?,
-                    row.get::<_, Option<u64>>(5)?,
-                ))
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        for (delivery_id, attention_id, old_json, owner, created_at, acked_at) in legacy_rows {
-            let mut signal: protocol::CareSignal =
-                serde_json::from_str(&old_json).map_err(|error| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        1,
-                        rusqlite::types::Type::Text,
-                        Box::new(error),
-                    )
-                })?;
-            if signal.attention_id.is_empty() {
-                signal.attention_id = attention_id.clone();
-            }
-            let signal_json = serde_json::to_string(&signal)
-                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-            tx.execute(
-                "UPDATE care_outbox SET signal = ?2 WHERE id = ?1",
-                params![delivery_id, signal_json],
-            )?;
-            tx.execute(
-                "INSERT OR IGNORE INTO attentions
-                 (id, room, signal, owner, created_at, delivered_at, claimed_by, claimed_at, resolved_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, NULL)",
-                params![
-                    attention_id,
-                    signal.room,
-                    signal_json,
-                    owner,
-                    created_at,
-                    acked_at
-                ],
-            )?;
-        }
-        tx.commit()?;
         // Senders, reactors and uploaders that earlier versions stored by a
         // membership key or an invite are named by its id. A failure fails the
         // open and leaves every old value; the WAL clean-up after it is the
@@ -640,12 +585,14 @@ impl Store {
         self.conn.is_some()
     }
 
-    fn conn(&self) -> Option<std::sync::MutexGuard<'_, Connection>> {
+    #[track_caller]
+    fn conn(&self) -> Option<held::Held<'_>> {
         #[cfg(test)]
         if let Some(prepared) = crate::sync::fault::access(self.conn.as_ref()) {
-            return Some(prepared);
+            return Some(held::Held::new(prepared));
         }
-        self.conn.as_ref().map(|m| m.lock_or_recover())
+        let conn = self.conn.as_ref()?.lock_or_recover();
+        Some(held::Held::new(conn))
     }
 }
 

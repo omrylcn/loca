@@ -355,6 +355,7 @@ impl Hub {
             agent: agent.to_string(),
             line: line.clone(),
             before,
+            parts: true,
         };
         if let Some(r) = self.rooms.lock_or_recover().get(room) {
             let _ = r.tx.send(frame);

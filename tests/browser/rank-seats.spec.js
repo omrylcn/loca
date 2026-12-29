@@ -4,8 +4,9 @@
 // two tabs of one browser follow each other, and a rank with nothing to keep
 // keeps Care.
 const crypto = require("node:crypto");
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
+const { personKnown, sessionOnly } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -42,7 +43,7 @@ async function signInScript(context, info, name, oldSeated) {
 
 async function opened(page) {
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => seatsAppliedFor !== "")).toBe(true);
 }
 
@@ -88,7 +89,7 @@ test("a seat and a step out hold in a browser that has forgotten them", async ({
   // Everything this browser remembered is gone: the server's copy decides.
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await show(page, sitHere);
   await expect.poll(() => watching(page)).toBe(false);
   await expect(page.locator("#doorBar")).toBeHidden();
@@ -133,7 +134,7 @@ test("a browser's old lists are added once, and a step out stays a step out", as
   });
   expect(elsewhere.ok(), await elsewhere.text()).toBe(true);
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect.poll(() => page.evaluate(() => seatsAppliedFor !== "")).toBe(true);
   await show(page, seated);
   await expect.poll(() => watching(page)).toBe(true);
@@ -212,7 +213,7 @@ test("a loca opened before the page knows its person is sat in as soon as it doe
     await route.continue();
   });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await sessionOnly(page);
   await page.evaluate(id => joinRoom(id), room);
   start.open();
   // The start is over: /health is answered, and nobody is known yet.

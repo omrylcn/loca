@@ -137,6 +137,62 @@ impl Desk {
         self.posts(&self.bot, answer).await
     }
 
+    /// A part of the agent's answer: more of it follows.
+    async fn answers_in_part(&self, ask: &Value, text: &str) -> Value {
+        let part = serde_json::json!({"sender": "x", "sender_type": "agent",
+            "target": "voice-ada", "text": text, "reply_to": ask, "more": true});
+        self.posts(&self.bot, part).await
+    }
+
+    /// Both pages begin to read `message`, or are done with it.
+    async fn both(&mut self, message: &Value, on: bool) {
+        for ws in [&mut self.a, &mut self.d] {
+            send(ws, heard(message, on)).await;
+        }
+    }
+
+    /// What the agent says waits for approval from now on; the Master's
+    /// session, who approves it.
+    async fn outbox_holds_the_agent(&self) -> String {
+        let client = reqwest::Client::new();
+        let rules = client
+            .put(format!("{}/building/settings", self.base))
+            .header("x-admin-token", ROOT)
+            .json(&serde_json::json!({"coworker_rules": true}))
+            .send();
+        assert!(rules.await.unwrap().status().is_success());
+        let master = master(&self.base).await;
+        let path = format!("{}/people/{}/outbox-policy", self.base, self.bot_id);
+        let always = client
+            .put(path)
+            .header("x-session-token", &master)
+            .json(&serde_json::json!({"policy": "always"}))
+            .send();
+        assert!(always.await.unwrap().status().is_success());
+        master
+    }
+
+    /// The agent answers and its message is held: the hold's id.
+    async fn held(&self, ask: &Value, text: &str) -> i64 {
+        let held = post(
+            &self.base,
+            "/rooms/desk/messages",
+            ("x-session-token", &self.bot),
+            serde_json::json!({"sender": "x", "sender_type": "agent", "target": "voice-ada",
+                "text": text, "reply_to": ask}),
+        )
+        .await;
+        let held: Value = held.json().await.unwrap();
+        held["hold_id"].as_i64().unwrap_or_else(|| panic!("{held}"))
+    }
+
+    async fn approves(&self, master: &str, id: i64) {
+        let path = format!("/outbox/{id}/approve");
+        let header = ("x-session-token", master);
+        let out = post(&self.base, &path, header, serde_json::json!({})).await;
+        assert!(out.status().is_success());
+    }
+
     /// An answer both pages are reading.
     async fn speaking(&mut self) -> Value {
         let ask = self.asks().await;
@@ -225,6 +281,42 @@ async fn an_answer_is_read_by_the_seated_pages_only_and_its_words_are_sent_once(
 }
 
 #[tokio::test]
+async fn a_third_answer_raises_a_hand_and_anyone_seated_gives_it_the_word() {
+    let mut m = desk().await;
+    // ada talks: no answer starts meanwhile. A refusal says that it arrived.
+    send(&mut m.a, talk(true)).await;
+    let elsewhere = serde_json::json!({"t": "meeting_voice_word", "room": "nowhere", "message": 1});
+    assert_eq!(answer_of(&mut m.a, elsewhere).await, "not_seated");
+    let mut answers = Vec::new();
+    for text in [
+        WORDS,
+        WORDS,
+        "@voice-ada, **two tests** failed.\n\nBoth in Calls.",
+    ] {
+        let ask = m.asks().await;
+        answers.push(m.answers(&ask, text).await);
+    }
+    let third = answers[2].clone();
+    let hand = serde_json::json!({"agent": m.bot_id, "name": "backend", "message": third,
+        "topic": "two tests failed."});
+    let raised = voice(&mut m.d, |v| v["hands"].is_array()).await;
+    assert_eq!(raised["hands"], serde_json::json!([hand]), "{raised}");
+    assert_eq!(raised["ended"]["why"], "unread", "{raised}");
+    // Nobody outside the meeting gives the word.
+    let word = serde_json::json!({"t": "meeting_voice_word", "room": "desk", "message": third});
+    assert_eq!(answer_of(&mut m.k, word.clone()).await, "not_seated");
+    // Said again: a page's word that its person talks holds ten seconds.
+    send(&mut m.a, talk(true)).await;
+    send(&mut m.d, word).await;
+    let next = voice(&mut m.a, |v| v["waiting"][0]["message"] == third).await;
+    assert!(next.get("hands").is_none(), "{next}");
+    send(&mut m.a, talk(false)).await;
+    let spoken = voice(&mut m.a, |v| v["speaking"].is_object()).await;
+    assert_eq!(spoken["speaking"]["message"], third, "{spoken}");
+    assert!(spoken["speaking"]["text"].is_string(), "{spoken}");
+}
+
+#[tokio::test]
 async fn who_is_not_in_the_meeting_hears_nothing_and_stops_nothing() {
     let mut m = desk().await;
     let answer = m.speaking().await;
@@ -269,46 +361,136 @@ async fn a_person_who_talks_ends_it_and_a_muted_one_does_not() {
 #[tokio::test]
 async fn an_answer_the_outbox_let_out_is_text() {
     let mut m = desk().await;
-    let rules = reqwest::Client::new()
-        .put(format!("{}/building/settings", m.base))
-        .header("x-admin-token", ROOT)
-        .json(&serde_json::json!({"coworker_rules": true}))
-        .send();
-    assert!(rules.await.unwrap().status().is_success());
-    let master = master(&m.base).await;
-    let as_master = |method, path: String, body: Value| {
-        reqwest::Client::new()
-            .request(method, format!("{}{path}", m.base))
-            .header("x-session-token", &master)
-            .json(&body)
-            .send()
-    };
-    use reqwest::Method;
-    let path = format!("/people/{}/outbox-policy", m.bot_id);
-    let always = as_master(Method::PUT, path, serde_json::json!({"policy": "always"}));
-    assert!(always.await.unwrap().status().is_success());
+    let master = m.outbox_holds_the_agent().await;
     let ask = m.asks().await;
-    let held = post(
-        &m.base,
-        "/rooms/desk/messages",
-        ("x-session-token", &m.bot),
-        serde_json::json!({"sender": "x", "sender_type": "agent", "target": "voice-ada",
-            "text": WORDS, "reply_to": ask}),
-    )
-    .await;
-    let held: Value = held.json().await.unwrap();
-    let id = held["hold_id"].as_i64().unwrap_or_else(|| panic!("{held}"));
-    let out = as_master(
-        Method::POST,
-        format!("/outbox/{id}/approve"),
-        serde_json::json!({}),
-    );
-    assert!(out.await.unwrap().status().is_success());
+    let id = m.held(&ask, WORDS).await;
+    m.approves(&master, id).await;
     next(&mut m._locas[0], |v| {
         v["t"] == "msg" && v["message"]["text"] == WORDS
     })
     .await;
     none_within(&mut m.a, 1_500, of_the_voice).await;
+}
+
+#[tokio::test]
+async fn an_answer_in_parts_is_read_part_by_part_and_the_agent_works_between() {
+    let mut m = desk().await;
+    let ask = m.asks().await;
+    // The question says to the agent that this server reads parts.
+    let asked = next(&mut m.bot_ws, |v| {
+        v["t"] == "msg" && v["message"]["id"] == ask
+    })
+    .await;
+    assert_eq!(asked["message"]["parts"], true, "{asked}");
+    let part = m.answers_in_part(&ask, "Checking the last run.").await;
+    let limit = voice(&mut m.a, |v| v["speaking"]["message"] == part).await;
+    assert_eq!(limit["speaking"]["limit_ms"], 15_000, "{limit}");
+    voice(&mut m.d, |v| v["speaking"]["message"] == part).await;
+    m.both(&part, true).await;
+    m.both(&part, false).await;
+    let row = serde_json::json!({"agent": m.bot_id, "name": "backend", "message": part});
+    let between = voice(&mut m.a, |v| v["ended"].is_object()).await;
+    assert_eq!(between["working"], serde_json::json!([row]), "{between}");
+    assert_eq!(between["ended"]["why"], "read", "{between}");
+    // Somebody who comes in now hears who works, before any roster.
+    let joins = serde_json::json!({"t": "meeting_join", "room": "desk", "conn": "page-kerem"});
+    send(&mut m.k, joins).await;
+    let first = frame_where(&mut m.k, of_the_voice).await;
+    assert_eq!(
+        first,
+        serde_json::json!({"t": "meeting_voice", "room": "desk", "working": [row]})
+    );
+    let answer = m.answers(&ask, WORDS).await;
+    let spoken = voice(&mut m.d, |v| v["speaking"]["message"] == answer).await;
+    assert_eq!(spoken["speaking"]["text"], WORDS);
+    assert!(spoken.get("working").is_none(), "{spoken}");
+    // The whole of it is one speech: Stop on its first part ends it.
+    send(&mut m.d, stop(&part)).await;
+    let over = voice(&mut m.a, |v| v["ended"]["why"] == "stopped").await;
+    assert_eq!(over["ended"]["message"], answer, "{over}");
+}
+
+#[tokio::test]
+async fn a_part_that_waited_for_approval_ends_the_speech_unread() {
+    let mut m = desk().await;
+    let ask = m.asks().await;
+    let part = m.answers_in_part(&ask, "Checking the last run.").await;
+    voice(&mut m.a, |v| v["speaking"]["message"] == part).await;
+    m.both(&part, false).await;
+    voice(&mut m.a, |v| v["working"].is_array()).await;
+    voice(&mut m.d, |v| v["working"].is_array()).await;
+    let master = m.outbox_holds_the_agent().await;
+    let id = m.held(&ask, WORDS).await;
+    // The row clears for everyone as it is held, not only for who asked.
+    for ws in [&mut m.d, &mut m.a] {
+        let over = voice(ws, |v| v.get("working").is_none()).await;
+        assert_eq!(
+            over,
+            serde_json::json!({"t": "meeting_voice", "room": "desk"})
+        );
+    }
+    // Let out, the answer is nobody's to hear.
+    m.approves(&master, id).await;
+    none_within(&mut m.a, 1_500, of_the_voice).await;
+}
+
+#[tokio::test]
+async fn a_name_said_over_a_part_stops_what_the_agent_was_still_at() {
+    let mut m = desk().await;
+    let call = m.transcribing().await;
+    let at = wall();
+    m.said(&call, (at, at + 900), "Backend, how is the build?");
+    next(&mut m.bot_ws, |v| v["t"] == "meeting_named").await;
+    let says = |text: &str, more: bool| {
+        serde_json::json!({"sender": "x",
+        "sender_type": "agent", "target": "voice-ada", "text": text, "more": more})
+    };
+    let part = m.posts(&m.bot, says("Checking the last run.", true)).await;
+    voice(&mut m.a, |v| v["speaking"]["message"] == part).await;
+    m.both(&part, true).await;
+    let at = wall();
+    let stop = "Backend, stop, I will look at it myself later.";
+    m.said(&call, (at, at + 1_800), stop);
+    let over = voice(&mut m.a, |v| v["ended"].is_object()).await;
+    assert_eq!(over["ended"]["why"], "talk", "{over}");
+    // The same words called the agent again: a question of its own.
+    next(&mut m.bot_ws, |v| v["t"] == "meeting_named").await;
+    m.posts(&m.bot, says(WORDS, false)).await;
+    none_within(&mut m.a, 1_500, of_the_voice).await;
+    let anew = m.posts(&m.bot, says("Stopped.", false)).await;
+    voice(&mut m.a, |v| v["speaking"]["message"] == anew).await;
+}
+
+#[tokio::test]
+async fn only_an_agent_keeps_more_and_only_where_meeting_is_on() {
+    let mut m = desk().await;
+    let more = |kind: &str| serde_json::json!({"sender": "x", "sender_type": kind, "text": "wait", "more": true});
+    let stored = |id: Value| {
+        let base = m.base.clone();
+        async move {
+            let all = history(&base, "desk").await;
+            all.into_iter().find(|v| v["id"] == id).unwrap()
+        }
+    };
+    let kept = m.posts(&m.bot, more("agent")).await;
+    assert_eq!(stored(kept).await["more"], true);
+    // A person's, also one that calls itself an agent.
+    for kind in ["user", "agent"] {
+        let dropped = m.posts(&m.ada, more(kind)).await;
+        assert!(stored(dropped).await.get("more").is_none(), "{kind}");
+    }
+    let off = reqwest::Client::new()
+        .put(format!("{}/rooms/desk/extensions", m.base))
+        .header("x-admin-token", ROOT)
+        .json(&serde_json::json!({"enabled": ["notes"]}))
+        .send();
+    assert!(off.await.unwrap().status().is_success());
+    let dropped = m.posts(&m.bot, more("agent")).await;
+    assert!(
+        stored(dropped).await.get("more").is_none(),
+        "Meeting is off"
+    );
+    none_within(&mut m.a, 500, of_the_voice).await;
 }
 
 #[tokio::test]
@@ -333,7 +515,8 @@ async fn a_name_said_aloud_is_answered_aloud_and_the_echo_is_nobodys_line() {
     let at = wall();
     m.said(&call, (at, at + 900), "Backend, how is the build?");
     assert_eq!(m.line().await["named"], serde_json::json!(["backend"]));
-    next(&mut m.bot_ws, |v| v["t"] == "meeting_named").await;
+    let called = next(&mut m.bot_ws, |v| v["t"] == "meeting_named").await;
+    assert_eq!(called["parts"], true, "{called}");
     let words = "Backend here: the build is green and Kerem can merge it.";
     let answer = serde_json::json!({"sender": "x", "sender_type": "agent",
         "target": "voice-ada", "text": words});

@@ -105,6 +105,15 @@ fn seen(text: &str) -> impl Iterator<Item = (char, bool)> + '_ {
     })
 }
 
+/// `text` without the characters nobody sees, for a line of the panel; a
+/// control character stands as a space.
+pub(super) fn without_hidden(text: &str) -> String {
+    let shown = seen(text).filter(|(_, hides)| !hides);
+    shown
+        .map(|(c, _)| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 /// The view as everyone will see it: a title of one line, and a body in
 /// which every hidden or control character stands as its code (`⟨U+202E⟩`),
 /// so a diff cannot read one way and mean another. A view that is empty,

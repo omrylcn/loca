@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 // This Loca beside the chat (from 1400px): its left edge is a grip that
 // widens or narrows the panel, the width is remembered on this browser, a
@@ -29,7 +30,7 @@ async function masterAt(browser, request, viewport) {
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: info.session_token, expiresAt: info.expires_at, room: ROOM });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate((room) => window.joinRoom(room), ROOM);
   await expect(page.locator("#curRoom")).toHaveText(ROOM);
   await expect(page.locator("body")).toHaveClass(/locainfo-on/);
@@ -61,7 +62,7 @@ test("This Loca beside the chat can be widened from its left edge, and stays so"
 
   // Remembered on this browser.
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate((room) => window.joinRoom(room), ROOM);
   await expect(page.locator("body")).toHaveClass(/locainfo-on/);
   await expect.poll(async () => Math.round((await page.locator("#locaInfo").boundingBox()).width))

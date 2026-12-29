@@ -1,6 +1,6 @@
-// The suite's Master is one principal for every spec on a server, and a
-// rank's seats are kept on the server (PUT /profile/seats): one spec's seat
-// or step out is the next spec's. This puts the Master's seats in a known
+// The Master is one principal for every test of a file, and a rank's seats
+// are kept on the server (PUT /profile/seats): one test's seat or step out is
+// the next test's. This puts the Master's seats in a known
 // state: something kept, so locas it wrote in are not offered as seats, and
 // Care seated, as a rank sits there by default.
 const MASTER = { "x-admin-token": "MASTER" };

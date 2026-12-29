@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // This Loca's Operator row says who holds the seat and how they came to it:
 // "opened this loca" for the person who opened it, otherwise "appointed by"
@@ -7,7 +8,7 @@ const { test, expect } = require("@playwright/test");
 // table (never an agent), confirm, and the seat moves in one request.
 
 const MASTER = { "x-admin-token": "MASTER" };
-// Letters only, and apart for each test on the one server the suite shares.
+// Letters only, and apart for each test on the file's server.
 const tagOf = () => (Date.now().toString(36) + Math.random().toString(36).slice(2, 7))
   .replace(/\d/g, d => "abcdefghij"[d]);
 
@@ -48,7 +49,7 @@ async function openLocaPanel(page, { deputy, room, signedIn }) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: signedIn.session_token, expiresAt: signedIn.expires_at, name: deputy });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await page.evaluate(() => setSidebarView("loca"));

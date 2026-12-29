@@ -11,7 +11,7 @@
 // rules on: off there is no such tab (coworker-off.spec.js). They are turned
 // off again after each test, and a test that sets floors or agents' requests
 // first turns them off meanwhile. Every name is invented per test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { doorEmail } = require("./support/door");
 const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");

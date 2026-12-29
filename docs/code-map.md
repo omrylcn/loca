@@ -164,7 +164,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 - `crates/server/src/audio_ws.rs` [CALL-1, SEC-1] — The `/audio/ws` socket: a person's session-authenticated channel for Birebir calls and Meetings, carrying their frames to and from the Hub. — ~100 lines
 - `crates/server/src/fault.rs` — Test-only store faults, per thread: the k-th access fails, its commit fails, its write lands but reports a failure, or it is slow. — ~200 lines
-- `crates/server/src/main.rs` [AUTH-12, SEC-5] — The room-server binary: reads its environment, opens the store and the Hub, starts the sweeps and serves HTTP and the master desk. — ~500 lines
+- `crates/server/src/main.rs` [AUTH-12, DATA-17, SEC-5] — The room-server binary: reads its environment, opens the store and the Hub, starts the sweeps and serves HTTP and the master desk. — ~500 lines
 - `crates/server/src/picture_format.rs` [SEC-11] — Checks an uploaded picture against an allowlist of PNG, JPEG and WebP structure, without decoding a pixel. — ~500 lines
 - `crates/server/src/relay.rs` [SEC-7] — The STUN and TURN services a call's two browsers are told about, as the Building's operator names them. — ~300 lines
 - `crates/server/src/rootkey.rs` — Keys derived from the Building's root key (`ADMIN_TOKEN`): HMAC-SHA256 and HKDF-SHA256, one home for every subkey. — under 100 lines
@@ -232,7 +232,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 ### `crates/server/src/hub/audio/`
 
 - `crates/server/src/hub/audio.rs` [CALL-1, CALL-2, CALL-4, CALL-5, CALL-6, MEET-5, MEET-6] — Birebir audio calls between two people: the call book, the invite that starts a call, ringing, answer, signalling and the end. — ~900 lines
-- `crates/server/src/hub/audio/lock.rs` — The `audio` lock: each hold is timed, and one over 250 ms is logged, at most once a minute. — under 100 lines
+- `crates/server/src/hub/audio/lock.rs` [DATA-17] — The `audio` lock: each hold is timed, and one over 250 ms is logged, at most once a minute. — under 100 lines
 - `crates/server/src/hub/audio/missed.rs` [CALL-3, CALL-5] — The one line a Birebir call leaves. — ~200 lines
 - `crates/server/src/hub/audio/people.rs` — Who a socket's session is on the audio channel, and whether two people may call: read three-state, never a store error read as "no". — under 100 lines
 - `crates/server/src/hub/audio/read.rs` [MEET-5] — What the audio channel reads of a person or a right: yes, no, or unread (the store could not answer), never one taken for another. — ~100 lines
@@ -335,12 +335,17 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/hub/meeting/book/roster.rs` — What the book shows of a meeting: its roster (people, agents, the transcript's state) and the `meetings` summaries. — under 100 lines
 - `crates/server/src/hub/meeting/book/screen.rs` [MEET-10] — The meeting's one shared screen: who shares, what ends it, and what media is told of it. — ~200 lines
 - `crates/server/src/hub/meeting/book/stage.rs` [MEET-12] — The meeting's stage in an agent's hands: who gave it, what the agent shows, how often it may change, and what ends it. — ~300 lines
-- `crates/server/src/hub/meeting/book/voice.rs` [MEET-13] — An agent's answer read aloud in the book: which answer, when it starts, who is talking, what ends it, and whose words a heard line is. — ~600 lines
 
 ### `crates/server/src/hub/meeting/book/transcript/`
 
 - `crates/server/src/hub/meeting/book/transcript.rs` [MEET-9] — A meeting's transcript in the book: on, paused, left out; what media and scribe are told; the agents' stretches; whose words a line is. — ~700 lines
 - `crates/server/src/hub/meeting/book/transcript/held.rs` — What scribe holds for one transcribed call as far as room-server can know, and so which protections the roster may call in force. — ~100 lines
+
+### `crates/server/src/hub/meeting/book/voice/`
+
+- `crates/server/src/hub/meeting/book/voice.rs` [MEET-13] — An agent's answer read aloud in the book: which answer, when it starts, who is talking, and what ends it. — ~900 lines
+- `crates/server/src/hub/meeting/book/voice/hand.rs` — An agent's raised hand: an answer that was not read in time, until somebody gives it the word or lowers it. — ~200 lines
+- `crates/server/src/hub/meeting/book/voice/heard_line.rs` — Whose words a transcribed line is while an agent speaks: the person's own, or the agent's come back through their microphone. — under 100 lines
 
 ### `crates/server/src/hub/outbox/`
 
@@ -461,15 +466,16 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 
 ### `crates/server/src/store/`
 
-- `crates/server/src/store.rs` [DATA-4] — The SQLite store: opening the file (or memory-only mode), the shared record types, and the row helpers every store/ module uses. — ~900 lines
+- `crates/server/src/store.rs` [DATA-4] — The SQLite store: opening the file (or memory-only mode), the shared record types, and the row helpers every store/ module uses. — ~800 lines
 - `crates/server/src/store/account_checks.rs` [AUTH-17] — Account checks: something an account is missing, found by a check and told to its person once, by Loca. — ~100 lines
 - `crates/server/src/store/admission.rs` [SEC-2] — Ways into the Building on disk: admission rights, join requests and their bootstrap window, and invite delivery copies. — ~700 lines
-- `crates/server/src/store/attachment_index.rs` [DATA-13] — Attachment lifecycle over SQLite: quotas, the pending→referenced flip, the two refcount levels, and the orphan/GC sweep. — ~500 lines
-- `crates/server/src/store/attachments.rs` — Content-addressed blob store for room attachments (see docs/rfc-room-attachments.md). — ~800 lines
-- `crates/server/src/store/attention.rs` — Attentions and Care on disk: the Care queue, claiming and resolving an attention, and acknowledging a Care delivery. — ~500 lines
+- `crates/server/src/store/attachment_index.rs` [DATA-13] — Attachment lifecycle over SQLite: quotas, the pending→referenced flip, the two refcount levels, and the orphan/GC sweep. — ~600 lines
+- `crates/server/src/store/attachments.rs` [DATA-13] — Content-addressed blob store for room attachments (see docs/rfc-room-attachments.md). — ~900 lines
+- `crates/server/src/store/attention.rs` — Attentions and Care on disk: the Care queue, claiming and resolving an attention, and acknowledging a Care delivery. — ~600 lines
 - `crates/server/src/store/building_settings.rs` [AUTH-23] — What the Master sets for the whole Building at runtime, one row per setting. — ~200 lines
 - `crates/server/src/store/care_reply.rs` — A caretaker's answer to a summons on disk: the summons, and whether it was answered. — under 100 lines
 - `crates/server/src/store/caretakers.rs` [AUTH-26] — The caretaker binding on disk: which principal is the Building's caretaker, under which configured name. — under 100 lines
+- `crates/server/src/store/checkpoint.rs` [DATA-17] — Emptying the write-ahead log into the database file, on a thread and a connection of its own, beside the requests that write. — ~300 lines
 - `crates/server/src/store/claims.rs` — Membership keys claimed with an invite (`POST /membership/claim`). — ~300 lines
 - `crates/server/src/store/content.rs` — Notes, the Journal and message search on disk. — ~200 lines
 - `crates/server/src/store/coworker_holds.rs` [AUTH-25] — The coworker holds already told, keyed (agent, place, reason), so each is told once as it starts and once as it ends. — under 100 lines
@@ -480,6 +486,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/dm.rs` — Direct message: a private loca for exactly two principals (PRINCIPLES "Birebir"). — ~100 lines
 - `crates/server/src/store/emails.rs` [AUTH-16, SEC-10] — A person's e-mail on disk: the address a human account is found again by, one per account and one account per address. — ~300 lines
 - `crates/server/src/store/free_keys.rs` [AUTH-16] — Free keys on disk: keys the Master generated for nobody yet, and the requests their holders make to be matched to an account. — ~800 lines
+- `crates/server/src/store/held.rs` [DATA-17] — The store's connection while one access holds it: timed, and a hold over a second is logged with the place that took it. — under 100 lines
 - `crates/server/src/store/identity.rs` [AUTH-1, SEC-2] — Identity on disk: principals, member records, sessions, invites, bans. — ~1,100 lines
 - `crates/server/src/store/kept_folders.rs` — Where the server keeps files beside its database: each folder named after the database file, with a suffix of its own. — under 100 lines
 - `crates/server/src/store/keys.rs` — The key ledger: every code the Building has handed out, in one list. — ~400 lines
@@ -503,7 +510,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `crates/server/src/store/profile_card.rs` — A person's optional full name and profile icon, kept on the principal row so they follow the person to every loca and session. — ~300 lines
 - `crates/server/src/store/profile_picture.rs` [DATA-13, SEC-11] — A person's uploaded profile picture on disk: its bytes in the blob store, its sha and setter on the principal row. — ~300 lines
 - `crates/server/src/store/rank_seats.rs` — Where a Master or Smaster sits in each loca: at the table or at the door. — ~100 lines
-- `crates/server/src/store/rooms.rs` [DATA-6, DATA-9] — A loca's own rows on disk: saving and loading its state, renaming and sealing it, and the records an old Lobby left in it. — ~700 lines
+- `crates/server/src/store/rooms.rs` [DATA-6, DATA-9] — A loca's own rows on disk: saving and loading its state, renaming and sealing it, and the records an old Lobby left in it. — ~600 lines
 - `crates/server/src/store/routines.rs` [DATA-16] — Routines on disk: each recurring job of a loca with its owner and watchers, and one record per period, done or not. — ~500 lines
 - `crates/server/src/store/schema.rs` [PROTO-7] — The schema the store opens with: the core tables and the builders of the tables an upgrade rebuilds. — ~700 lines
 - `crates/server/src/store/seats.rs` [MEET-11] — A new invite's row, alone or with the loca's line about the seat it gives, in one transaction. — under 100 lines
@@ -767,6 +774,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/claude_wake.py` — Shared state for the Claude Code wake path: files, leases and locks. — ~600 lines
 - `skill/agent-room/codex_adapter_v2.py` — Persistent, room-isolated Codex adapter for Adapter Protocol v2. — ~1,700 lines
 - `skill/agent-room/codex_connect.py` — The Codex adapter's two calls to ``connect.sh``: relaying a message (``send``, ``--more`` for commentary) and saying "replying". — ~100 lines
+- `skill/agent-room/codex_meeting.py` — What a Codex turn says of a loca's Meeting: the words that named the agent, the screen it was given, the transcript its turn carries. — under 100 lines
 - `skill/agent-room/codex_rpc.py` — Shared stdio transport for the persistent Codex v2 adapter; no wake entrypoint. — ~200 lines
 - `skill/agent-room/connect.sh` — The kit's command line: one `connect.sh <command>` per act (groups in connect.d/). — ~1,000 lines
 - `skill/agent-room/credentials.py` — Machine-local loca credential selection and server scoping. — ~300 lines
@@ -788,7 +796,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/outbox_send.py` — How a kit runtime reads connect.sh send's Outbox answers: a held message is done, a dropped one is never sent again. — under 100 lines
 - `skill/agent-room/portable_lock.py` — Small cross-platform advisory file locks for Loca's local runtimes. — under 100 lines
 - `skill/agent-room/process_end.py` — Ends a kit process with os._exit, so a daemon thread still inside OpenSSL cannot crash it at exit. — under 100 lines
-- `skill/agent-room/relay_reply.py` — Which message an agent's reply answers: the last server-verified person's message of its turn, else the last with a sender. — under 100 lines
+- `skill/agent-room/relay_reply.py` — Which message an agent's reply answers: the last server-verified person's message of its turn, else the last with a sender. — ~100 lines
 - `skill/agent-room/role_context.py` — What an agent should know about the loca it sits in: its role there and the extensions that are on, as short cards. — ~200 lines
 - `skill/agent-room/room_lines.py` — Room messages as a headless model reads them: a header naming each writer, which no message text can forge. — under 100 lines
 - `skill/agent-room/runtime.sh` [KIT-3] — Start, stop and report one agent's runtime service: the supervised listener (runtime_agent.py), as a user service or in the background. — ~700 lines
@@ -797,7 +805,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/session_lease.py` — Hold this agent's Claude Code session lease for as long as the session lives. — ~200 lines
 - `skill/agent-room/stop_listener.py` — Stop exactly ONE identity's listener/Monitor — never a broad match. — ~200 lines
 - `skill/agent-room/turn_context.py` — The context a loca turn carries besides its messages: owed notifications, the Vault's notice, role cards, and the meeting's transcript. — ~100 lines
-- `skill/agent-room/turn_marks.py` [PROTO-12] — The paragraphs a turn's marks add: what an agent is told when a person spoke to it, asked it in a Meeting, named it, or asked for a summary. — ~100 lines
+- `skill/agent-room/turn_marks.py` [PROTO-12] — The paragraphs a turn's marks add: what an agent is told when a person spoke to it, asked it in a Meeting, named it, or asked for a summary. — ~200 lines
 - `skill/agent-room/wake_inbox.py` — The Claude Code waiter's inbox discipline: what is pending, what is done. — ~200 lines
 - `skill/agent-room/wake_output.py` — What one Claude Code waiter run prints, and how much of it. — ~200 lines
 - `skill/agent-room/wiki_context.py` — Wiki context packets for a model, bounded per page. — ~100 lines
@@ -944,7 +952,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `scripts/capture-readme-ui.cjs` — Capture actual Wiki and Chat renderers with synthetic data, never a private server. — under 100 lines
 - `scripts/change-insight.py` — Facts about a change against its base: what it touches, which tests name each file, and what no test names. — ~600 lines
 - `scripts/check-arch-ratchet.py` — Code-health ratchet: measured numbers that may fall but never rise. — ~800 lines
-- `scripts/check-browser-pages.py` — A browser spec that opens pages of its own closes them when its tests end. — under 100 lines
+- `scripts/check-browser-pages.py` — Every browser spec closes its pages, waits through the support files and runs on servers of its own. — ~100 lines
 - `scripts/check-changelog.py` — Fail when CHANGELOG.md lost a released version's heading or text that the base branch has. — under 100 lines
 - `scripts/check-doc-links.py` — Fail when a local Markdown link points at a missing repository file. — under 100 lines
 - `scripts/check-feature-map.py` — Check the project brief and the feature pages: their sections, line limits and every repository path they name. — ~200 lines
@@ -1021,6 +1029,7 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `crates/server/src/hub/audio/said/tests/` — 1 file
 - `crates/server/src/hub/loca_kind/tests/` — 1 file
 - `crates/server/src/hub/meeting/tests/` — about 20 files
+- `crates/server/src/hub/meeting/tests/voice/` — 2 files
 - `crates/server/src/hub/outbox/tests/` — 2 files
 - `crates/server/src/hub/poll/tests/` — 2 files
 - `crates/server/src/hub/tests/` — about 30 files
@@ -1033,8 +1042,8 @@ rounded to the nearest ten so a new test does not make this page stale).
 - `crates/server/tests/meeting_e2e/` — about 10 files
 - `crates/server/tests/ws/` — about 110 files
 - `crates/skill-bundles/tests/` — 1 file
-- `skill/agent-room/tests/` — about 100 files
+- `skill/agent-room/tests/` — about 110 files
 - `skill/agent-room/tests/fixtures/` — 4 files
 - `skill/loca-care/tests/` — 1 file
 - `tests/browser/` — about 170 files
-- `tests/browser/support/` — about 10 files
+- `tests/browser/support/` — about 20 files

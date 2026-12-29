@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -20,7 +21,7 @@ async function openAs(browser, info, name) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -213,7 +214,7 @@ test("the Master moves a default loca into a group from This Loca, after seeing 
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: t, expiresAt: e, name: "Master" }));
   }, { t: m.session_token, e: m.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => joinRoom("gm-room"));
   await page.evaluate(() => setSidebarView("loca"));
   const summary = page.locator("#locaSummary");

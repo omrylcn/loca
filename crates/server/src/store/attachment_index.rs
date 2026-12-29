@@ -10,6 +10,7 @@
 //!   * GLOBAL PHYSICAL liveness         = `COUNT(*) WHERE sha = ?` across ALL
 //!     rooms — the file is deleted only when that reaches 0, so deleting one
 //!     room can never corrupt a blob another room still shares.
+use super::attachments::Turn;
 use super::{params, Connection, Message, OptionalExtension, Store};
 use sha2::{Digest, Sha256};
 
@@ -55,7 +56,9 @@ impl Store {
     /// the server-SNIFFED type (never the client's claim); `name` is already
     /// sanitized display metadata. Idempotent by content: identical bytes
     /// dedupe to one physical file and never double-count a quota. Returns the
-    /// ref object handed back to the uploader (`id == sha256`).
+    /// ref object handed back to the uploader (`id == sha256`). The file is
+    /// written with the turn alone, so nobody waits for this disk write but
+    /// the next upload and the sweep.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn put_pending_attachment(
         &self,
@@ -71,11 +74,12 @@ impl Store {
         let Some(blobs) = self.blobs.as_ref() else {
             return Err(AttachError::Disabled);
         };
+        let sha = sha_hex(bytes);
+        let size = bytes.len() as u64;
+        let files = blobs.turn();
         let Some(c) = self.conn() else {
             return Err(AttachError::Disabled);
         };
-        let sha = sha_hex(bytes);
-        let size = bytes.len() as u64;
 
         // Quota is checked against the *marginal* cost: a blob that already
         // exists physically adds nothing to the building total, and one already
@@ -106,31 +110,65 @@ impl Store {
             }
         }
 
-        // Write the file first (atomic + dedup inside the BlobStore), then
-        // record the metadata. If the DB write failed after the file landed,
-        // the sweep collects the now-orphan blob (no pending, no ref) later.
-        blobs.put(bytes).map_err(|_| AttachError::Storage)?;
-        c.execute(
-            "INSERT OR IGNORE INTO attachment_blobs (sha, mime, size, created_at)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![sha, mime, size as i64, now as i64],
-        )
-        .map_err(|_| AttachError::Storage)?;
-        c.execute(
-            "INSERT OR REPLACE INTO attachment_pending
-             (sha, room, uploader, name, mime, size, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![sha, room, uploader, name, mime, size as i64, now as i64],
-        )
-        .map_err(|_| AttachError::Storage)?;
+        drop(c);
 
-        Ok(protocol::Attachment {
+        // Write the file first (atomic + dedup inside the BlobStore), then
+        // record the metadata: a row never names a file that is not there.
+        if files.put(bytes).is_err() {
+            self.drop_unrecorded(&files, &sha);
+            return Err(AttachError::Storage);
+        }
+        let pending = protocol::Attachment {
             id: sha.clone(),
             sha256: sha,
             name: name.to_string(),
             mime: mime.to_string(),
             size,
-        })
+        };
+        if !self.record_pending(room, uploader, &pending, now) {
+            self.drop_unrecorded(&files, &pending.sha256);
+            return Err(AttachError::Storage);
+        }
+        Ok(pending)
+    }
+
+    /// The rows of an upload whose file is written; whether they were kept.
+    fn record_pending(
+        &self,
+        room: &str,
+        uploader: &str,
+        file: &protocol::Attachment,
+        now: u64,
+    ) -> bool {
+        let Some(c) = self.conn() else {
+            return false;
+        };
+        let (sha, mime, size) = (&file.sha256, &file.mime, file.size as i64);
+        c.execute(
+            "INSERT OR IGNORE INTO attachment_blobs (sha, mime, size, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![sha, mime, size, now as i64],
+        )
+        .is_ok()
+            && c.execute(
+                "INSERT OR REPLACE INTO attachment_pending
+                 (sha, room, uploader, name, mime, size, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![sha, room, uploader, file.name, mime, size, now as i64],
+            )
+            .is_ok()
+    }
+
+    /// Delete the file `sha` this turn wrote and no row names: the sweep goes
+    /// by rows and would never find it. One the database cannot answer for
+    /// stays.
+    pub(super) fn drop_unrecorded(&self, files: &Turn<'_>, sha: &str) {
+        let named = self
+            .conn()
+            .map(|c| row_exists(&c, "SELECT 1 FROM attachment_blobs WHERE sha = ?1", sha));
+        if matches!(named, Some(Ok(false))) {
+            let _ = files.delete(sha);
+        }
     }
 
     /// Resolve an attachment id the sender cited into its full ref object,
@@ -196,8 +234,9 @@ impl Store {
     /// room reference — via a conditional `INSERT ... SELECT ... WHERE EXISTS`.
     /// If nothing was inserted the blob vanished (a concurrent sweep collected
     /// it), so the whole transaction is aborted: the message is rejected rather
-    /// than committed citing a file that is gone. The sweep runs under the same
-    /// store `Mutex`, so it can never interleave this check-and-claim; combined
+    /// than committed citing a file that is gone. The sweep deletes the file of
+    /// a blob nothing claims, and only an upload, which waits for the sweep's
+    /// turn, can make one claimable again; combined
     /// with sharing the message's transaction, a message and its live references
     /// commit together or not at all — no successful message with a lost
     /// attachment, and no reference to a rolled-back message.
@@ -294,10 +333,11 @@ impl Store {
         let Some(blobs) = self.blobs.as_ref() else {
             return 0;
         };
-        let Some(c) = self.conn() else {
-            return 0;
-        };
+        let files = blobs.turn();
         let orphans: Vec<String> = {
+            let Some(c) = self.conn() else {
+                return 0;
+            };
             let mut stmt = match c.prepare(&format!(
                 "SELECT sha FROM attachment_blobs b WHERE {UNCITED}"
             )) {
@@ -310,16 +350,45 @@ impl Store {
             };
             rows.filter_map(|r| r.ok()).collect()
         };
-        let mut deleted = 0;
-        for sha in orphans {
-            // Delete the file first; only drop the DB row if the file is gone,
-            // so a delete failure retries next sweep instead of leaking the row.
-            if blobs.delete(&sha).is_ok() {
+        self.delete_files(&files, orphans)
+    }
+
+    /// Delete the blob `sha` when nothing cites it any more; one something
+    /// cites stays.
+    pub(super) fn release_if_uncited(&self, files: &Turn<'_>, sha: &str) -> rusqlite::Result<()> {
+        let uncited = match self.conn() {
+            Some(c) => c
+                .query_row(
+                    &format!("SELECT 1 FROM attachment_blobs b WHERE b.sha = ?1 AND {UNCITED}"),
+                    params![sha],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some(),
+            None => false,
+        };
+        if uncited {
+            self.delete_files(files, vec![sha.to_string()]);
+        }
+        Ok(())
+    }
+
+    /// Delete these uncited blobs, each file without the connection and its
+    /// row right after it: a backup taken meanwhile must not find many rows
+    /// whose file is gone. A file that cannot be deleted keeps its row for the
+    /// next sweep. Returns how many files went.
+    fn delete_files(&self, files: &Turn<'_>, uncited: Vec<String>) -> usize {
+        let mut gone = 0;
+        for sha in uncited {
+            if files.delete(&sha).is_err() {
+                continue;
+            }
+            gone += 1;
+            if let Some(c) = self.conn() {
                 let _ = c.execute("DELETE FROM attachment_blobs WHERE sha = ?1", params![sha]);
-                deleted += 1;
             }
         }
-        deleted
+        gone
     }
 }
 
@@ -329,28 +398,6 @@ impl Store {
 pub(super) const UNCITED: &str = "NOT EXISTS (SELECT 1 FROM attachment_refs r WHERE r.sha = b.sha)
      AND NOT EXISTS (SELECT 1 FROM attachment_pending p WHERE p.sha = b.sha)
      AND NOT EXISTS (SELECT 1 FROM principals c WHERE c.picture = b.sha)";
-
-/// Delete the blob `sha` (file, then row) when nothing cites it any more,
-/// under the caller's hold of the connection lock, in the order the sweep
-/// uses: a file that cannot be deleted keeps its row for the next sweep.
-pub(super) fn release_if_uncited(
-    c: &Connection,
-    blobs: &super::attachments::BlobStore,
-    sha: &str,
-) -> rusqlite::Result<()> {
-    let uncited = c
-        .query_row(
-            &format!("SELECT 1 FROM attachment_blobs b WHERE b.sha = ?1 AND {UNCITED}"),
-            params![sha],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some();
-    if uncited && blobs.delete(sha).is_ok() {
-        c.execute("DELETE FROM attachment_blobs WHERE sha = ?1", params![sha])?;
-    }
-    Ok(())
-}
 
 /// Whether the Building's blob storage takes `size` more bytes under
 /// `building_max` (a blob already stored adds nothing: the caller asks only
@@ -415,6 +462,7 @@ mod tests {
             more: false,
             meeting: None,
             summarize: false,
+            parts: false,
             checked: Default::default(),
             ts: 1000,
             kind: MessageKind::Say,

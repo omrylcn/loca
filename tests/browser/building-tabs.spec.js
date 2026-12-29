@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 const MASTER = { "x-admin-token": "MASTER" };
 // Screenshots go to this test's own output directory (test-results/), never
 // to a path on somebody's machine.
@@ -11,7 +12,7 @@ async function signIn(browser, info, name, width) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: t, expiresAt: e, name: n }));
   }, { t: info.session_token, e: info.expires_at, n: name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => switchTab("people"));
   return page;
 }

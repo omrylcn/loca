@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { agentInvite } = require("./support/lobby");
+const { personKnown } = require("./support/ready");
 
 // "Re-send invitation": where a call answers `already`, the Master can replace
 // the member's invite with a fresh one. Synthetic names only.
@@ -25,7 +26,7 @@ async function openRoom(page, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "reissue-boss" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate((room) => joinRoom(room), ROOM);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(ROOM);
   // The call list lives in the This Loca view.

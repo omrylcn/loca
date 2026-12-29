@@ -1,6 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { closePagesAfterEach } = require("./support/pages");
+const { ownClock, pass } = require("./support/clock");
+const { personKnown, sessionOnly } = require("./support/ready");
 closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -89,7 +91,7 @@ async function masterPage(page, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 }
 // An agent of the Building, with a session; at the table of `room` once seated.
 async function agent(request) {
@@ -438,7 +440,7 @@ test("an agent that is not connected is said before anything listens; a second t
   const other = await page.context().newPage();
   await installFakes(other);
   await other.goto("/");
-  await expect.poll(() => other.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(other);
   await finished(other, name => openDm(name), who.name);
   await expect.poll(() => other.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(true);
   await other.locator("#audioCallBtn").click();
@@ -492,8 +494,8 @@ test("an agent seated with nothing running to answer is not talked to; a running
 });
 
 // After a reload, once the agent sits at the table again in this page.
-async function backIn(page, room, who) {
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+async function backIn(page, room, who, ready = personKnown) {
+  await ready(page);
   await page.evaluate(r => { if (state.room !== r) joinRoom(r); }, room);
   await expect.poll(() => page.evaluate(p => (state.members || []).some(m => m.principal_id === p), who.principal)).toBe(true);
 }
@@ -522,6 +524,56 @@ test("a reload does not end a talk: back in the same Birebir it listens again, o
   await page.waitForTimeout(500);
   await expect(page.locator("#audioCallBtn")).toHaveAttribute("aria-label", `Talk to @${who.name}`);
   expect(await runs(page)).toBe(0);
+});
+
+// A reload whose page reads late who is signed in: `known()` lets it read. The
+// question about My loca is answered, for the list of Birebirs waits for it.
+async function reloadUnknown(page, room, who) {
+  let known;
+  const held = new Promise(resolve => { known = resolve; });
+  await page.route(/\/profile(\?(?!my_loca)|$)/, async route => { await held; await route.continue(); });
+  await page.reload();
+  await backIn(page, room, who, sessionOnly);
+  expect(await page.evaluate(() => state.principalId)).toBeFalsy();
+  return async () => {
+    known();
+    await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
+  };
+}
+
+test("a reload that reads late who is signed in still goes on with the talk", async ({ page, request }) => {
+  await installFakes(page);
+  const who = await birebir(page, request);
+  await startTalk(page);
+  await expect(status(page)).toContainText("Listening");
+  const room = await page.evaluate(() => state.room);
+  who.principal = await page.evaluate(() => dmOf(state.room).peer_principal);
+  const known = await reloadUnknown(page, room, who);
+  await known();
+  await expect(status(page)).toContainText("Listening");
+  expect(await runs(page)).toBe(1);
+});
+
+test("a talk started by hand after the reload and ended stays ended when the page reads who is signed in", async ({ page, request }) => {
+  await installFakes(page);
+  const who = await birebir(page, request);
+  await startTalk(page);
+  await expect(status(page)).toContainText("Listening");
+  const room = await page.evaluate(() => state.room);
+  who.principal = await page.evaluate(() => dmOf(state.room).peer_principal);
+  const known = await reloadUnknown(page, room, who);
+  // The header's phone waits for the person; Talk in the agent's seat menu
+  // (personactions.js callPerson) needs only the Birebir's card.
+  await expect.poll(() => page.evaluate(() => dmOf(state.room)?.peer)).toBe(who.name);
+  await page.evaluate(peer => callPerson(peer.name, peer.principal, "agent"), who);
+  await expect(status(page)).toContainText("Listening");
+  await page.locator("#audioCallEnd").click();
+  await expect.poll(() => page.evaluate(() => locaTalk.listening())).toBe(false);
+  // The kept talk was given up when the hand-started one began: nothing is
+  // left to come back once the page knows the person.
+  expect(await page.evaluate(() => sessionStorage.getItem("loca-talk-resume"))).toBeNull();
+  await known();
+  expect(await runs(page)).toBe(1);
 });
 
 test("a talk muted before a reload comes back muted, with the microphone closed", async ({ page, request }) => {
@@ -574,6 +626,7 @@ test("two seconds of quiet on the microphone send words still being written", as
 test("the answer just read, heard back from a speaker, is never sent by the microphone's quiet", async ({ page, request }) => {
   await installFakes(page);
   await installMic(page);
+  await ownClock(page);
   const who = await birebir(page, request);
   await startTalk(page);
   await speak(page, 0, "what is left");
@@ -584,7 +637,7 @@ test("the answer just read, heard back from a speaker, is never sent by the micr
   await expect.poll(() => runs(page)).toBe(2);
   await page.evaluate(t => { window.__level = 0.001; talkRuns[1].hear(t); }, text);
   // Past the five seconds an echo is remembered for, it still is not sent.
-  await page.waitForTimeout(7000);
+  await pass(page, 7000);
   await expect(row(page, text)).toHaveCount(1);
 });
 
@@ -606,20 +659,22 @@ async function echoMarked(page, request) {
 test("an echo stays unsent across Mute and Unmute, past the five seconds", async ({ page, request }) => {
   await installFakes(page);
   await installMic(page);
+  await ownClock(page);
   const { text } = await echoMarked(page, request);
   await page.locator("#audioCallMute").click();
-  await page.waitForTimeout(5500);
+  await pass(page, 5500);
   await page.locator("#audioCallMute").click();
   await expect(status(page)).toContainText("Listening");
-  await page.waitForTimeout(3000);
+  await pass(page, 3000);
   await expect(row(page, text)).toHaveCount(1);
 });
 
 test("a real question after an echo goes alone: the echoed words are dropped", async ({ page, request }) => {
   await installFakes(page);
   await installMic(page);
+  await ownClock(page);
   const { text } = await echoMarked(page, request);
-  await page.waitForTimeout(5500);
+  await pass(page, 5500);
   const runIndex = await page.evaluate(() => talkRuns.length - 1);
   await page.evaluate(i => talkRuns[i].say("what about the release"), runIndex);
   await expect(row(page, "what about the release")).toHaveCount(1, { timeout: 5000 });
@@ -630,6 +685,7 @@ test("a real question after an echo goes alone: the echoed words are dropped", a
 test("an echo marked while its words were still being written stays unsent when they settle late", async ({ page, request }) => {
   await installFakes(page);
   await installMic(page);
+  await ownClock(page);
   const who = await birebir(page, request);
   await startTalk(page);
   await speak(page, 0, "what is left");
@@ -641,9 +697,9 @@ test("an echo marked while its words were still being written stays unsent when 
   await page.evaluate(() => { window.__level = 0.001; talkRuns[1].say("Two tasks are left and both of them"); talkRuns[1].hear("are small"); });
   await expect(page.locator("#talkHint")).toHaveText("This sounds like the answer just read. Press Send now to send it.");
   // The tail settles long after the five seconds: still the echo.
-  await page.waitForTimeout(5500);
+  await pass(page, 5500);
   await page.evaluate(() => talkRuns[1].say("are small"));
-  await page.waitForTimeout(3000);
+  await pass(page, 3000);
   // The agent's answer is the one line with those words: nothing was sent.
   await expect(row(page, text)).toHaveCount(1);
   await expect(row(page, "are small")).toHaveCount(1);
@@ -652,6 +708,7 @@ test("an echo marked while its words were still being written stays unsent when 
 test("a second answer read while an older echo is marked is caught as an echo too", async ({ page, request }) => {
   await installFakes(page);
   await installMic(page);
+  await ownClock(page);
   const { who } = await echoMarked(page, request);
   const second = "The release notes are written and the tag is signed";
   await answer(request, who, second);
@@ -659,17 +716,18 @@ test("a second answer read while an older echo is marked is caught as an echo to
   await expect(status(page)).toContainText("Listening", { timeout: 2000 });
   const n = await page.evaluate(() => talkRuns.length - 1);
   await page.evaluate(([i, t]) => { window.__level = 0.001; talkRuns[i].hear(t); }, [n, second]);
-  await page.waitForTimeout(5500);
+  await pass(page, 5500);
   await page.evaluate(([i, t]) => talkRuns[i].say(t), [n, second]);
-  await page.waitForTimeout(3000);
+  await pass(page, 3000);
   await expect(row(page, second)).toHaveCount(1);
 });
 
 test("a short reply that shares words with the answer is the person's, and is sent", async ({ page, request }) => {
   await installFakes(page);
   await installMic(page);
+  await ownClock(page);
   await echoMarked(page, request);
-  await page.waitForTimeout(5500);
+  await pass(page, 5500);
   const n = await page.evaluate(() => talkRuns.length - 1);
   await page.evaluate(i => talkRuns[i].say("both are small"), n);
   await expect(page.locator("#feed .row .spoken").locator("xpath=ancestor::*[contains(@class,'row')][1]").filter({ hasText: "both are small" })).toHaveCount(1, { timeout: 5000 });
@@ -678,6 +736,7 @@ test("a short reply that shares words with the answer is the person's, and is se
 test("an echo tail that settles in two parts stays unsent", async ({ page, request }) => {
   await installFakes(page);
   await installMic(page);
+  await ownClock(page);
   const who = await birebir(page, request);
   await startTalk(page);
   await speak(page, 0, "what is left");
@@ -687,10 +746,10 @@ test("an echo tail that settles in two parts stays unsent", async ({ page, reque
   await expect.poll(() => runs(page)).toBe(2);
   await page.evaluate(() => { window.__level = 0.001; talkRuns[1].say("Two tasks are left"); talkRuns[1].hear("and both of them are small"); });
   await expect(page.locator("#talkHint")).toHaveText("This sounds like the answer just read. Press Send now to send it.");
-  await page.waitForTimeout(5500);
+  await pass(page, 5500);
   await page.evaluate(() => { talkRuns[1].say("and both of them"); talkRuns[1].hear("are small"); });
   await page.evaluate(() => talkRuns[1].say("are small"));
-  await page.waitForTimeout(3000);
+  await pass(page, 3000);
   await expect(row(page, "are small")).toHaveCount(1);
 });
 
@@ -827,7 +886,7 @@ test("with automatic read-aloud on for the agent, a talk reads each answer once,
   const other = await page.context().newPage();
   await installFakes(other);
   await other.goto("/");
-  await expect.poll(() => other.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(other);
   await finished(other, name => openDm(name), who.name);
   await expect.poll(() => other.evaluate(name => state.members.some(p => p.name === name), who.name)).toBe(true);
   await enableAuto(other);

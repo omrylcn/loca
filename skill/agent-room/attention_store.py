@@ -13,6 +13,7 @@ from typing import Any, Iterable
 
 import attention_schema
 import orchestrator_queue
+from relay_reply import reply_owed
 
 
 TERMINAL_STATUSES = {"failed", "interrupted", "cancelled", "expired"}
@@ -23,7 +24,6 @@ CONTEXT_ONLY_PRIORITIES = {"informational"}
 # notice of a call into a loca has the same priority with its `room` set: it
 # opens that loca's thread, and neither needs a reply.
 NOTIFICATION_PRIORITY = "notification"
-DEFAULT_REPLY_REQUIRED = {"direct_user"}
 PROTECTED_PRIORITIES = {"security_control", "care_signal", "explicit_task"}
 
 # A pre-acceptance RPC rejection (turn/start, turn/steer, turn/interrupt) used
@@ -120,13 +120,6 @@ class AttentionStore:
     @staticmethod
     def _source_id(inbox: Path, identity: str) -> str:
         return f"{identity}:{inbox.resolve()}"
-
-    @staticmethod
-    def _reply_required(record: dict[str, Any], priority: str) -> bool:
-        explicit = record.get("reply_required")
-        if isinstance(explicit, bool):
-            return explicit
-        return priority in DEFAULT_REPLY_REQUIRED
 
     def initialize_ingestion_source(
         self,
@@ -273,7 +266,7 @@ class AttentionStore:
                                 identity,
                                 priority,
                                 orchestrator_queue.record_priority(record),
-                                int(self._reply_required(record, priority)),
+                                int(reply_owed(record, priority)),
                                 first_id,
                                 last_id,
                                 json.dumps(event, ensure_ascii=False),
@@ -1725,16 +1718,15 @@ class AttentionStore:
         turn_id: str,
         owner: str,
         epoch: int,
-        *,
-        now_ms: int | None = None,
+        attention_ids: list[str],
     ) -> int:
-        """Close only optional attentions when the model elects not to reply.
+        """Close those of ``attention_ids`` that are optional: the model chose no reply.
 
         The model cannot waive a reply-required obligation. Such an attention
         stays overdue (ADR 0001), even when its turn completes; transport ACK
         or silence is not proof that the operator received an answer.
         """
-        now = wall_time_ms() if now_ms is None else now_ms
+        now = wall_time_ms()
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             turn = connection.execute(
@@ -1745,13 +1737,14 @@ class AttentionStore:
             identity = str(turn["identity"])
             self._assert_fence(connection, identity, owner, epoch, now)
             cursor = connection.execute(
-                """
+                f"""
                 UPDATE attentions SET terminal_status = 'cancelled',
                     terminal_reason = 'model explicitly chose no reply'
                 WHERE turn_id = ? AND final_response_at_ms IS NULL
                   AND terminal_status IS NULL AND reply_required = 0
+                  AND attention_id IN ({",".join("?" * len(attention_ids))})
                 """,
-                (turn_id,),
+                (turn_id, *attention_ids),
             )
             return int(cursor.rowcount)
 

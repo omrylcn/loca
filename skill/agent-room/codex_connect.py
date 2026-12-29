@@ -42,7 +42,7 @@ class ConnectShRelay:
         env["LOCA_OP_ID"] = str(relay["op_id"])
         env.pop("LOCA_REPLY_TO", None)
         if type(relay.get("reply_to")) is int:
-            # The message this relay answers (relay_target's): display only.
+            # The message this relay answers (relay_address): display only.
             env["LOCA_REPLY_TO"] = str(relay["reply_to"])
         result = subprocess.run(
             [

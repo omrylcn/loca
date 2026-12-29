@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 // The sidebar has no Your Locas | This Loca switch. Below the width where
 // This Loca stands beside the chat, the header's Info puts it in the
@@ -21,7 +22,7 @@ test("Info opens This Loca in the sidebar and closes it; People shows Your Locas
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), ROOM);
   await expect(page.locator(".sideviewtabs")).toHaveCount(0);
   await expect(page.locator("#sideBuildingView")).toBeVisible();
@@ -59,7 +60,7 @@ test("At the table in the sidebar keeps a full-named lead's @name whole", async 
       localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "" }));
     }, { token: info.session_token, expiresAt: info.expires_at });
     await page.goto("/");
-    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    await personKnown(page);
     await page.evaluate(t => applyAppearance({ ...cachedAppearance(), theme: t }), theme);
     await page.evaluate(room => joinRoom(room), ROOM);
     await page.locator("#locaInfoBtn").click();

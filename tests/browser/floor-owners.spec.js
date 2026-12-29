@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // A floor has several owners. Home shows a board of floors; a card opens the
 // floor's window, where an owner makes another Smaster on the floor an owner;
@@ -6,7 +7,7 @@ const { test, expect } = require("@playwright/test");
 // floor picker narrows Your Locas to one floor and remembers it.
 
 const MASTER = { "x-admin-token": "MASTER" };
-// Every name is made for the run: the spec repeats on the suite's one server.
+// Every name is made for the run: --repeat-each meets none of the run before.
 const T = Date.now().toString(36).slice(-5);
 
 async function masterSession(request) {
@@ -27,8 +28,7 @@ async function openAs(browser, info, name) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
+  await personKnown(page);
   return page;
 }
 

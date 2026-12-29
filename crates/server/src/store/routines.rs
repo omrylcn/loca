@@ -14,6 +14,7 @@
 use protocol::{CadenceKind, CareSignal, JournalEntry};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
+use super::attention::end_condition;
 use super::notifications::{insert_notification, NewNotification, NotificationRow};
 use super::{PrincipalIdentity, Store};
 
@@ -253,16 +254,7 @@ fn write_periods(c: &Connection, state: &RoutineState) -> rusqlite::Result<()> {
 /// End every reminder filed under `key` in `room`, delivered or not.
 fn settle_reminders(c: &Connection, room: &str, key: &str, at: u64) -> rusqlite::Result<()> {
     let attention = format!("attention:{room}:{key}");
-    c.execute(
-        "UPDATE attentions SET resolved_at = COALESCE(resolved_at, ?2)
-          WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = ?1 || ':'",
-        params![attention, at],
-    )?;
-    c.execute(
-        "UPDATE care_outbox SET acked_at = COALESCE(acked_at, ?2)
-          WHERE attention_id = ?1 OR substr(attention_id, 1, length(?1) + 1) = ?1 || ':'",
-        params![attention, at],
-    )?;
+    end_condition(c, &attention, at)?;
     // The unread notices of the same reminders. The needles are whole JSON
     // values, or one up to the next part of the key.
     c.execute(

@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // The redesign themes name their sans face instead of leaving it to
 // system-ui: a Linux machine's system-ui is DejaVu Sans on one and a CJK

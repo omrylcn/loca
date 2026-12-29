@@ -2,10 +2,11 @@
 //
 // A Smaster opens the loca (and so may open polls); the members are plain
 // people invited to it, who vote but open none. Every name is made for the
-// test, so the spec runs again on the suite's one server.
-const { test, expect } = require("@playwright/test");
+// test, so --repeat-each meets none of the run before.
+const { test, expect } = require("./support/suite")(__filename);
 const { MASTER, tagOf, principalOf, openAs } = require("./support/meeting");
 const { closePagesAfterEach } = require("./support/pages");
+const { personKnown } = require("./support/ready");
 closePagesAfterEach(test);
 
 async function stagePolls(request, rooms = 1) {
@@ -115,7 +116,7 @@ test("a rank opens a poll; a member sees the bar and the card, votes, and the op
 
   // Survives a reload: the member's own choice comes back from the server.
   await member.reload();
-  await expect.poll(() => member.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(member);
   await expect.poll(() => member.evaluate(r => (state.rooms || []).some(x => x.room === r), room)).toBe(true);
   await member.evaluate(r => joinRoom(r), room);
   await expect(member.locator('#feed .pollcard .pollopt[data-idx="1"]')).toHaveAttribute("aria-checked", "true");

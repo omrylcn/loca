@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 // A person with an unfinished task wears its number beside their name in the
 // roster (not on their lines: a line is from its own time). The task belongs to the principal the server
@@ -21,7 +22,7 @@ async function masterPage(browser, request, room) {
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: info.session_token, expiresAt: info.expires_at, room });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, room);
   // This server requires sessions: the Master's writes carry this one.
   page.sessionHeaders = { "x-session-token": info.session_token };
@@ -40,7 +41,7 @@ async function memberPage(browser, request, name, room) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, room);
   return page;
 }

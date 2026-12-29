@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // The Loca Board's list is read once (GET /rooms/:id/tasks) and then kept by
 // the live `task` frames. A task created while that read is on its way must
@@ -27,7 +28,7 @@ test("a task created while the task list is being read stays on the board", asyn
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await expect.poll(() => page.evaluate(() => extensionOn("board"))).toBe(true);

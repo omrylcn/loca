@@ -106,6 +106,7 @@ impl Building {
             .store
             .attachment_files()
             .unwrap()
+            .turn()
             .put(bytes)
             .unwrap();
         self.sql()
@@ -124,6 +125,7 @@ impl Building {
             .store
             .attachment_files()
             .unwrap()
+            .turn()
             .delete(sha)
             .unwrap();
         self.sql()
@@ -1332,6 +1334,7 @@ fn a_lost_file_is_told_by_its_name_its_loca_who_sent_it_and_what_repairs_it() {
             .store
             .attachment_files()
             .unwrap()
+            .turn()
             .put(b"the plan")
             .unwrap(),
         sha

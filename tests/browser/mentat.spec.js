@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { closePagesAfterEach } = require("./support/pages");
+const { personKnown } = require("./support/ready");
 closePagesAfterEach(test);
 
 const MASTER = { "x-admin-token": "MASTER" };
@@ -15,7 +16,7 @@ async function masterPage(browser, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 

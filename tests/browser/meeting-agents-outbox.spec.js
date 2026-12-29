@@ -6,7 +6,7 @@
 // answer in a Ground loca is held; the loca shows only the wordless line,
 // and the meeting's card reads that line. The audio channel is the test's
 // (support/meeting.js); every name is invented per test.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { askCoworker, setRules, rulesOffAfterEach } = require("./support/rules");
 const { MASTER, openAs, fakeChannel, fakeMedia, roster, joinAndConnect, principalOf } = require("./support/meeting");
 const { agentInvite } = require("./support/lobby");
@@ -52,10 +52,10 @@ async function stage(request) {
   await setRules(request, true);
   const set = await request.put(`/people/${agentId}/outbox-policy`, { headers: approverH, data: { policy: "outside" } });
   expect(set.ok(), await set.text()).toBeTruthy();
-  await admit(request, names.ada, "user");
+  const adaKey = await admit(request, names.ada, "user");
   const adaInvite = await request.post(`/rooms/${names.room}/invites`, { headers: MASTER, data: { name: names.ada, kind: "user" } });
   expect(adaInvite.ok(), await adaInvite.text()).toBeTruthy();
-  const ada = { name: names.ada, session: await sessionOf(request, (await adaInvite.json()).token, names.ada, "user"), id: await principalOf(request, names.ada) };
+  const ada = { name: names.ada, session: await sessionOf(request, adaKey, names.ada, "user"), id: await principalOf(request, names.ada) };
   return { names, approverH, agentLoca, agent: { id: agentId, name: names.agent }, ada };
 }
 // Ada in the loca's running meeting with the agent brought in, the Ask's box typed (no recogniser here).
@@ -112,4 +112,23 @@ test("a held answer that is discarded says the answer was not sent", async ({ pa
   expect(discarded.ok(), await discarded.text()).toBeTruthy();
   await expect(s.row.locator(".meeting-answer")).toHaveText(/Answer not sent\./);
   await expect(s.row.locator(".meeting-agentstate")).toHaveText(/^(ready|away)$/);
+});
+
+test("an answer held after its first part went out shows as waiting, not that part as the answer", async ({ page, request }) => {
+  const s = await askInMeeting(page, request);
+  const outbox = async policy => expect((await request.put(`/people/${s.agent.id}/outbox-policy`, { headers: s.approverH, data: { policy } })).ok()).toBe(true);
+  const card = s.row.locator(".meeting-answer"), first = `Checking ${tag()}.`;
+  await outbox("free");
+  // The mark `more` is kept where the loca's Meeting is on.
+  expect((await request.put(`/rooms/${s.names.room}/extensions/meeting`, { headers: MASTER })).ok()).toBe(true);
+  const part = await request.post(`/rooms/${s.names.room}/messages`, {
+    headers: s.agentLoca, data: { sender: s.names.agent, sender_type: "agent", text: first, reply_to: s.askId, more: true } });
+  expect(part.status(), await part.text()).toBe(201);
+  await expect(card.locator(".meeting-answertext")).toHaveText(first);
+  await outbox("outside");
+  const hold = await heldAnswer(request, s, "Two failed.");
+  await expect(s.row.locator(".meeting-agentstate")).toHaveText(`answered · waiting for @${s.names.approver}`);
+  await expect(card).toHaveText(new RegExp(`Answered · waiting for @${s.names.approver}`));
+  expect((await request.post(`/outbox/${hold}/approve`, { headers: s.approverH })).ok()).toBe(true);
+  await expect(card.locator(".meeting-answertext")).toHaveText("Two failed.");
 });

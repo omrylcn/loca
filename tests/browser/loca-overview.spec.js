@@ -1,7 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 // The Loca Overview is the page's welcome screen, as VS Code's Welcome page:
 // it shows first after sign-in and on a fresh load (a reload too), unless
@@ -40,7 +41,7 @@ async function signIn(page, name, key) {
   await page.locator("#roomToken").fill(key);
   await page.locator("#doorEmail").fill(doorEmail(key));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 }
 
 test("sign-in opens the Loca Overview; the brand opens it again and Home opens My loca's chat", async ({ page, request }) => {

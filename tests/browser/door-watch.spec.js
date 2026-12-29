@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { resetMasterSeats } = require("./support/master-seats");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -24,7 +25,7 @@ async function openAs(page, info, name, seatedRooms) {
     }
   }, { token: info.session_token, expiresAt: info.expires_at, name, seatedRooms });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
 }
 
 async function roster(request, room) {
@@ -71,7 +72,7 @@ test("opening a loca only watches it from the door; a seat is a separate, explic
 
     // The choice is remembered for this loca across a reload.
     await page.reload();
-    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    await personKnown(page);
     await page.evaluate(() => joinRoom("door-room"));
     await expect.poll(() => roster(request, "door-room")).toContain("Master");
     await expect(page.locator("#doorBar")).toBeHidden();
@@ -82,7 +83,7 @@ test("opening a loca only watches it from the door; a seat is a separate, explic
     await expect(page.locator("#doorBar")).toBeVisible();
     await expect(page.locator("#msg")).toBeDisabled();
   } finally {
-    // The Master's seats are kept on the server for the next spec too: the
+    // The Master's seats are kept on the server for the next test too: the
     // loca is left from the door, as the test ends.
     await request.put("/profile/seats", {
       headers: { "x-session-token": info.session_token },
@@ -133,7 +134,7 @@ test("Care is the ranks' own house: they sit there by default and may step out",
     await page.locator("#seatToggle").click();
     await expect.poll(() => roster(request, home)).not.toContain("Master");
     await page.reload();
-    await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+    await personKnown(page);
     await page.evaluate((room) => joinRoom(room), home);
     await expect(page.locator("#doorBar")).toBeVisible();
     await page.locator("#doorTakeSeat").click();

@@ -3,6 +3,7 @@
 // unfinished work come due.
 const { expect } = require("@playwright/test");
 const { doorEmail } = require("./door");
+const { hasClock, ownClock, pass } = require("./clock");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -16,6 +17,7 @@ async function smasterKey(request, name) {
 async function freshDoor(browser) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  await ownClock(page);
   await page.addInitScript(() => localStorage.setItem("loca-gs-seen", "1"));
   const dialogs = [];
   const answer = { yes: false };
@@ -79,7 +81,10 @@ async function switchTo(page, key, name) {
   return mine;
 }
 
+// `ms` of the page's time, for what must not happen in it.
 async function settle(page, ms = 800) {
+  if (hasClock(page)) return pass(page, ms);
+  if (ms >= 1000) throw new Error("settle(): open the page with ownClock() (support/clock.js) for a second or more");
   await page.evaluate(wait => new Promise(resolve => setTimeout(resolve, wait)), ms);
 }
 

@@ -1,7 +1,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 // The bell rides the 5 s health poll: allow a couple of ticks.
@@ -59,7 +60,7 @@ async function openAs(browser, info, name) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await expect(page.locator("#notifBell")).toBeVisible(TICK);
   return page;
 }
@@ -340,8 +341,7 @@ test("the Sent view counts people who read it and lists agents apart", async ({ 
 });
 
 // The sending limit (six in ten minutes) answers 429 with a sentence and a
-// Retry-After header. This suite's shared server runs with a high
-// NOTIFICATION_RATE_LIMIT, so the refusal is fulfilled here with the server's
+// Retry-After header. The file's server runs with a high NOTIFICATION_RATE_LIMIT, so the refusal is fulfilled here with the server's
 // shape; crates/server/tests/ws/notifications.rs proves the real one.
 test("a refused send shows the server's sentence and keeps what was typed", async ({ browser, request }) => {
   const master = await openAs(browser, await rankSession(request, "MASTER"), "Master");
@@ -457,7 +457,7 @@ test("on a phone a tap on the bottom bar's Notifications opens the panel", async
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus), TICK).toBe("authenticated");
+  await personKnown(page, TICK);
   const button = page.locator('#mobileNav [data-mobile-nav="notifications"]');
   const panel = page.locator("#notifPanel");
   await expect(button).toBeVisible();

@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // Building › Settings › Data: the Master's backups. The server takes them
 // (crates/server/src/hub/backups.rs, tests/ws/backups.rs); here is what the

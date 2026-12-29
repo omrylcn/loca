@@ -323,9 +323,10 @@
         "started_at": "u64",
         "agent": "string",
         "line": "MeetingLine",
-        "before": "MeetingLine[]"
+        "before": "MeetingLine[]",
+        "parts": "bool"
       },
-      "when": "Phase 2b, the transcript extension's one loca frame: a person said this agent's name in the loca's Meeting. Sent only to the sockets of the agent whose principal is agent, whatever their filter, at most 30 times an hour per agent, after the line is stored. line is what was said (line.named lists the agents it woke, the page's chip); before, the stored lines of the two minutes before it. The agent judges whether it was asked something and answers in the loca as to a message; live only, a missed one is in its next pull (GET /rooms/:id/transcript?seated=me)."
+      "when": "Phase 2b, the transcript extension's one loca frame: a person said this agent's name in the loca's Meeting. Sent only to the sockets of the agent whose principal is agent, whatever their filter, at most 30 times an hour per agent, after the line is stored. line is what was said (line.named lists the agents it woke, the page's chip); before, the stored lines of the two minutes before it. parts, always true: this server keeps more on the agent's messages here, so it may answer in parts; absent from older servers, where only its first message is read aloud. The agent judges whether it was asked something and answers in the loca as to a message; live only, a missed one is in its next pull (GET /rooms/:id/transcript?seated=me)."
     },
     "meeting_stage_given": {
       "socket": "loca",
@@ -662,10 +663,12 @@
         "room": "string",
         "speaking": "VoiceAnswer",
         "waiting": "VoiceAnswer[]",
+        "working": "VoiceAnswer[]",
+        "hands": "VoiceHand[]",
         "ended": "VoiceEnd"
       },
-      "optional": ["speaking", "waiting", "ended"],
-      "when": "Which agent's answer is read aloud (speaking), which wait for a pause (waiting, at most 2, in order) and which just ended: the whole state on every change, to the sockets seated in the meeting only, and to a page that joins or comes back meanwhile, after its meeting_joined and before any roster. text is only in speaking, and only in the frame that starts the reading: a page reads it with its browser's own voice and answers meeting_voice_heard; one that gets speaking without text shows it and reads nothing. No speaking, or another message in it: every page stops at once, also in the middle of a word. A page that comes back to a roster with no meeting_voice before it shows none. Never stored: the answer is the loca's message with that id."
+      "optional": ["speaking", "waiting", "working", "hands", "ended"],
+      "when": "Which agent's answer is read aloud (speaking), which wait for a pause (waiting, in order: at most 2 that have not begun, and the next parts of those that have), whose agent said that more follows while nothing of it is read or waits (working, each by its last part), whose agent raised its hand because the answer was not read in time (hands, in the order they were raised, until meeting_voice_word or meeting_voice_stop) and which just ended: the whole state on every change, to the sockets seated in the meeting only, and to a page that joins or comes back meanwhile, after its meeting_joined and before any roster. text is only in speaking, and only in the frame that starts the reading: a page reads it with its browser's own voice, for at most limit_ms where that is beside it (else thirty seconds), and answers meeting_voice_heard; one that gets speaking without text shows it and reads nothing. No speaking, or another message in it: every page stops at once, also in the middle of a word. A page that comes back to a roster with no meeting_voice before it shows none. Never stored: the answer is the loca's message with that id."
     },
     "meeting_joined": {
       "socket": "audio",
@@ -753,7 +756,7 @@
         "n": "u32"
       },
       "optional": ["n"],
-      "when": "A Meeting frame was refused: full | not_seated | forbidden | off | unavailable | elsewhere | busy | rate | bad_answer | sharing | away | held | no_seat | too_many. for is the t of the client frame it answers; n the offer number when it answers a meeting_answer. For meeting_screen: sharing (someone else shares), unavailable (this page or the media process takes no screen), not_seated. For meeting_agent: not_seated (the sender holds no seat in this meeting, or none runs), forbidden (the agent may not be brought in), full (3 agents already), rate (the same sender and agent within 3 s). For meeting_transcript: not_seated, off (turning on where the loca's transcript extension is off, or pausing one never turned on), unavailable (turning on while the transcriber is down), rate (the same sender within 1 s). For meeting_leave_out: not_seated, off (no transcript in this meeting yet), rate. For meeting_callable and meeting_call: not_seated, off (the Meeting switch is off), rate (once a second for the list; ten calls a minute, three of them to one person), unavailable (the store could not answer); for meeting_call also full (twelve seated or on their way), no_seat (the loca has no free seat for them), too_many (four calls of this meeting ring), and forbidden for everyone else who cannot be called, the same for a person the caller may not see as for one who does not exist. For meeting_stage_give: not_seated, off (the loca's meeting extension is off), forbidden (not an agent of this meeting), held (what the agent says here waits for approval in its Outbox), away (the agent is not connected to the loca now), sharing (a person shares a screen, or another agent has the stage), rate (the same agent within 3 s), unavailable. For meeting_stage_take, meeting_voice_heard, meeting_voice_talk and meeting_voice_stop: not_seated."
+      "when": "A Meeting frame was refused: full | not_seated | forbidden | off | unavailable | elsewhere | busy | rate | bad_answer | sharing | away | held | no_seat | too_many. for is the t of the client frame it answers; n the offer number when it answers a meeting_answer. For meeting_screen: sharing (someone else shares), unavailable (this page or the media process takes no screen), not_seated. For meeting_agent: not_seated (the sender holds no seat in this meeting, or none runs), forbidden (the agent may not be brought in), full (3 agents already), rate (the same sender and agent within 3 s). For meeting_transcript: not_seated, off (turning on where the loca's transcript extension is off, or pausing one never turned on), unavailable (turning on while the transcriber is down), rate (the same sender within 1 s). For meeting_leave_out: not_seated, off (no transcript in this meeting yet), rate. For meeting_callable and meeting_call: not_seated, off (the Meeting switch is off), rate (once a second for the list; ten calls a minute, three of them to one person), unavailable (the store could not answer); for meeting_call also full (twelve seated or on their way), no_seat (the loca has no free seat for them), too_many (four calls of this meeting ring), and forbidden for everyone else who cannot be called, the same for a person the caller may not see as for one who does not exist. For meeting_stage_give: not_seated, off (the loca's meeting extension is off), forbidden (not an agent of this meeting), held (what the agent says here waits for approval in its Outbox), away (the agent is not connected to the loca now), sharing (a person shares a screen, or another agent has the stage), rate (the same agent within 3 s), unavailable. For meeting_stage_take, meeting_voice_heard, meeting_voice_talk, meeting_voice_stop and meeting_voice_word: not_seated."
     },
     "meeting_callable": {
       "socket": "audio",
@@ -987,7 +990,16 @@
         "room": "string",
         "message": "u64"
       },
-      "when": "Any person seated in the meeting stops the answer message for everyone, being read or still waiting. About any other message, nothing changes."
+      "when": "Any person seated in the meeting stops the answer message for everyone, being read or still waiting, or lowers the hand raised for it. About any other message, nothing changes."
+    },
+    "meeting_voice_word": {
+      "socket": "audio",
+      "source": "AudioClientFrame::MeetingVoiceWord",
+      "fields": {
+        "room": "string",
+        "message": "u64"
+      },
+      "when": "Any person seated in the meeting gives the word to the agent whose hand is raised for the answer message: it waits as any answer does, before those that have not begun, and is read. A hand that is down already, or was given the word, changes nothing. Sent only for a hand meeting_voice named."
     },
     "meeting_transcript": {
       "socket": "audio",
@@ -1082,13 +1094,14 @@
         "more": "bool",
         "meeting": "u64",
         "summarize": "bool",
+        "parts": "bool",
         "checked_by": "string",
         "checked_edited": "bool",
         "checked_model": "string",
         "checked_advised": "bool"
       },
       "optional": ["target", "kind", "reply_to", "reply_to_sender", "attachments", "sender_principal", "voice", "more", "meeting",
-        "summarize", "checked_by", "checked_edited", "checked_model", "checked_advised"]
+        "summarize", "parts", "checked_by", "checked_edited", "checked_model", "checked_advised"]
     },
     "Member": {
       "fields": { "name": "string", "type": "agent | user", "role": "string", "full_name": "string", "about": "string", "icon": "string", "avatar_color": "string", "avatar_shape": "string", "picture": "string", "principal_id": "string", "kit_version": "string", "runtime_stale": "bool" },
@@ -1233,16 +1246,25 @@
         "agent": "string",
         "name": "string",
         "message": "u64",
-        "text": "string"
+        "text": "string",
+        "limit_ms": "u64"
       },
-      "optional": ["text"]
+      "optional": ["text", "limit_ms"]
+    },
+    "VoiceHand": {
+      "fields": {
+        "agent": "string",
+        "name": "string",
+        "message": "u64",
+        "topic": "string"
+      }
     },
     "VoiceEnd": {
       "fields": {
         "agent": "string",
         "name": "string",
         "message": "u64",
-        "why": "read | unread | limit | stopped | talk | left",
+        "why": "read | unread | limit | stopped | talk | left | lowered",
         "by": "string"
       },
       "optional": ["by"]

@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { MASTER } = require("./support/switch");
+const { personKnown } = require("./support/ready");
 
 // Building → Floor → Loca. A group is a floor in the interface and the default
 // group is the Ground floor. "Your Locas" lists the locas under floor headings
@@ -45,8 +46,7 @@ async function openAsMaster(browser, m) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: m.session_token, expiresAt: m.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
+  await personKnown(page);
   return { context, page };
 }
 
@@ -227,8 +227,8 @@ test("a floor drawn before the viewer's preferences were known does not undo a s
   const closed = () => page.evaluate(k => JSON.parse(localStorage.getItem(k)).collapsed.length, key);
   expect(await closed()).toBe(1);
   // What happens at a page start: the list is drawn while the identity is
-  // unknown (every floor open), then the identity arrives. The headings drawn
-  // open fire their `toggle` only afterwards.
+  // unknown (every floor open), then the identity arrives. That the page drew
+  // the floor open is not the person opening it.
   await page.evaluate(async () => {
     const principal = state.principalId;
     state.principalId = null;
@@ -239,6 +239,69 @@ test("a floor drawn before the viewer's preferences were known does not undo a s
     await new Promise(resolve => setTimeout(resolve, 50));
   });
   expect(await closed()).toBe(1);
+  await expect(beta).not.toHaveAttribute("open", "");
+  await context.close();
+});
+
+test("a floor closed just before the list is drawn again, or the page is left, stays closed", async ({ browser, request }) => {
+  const tag = "fl4c";
+  const { master } = await building(request, tag);
+  const { context, page } = await openAsMaster(browser, master);
+  const beta = floorOf(page, `${tag}-beta`);
+  await expect(beta).toHaveAttribute("open", "");
+  // The click and the redraw in one breath: a message or a list read can
+  // draw the list before the browser tells of the fold (`toggle`, a task
+  // later). The heading is found and pressed in one call: the list is drawn
+  // again by the reads after a sign-in too.
+  await page.evaluate(async name => {
+    const head = [...document.querySelectorAll("#roomList details.floor")]
+      .find(floor => floor.querySelector(".rgroupname").textContent === name).querySelector("summary");
+    head.focus();
+    head.click();
+    await Promise.resolve();
+    renderRooms();
+  }, `${tag}-beta`);
+  await expect(beta).not.toHaveAttribute("open", "");
+  await expect(page.locator("#roomList .roomitem", { hasText: `${tag}-b1` })).toBeHidden();
+  // Whatever draws the list, the heading keeps the focus: Enter opens it.
+  await expect(beta.locator(":scope > summary")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(beta).toHaveAttribute("open", "");
+  // Closed as the page goes, a floor and Messages: kept before anything else runs.
+  const kept = await page.evaluate(async name => {
+    $("dmFold").querySelector("summary").click();
+    [...document.querySelectorAll("#roomList details.floor")]
+      .find(floor => floor.querySelector(".rgroupname").textContent === name).querySelector("summary").click();
+    await Promise.resolve();
+    const key = Object.keys(localStorage).find(k => k.startsWith("loca-room-preferences:"));
+    return JSON.parse(localStorage.getItem(key)).collapsed.length;
+  }, `${tag}-beta`);
+  expect(kept).toBe(2);
+  await context.close();
+});
+
+test("a floor closed before the page knows the person stays closed, then and after a reload", async ({ browser, request }) => {
+  const tag = "fl4d";
+  const { master } = await building(request, tag);
+  const { context, page } = await openAsMaster(browser, master);
+  const beta = floorOf(page, `${tag}-beta`);
+  await expect(beta).toHaveAttribute("open", "");
+  // The page starts while the server cannot say who is signed in: the list is
+  // drawn, and the person is read again later (api.js, the health poll).
+  let failing = true;
+  await page.route(/\/profile(\?(?!my_loca)|$)/, route => failing
+    ? route.fulfill({ status: 503, body: "The server could not read the profile now." }) : route.continue());
+  await page.reload();
+  await expect(beta).toHaveAttribute("open", "");
+  expect(await page.evaluate(() => state.principalId)).toBeNull();
+  await beta.locator(":scope > summary").click();
+  await expect(beta).not.toHaveAttribute("open", "");
+  failing = false;
+  await personKnown(page, { timeout: 15_000 });
+  await expect(beta).not.toHaveAttribute("open", "");
+  await page.reload();
+  await personKnown(page);
+  await expect(beta.locator(":scope > summary")).toBeVisible();
   await expect(beta).not.toHaveAttribute("open", "");
   await context.close();
 });

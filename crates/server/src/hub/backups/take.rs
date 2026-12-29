@@ -9,8 +9,8 @@
 //! 2. The database, copied with `VACUUM INTO` on a read-only connection of
 //!    its own: one moment of it, and the store's lock is never held.
 //! 3. The files that copy names and step 1 did not have (added meanwhile).
-//!    One that was swept after the copy was made is gone from the live
-//!    database too, so the database is copied again, a few times at most.
+//!    One that was swept after the copy was made leaves the live
+//!    database right after its file, so the database is copied again, a few times at most.
 //! 4. The copies of deleted locas, after the rows that name them.
 //!
 //! It is written under `.part`, synced, read back whole with every entry

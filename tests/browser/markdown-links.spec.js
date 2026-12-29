@@ -2,7 +2,7 @@
 // an address may hold one level of balanced parentheses, the address
 // whitelist and escaping stay as they are, and finding links takes linear
 // time on the worst text a 64 KiB message can hold.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 test.beforeEach(async ({ page }) => { await page.goto("/"); });
 

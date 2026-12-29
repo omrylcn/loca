@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { personKnown } = require("./support/ready");
 
 // Operator is a seat a person is appointed to in a loca; the Master holds the
 // operator's authority everywhere by rank, never by a silent appointment
@@ -28,7 +29,7 @@ async function rankPage(browser, request, who, room) {
     localStorage.setItem("loca-seated-rooms", JSON.stringify([room]));
   }, { token: info.session_token, expiresAt: info.expires_at, room });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, room);
   return page;
 }
@@ -52,7 +53,7 @@ async function appointedOperatorPage(browser, request, name, room) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.locator("#connectBtn").click();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await enter(page, room);
   return page;
 }
@@ -148,7 +149,7 @@ test("a line does not gain the rank or seat of someone else who now wears its wr
   await plain.locator("#roomToken").fill(token);
   await plain.locator("#doorEmail").fill(doorEmail(token));
   await plain.locator("#connectBtn").click();
-  await expect.poll(() => plain.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(plain);
   await enter(plain, "rank-name-reuse");
   await say(plain, "a line by a plain member");
 
@@ -176,7 +177,7 @@ test("a line does not gain the rank or seat of someone else who now wears its wr
   // Operator's names, drawn by the page's own addMsg.
   // (A fresh load first: the state above was redrawn by hand.)
   await operator.reload();
-  await expect.poll(() => operator.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(operator);
   await enter(operator, "rank-name-reuse");
   await expect.poll(() => operator.evaluate(() => state.locaOperator?.appointed?.display_name)).toBe("rank-reuse-op");
   const real = await operator.evaluate(() => ({

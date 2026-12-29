@@ -1,6 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { ownClock, pass } = require("./support/clock");
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { personKnown, inLoca } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -10,12 +12,13 @@ async function masterPage(browser, request) {
     headers: { "x-pairing-code": pairing_code }, data: { name: "", kind: "user" },
   })).json();
   const page = await browser.newPage();
+  await ownClock(page);
   await page.addInitScript(({ token, expiresAt }) => {
     localStorage.setItem("loca-gs-seen", "1");
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -129,7 +132,7 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await reader.locator("#roomToken").fill(invite.token);
   await reader.locator("#doorEmail").fill(doorEmail(invite.token));
   await reader.evaluate((room) => window.doConnect(room), room);
-  await expect(reader.locator("#curRoom")).toHaveText(room);
+  await inLoca(reader, room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
   await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal", "Loca Wiki"]);
   await reader.evaluate(() => setSidebarView("loca"));
@@ -321,7 +324,7 @@ test("a catalog that stays unreadable is asked for a few times, then This Loca s
   // read together, never two attempts at once; then nothing more.
   expect(reads).toBe(8);
   expect(mostOpen).toBe(2);
-  await page.waitForTimeout(5_000);
+  await pass(page, 5_000);
   expect(reads).toBe(8);
   expect(await visibleTabs(page)).toEqual(["Chat", "Files"]);
 

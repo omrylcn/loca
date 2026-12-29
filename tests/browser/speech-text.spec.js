@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 
 // speech-text.js is pure: these check values, with no voice and no microphone.
 test.beforeEach(async ({ page }) => { await page.goto("/"); });

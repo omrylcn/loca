@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 const MASTER = { "x-admin-token": "MASTER" };
 
 // A key ledger that could not be read is unknown, not empty. "No keys here"
@@ -14,7 +15,7 @@ async function masterAtKeys(browser, request) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: t, expiresAt: e, name: "Master" }));
   }, { t: info.session_token, e: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => switchTab("people"));
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
   return { context, page };

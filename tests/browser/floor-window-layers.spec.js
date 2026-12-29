@@ -1,7 +1,8 @@
 // The floor window among the page's other layers: a person's card opens over
 // it and Escape closes the card alone; a floor one was put on after signing
 // in opens; a sign-out leaves nothing of it.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 const MASTER = { "x-admin-token": "MASTER" };
 const T = Date.now().toString(36).slice(-5);
@@ -20,8 +21,7 @@ async function openAs(browser, info, name, viewport) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
-  await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
+  await personKnown(page);
   return page;
 }
 async function principalOf(request, as, name) {

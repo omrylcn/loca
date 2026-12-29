@@ -2,10 +2,10 @@
 //
 // The audio channel is the test's (support/meeting.js fakeChannel): it sees
 // meeting_agent and answers with rosters that carry `agents`. The agents
-// are real seats of the suite's server, connected by a WebSocket here, and
+// are real seats of the file's server, connected by a WebSocket here, and
 // answer through the REST post. The browser's recogniser is a fake the test
 // drives: it hears words (hear), settles a phrase (say), and ends.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { MASTER, stage, openAs, fakeChannel, fakeMedia, roster, joinAndConnect, principalOf } = require("./support/meeting");
 
 let sockets = [], pageErrors = [];

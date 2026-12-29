@@ -21,20 +21,23 @@ pub(super) const ECHO_FROM: usize = 60;
 /// Below this much it is surely a person's: such a line stops an agent.
 pub(super) const PERSON_BELOW: usize = 30;
 
-/// The words of `text` that are read aloud, folded: no code, no quote, no
-/// table and no address, as the page leaves them out (`speech-text.js`).
-pub(super) fn spoken_words(text: &str) -> Vec<String> {
+/// The lines of `text` that are read aloud: no code, no quote and no table,
+/// as the page leaves them out (`speech-text.js`).
+pub(super) fn read_lines(text: &str) -> impl Iterator<Item = &str> {
     let mut fenced = false;
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let line = line.trim_start();
+    text.lines().map(str::trim_start).filter(move |line| {
         if line.starts_with("```") || line.starts_with("~~~") {
             fenced = !fenced;
-            continue;
+            return false;
         }
-        if fenced || line.starts_with('>') || line.starts_with('|') {
-            continue;
-        }
+        !(fenced || line.starts_with('>') || line.starts_with('|'))
+    })
+}
+
+/// The words of `text` that are read aloud, folded, without its addresses.
+pub(super) fn spoken_words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in read_lines(text) {
         let said: Vec<&str> = line
             .split_whitespace()
             .filter(|word| !word.contains("://"))

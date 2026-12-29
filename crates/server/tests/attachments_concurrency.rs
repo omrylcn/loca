@@ -1,6 +1,6 @@
 //! Concurrency proof for the attachment quota + dedup accounting (the reviewer's
-//! acceptance gate). The check-then-act in `put_pending_attachment` runs under
-//! the store's single connection `Mutex`, held across the whole quota check AND
+//! acceptance gate). The check-then-act in `put_pending_attachment` runs in one
+//! turn of the files (`BlobStore::turn`), held across the whole quota check AND
 //! the insert, so concurrent uploads serialize — the second sees the first's
 //! committed row. These tests fire many uploads at once against the real binary
 //! and assert the invariant that a race would break: the admitted total never

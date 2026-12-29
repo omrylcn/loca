@@ -1,7 +1,7 @@
 // A person's full name and icon in the browser: display only. The full name
 // leads where a person is shown, the @name always stands beside it, and an
 // open client follows a change live.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 
 const ROOM = "card-room";

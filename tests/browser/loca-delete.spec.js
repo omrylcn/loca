@@ -1,7 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const fs = require("node:fs");
 const { provisionRooms } = require("./support/building");
 const { closePagesAfterEach } = require("./support/pages");
+const { personKnown } = require("./support/ready");
 closePagesAfterEach(test);
 
 // The Master deletes a closed loca from its properties, by the real buttons:
@@ -36,7 +37,7 @@ async function openClosedLoca(page, request, room) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name: `boss-${room}` });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
 

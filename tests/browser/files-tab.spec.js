@@ -1,7 +1,8 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { provisionRooms } = require("./support/building");
 const { smasterKey, freshDoor, signInWithKey, expectSignedInAs, switchTo } = require("./support/switch");
 const { finished } = require("./support/finished");
+const { personKnown } = require("./support/ready");
 
 // The Files tab: every file shared in a loca's messages, newest first,
 // found by name, opened, saved, and shown in Chat. It reads the list when it
@@ -32,7 +33,7 @@ async function openAs(browser, info, name, viewport = { width: 1280, height: 860
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 

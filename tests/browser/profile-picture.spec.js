@@ -1,7 +1,7 @@
 // A person's uploaded picture in the browser: an avatar whose card shows a
 // picture draws it, fetched with the page's session; when the picture cannot
 // be fetched the avatar keeps the icon it had.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const zlib = require("zlib");
 const { provisionRooms } = require("./support/building");
 

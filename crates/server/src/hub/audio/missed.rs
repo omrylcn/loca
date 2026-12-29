@@ -133,6 +133,7 @@ impl Hub {
             meeting: None,
             checked: Default::default(),
             summarize: false,
+            parts: false,
         };
         // Durable before it is shown, as every message is.
         match self.store.insert_server_record_among(&msg, &people) {

@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 test("Master suspends, resumes and revokes a real Building membership", async ({ page, request }) => {
   const headers = { "x-admin-token": "MASTER" };
@@ -15,7 +16,7 @@ test("Master suspends, resumes and revokes a real Building membership", async ({
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "operator" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => switchTab("people"));
   await expect.poll(() => page.evaluate(() => state.profile?.building_role)).toBe("master");
   const action = page.locator('[data-suspend-member][data-member-name="ui-lifecycle-worker"]');

@@ -341,8 +341,18 @@ const callPanel = (() => {
     panel.addEventListener("focusin", () => { focused = true; tell(); });
     panel.addEventListener("focusout", event => { if (!panel.contains(event.relatedTarget)) { focused = false; tell(); } });
     // Where the pointer last was, to ask whether the panel is under it now.
+    // Each move also says whether it is over the panel: the panel opens under
+    // the pointer that pressed Call, and one that is gone before the browser
+    // has drawn it never entered, so no pointerleave comes.
     let at = null;
-    for (const type of ["pointermove", "pointerdown"]) document.addEventListener(type, event => { at = [event.clientX, event.clientY]; }, { capture: true, passive: true });
+    for (const type of ["pointermove", "pointerdown"]) document.addEventListener(type, event => {
+      at = [event.clientX, event.clientY];
+      const over = panel.contains(event.target);
+      if (over !== pointer) { pointer = over; tell(); }
+    }, { capture: true, passive: true });
+    // Gone from the page: a mouse out of the window, or a finger lifted, which
+    // leaves before its click opens the panel where it stood.
+    document.documentElement.addEventListener("pointerleave", () => { at = null; pointer = false; tell(); });
     recheck = () => queueMicrotask(() => {
       const box = visible(panel) ? panel.getBoundingClientRect() : null;
       pointer = !!box && !!at && at[0] >= box.left && at[0] < box.right && at[1] >= box.top && at[1] < box.bottom;

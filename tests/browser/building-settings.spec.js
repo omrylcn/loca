@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
+const { personKnown } = require("./support/ready");
 const MASTER = { "x-admin-token": "MASTER" };
 // Screenshots go to this test's own output directory (test-results/), never
 // to a path on somebody's machine.
@@ -12,7 +13,7 @@ async function signIn(browser, info, name, width) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: t, expiresAt: e, name: n }));
   }, { t: info.session_token, e: info.expires_at, n: name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(() => switchTab("people"));
   return page;
 }
@@ -49,7 +50,7 @@ test("Building settings: the Master names the Building, the rest is the environm
     await expect(pane.locator("#stServer").locator("input, button")).toHaveCount(0);
     await expect(pane.locator("#stServer > dl > div", { hasText: "REQUIRE_INVITE" }))
       .toContainText("off: a shared Building key, if one is set, also opens loca doors");
-    // Read-only values carry their variable's name; the suite's server
+    // Read-only values carry their variable's name; the file's server
     // sets NOTIFICATION_RATE_LIMIT=1000 and a database.
     for (const variable of ["PUBLIC_SERVER_URL", "REQUIRE_INVITE", "REQUIRE_SESSIONS", "LOCA_CAPACITY", "LOCA_CAPACITY_MAX", "RATE_LIMIT", "RATE_WINDOW_SECS", "NOTIFICATION_RATE_LIMIT", "LOCA_CARETAKERS", "LOCA_AGENT_ROOM", "DB_PATH"]) {
       await expect(pane.locator("code.bsvar", { hasText: new RegExp(`^${variable}$`) })).toHaveCount(1);

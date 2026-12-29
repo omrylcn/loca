@@ -226,7 +226,7 @@ async fn main() {
 
     // Persistence: DB_PATH set -> SQLite file; unset -> memory-only (clears on restart).
     let db_path = std::env::var("DB_PATH").ok();
-    let store = store::Store::open(db_path.as_deref()).expect("open store");
+    let store = store::Store::open_to_serve(db_path.as_deref()).expect("open store");
     if let Ok(rename) = std::env::var("ROOM_RENAME") {
         let (from, to) = rename
             .split_once(':')
@@ -365,24 +365,7 @@ async fn main() {
             }
         });
     }
-    // Collect expired pending uploads (never sent) and blobs whose last
-    // referencing message was deleted, so orphaned bytes never accumulate on
-    // disk. Every 5 min is ample against a 1h pending TTL. No-op when the store
-    // is memory-only (no blob dir).
-    {
-        let hub = hub.clone();
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                tick.tick().await;
-                let removed = hub.sweep_attachments();
-                if removed > 0 {
-                    tracing::info!(removed, "attachment sweep collected orphaned blobs");
-                }
-            }
-        });
-    }
+    tokio::spawn(sweep_files(hub.clone()));
 
     // The master desk is deliberately a second HTTP surface. In production
     // Docker publishes it as 127.0.0.1:3004 only, so the browser reaches it
@@ -481,6 +464,25 @@ async fn main() {
     )
     .await
     .expect("serve");
+}
+
+/// Collect expired pending uploads (never sent) and blobs whose last
+/// referencing message was deleted, so orphaned bytes never accumulate on
+/// disk. Every 5 min is ample against a 1h pending TTL. No-op when the store
+/// is memory-only (no blob dir). It waits for the disk, so it runs off the
+/// threads that serve everyone.
+async fn sweep_files(hub: Hub) {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let hub = hub.clone();
+        let swept = tokio::task::spawn_blocking(move || hub.sweep_attachments());
+        let removed = swept.await.unwrap_or(0);
+        if removed > 0 {
+            tracing::info!(removed, "attachment sweep collected orphaned blobs");
+        }
+    }
 }
 
 /// Health + boot epoch + whether a room token is required. Clients poll this to

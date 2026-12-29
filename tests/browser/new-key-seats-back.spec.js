@@ -2,7 +2,7 @@
 // page they had open with the old key is signed out and says why; they sign
 // in there with the new key and every seat is theirs again, with its history
 // and their conversations, without anyone calling them back in.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
 

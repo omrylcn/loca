@@ -28,7 +28,8 @@ fn marked(sender: &str, sender_type: SenderType, target: &str) -> PostMessage {
         op_id: None,
         attachments: Vec::new(),
         voice: false,
-        more: false,
+        // An agent's: kept where Meeting is on, and judged without `audio`.
+        more: true,
         meeting: protocol::MeetingClaim::Running,
         server: Default::default(),
     }

@@ -1,5 +1,6 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
+const { personKnown, inLoca } = require("./support/ready");
 
 // A loca's identity (PRINCIPLES "A loca's identity"): the create panel sets
 // it, the same panel edits it from This Loca (read-only for a participant),
@@ -19,7 +20,7 @@ async function masterPage(browser, request, viewport) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "Master" }));
   }, { token: info.session_token, expiresAt: info.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 
@@ -187,7 +188,7 @@ test("a participant reads the identity and cannot change it", async ({ browser, 
   await reader.locator("#roomToken").fill(invite.token);
   await reader.locator("#doorEmail").fill(doorEmail(invite.token));
   await reader.evaluate((room) => window.doConnect(room), room);
-  await expect(reader.locator("#curRoom")).toHaveText(room);
+  await inLoca(reader, room);
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
   await reader.evaluate(() => setSidebarView("loca"));
   await expect(reader.locator("#locaSummary .locadesc")).toHaveText("For reading.");
@@ -396,7 +397,7 @@ test("a title is the name people see; the id stays the address and keeps pins an
   // After a reload the pin and the read position are still there: they are
   // kept under the id, which did not move.
   await page.reload();
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   expect(await page.evaluate((room) => loadRoomPreferences().pinned.includes(room), room)).toBe(true);

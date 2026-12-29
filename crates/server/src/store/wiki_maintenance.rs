@@ -217,6 +217,7 @@ impl Store {
                         meeting: None,
                         checked: Default::default(),
                         summarize: false,
+                        parts: false,
                         ts: r.get(6)?,
                         kind: parse_kind(&r.get::<_, String>(7)?),
                         attachments: attachments_from_json(r.get(8)?),

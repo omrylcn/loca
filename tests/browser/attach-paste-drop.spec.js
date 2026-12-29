@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { inLoca } = require("./support/ready");
 
 // A file reaches the composer the way it does in other chat windows: pasted
 // with Ctrl+V into the message box (a screenshot is an image on the
@@ -30,7 +31,7 @@ test.beforeEach(async ({ page, request }) => {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate(() => window.doConnect("e2e"));
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await inLoca(page, "e2e");
 });
 
 // A real 1x1 PNG, so the server's sniff agrees with image/png.

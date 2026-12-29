@@ -45,13 +45,40 @@ fn frames(room: &Room, viewer: u8, from: u8) -> usize {
     room.peer(viewer).whole_frames(from)
 }
 
+/// Runs until every `(viewer, from, frames)` is there, on paths with room for the screen.
+///
+/// A machine that keeps media or the peers waiting looks like a full path: the round trip grows, or what is
+/// queued grows old. Media then holds that viewer's screen for 4 to 6 s, and twice that when it holds it
+/// again. The limit has room for both; a hold without such a stall is a fault.
+fn until_frames(room: &mut Room, what: &str, wanted: &[(u8, u8, usize)]) {
+    let before = room.media.status().screen_holds;
+    let (mut last, mut stalled) = (Instant::now(), Duration::ZERO);
+    // One that has its frames is not counted again: counting takes longer the more has come.
+    let mut left = wanted.to_vec();
+    room.run_until(what, SOON * 4, |r| {
+        let now = Instant::now();
+        stalled = stalled.max(now - last);
+        last = now;
+        left.retain(|(viewer, from, n)| frames(r, *viewer, *from) < *n);
+        left.is_empty()
+    });
+    let status = room.media.status();
+    let stalled = stalled.max(Duration::from_millis(status.loop_lag_ms));
+    assert!(
+        status.screen_holds == before || stalled >= Duration::from_millis(100),
+        "{what}: held on a free path, the longest stall was {stalled:?}: {status:?}"
+    );
+}
+
 #[test]
 fn a_shared_screen_reaches_every_other_seat_as_one_whole_stream() {
     let mut room = room_of(4);
     share(&mut room, 2);
-    room.run_until("every viewer has 20 frames", SOON, |r| {
-        [1, 3, 4].iter().all(|v| frames(r, *v, 2) >= 20)
-    });
+    until_frames(
+        &mut room,
+        "every viewer has 20 frames",
+        &[(1, 2, 20), (3, 2, 20), (4, 2, 20)],
+    );
     for viewer in [1, 3, 4] {
         room.peer(viewer).assert_showable();
     }
@@ -72,9 +99,8 @@ fn a_seat_without_video_lines_keeps_its_sound_and_is_sent_no_screen() {
     );
     share(&mut room, 1);
     let start = Instant::now();
-    room.run_until("the viewer has the screen, all have sound", SOON, |r| {
-        frames(r, 3, 1) >= 20 && r.all_hear_all(start, 50)
-    });
+    until_frames(&mut room, "the viewer has the screen", &[(3, 1, 20)]);
+    room.run_until("all have sound", SOON, |r| r.all_hear_all(start, 50));
     assert!(room.peer(2).screen.shown.is_empty());
 }
 
@@ -94,7 +120,7 @@ fn only_the_named_sharers_video_goes_on() {
     let dropped = room.media.status().screen_drops;
     assert!(dropped > 0, "media does not count what it drops");
     name(&mut room, Some(1));
-    room.run_until("the named one arrives", SOON, |r| frames(r, 2, 1) >= 10);
+    until_frames(&mut room, "the named one arrives", &[(2, 1, 10)]);
     for viewer in 1..=3 {
         let others = room.peer(viewer).screen.shown.iter();
         assert!(others.clone().all(|s| s.from == 1), "seat {viewer}");
@@ -115,13 +141,13 @@ fn who_comes_later_sees_a_screen_that_stands_still_at_once() {
     let mut room = room_of(2);
     name(&mut room, Some(1));
     room.peer_mut(1).share_still();
-    room.run_until("the first viewer has it", SOON, |r| frames(r, 2, 1) >= 1);
+    until_frames(&mut room, "the first viewer has it", &[(2, 1, 1)]);
     run_for(&mut room, Duration::from_millis(1_200));
     let peer = room.admit_with(3, page());
     room.peers.push(peer);
     room.run_until("the late one connected", SOON, |r| r.peer(3).connected);
     // Nothing of a still screen comes unasked: without the ask it would never arrive.
-    room.run_until("the late one has it", SOON, |r| frames(r, 3, 1) >= 1);
+    until_frames(&mut room, "the late one has it", &[(3, 1, 1)]);
     room.peer(3).assert_showable();
 }
 
@@ -129,11 +155,11 @@ fn who_comes_later_sees_a_screen_that_stands_still_at_once() {
 fn a_screen_changing_hands_goes_on_as_one_stream_from_a_key_frame() {
     let mut room = room_of(3);
     share(&mut room, 1);
-    room.run_until("the first screen", SOON, |r| frames(r, 3, 1) >= 5);
+    until_frames(&mut room, "the first screen", &[(3, 1, 5)]);
     room.peer_mut(1).stop_sharing();
     name(&mut room, None);
     share(&mut room, 2);
-    room.run_until("the second screen", SOON, |r| frames(r, 3, 2) >= 5);
+    until_frames(&mut room, "the second screen", &[(3, 2, 5)]);
     room.peer(3).assert_showable();
 }
 
@@ -141,7 +167,7 @@ fn a_screen_changing_hands_goes_on_as_one_stream_from_a_key_frame() {
 fn a_dropped_sharers_seat_is_not_the_sharer_for_who_comes_next() {
     let mut room = room_of(3);
     share(&mut room, 1);
-    room.run_until("the screen", SOON, |r| frames(r, 2, 1) >= 5);
+    until_frames(&mut room, "the screen", &[(2, 1, 5)]);
     room.replace(1, page());
     room.run_until("the seat's next person connected", SOON, |r| {
         r.peer(1).connected
@@ -157,23 +183,21 @@ fn a_dropped_sharers_seat_is_not_the_sharer_for_who_comes_next() {
 fn a_sharer_that_reconnects_is_still_the_sharer() {
     let mut room = room_of(2);
     share(&mut room, 1);
-    room.run_until("the screen", SOON, |r| frames(r, 2, 1) >= 5);
+    until_frames(&mut room, "the screen", &[(2, 1, 5)]);
     // Media lost the connection and room-server admits the same seat again, with no drop between.
     room.peers.retain(|p| p.seat != 1);
     let mut again = room.admit_with(1, page());
     again.share();
     room.peers.push(again);
     let before = frames(&room, 2, 1);
-    room.run_until("the screen again", SOON, |r| frames(r, 2, 1) >= before + 10);
+    until_frames(&mut room, "the screen again", &[(2, 1, before + 10)]);
 }
 
 #[test]
 fn viewers_asking_for_key_frames_reach_the_sharer_sparingly() {
     let mut room = room_of(3);
     share(&mut room, 1);
-    room.run_until("the screen", SOON, |r| {
-        frames(r, 2, 1) >= 5 && frames(r, 3, 1) >= 5
-    });
+    until_frames(&mut room, "the screen", &[(2, 1, 5), (3, 1, 5)]);
     let start = Instant::now();
     let before = room.peer(1).screen.key_asks.len();
     for _ in 0..70 {
@@ -201,7 +225,7 @@ fn a_muted_sharers_screen_goes_on_and_its_sound_does_not() {
     });
     run_for(&mut room, Duration::from_millis(200));
     let (muted, seen) = (Instant::now(), frames(&room, 2, 1));
-    room.run_until("the screen goes on", SOON, |r| frames(r, 2, 1) >= seen + 10);
+    until_frames(&mut room, "the screen goes on", &[(2, 1, seen + 10)]);
     let me = room.peer(2);
     assert_eq!(me.heard_from_after(room.peer(1), muted), 0);
 }
@@ -215,7 +239,7 @@ fn a_tapped_calls_screen_never_reaches_the_transcriber() {
         on: true,
     });
     share(&mut room, 1);
-    room.run_until("the screen", SOON, |r| frames(r, 2, 1) >= 10);
+    until_frames(&mut room, "the screen", &[(2, 1, 10)]);
     reader.drain();
     let packets = reader.seen.iter().filter_map(|f| match f {
         protocol::media::tap::TapFrame::Packet(p) => Some(p),
@@ -404,9 +428,7 @@ fn a_screen_is_sent_and_watched_over_ice_tcp() {
     };
     let mut room = Room::open_with(12, ORPHAN, vec![tcp, other, page()]);
     share(&mut room, 1);
-    room.run_until("both viewers have it", SOON, |r| {
-        frames(r, 2, 1) >= 20 && frames(r, 3, 1) >= 20
-    });
+    until_frames(&mut room, "both viewers have it", &[(2, 1, 20), (3, 1, 20)]);
     room.peer(2).assert_showable();
     room.peer(3).assert_showable();
 }

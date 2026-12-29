@@ -2,7 +2,7 @@
 //
 // The audio channel is the test's (support/meeting.js fakeChannel): it answers meeting_stage_give with the frames
 // the server sends (docs/protocol.md "Meetings"); crates/server/tests/ws/meeting_stage.rs holds the server to them.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { stage, openAs, fakeChannel, fakeMedia, roster, joinAndConnect } = require("./support/meeting");
 
 const KEREM = ["kerem", "p-kerem", 2];

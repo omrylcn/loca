@@ -1,4 +1,5 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // "+ call" opens a dialog, "Call into <loca>", instead of a list squeezed
 // under the button where a name ran into the locas beside it. Candidates are
@@ -10,7 +11,7 @@ const { test, expect } = require("@playwright/test");
 const MASTER = { "x-admin-token": "MASTER" };
 
 // Letters only: a synthetic tag that keeps each test's names apart on the
-// one server the suite shares.
+// file's server.
 const tagOf = () => Date.now().toString(36).replace(/\d/g, d => "abcdefghij"[d]);
 
 async function masterSession(request) {
@@ -50,7 +51,7 @@ async function openAsMaster(browser, m, room, viewport = { width: 1280, height: 
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name: "" }));
   }, { token: m.session_token, expiresAt: m.expires_at });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await page.evaluate(room => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await page.evaluate(() => {

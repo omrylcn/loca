@@ -560,6 +560,9 @@ async function doConnect(room, door = null) {
     lockRefusedSession();
     return;
   }
+  // Signed in: the key is kept from here on, not only once the locas and the
+  // profile came, or a page reloaded meanwhile asks for it again.
+  if (state.authStatus === "authenticated") keepSeat(keptRoom());
   // A Smaster's key names it; the name typed at sign-in is the name it
   // wants to be called. Apply it as a profile rename before taking a seat,
   // so it is the name the table sees. Empty keeps the current name.
@@ -589,22 +592,34 @@ async function doConnect(room, door = null) {
   if (buildingStale(gen)) return;
   if (renameRefused) showRenameRefusal(typedName, renameRefused);
   showDoorNote();
-  // Remember the seat: an auto-reloaded page retakes it without a click. The
-  // The one-use master pairing code is deliberately NOT stored. After a reload
-  // the master takes the next code from the server terminal; the root key
-  // remains in the building's .env throughout.
-  try { localStorage.setItem("loca-seat", JSON.stringify({
-    // The Lobby room is not remembered (rememberLastLoca): a reload there
-    // lands like a first sign-in, in a seat once one is given.
-    name: state.name, roomToken: state.roomToken,
-    room: (isLobbyRoom(state.room) ? null : state.room) || landingPending,
-  })); } catch (e) {}
+  // The Lobby room is not remembered (rememberLastLoca): a reload there
+  // lands like a first sign-in, in a seat once one is given.
+  keepSeat((isLobbyRoom(state.room) ? null : state.room) || landingPending);
   // The seat is taken and (if the browser allowed it) remembered. A join
   // request that handed this key over waits for exactly this before it
   // tells the server the key arrived (joinrequest.js).
   document.dispatchEvent(new CustomEvent("loca:seat-taken", { detail: { gen } }));
 }
 $("connectBtn").onclick = () => doorSignIn();
+
+// Remember the seat: an auto-reloaded page retakes it without a click. The
+// one-use master pairing code is deliberately NOT stored. After a reload the
+// master takes the next code from the server terminal; the root key remains
+// in the building's .env throughout. Returns whether this browser keeps it.
+function keepSeat(room) {
+  const seat = { name: state.name || "operator", roomToken: state.roomToken, room };
+  try { localStorage.setItem("loca-seat", JSON.stringify(seat)); return true; }
+  catch (e) { return false; }
+}
+// The loca kept with this person's seat: the same key says whose it is, also
+// after a rename; a seat without one (a Master's session) goes by its name.
+function keptRoom() {
+  try {
+    const seat = JSON.parse(localStorage.getItem("loca-seat") || "null");
+    if (!seat || (seat.roomToken || "") !== (state.roomToken || "")) return null;
+    return (state.roomToken || seat.name === state.name) && seat.room || null;
+  } catch (e) { return null; }
+}
 
 // Where a connect lands. The loca asked for (the remembered seat: the last
 // loca this person was in, rememberLastLoca; else Care, which is the ranks'

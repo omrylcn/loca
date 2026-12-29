@@ -16,9 +16,9 @@ from codex_adapter_v2 import attention_prompt  # noqa: E402
 from test_claude_wake import NAME, WakeHome, envelope, turn_lines  # noqa: E402
 
 
-def message(id_, text="what is left", voice=None, meeting=None, target="worker"):
+def message(id_, text="what is left", voice=None, meeting=None, target="worker", **marks):
     m = {"id": id_, "room": "bb-pair", "sender": "operator", "sender_type": "user",
-         "target": target, "text": text, "ts": id_}
+         "target": target, "text": text, "ts": id_, **marks}
     if voice is not None:
         m["voice"] = voice
     if meeting is not None:
@@ -138,12 +138,40 @@ class MeetingTests(unittest.TestCase):
             self.assertIn(words, turn_marks.MEETING_PARAGRAPH)
 
     def test_an_agent_asked_in_a_meeting_knows_its_first_message_is_the_one_read_aloud(self):
-        for text in (turn_marks.MEETING_PARAGRAPH, listen_meeting.NAMED_NOTE):
+        named = listen_meeting.named_event({"t": "meeting_named", "line": {}}, "desk")["note"]
+        for text in (turn_marks.MEETING_PARAGRAPH, named):
             self.assertIn("read aloud", text)
             self.assertIn("put the answer itself in it", text)
             # A room-server without the voice reads nothing: the kit promises no listener.
             self.assertNotIn("everyone hears", text)
         self.assertIn("may hear it", turn_marks.MEETING_PARAGRAPH)
+
+    def test_a_server_that_reads_parts_gets_a_sentence_before_the_tools(self):
+        ask = message(1, meeting=STARTED, parts=True)
+        text = turn_marks.paragraph([ask], "worker", send=True)
+        self.assertIn(turn_marks.ANSWER_IN_PARTS, text)
+        # Both go out with the command that carries LOCA_REPLY_TO: without it
+        # the server finds no question they answer, and reads neither.
+        self.assertIn("Send both with the turn's answer_with command (its LOCA_REPLY_TO", text)
+        self.assertIn("that one sentence with --more added, the answer without it", text)
+        # Not both: the first message is no longer the one that is read.
+        self.assertNotIn("put the answer itself in it", text)
+        # The rest of the paragraph stands: the recogniser, the written yes.
+        for words in ("speech recogniser", "at most three short sentences", "written yes"):
+            self.assertIn(words, text)
+        # Codex's adapter marks its commentary itself: its model is not told how.
+        self.assertIn(turn_marks.ANSWER_IN_PARTS, turn_marks.turn_text(ask, "worker"))
+        self.assertNotIn("--more", turn_marks.turn_text(ask, "worker"))
+
+    def test_an_older_server_or_another_agents_question_gets_no_part(self):
+        # There the first message uses up the question: a sentence before the
+        # tools would lose the answer its voice.
+        for parts in ({}, {"parts": False}, {"parts": "true"}, {"parts": 1}):
+            text = turn_marks.paragraph([message(1, meeting=STARTED, **parts)], "worker", send=True)
+            self.assertEqual(text, turn_marks.MEETING_PARAGRAPH, parts)
+        turn = {"t": "turn", "messages": [
+            message(1, meeting=STARTED, parts=True, target="reviewer"), message(2, meeting=STARTED)]}
+        self.assertEqual(turn_marks.paragraph([turn], "worker", send=True), turn_marks.MEETING_PARAGRAPH)
 
     def test_codex_carries_it_only_for_its_own_question(self):
         prompt = attention_prompt("worker", attention(message(1, meeting=STARTED)), [])

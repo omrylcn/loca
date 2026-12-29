@@ -1,5 +1,6 @@
 const fs = require("node:fs");
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
+const { personKnown } = require("./support/ready");
 
 // Contact info → Floors: the row that adds the person to a floor. It was a
 // bare browser <select> (the browser's own background and font, 19 px tall)
@@ -25,7 +26,7 @@ async function openAs(browser, info, name, viewport) {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token, expiresAt, name }));
   }, { token: info.session_token, expiresAt: info.expires_at, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   return page;
 }
 

@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const fs = require("node:fs");
 
 test("HTML attachment downloads without navigation and carries authentication", async ({ page }) => {

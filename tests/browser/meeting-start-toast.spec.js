@@ -4,7 +4,7 @@
 // (support/meeting.js): the server's `meetings` list is sent to every page
 // as the server would, and the starter's Join is answered on its own channel.
 // The notice is the loca showing that a meeting is on; nobody is called.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { MASTER, stage, openAs, fakeChannel, fakeMedia, joinAndConnect, roster } = require("./support/meeting");
 
 // Room X from stage (the Smaster opened it; ada and bora are seated by

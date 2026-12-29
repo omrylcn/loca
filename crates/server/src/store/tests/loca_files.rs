@@ -37,6 +37,7 @@ fn say(store: &Store, id: u64, room: &str, sender: &str, files: &[Attachment]) {
         meeting: None,
         checked: Default::default(),
         summarize: false,
+        parts: false,
         ts: 1_000 + id,
         kind: MessageKind::Say,
         attachments: files.to_vec(),

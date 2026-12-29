@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { inLoca } = require("./support/ready");
 
 // Above the message box, one line says who a message will reach before it
 // is sent: nobody named means everyone reads it and nobody is asked to
@@ -23,7 +24,7 @@ async function seated(page, request, name) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate((room) => window.doConnect(room), ROOM);
-  await expect(page.locator("#curRoom")).toHaveText(ROOM);
+  await inLoca(page, ROOM);
 }
 
 test("the line says who a message reaches, from the target, an @name or a reply", async ({ browser, request }) => {

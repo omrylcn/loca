@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { inLoca } = require("./support/ready");
 
 // The Getting Started guide auto-shows on a fresh browser (empty localStorage)
 // and its backdrop intercepts clicks. These specs drive the connected app, not
@@ -247,7 +248,7 @@ test("an invite controls identity and ambiguous retry stays exactly once", async
 
   await expect(page.locator("#whoami")).toContainText("connected as alice");
   await expect(page.locator("#name")).toHaveValue("alice");
-  await expect(page.locator("#curRoom")).toHaveText("e2e");
+  await inLoca(page, "e2e");
 
   let postAttempts = 0;
   await page.route("**/rooms/e2e/messages", async (route) => {
@@ -1383,7 +1384,7 @@ test("personal loca pin order and visibility persist without changing room lifec
   await page.locator("#pairingCode").fill(pairingCode);
   for (const room of ["prefs-a", "prefs-b", "prefs-c"]) {
     await page.evaluate(selected => window.doConnect(selected), room);
-    await expect(page.locator("#curRoom")).toHaveText(room);
+    await inLoca(page, room);
   }
   await page.evaluate(() => setSidebarView("building"));
   await page.evaluate(() => refreshRooms());

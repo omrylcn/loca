@@ -2,7 +2,7 @@
 // table in a loca: roster.js) opens that person's card, the same card a
 // chat line's writer opens (personref.js), by mouse on the name or its
 // line and by keyboard; the line's own buttons keep their own acts.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 
 const MASTER = { "x-admin-token": "MASTER" };

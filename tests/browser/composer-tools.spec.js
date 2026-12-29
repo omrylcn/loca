@@ -1,6 +1,7 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { doorEmail } = require("./support/door");
 const { provisionRooms } = require("./support/building");
+const { inLoca } = require("./support/ready");
 
 // Writing in the composer: a line break typed in chat stays a line break,
 // as in any chat; emoji and Markdown formatting are a click or a key away,
@@ -22,7 +23,7 @@ async function seated(page, request, name) {
   await page.locator("#roomToken").fill(token);
   await page.locator("#doorEmail").fill(doorEmail(token));
   await page.evaluate((room) => window.doConnect(room), ROOM);
-  await expect(page.locator("#curRoom")).toHaveText(ROOM);
+  await inLoca(page, ROOM);
 }
 
 test("chat keeps the writer's line breaks; Notes still join a paragraph", async ({ page }) => {

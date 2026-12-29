@@ -1,7 +1,9 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { finished } = require("./support/finished");
 const { provisionRooms } = require("./support/building");
 const { closePagesAfterEach } = require("./support/pages");
+const { ownClock, pass } = require("./support/clock");
+const { personKnown, sessionOnly } = require("./support/ready");
 closePagesAfterEach(test);
 const MASTER = { "x-admin-token": "MASTER" };
 
@@ -29,7 +31,7 @@ async function openAs(page, who, room = "lobby") {
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: session.session_token, expiresAt: session.expires_at, name }));
   }, who);
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await personKnown(page);
   await finished(page, async room => { await fetchDms(); joinRoom(room); }, room);
   await expect.poll(() => page.evaluate(() => state.room)).toBe(room);
   await expect.poll(() => page.evaluate(() => state.principalId)).toBe(who.id);
@@ -1401,6 +1403,65 @@ test("an attempt that ended without connecting closes by itself after eight seco
   await expect(panel).toBeVisible();
 });
 
+test("a pointer that leaves the panel before the browser has drawn it under it does not hold it", async ({ page, request }) => {
+  const p = await pair(request);
+  await page.clock.install();
+  await mockMedia(page);
+  const signal = await mockSignaling(page, p.caller);
+  await openAs(page, p.caller, p.room);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  // The browser tells enter and leave from what it has drawn: gone before
+  // the first drawing, the pointer gets neither.
+  await page.evaluate(() => {
+    for (const type of ["pointerenter", "pointerleave"]) window.addEventListener(type, event => {
+      if (event.target.id === "audioCallPanel") event.stopImmediatePropagation();
+    }, true);
+  });
+  const panel = page.locator("#audioCallPanel");
+  const button = await page.locator("#audioCallBtn").boundingBox();
+  await page.locator("#audioCallBtn").click();
+  await expect.poll(() => signal.frames.filter(f => f.t === "invite").length).toBe(1);
+  // The panel opened over the button, under the pointer.
+  const box = await panel.boundingBox();
+  expect(button.x + button.width / 2).toBeGreaterThan(box.x);
+  expect(button.y + button.height / 2).toBeGreaterThan(box.y);
+  signal.send({ t: "error", code: "busy" });
+  await expect(panel).toHaveAttribute("data-stage", "ended");
+  // Resting there it holds the panel; the move away lets it go.
+  await page.clock.runFor(20_000);
+  await expect(panel).toBeVisible();
+  await page.mouse.move(5, 300);
+  await page.clock.runFor(7_800);
+  await expect(panel).toBeVisible();
+  await page.clock.runFor(400);
+  await expect(panel).toBeHidden();
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  test("the finger that pressed Call does not hold the panel that opened under it", async ({ page, request }) => {
+    const p = await pair(request);
+    await page.clock.install();
+    await mockMedia(page);
+    const signal = await mockSignaling(page, p.caller);
+    await openAs(page, p.caller, p.room);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+    const panel = page.locator("#audioCallPanel");
+    const button = await page.locator("#audioCallBtn").boundingBox();
+    await page.locator("#audioCallBtn").tap();
+    await expect.poll(() => signal.frames.filter(f => f.t === "invite").length).toBe(1);
+    const box = await panel.boundingBox();
+    expect(button.x + button.width / 2).toBeGreaterThan(box.x);
+    expect(button.y + button.height / 2).toBeGreaterThan(box.y);
+    signal.send({ t: "error", code: "busy" });
+    await expect(panel).toHaveAttribute("data-stage", "ended");
+    await page.clock.runFor(7_800);
+    await expect(panel).toBeVisible();
+    await page.clock.runFor(400);
+    await expect(panel).toBeHidden();
+  });
+});
+
 test("a person card offers Message and Call: Call opens the Birebir and calls, Message lands in it with the box focused", async ({ page, request }) => {
   const p = await pair(request);
   const third = await pair(request);
@@ -1871,6 +1932,7 @@ test("the person called reloads: their page rejoins and answers the caller's new
 
 test("when the other side's page goes away the call waits: reconnecting, no End, then a new connection on the same call", async ({ page, request }) => {
   const p = await pair(request);
+  await ownClock(page);
   await mockMedia(page);
   const signal = await mockSignaling(page, p.caller);
   await openAs(page, p.caller, p.room);
@@ -1881,7 +1943,7 @@ test("when the other side's page goes away the call waits: reconnecting, no End,
   signal.send({ t: "away", call_id: "call-test", rejoin_ms: 20000 });
   await expect(page.locator("#audioCallStatus")).toHaveText(`@${p.callee.name} is reconnecting…`);
   expect(await page.evaluate(() => audioMock.pcs[0].connectionState)).toBe("closed");
-  await page.waitForTimeout(3500);
+  await pass(page, 3500);
   expect(signal.frames.some(f => f.t === "end")).toBe(false);
   await expect(page.locator("#audioCallElapsed")).not.toHaveText("");
   // They are back: this side offers again on a new connection.
@@ -1931,6 +1993,7 @@ test("`retry` never counts as a refusal: after eight of them, backing off to thi
 });
 
 test("a page signed in with the Building's shared key (no person behind it) never opens the call channel", async ({ page, request }) => {
+  await ownClock(page);
   const name = `audio-key-${Date.now().toString(36)}`;
   const response = await request.post("/sessions", { headers: { "x-room-token": "building" }, data: { name, kind: "user" } });
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -1942,12 +2005,12 @@ test("a page signed in with the Building's shared key (no person behind it) neve
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: session.session_token, expiresAt: session.expires_at, name }));
   }, { session, name });
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await sessionOnly(page);
   await page.evaluate(() => joinRoom("lobby"));
   await expect.poll(() => page.evaluate(() => state.ws && state.ws.readyState)).toBe(1);
   await expect.poll(() => page.evaluate(() => isLocaContextReady("profile"))).toBe(true);
   expect(await page.evaluate(() => state.principalId)).toBeNull();
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 8000)));
+  await pass(page, 8000);
   expect(opened).toEqual([]);
 });
 
@@ -1997,7 +2060,7 @@ test("a /profile that fails at sign-in is read again by itself: without a loca s
     localStorage.setItem("loca-admin-session", JSON.stringify({ token: session.session_token, expiresAt: session.expires_at, name }));
   }, p.callee);
   await page.goto("/");
-  await expect.poll(() => page.evaluate(() => state.authStatus)).toBe("authenticated");
+  await sessionOnly(page);
   await page.evaluate(() => joinRoom("lobby"));
   await expect.poll(() => page.evaluate(() => isLocaContextReady("profile"))).toBe(true);
   expect(failed).toBeGreaterThan(0);

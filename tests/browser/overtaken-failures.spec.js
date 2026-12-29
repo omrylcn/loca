@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { MASTER, smasterKey, freshDoor, signInWithKey, expectSignedInAs, signOut, switchTo, settle, expectStill } = require("./support/switch");
 
 // A request cancelled because the tab moved on to someone else has failed for

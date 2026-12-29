@@ -4,7 +4,7 @@
 // (docs/protocol.md "Meetings"; crates/server/tests/ws/meeting_voice.rs holds the server to it). The browser's voice
 // is a fake the test starts and ends, and the microphone's level is a series the test plays (hears), up and down as
 // speech is: what a real loudspeaker does to a real microphone is not shown here.
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./support/suite")(__filename);
 const { stage, openAs, fakeChannel, fakeMedia, offerSdp, roster, joinAndConnect } = require("./support/meeting");
 
 const KEREM = ["kerem", "p-kerem", 2];
@@ -61,6 +61,8 @@ async function seated(page, request, { features = ["meeting", "meeting_voice"], 
   return { ...s, me, signal, list, says, heard: () => signal.sent("meeting_voice_heard").map(f => [f.message, f.on]), talk: () => signal.sent("meeting_voice_talk").map(f => f.on) };
 }
 const answer = (message = 11, text = WORDS, agent = BOT) => ({ agent: agent.principal_id, name: agent.name, message, ...(text ? { text } : {}) });
+// A part marked `more` was over, and its agent works on the next.
+const between = (message = 11, why = "read") => ({ ...over(why, {}, message), working: [answer(message, "")] });
 const over = (why, extra = {}, message = 11) => ({ ended: { ...answer(message, ""), why, ...extra } });
 const row = (page, agent = BOT) => page.locator(`#meetingPanel .meeting-agent[data-agent="${agent.principal_id}"]`);
 const voiceLine = (page, agent) => row(page, agent).locator(".meeting-agentvoice");
@@ -174,6 +176,182 @@ test("Stop silences it at once here, and everywhere when the server says so", as
   s.says({ waiting: [answer(31, "", INFRA)] });
   await row(page, INFRA).getByRole("button", { name: "Don't read @infra's answer aloud" }).click();
   await expect.poll(() => s.signal.last("meeting_voice_stop").message).toBe(31);
+});
+
+test("between two parts of an answer the row says the agent works on it, and the next part is read", async ({ page, request }) => {
+  const s = await seated(page, request);
+  s.says({ speaking: { ...answer(11, "Checking the last run."), limit_ms: 15_000 } });
+  await expect.poll(() => calls(page)).toEqual(["Checking the last run."]);
+  await expect(voiceLine(page)).toContainText("speaking");
+  await page.evaluate(() => { voice.start(); voice.end(); });
+  s.says(between());
+  await expect(voiceLine(page)).toContainText("working on it");
+  await expect(row(page)).toHaveAttribute("aria-label", "@backend, working on it");
+  // One line says it: not "replying…" beside it, though the agent's kit goes on saying so.
+  await page.evaluate(names => document.dispatchEvent(new CustomEvent("loca-typers", { detail: names })), [BOT.name, INFRA.name]);
+  await expect(presence(page, INFRA)).toHaveText("replying…");
+  await expect(presence(page)).toHaveText("");
+  // Nothing was missed: nobody is told that the answer is in writing.
+  await expect(page.locator("#meetingAnnounce")).not.toContainText("answered in writing");
+  s.says({ waiting: [answer(12, "")] });
+  await expect(voiceLine(page)).toContainText("answers next");
+  s.says({ speaking: answer(12, "Two failed, both in Calls.") });
+  await expect.poll(() => calls(page)).toEqual(["Checking the last run.", "Two failed, both in Calls."]);
+  await page.evaluate(() => { voice.start(); voice.end(); });
+  await expect.poll(s.heard).toEqual([[11, true], [11, false], [12, true], [12, false]]);
+  s.says(over("read", {}, 12));
+  await expect(voiceLine(page)).toBeHidden();
+  // Two minutes with no next part: the server says so with a state of nothing.
+  s.says(between(21));
+  await expect(voiceLine(page)).toContainText("working on it");
+  s.says({});
+  await expect(voiceLine(page)).toBeHidden();
+});
+
+test("Don't read between two parts stops what would follow, for everyone", async ({ page, request }) => {
+  const s = await seated(page, request);
+  s.says(between());
+  await row(page).getByRole("button", { name: "Don't read @backend's answer aloud" }).click();
+  await expect.poll(() => s.signal.sent("meeting_voice_stop")).toEqual([{ t: "meeting_voice_stop", room: s.room, message: 11 }]);
+  s.says(over("stopped", { by: s.me.name }));
+  await expect(voiceLine(page)).toHaveText("stopped by you");
+  // One that went unread with nothing after it is still announced.
+  s.says(over("unread", {}, 21));
+  await expect(page.locator("#meetingAnnounce")).toHaveText("@backend answered in writing.");
+});
+
+const TOPIC = "Tests are green: 214 passed, 3 skipped.";
+const raised = (message = 11, topic = TOPIC, agent = BOT) => ({ ...answer(message, "", agent), topic });
+const word = page => row(page).getByRole("button", { name: "Let @backend speak" });
+// Everything the agent's line says from now on, in order: what stands there for two seconds only is not missed.
+const linesFrom = page => page.evaluate(id => {
+  const line = document.querySelector(`#meetingPanel .meeting-agent[data-agent="${id}"] .meeting-agentvoice`);
+  window.lines = [];
+  new MutationObserver(() => { if (line.textContent !== lines.at(-1)) lines.push(line.textContent); }).observe(line, { childList: true, characterData: true, subtree: true });
+}, BOT.principal_id);
+const lines = page => page.evaluate(() => window.lines);
+
+test("an answer that came too late raises its agent's hand, and anyone gives it the word", async ({ page, request }) => {
+  const s = await seated(page, request);
+  s.says({ hands: [raised()] });
+  await expect(voiceLine(page).locator(":scope > span").first()).toHaveText(`Hand raised · ${TOPIC}`);
+  await expect(row(page).locator(".meeting-handmark")).toBeVisible();
+  // It may be up for an hour: whether the agent is there is still said.
+  await expect(presence(page)).toHaveText("away");
+  await expect(row(page)).toHaveAttribute("aria-label", `@backend, away, hand raised, ${TOPIC}`);
+  await expect(page.locator("#meetingAnnounce")).toHaveText("@backend raised its hand.");
+  await expect(row(page, INFRA).locator(".meeting-handmark")).toHaveCount(0);
+  // The key that takes its place would undo it: a second Enter must not press that.
+  await word(page).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => s.signal.sent("meeting_voice_word")).toEqual([{ t: "meeting_voice_word", room: s.room, message: 11 }]);
+  s.says({ waiting: [answer(11, "")] });
+  await expect(voiceLine(page)).toContainText("answers next");
+  await expect(row(page).locator(".meeting-handmark")).toHaveCount(0);
+  await expect(row(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(s.signal.sent("meeting_voice_stop")).toEqual([]);
+  // Read as any answer is.
+  await speaks(page, s);
+  await expect(stop(page)).toBeVisible();
+  expect(await calls(page)).toEqual([WORDS]);
+});
+
+test("a hand is lowered for everyone, and the agent's next one takes its place", async ({ page, request }) => {
+  const s = await seated(page, request);
+  // Third in line: the frame that ends the waiting raises the hand. Nobody is told that it is in writing only.
+  s.says({ ...over("unread"), hands: [raised(), raised(31, "<b>Disk</b> at 91%", INFRA), raised(21, "The notes are up.")] });
+  await expect(voiceLine(page)).toContainText("1 more after it");
+  await expect(voiceLine(page, INFRA)).toContainText("Hand raised · <b>Disk</b> at 91%");
+  await expect(page.locator("#meetingAnnounce")).not.toContainText("answered in writing");
+  await row(page).getByRole("button", { name: "Lower the hand of @backend" }).click();
+  await expect.poll(() => s.signal.sent("meeting_voice_stop")).toEqual([{ t: "meeting_voice_stop", room: s.room, message: 11 }]);
+  // Its row says so first: the next hand's keys in that place would take the second click of a double one.
+  await linesFrom(page);
+  s.says({ ...over("lowered", { by: "kerem" }), hands: [raised(31, "Disk", INFRA), raised(21, "The notes are up.")] });
+  await expect(page.locator("#meetingAnnounce")).toHaveText("@kerem lowered the hand of @backend.");
+  await expect.poll(() => lines(page)).toEqual(["hand lowered by @kerem", "Hand raised · The notes are up.Let it speakLower"]);
+  await word(page).click();
+  await expect.poll(() => s.signal.last("meeting_voice_word").message).toBe(21);
+  s.says({ speaking: answer(21, "") });
+  await expect(voiceLine(page)).toContainText("speaking");
+  s.says(over("read", {}, 21));
+  await expect(voiceLine(page)).toBeHidden();
+});
+
+test("whoever does not hear the agents sees no hand, and who comes in sees one without being told of it", async ({ page, request }) => {
+  const s = await seated(page, request);
+  s.signal.send({ t: "meeting_joined", room: s.room, conn: s.signal.last("meeting_join").conn, seat: 1, key: "key-1" });
+  s.says({ hands: [raised()] });
+  s.list();
+  await expect(voiceLine(page)).toContainText("Hand raised");
+  await expect(page.locator("#meetingAnnounce")).not.toContainText("raised its hand");
+  await hear(page).click();
+  await expect(voiceLine(page)).toBeHidden();
+  await expect(row(page).locator(".meeting-handmark")).toHaveCount(0);
+  // Told that it is in writing when it was not read, and nothing of the hand: not of its going either.
+  s.says({ ...over("unread", {}, 21), hands: [raised(31, "Disk", INFRA), raised(21)] });
+  await expect(page.locator("#meetingAnnounce")).toHaveText("@backend answered in writing.");
+  s.says({ ended: { ...answer(31, "", INFRA), why: "lowered", by: "kerem" }, hands: [raised(21)] });
+  s.says({ speaking: answer(41, "", INFRA) });
+  await expect(voiceLine(page, INFRA)).toContainText("speaking");
+  await expect(voiceLine(page)).toBeHidden();
+  await expect(page.locator("#meetingAnnounce")).toHaveText("@backend answered in writing.");
+});
+
+test("Stop is one key through the parts of an answer, and a hand waits behind the answer its agent works on", async ({ page, request }) => {
+  const s = await seated(page, request), hands = [raised(9)];
+  s.says({ speaking: answer(11, "Checking the last run."), hands });
+  await stop(page).focus();
+  s.says({ ...between(), hands });
+  const unread = row(page).getByRole("button", { name: "Don't read @backend's answer aloud" });
+  await expect(voiceLine(page)).toContainText("working on it");
+  await expect(unread).toBeFocused();
+  s.says({ speaking: answer(12, "Two failed, both in Calls."), hands });
+  await expect(stop(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => s.signal.sent("meeting_voice_stop")).toEqual([{ t: "meeting_voice_stop", room: s.room, message: 12 }]);
+  await linesFrom(page);
+  s.says({ ...over("stopped", { by: s.me.name }, 12), hands });
+  await expect.poll(() => lines(page)).toEqual(["stopped by you", `Hand raised · ${TOPIC}Let it speakLower`]);
+});
+
+test("a part is read only as far as the time left for it reaches", async ({ page, request }) => {
+  const s = await seated(page, request);
+  // Three seconds of thirty: forty characters of four hundred, to the end of a sentence.
+  s.says({ speaking: { ...answer(11, "Checking the last run of it. Then the one before it, and the logs of both."), limit_ms: 3000 } });
+  await expect.poll(() => calls(page)).toEqual(["Checking the last run of it."]);
+  await page.evaluate(() => { voice.start(); voice.end(); });
+  await expect.poll(s.heard).toEqual([[11, true], [11, false]]);
+  s.says(over("read"));
+  await expect(voiceLine(page)).toHaveText("the rest is in the answer");
+});
+
+test("whoever does not hear the agents is not told that one works on its next part", async ({ page, request }) => {
+  const s = await seated(page, request);
+  s.says(between());
+  await expect(voiceLine(page)).toContainText("working on it");
+  await hear(page).click();
+  await expect(voiceLine(page)).toBeHidden();
+  await expect(presence(page)).toHaveText("away");
+  // Told that the agent answered in writing once: for the answer, not for the parts before it.
+  s.says({ speaking: answer(12) });
+  await expect(voiceLine(page)).toContainText("not read here");
+  s.says(between(12));
+  await expect(voiceLine(page)).toBeHidden();
+  await expect(page.locator("#meetingAnnounce")).not.toContainText("answered in writing");
+  s.says({ speaking: answer(13) });
+  s.says(over("read", {}, 13));
+  await expect(page.locator("#meetingAnnounce")).toHaveText("@backend answered in writing.");
+});
+
+test("a page that comes back to silence between two parts shows no agent at work", async ({ page, request }) => {
+  const s = await seated(page, request);
+  s.says(between());
+  await expect(voiceLine(page)).toContainText("working on it");
+  s.signal.send({ t: "meeting_joined", room: s.room, conn: s.signal.last("meeting_join").conn, seat: 1, key: "key-1" });
+  s.list();
+  await expect(voiceLine(page)).toBeHidden();
 });
 
 test("Hear agents is on until its person turns it off, and only for them", async ({ page, request }) => {
@@ -351,6 +529,17 @@ test("the person's own mute is theirs: muted under the voice stays muted after i
   await mic(page, ECHO);
   await expect.poll(() => page.evaluate(() => locaMeetingVoice.settled())).toBe(true);
   expect(await sends(page)).toBe(true);
+  // Its next part is the same answer; another answer of the agent is not.
+  for (const [message, anew] of [[22, false], [31, true]]) {
+    await page.evaluate(() => voice.end());
+    s.says(anew ? over("read", {}, 22) : between(21));
+    await quietAWhile(page);
+    s.says({ speaking: answer(message) });
+    await expect.poll(() => calls(page)).toHaveLength(message === 22 ? 3 : 4);
+    await startWith(page, ECHO);
+    await expect.poll(() => page.evaluate(() => locaMeetingVoice.settled())).toBe(true);
+    await expect.poll(() => sends(page)).toBe(!anew);
+  }
 });
 
 test("with headphones nothing waits: a word of assent goes on, a sentence stops the agent", async ({ page, request }) => {
