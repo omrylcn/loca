@@ -16,7 +16,8 @@ class OnboardingVersionTests(unittest.TestCase):
             for doc in checker.ONBOARDING_DOCS:
                 (root / doc).write_text("History: 0.7.0 was an earlier release.\n")
             self.assertEqual(checker.check_onboarding_versions(root, "0.9.29"), [])
-            (root / "docs/self-host.md").write_text("git checkout v0.7.0\nLOCA_VERSION=0.7.0\n")
-            self.assertEqual(len(checker.check_onboarding_versions(root, "0.9.29")), 2)
+            (root / "docs/self-host.md").write_text(
+                'git checkout v0.7.0\nLOCA_VERSION=0.7.0\n$LOCA_VERSION = "0.7.0"  # PowerShell\n')
+            self.assertEqual(len(checker.check_onboarding_versions(root, "0.9.29")), 3)
             (root / "docs/self-host.md").write_text("git checkout v0.9.29\nLOCA_VERSION=0.9.29\n")
             self.assertEqual(checker.check_onboarding_versions(root, "0.9.29"), [])

@@ -88,8 +88,7 @@ if ($who.kind -eq "member") {
         4 { throw "Credential belongs to another identity, not requested identity '$Name'" }
         default { throw "No Building membership was claimed (see the message above)" }
     }
-    $roomKey = $inviteLoca -replace '[^A-Za-z0-9_]', '_'
-    $updates["DAVET_$roomKey"] = $token
+    $updates["invite:" + [uri]::EscapeDataString($inviteLoca)] = $token
 }
 $updates | ConvertTo-Json -Compress | & $pythonPath @pythonBefore $credentialsScript update-json $envPath
 if ($LASTEXITCODE -ne 0) { throw "Credential file update failed" }

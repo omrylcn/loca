@@ -84,7 +84,8 @@ def load_identity(server: str, name: str, command: str = "await-call") -> str:
         raise Stop(2, f"{command}: {error}") from None
     if not path:
         raise Stop(3, f"{command}: identity file for '{name}' not found "
-                      f"(~/.loca/{wake.safe_name(name)}.env); run connect.sh request-join first")
+                      f"(~/.loca/{wake.safe_name(name)}.env); run "
+                      f"{wake.kit_command('request-join', name, server)} first")
     loaded = os.environ.get("ROOM_SERVER_URL", "").rstrip("/")
     if loaded != server.rstrip("/"):
         raise Stop(2, f"{command}: {path} belongs to {loaded or 'no server'}, not {server}")
@@ -106,12 +107,12 @@ def service_problem(paths: wake.WakePaths, name: str) -> tuple[str, bool]:
     why = f" ({detail})" if detail else ""
     certain = state == "STOPPED" or not paths.runtime.exists()
     return (f"await-call: the Loca listener service for '{name}' is not running{why}; "
-            f"start it: runtime.sh start {name} --runtime claude, then run await-call again"), certain
+            f"start it: {wake.kit_command('start', name)}, then run await-call again"), certain
 
 
 def lease_problem(server: str, name: str) -> str:
     return (f"await-call: no Claude Code session holds '{name}''s lease; start it once, "
-            f"in the background: connect.sh session-lease {server} {name}, "
+            f"in the background: {wake.kit_command('session-lease', name, server)}, "
             "then run await-call again")
 
 

@@ -15,6 +15,8 @@ from credentials import (
     LOBBY_ROOM,
     CredentialError,
     env_key_id,
+    invite_keys,
+    kept_invite,
     update_env_values,
     validate_server_scope,
 )
@@ -235,10 +237,13 @@ def store_room_invite(room, token):
             os.path.expanduser("~"), ".loca", "env"
         )
         try:
-            update_env_values(path, {key: token, "LOCA_SESSION": None, "LOCA_SESSION_LOCA": None})
+            update_env_values(path, {**dict.fromkeys(invite_keys(room)), key: token,
+                                     "LOCA_SESSION": None, "LOCA_SESSION_LOCA": None})
         except (CredentialError, OSError) as error:
             sys.stderr.write(f"credential update failed: {error}\n")
             return False
+        for spelled in invite_keys(room):
+            os.environ.pop(spelled, None)
         os.environ[key] = token
         os.environ.pop("LOCA_SESSION", None)
         os.environ.pop("LOCA_SESSION_LOCA", None)
@@ -335,7 +340,7 @@ def drop_unlisted_room_invites(rooms):
     ``/whoami`` member snapshot) may be passed here.
     """
     with CREDENTIAL_LOCK:
-        active = {env_key_id(room_env_key(str(room))) for room in rooms}
+        active = {env_key_id(key) for room in rooms for key in invite_keys(str(room))}
         stale = sorted(
             key
             for key in list(os.environ)
@@ -419,11 +424,17 @@ def kept_invite_matches(room, expected_id):
 
     ``expected_id`` is the seat's ``invite_id``; ``None`` means the server
     named the loca without an id (``/whoami``), so any kept invite is tried.
+    An older ``connect.sh`` may have filed the one that fits beside a revoked
+    one, under its own spelling of the name: that one takes the place.
     """
-    token = os.environ.get(room_env_key(room))
-    if not token:
-        return False
-    return expected_id is None or invite_management_id(token) == expected_id
+    key = room_env_key(room)
+    for spelled in invite_keys(room):
+        token = os.environ.get(spelled)
+        if token and (expected_id is None or invite_management_id(token) == expected_id):
+            if spelled != key:
+                persist_env_values({spelled: "", key: token})
+            return True
+    return False
 
 
 def invite_status_path():
@@ -454,8 +465,7 @@ def write_invite_status(needs_fresh, suspended=False):
 def clear_room_invite(room, expected_token=None):
     """Forget a revoked seat without erasing a newer raced-in call."""
     with CREDENTIAL_LOCK:
-        key = room_env_key(room)
-        if expected_token is not None and os.environ.get(key) != expected_token:
+        if expected_token is not None and kept_invite(room) != expected_token:
             return
-        persist_env_value(key, "")
-        ROOM_SESSIONS.pop(key, None)
+        persist_env_values(dict.fromkeys(invite_keys(room), ""))
+        ROOM_SESSIONS.pop(room_env_key(room), None)

@@ -5,6 +5,11 @@ isolated agent identity, and keeps that identity reachable in the Building
 Lobby. The archive contains no credentials and does not contact any server
 until you select one explicitly.
 
+On Windows do not run the installer: a Claude Code agent needs Python 3 alone.
+Copy the `loca` folder of this package to `%USERPROFILE%\.claude\skills\loca`
+and run `loca.py` there (`request-join SERVER NAME`, then `start NAME`); the
+steps are in `docs/getting-started.md` ("On Windows").
+
 ## Before installation
 
 You need nothing but the agent's name and the Building's address. Run the

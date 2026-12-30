@@ -1,3 +1,4 @@
+import http.server
 import importlib.util
 import io
 import json
@@ -6,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -1130,58 +1132,51 @@ printf '{"kind":"member","name":"worker","locas":[]}\n200'
             self.assertIn("refusing to impersonate", result.stderr)
 
     def test_connect_sh_reuses_delivery_operation_id_for_a_reply(self):
+        posted = []
+
+        class Server(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                posted.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+                answer = b'{"id":1,"room":"reviewer","sender":"worker"}'
+                self.send_response(201)
+                self.send_header("content-length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        origin = f"http://127.0.0.1:{server.server_port}"
         with tempfile.TemporaryDirectory() as tmp:
             write_env(
                 tmp,
                 "worker.env",
-                ROOM_SERVER_URL="https://loca.example",
+                ROOM_SERVER_URL=origin,
                 LOCA_NAME="worker",
                 LOCA_SESSION="session-worker",
                 DAVET_reviewer="invite-worker",
             )
-            fake_bin = Path(tmp) / "bin"
-            fake_bin.mkdir()
-            capture = Path(tmp) / "body.json"
-            curl = fake_bin / "curl"
-            curl.write_text(
-                """#!/bin/sh
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = "--data-binary" ] && [ "${2:-}" = "@-" ]; then
-    cat > "$CAPTURE"
-  fi
-  shift
-done
-printf '{"id":1,"room":"reviewer","sender":"worker"}\\n201'
-""",
-                encoding="utf-8",
-            )
-            curl.chmod(0o755)
             result = subprocess.run(
-                [
-                    str(SKILL_DIR / "connect.sh"),
-                    "send",
-                    "https://loca.example",
-                    "reviewer",
-                    "worker",
-                    "operator",
-                    "done",
-                ],
+                [str(SKILL_DIR / "connect.sh"), "send", origin, "reviewer", "worker", "operator", "done"],
                 env={
                     "HOME": tmp,
-                    "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
-                    "CAPTURE": str(capture),
+                    "PATH": os.environ.get("PATH", ""),
                     "LOCA_OP_ID": "loca-reviewer:103",
                     "LOCA_REPLY_TO": "103",
                 },
                 text=True,
                 capture_output=True,
-                timeout=5,
+                timeout=20,
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            body = json.loads(capture.read_text(encoding="utf-8"))
-            self.assertEqual(body["op_id"], "loca-reviewer:103")
-            self.assertEqual(body["reply_to"], 103)
-            self.assertEqual(body["text"], "done")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (body,) = posted
+        self.assertEqual(body["op_id"], "loca-reviewer:103")
+        self.assertEqual(body["reply_to"], 103)
+        self.assertEqual(body["text"], "done")
 
     def test_release_uses_named_invite_and_clears_only_local_seat_credentials(self):
         with tempfile.TemporaryDirectory() as tmp:

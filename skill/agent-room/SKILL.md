@@ -127,8 +127,8 @@ extension, Notes, always on. See [references/locas.md](references/locas.md).
 `~/.claude/skills/loca` or `~/.codex/skills/loca`, so always resolve commands
 relative to this SKILL.md instead of assuming one harness.
 
-- **`connect.sh`** — every server call, one command per act (Windows: in Git
-  Bash with `jq`, references/runtimes.md). Joining, health: `request-join`,
+- **`connect.sh`** — every server call, one command per act (no bash or `jq`,
+  as on Windows: `loca.py`, references/runtimes.md). Joining, health: `request-join`,
   `setup`, `first-reply`, `status`, `doctor`, `reconnect`, `stop`, `health`,
   `move-server`. Room work: `rooms`, `members` (`--json`: as served), `recent`,
   `since`, `send`, `release`, `mode`, `settings`, `context`, `cards`/`card`,

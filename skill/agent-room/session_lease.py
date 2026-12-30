@@ -46,11 +46,11 @@ import signal
 import sys
 import threading
 import time
-import urllib.request
 
 import claude_wake as wake
 from await_call import Stop, load_identity
 from process_end import exit_after
+from room_door import ask
 
 
 def health_body(paths: wake.WakePaths) -> dict[str, object]:
@@ -76,15 +76,13 @@ def health_body(paths: wake.WakePaths) -> dict[str, object]:
 
 
 def post_health(server: str, membership: str, body: dict[str, object]) -> None:
-    request = urllib.request.Request(
-        f"{server}/runtime/health", data=json.dumps(body).encode(), method="POST"
-    )
-    request.add_header("content-type", "application/json")
     # The key travels in a header, read from the identity file; it is never
-    # on a command line or in a log.
-    request.add_header("x-room-token", membership)
-    with urllib.request.urlopen(request, timeout=5):
-        pass
+    # on a command line or in a log, and goes to this address only.
+    answer = ask("POST", f"{server}/runtime/health",
+                 {"content-type": "application/json", "x-room-token": membership},
+                 json.dumps(body).encode(), timeout=5)
+    if not answer.accepted:
+        raise ConnectionError(f"HTTP {answer.code}" if answer.code else answer.text)
 
 
 class Reporter:

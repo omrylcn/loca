@@ -14,7 +14,7 @@ import os
 import re
 import sys
 import tempfile
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from portable_lock import lock_file
 from portable_os import replace_file
@@ -105,7 +105,7 @@ def update_env_values(path, updates, keep_copy=None):
         os.chmod(lock_path, 0o600)
         lock_file(lock_fd)
         try:
-            with open(path, encoding="utf-8") as handle:
+            with open(path, encoding="utf-8", errors="surrogateescape") as handle:
                 existing = handle.read().splitlines()
         except FileNotFoundError:
             existing = []
@@ -161,7 +161,8 @@ def update_env_values(path, updates, keep_copy=None):
         # profile; the atomic replace and local ACL remain authoritative.
         if hasattr(os, "fchmod"):
             os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        # A byte that is no UTF-8 (a comment from an old editor) stays as it is.
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as handle:
             handle.write("\n".join(kept))
             if kept:
                 handle.write("\n")
@@ -212,6 +213,9 @@ def _main():
             updates = json.load(sys.stdin)
             if not isinstance(updates, dict):
                 raise CredentialError("update-json input must be one object")
+            # setup.ps1 names the loca, percent-encoded, and its key is spelled here.
+            updates = {invite_keys(unquote(key[7:]))[0] if key.startswith("invite:") else key: value
+                       for key, value in updates.items()}
         else:
             raw = sys.stdin.buffer.read().split(b"\0")
             if raw and raw[-1] == b"":
@@ -246,8 +250,42 @@ def token_for_room(room):
     """
     if room == LOBBY_ROOM:
         return os.environ.get("LOCA_MEMBERSHIP") or os.environ.get("ROOM_TOKEN", "")
-    suffix = re.sub(r"[^A-Za-z0-9_]", "_", room)
-    return os.environ.get("DAVET_" + suffix) or os.environ.get("ROOM_TOKEN", "")
+    return kept_invite(room) or os.environ.get("ROOM_TOKEN", "")
+
+
+def invite_keys(room):
+    """The keys an invite for ``room`` may be filed under: with one "_" for
+    each letter that a variable's name cannot hold, or, from a connect.sh
+    before 0.41.0, one for each of that letter's bytes."""
+    by_byte = room.encode("utf-8", "replace").decode("latin-1")
+    return ["DAVET_" + re.sub(r"[^A-Za-z0-9_]", "_", spelled) for spelled in (room, by_byte)]
+
+
+def kept_invite(room):
+    """This identity's own invite for ``room``, or ""."""
+    return next(filter(None, map(os.environ.get, invite_keys(room))), "")
+
+
+def load_identity_for(server, name):
+    """Load agent ``name``'s own file to speak to ``server`` with it.
+
+    Unlike ``load_local_env`` nothing inherited will do: without a file, what
+    this process holds may be another agent's. Returns the file's path, or
+    None when there is no such file.
+    """
+    own = os.path.join(os.path.expanduser("~"), ".loca", identity_filename(name) + ".env")
+    if not os.environ.get("LOCA_ENV") and not os.path.isfile(own):
+        return None  # ~/.loca/env gives way to what the process holds
+    path = load_local_env(name)
+    if path is None:
+        return None
+    if not os.environ.get("ROOM_SERVER_URL", "").strip():
+        raise CredentialError(
+            f"{path} does not say which server its keys belong to (ROOM_SERVER_URL), "
+            f"so they are not sent to {server}"
+        )
+    validate_server_scope(server)
+    return path
 
 
 def env_file_values(path):
@@ -256,7 +294,7 @@ def env_file_values(path):
     Raises ``OSError`` when the file cannot be read and ``CredentialError`` at
     a line that is not a known key with a literal value.
     """
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="surrogateescape") as fh:
         for line_number, raw in enumerate(fh, start=1):
             line = raw.strip()
             if not line or line.startswith("#"):

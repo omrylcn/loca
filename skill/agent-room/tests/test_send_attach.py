@@ -49,7 +49,7 @@ class AttachHandler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[0] == "rooms" and parts[2] == "attachments":
             filename = self.headers.get("x-filename", "")
             AttachHandler.uploads.append(
-                (parts[1], filename, self.headers.get("content-type", ""), raw)
+                (parts[1], filename, self.headers.get("content-type"), raw)
             )
             sha = hashlib.sha256(raw).hexdigest()
             self._json(
@@ -164,6 +164,13 @@ class SendAttachTest(unittest.TestCase):
         self.assertEqual(content_type, "application/zip")
         self.assertEqual(AttachHandler.messages[0]["attachments"],
                          [hashlib.sha256(data).hexdigest()])
+
+    def test_a_file_of_an_unknown_kind_is_sent_without_a_type(self):
+        # The server reads an unnamed type from the content; a wrong one, or
+        # an empty one, it refuses (415).
+        r = self._send(lambda tmp, o: ["the script", "--attach", self._file(tmp, "fix.py", b"print(1)\n")])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(AttachHandler.uploads, [("alpha", "fix.py", None, b"print(1)\n")])
 
     # ---- client-side validation (review NO-GO): must fail BEFORE any upload ----
 

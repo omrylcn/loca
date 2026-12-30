@@ -94,9 +94,9 @@ case "$cmd" in
           while IFS= read -r line; do needs_fresh+=("$line"); done < <(_needs_fresh_davet "$f")
           verified=(); stale=(); refresh=(); unlisted=(); expected_keys=" "
           for loca in ${invited_locas[@]+"${invited_locas[@]}"}; do
-            key="DAVET_$(_var "$loca")"
-            expected_keys+="$key "
-            token=$(_credential_value "$f" "$key" 2>/dev/null || true)
+            key="DAVET_$(_var "$loca")"; older="DAVET_$(_var_older "$loca")"
+            expected_keys+="$key $older "
+            token=$(_credential_value "$f" "$key" 2>/dev/null || _credential_value "$f" "$older" 2>/dev/null || true)
             if _invite_is_live "$server" "$loca" "$token"; then
               verified+=("$loca")
             elif _in_list "$loca" ${needs_fresh[@]+"${needs_fresh[@]}"}; then
@@ -141,7 +141,7 @@ case "$cmd" in
           if [ "$fix" = "--fix" ] && [ "${#unlisted[@]}" -gt 0 ]; then
             {
               for loca in ${unlisted[@]+"${unlisted[@]}"}; do
-                printf 'DAVET_%s\0\0' "$(_var "$loca")"
+                printf 'DAVET_%s\0\0' "$loca"
               done
               printf 'LOCA_SESSION\0\0'
               printf 'LOCA_SESSION_LOCA\0\0'

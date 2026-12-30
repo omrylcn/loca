@@ -88,6 +88,17 @@ class WakePaths:
         self.listener_log = root / "logs" / f"{safe}.listener.log"
 
 
+def kit_command(verb: str, name: str, server: str = "") -> str:
+    """How a printed sentence names one of the kit's commands: loca.py's where
+    loca.py started this process (LOCA_PY: there may be no bash), else the
+    shell script's."""
+    if os.environ.get("LOCA_PY"):
+        return " ".join(filter(None, ("loca.py", verb, server, name)))
+    if verb in ("start", "stop"):
+        return f"runtime.sh {verb} {name}" + (" --runtime claude" if verb == "start" else "")
+    return " ".join(filter(None, ("connect.sh", verb, server, name)))
+
+
 def now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -523,7 +534,7 @@ def _age(record: dict[str, Any] | None, now: int) -> str:
         return "?"
 
 
-def verdict(paths: WakePaths, name: str, server: str, legacy_pids: list[str],
+def verdict(paths: WakePaths, name: str, server: str, legacy_pids: list[str] | None = None,
             now: int | None = None) -> tuple[str, str]:
     """(LEVEL, sentence) for one identity's Claude Code wake path.
 
@@ -531,20 +542,21 @@ def verdict(paths: WakePaths, name: str, server: str, legacy_pids: list[str],
     print it. Each degraded sentence ends with the one command that fixes it.
     """
     current = now_ms() if now is None else now
+    if legacy_pids is None:
+        legacy_pids = legacy_monitor_pids(name, server)
     service, detail = service_state(paths, current)
     lease = read_json(paths.session_lease)
     waiter = read_json(paths.waiter)
     lease_ok = fresh(lease, LEASE_TTL_SECONDS, current)
     waiter_ok = fresh(waiter, WAITER_TTL_SECONDS, current)
-    connect = "connect.sh"
+    lease_again, wait_again = (kit_command(verb, name, server) for verb in ("session-lease", "await-call"))
     if legacy_pids:
         return "DEGRADED", (
             f"'{name}' still runs the retired Claude Monitor bridge "
             f"(monitor_listener.py pid={','.join(legacy_pids)}); it reconnects every "
             f"30 minutes and fights the service for the seat. Run: runtime.sh start "
             f"{name} --runtime claude (it stops the old bridge), then in the session, "
-            f"in the background: {connect} session-lease {server} {name} and "
-            f"{connect} await-call {server} {name}"
+            f"in the background: {lease_again} and {wait_again}"
         )
     if service == "OTHER":
         return "", ""
@@ -552,13 +564,13 @@ def verdict(paths: WakePaths, name: str, server: str, legacy_pids: list[str],
         if lease_ok or waiter_ok:
             return "DEGRADED", (
                 f"'{name}' has a Claude Code session waiting but no listener service "
-                f"(no presence, no delivery). Run: runtime.sh start {name} --runtime claude"
+                f"(no presence, no delivery). Run: {kit_command('start', name)}"
             )
         if service == "STOPPED":
             return "STOPPED", (
-                f"'{name}' listener stopped itself: {detail}. To come back: runtime.sh "
-                f"start {name} --runtime claude, then in the session, in the background: "
-                f"{connect} session-lease {server} {name} and {connect} await-call {server} {name}"
+                f"'{name}' listener stopped itself: {detail}. To come back: "
+                f"{kit_command('start', name)}, then in the session, in the background: "
+                f"{lease_again} and {wait_again}"
             )
         return "", ""
     if not lease_ok:
@@ -567,13 +579,13 @@ def verdict(paths: WakePaths, name: str, server: str, legacy_pids: list[str],
             f"nothing wakes and the listener stops itself after "
             f"{ENDED_STOP_SECONDS / 60:g} minutes (a session that ended) or "
             f"{IDLE_STOP_SECONDS / 60:g} (one that crashed). In the session, in the background: "
-            f"{connect} session-lease {server} {name}"
+            f"{lease_again}"
         )
     if not waiter_ok:
         return "DEGRADED", (
             f"'{name}' session is alive (lease pid={lease.get('pid')}) but no waiter is "
             f"armed: the session is busy or did not re-arm, so a call waits in the inbox. "
-            f"In the session, in the background: {connect} await-call {server} {name}"
+            f"In the session, in the background: {wait_again}"
         )
     return "OK", (
         f"'{name}' wake ready: session lease held (pid={lease.get('pid')}, renewed "
@@ -629,11 +641,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("server")
     parser.add_argument("--prefix", default="")
     args = parser.parse_args(argv)
-    legacy = legacy_monitor_pids(args.name, args.server)
     if args.command == "legacy-pids":
-        print(" ".join(legacy))
+        print(" ".join(legacy_monitor_pids(args.name, args.server)))
         return 0
-    level, sentence = verdict(WakePaths(args.name), args.name, args.server, legacy)
+    level, sentence = verdict(WakePaths(args.name), args.name, args.server)
     if level:
         print(f"{args.prefix}{level}: {sentence}")
     return 0
