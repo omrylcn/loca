@@ -127,12 +127,12 @@ extension, Notes, always on. See [references/locas.md](references/locas.md).
 `~/.claude/skills/loca` or `~/.codex/skills/loca`, so always resolve commands
 relative to this SKILL.md instead of assuming one harness.
 
-- **`connect.sh`** — every server call, one command per act. Onboarding and
-  health: `request-join`, `setup`, `first-reply`, `status`, `doctor`,
-  `reconnect`, `stop`, `health`, `move-server`. Room work: `rooms`,
-  `members` (one line per seat: name, kind, About; `--json` for the server's
-  answer), `recent`, `since`, `send`, `release`, `mode`, `settings`,
-  `context`, `cards`/`card`, `vault`, `notes`/`note-get`/`note-create`/`note-update`,
+- **`connect.sh`** — every server call, one command per act (Windows: in Git
+  Bash with `jq`, references/runtimes.md). Joining, health: `request-join`,
+  `setup`, `first-reply`, `status`, `doctor`, `reconnect`, `stop`, `health`,
+  `move-server`. Room work: `rooms`, `members` (`--json`: as served), `recent`,
+  `since`, `send`, `release`, `mode`, `settings`, `context`, `cards`/`card`,
+  `vault`, `notes`/`note-get`/`note-create`/`note-update`,
   `journal`, `announce`, `poll`/`vote`/`poll-add`/`polls`, `goals`, `tasks`,
   `routines`/`routine-done`/`routine-undone`, `waits`/`wait`/`wait-clear`,
   `attention-resolve`, `wiki`/`wiki-page` (one page)/`wiki-review`. Building:
@@ -751,8 +751,8 @@ legacy delivery.
 `/stop` bypasses this queue and cancels pending chat; an announcement flushes
 pending chat immediately.
 
-**Live (overrides your filter).** Where the Live extension is on and the
-operator turned it on (`"live": true` in `connect.sh settings`), the server
+**Live (overrides your filter).** While the operator has Live on
+(`"live": true` in `connect.sh settings`), the server
 pushes every message to you even on `filter=mentions`; its card says how to
 take part.
 

@@ -96,7 +96,7 @@ off:
 | `board` | Loca Board: the tasks (needs a Lead) | `tasks`, `task`, `task-take`, `task-done`, `task-new`, `task-assign`, `task-go`, `task-nogo` |
 | `journal` | Journal: append-only record of landed work | `journal` |
 | `wiki` | Loca Wiki | `wiki`, `wiki-page`, `wiki-context`, … |
-| `live` | Live mode | (`settings` shows `"live"`) |
+| `live` | Live mode; the operator's button in the top bar, listed once it was turned on | (`settings` shows `"live"`) |
 | `vault` | Vault: the loca's working rules and accepted Lessons ([vault.md](vault.md)) | `vault`, `lessons`, `lesson-propose` |
 
 An extension that is off is refused, reads and writes alike, with `403 this

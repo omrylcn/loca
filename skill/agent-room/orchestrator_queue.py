@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from portable_os import replace_file
 from wiki_state import agent_event
 from listen_addressing import DIRECT, broadcasts, calls
 
@@ -89,7 +90,7 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, path)
+        replace_file(temp, path)
         os.chmod(path, 0o600)
     finally:
         try:

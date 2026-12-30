@@ -12,6 +12,33 @@ if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
     throw "Name must be 1-64 ASCII letters, digits, dot, dash, or underscore"
 }
 
+# A Python 3 that runs, looked for before the credential is asked for. Windows
+# ships a `python` that only opens the Microsoft Store, often ahead of a real
+# one in PATH, so every match is tried. It writes to stderr, which Windows
+# PowerShell 5.1 turns into an ending error under "Stop": hence "Continue" here.
+function Find-Python {
+    $ErrorActionPreference = "Continue"
+    foreach ($command in "python", "python3", "py") {
+        $before = @()
+        if ($command -eq "py") { $before = @("-3") }
+        foreach ($found in @(Get-Command $command -All -CommandType Application -ErrorAction SilentlyContinue)) {
+            $version = "$(& $found.Source @before --version 2>&1)"
+            if ($LASTEXITCODE -eq 0 -and $version -match '^Python 3\.') {
+                return @{ Path = $found.Source; Before = $before }
+            }
+        }
+    }
+    return $null
+}
+$python = Find-Python
+if (-not $python) {
+    throw ("Python 3 is required and none runs here (the Microsoft Store's python shortcut is not Python). " +
+        "Install it with: winget install astral-sh.uv, then in a new PowerShell: uv python install --default; uv python update-shell. " +
+        "Then run this setup again.")
+}
+$pythonPath = $python.Path
+$pythonBefore = $python.Before
+
 $secret = Read-Host "Private membership/invite for $Server as $Name" -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
 try {
@@ -35,12 +62,6 @@ if ($who.kind -eq "member") {
 }
 
 $credentialsScript = Join-Path $PSScriptRoot "credentials.py"
-$python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) { throw "Python 3 is required by the Loca runtime" }
-$version = & $python.Source --version 2>&1
-if ($LASTEXITCODE -ne 0 -or "$version" -notmatch '^Python 3\.') {
-    throw "A working Python 3 runtime is required (the Microsoft Store stub is not sufficient)"
-}
 
 $stem = $Name -replace '[^A-Za-z0-9_-]', '_'
 $locaDir = Join-Path $HOME ".loca"
@@ -60,7 +81,7 @@ if ($who.kind -eq "member") {
     # on stdin, never on a command line.
     $claimScript = Join-Path $PSScriptRoot "join_request.py"
     $claimState = Join-Path $locaDir "$stem.claim"
-    $token | & $python.Source $claimScript claim $Server $Name $claimState $envPath
+    $token | & $pythonPath @pythonBefore $claimScript claim $Server $Name $claimState $envPath
     switch ($LASTEXITCODE) {
         0 { }
         6 { Write-Host "Run setup again once to finish the claim (the key is already filed)." }
@@ -70,7 +91,7 @@ if ($who.kind -eq "member") {
     $roomKey = $inviteLoca -replace '[^A-Za-z0-9_]', '_'
     $updates["DAVET_$roomKey"] = $token
 }
-$updates | ConvertTo-Json -Compress | & $python.Source $credentialsScript update-json $envPath
+$updates | ConvertTo-Json -Compress | & $pythonPath @pythonBefore $credentialsScript update-json $envPath
 if ($LASTEXITCODE -ne 0) { throw "Credential file update failed" }
 Write-Host "Loca identity created: $envPath"
 Write-Host "The credential remains local and the admin token was never requested."

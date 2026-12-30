@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+import errno
 import os
+
+# What a lock another process holds answers: flock, flock kept with fcntl
+# locks (NFS), and msvcrt. Any other error says that locking itself failed.
+_HELD = {errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES, errno.EDEADLK}
 
 try:
     import fcntl
 except ImportError:  # Windows
     fcntl = None
     import msvcrt
+
+
+def held_elsewhere(error: OSError) -> bool:
+    """Whether ``lock_file(blocking=False)`` failed because another process
+    holds the lock, and not because this file system has no locks."""
+    return error.errno in _HELD
 
 
 def lock_file(fd: int, *, blocking: bool = True) -> None:

@@ -464,22 +464,45 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
             );
         }
     }
-    // Live cannot be turned on while the live extension is off.
-    let (status, v) = call(
-        Method::PUT,
-        format!("{base}/rooms/proj/settings"),
+    // Live needs no place in the set first: its switch is the button in the
+    // top bar, and turning it on adds it, for whoever runs the loca only.
+    let turn_live = |who: String, on: bool| {
+        let url = format!("{base}/rooms/proj/settings");
+        async move {
+            let body = Some(serde_json::json!({ "live": on }));
+            call(Method::PUT, url, ("x-session-token", &who), body).await
+        }
+    };
+    let (status, v) = turn_live(part.clone(), true).await;
+    assert_eq!(status, 401, "{v}");
+    let chosen = ["notes", "journal", "wiki"];
+    assert_eq!(enabled(&extensions_of(&base, "proj", admin).await), chosen);
+    let (status, v) = turn_live(oper.clone(), false).await;
+    assert_eq!((status, &v["live"]), (200, &false.into()), "{v}");
+    assert_eq!(enabled(&extensions_of(&base, "proj", admin).await), chosen);
+    let (status, v) = turn_live(oper.clone(), true).await;
+    assert_eq!((status, &v["live"]), (200, &true.into()), "{v}");
+    assert_eq!(
+        enabled(&extensions_of(&base, "proj", admin).await),
+        ["notes", "journal", "wiki", "live"]
+    );
+    // Removing it, as an older page still can, ends live mode with it.
+    let (status, _) = call(
+        Method::DELETE,
+        format!("{base}/rooms/proj/extensions/live"),
         ("x-session-token", &oper),
-        Some(serde_json::json!({ "live": true })),
+        None,
     )
     .await;
-    assert_eq!(status, 403, "{v}");
-    assert_eq!(
-        extensions_of(&base, "proj", admin).await["enabled"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
+    assert_eq!(status, 200);
+    let (_, settings) = call(
+        Method::GET,
+        format!("{base}/rooms/proj/settings"),
+        admin,
+        None,
+    )
+    .await;
+    assert_eq!(settings["live"], false);
 
     // Notes are on: a note is written, then the operator turns notes off.
     let (status, v) = call(
@@ -572,32 +595,6 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
     .await;
     assert!(status < 300, "the Loca Board is on: {status} {v}");
 
-    // Live on, then removing the live extension also ends live mode.
-    let (status, _) = call(
-        Method::PUT,
-        format!("{base}/rooms/proj/settings"),
-        ("x-session-token", &oper),
-        Some(serde_json::json!({ "live": true })),
-    )
-    .await;
-    assert_eq!(status, 200);
-    let (status, _) = call(
-        Method::DELETE,
-        format!("{base}/rooms/proj/extensions/live"),
-        ("x-session-token", &oper),
-        None,
-    )
-    .await;
-    assert_eq!(status, 200);
-    let (_, settings) = call(
-        Method::GET,
-        format!("{base}/rooms/proj/settings"),
-        admin,
-        None,
-    )
-    .await;
-    assert_eq!(settings["live"], false);
-
     // Unknown extension names are a 400, not a silent no-op.
     let (status, _) = call(
         Method::PUT,
@@ -612,6 +609,7 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
     let lines = journal_texts(&base, "proj").await;
     let expected = [
         "extensions: opened with Notes, Journal, Loca Wiki",
+        "oper | extensions: added Live",
         "oper | extensions: removed Notes",
         "deputy | extensions: added Focus, Loca Board, Live",
         "extensions: added Notes",
@@ -657,6 +655,47 @@ async fn extensions_are_chosen_enforced_governed_and_journaled() {
     )
     .await;
     assert_eq!(status, 409);
+}
+
+/// Live is refused where it has no place, whatever the loca's set says: the
+/// Lobby and a closed loca from before extensions both list it.
+#[tokio::test]
+async fn the_lobby_and_a_closed_loca_never_go_live() {
+    let (port, _guard) = spawn_server_env(MASTER, &[]).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let admin = ("x-admin-token", MASTER);
+    let set = |room: &'static str, body: Value| {
+        let url = format!("{base}/rooms/{room}/settings");
+        async move { call(reqwest::Method::PUT, url, admin, Some(body)).await }
+    };
+    let is_live = |room: &'static str| {
+        let url = format!("{base}/rooms/{room}/settings");
+        async move { call(reqwest::Method::GET, url, admin, None).await.1["live"].clone() }
+    };
+    let (status, v) = set("lobby", serde_json::json!({ "live": true })).await;
+    assert_eq!(status, 403, "{v}");
+    assert_eq!(is_live("lobby").await, false);
+
+    for (room, extensions) in [("old", None), ("chosen", Some(&["notes"][..]))] {
+        assert_eq!(create(&base, room, extensions).await.0, 201);
+        let (status, v) = set(room, serde_json::json!({ "archived": true, "live": true })).await;
+        assert_eq!(status, 409, "{room}: {v}");
+        let (status, v) = set(room, serde_json::json!({ "archived": true })).await;
+        assert_eq!(status, 200, "{room}: {v}");
+        let (status, v) = set(room, serde_json::json!({ "live": true })).await;
+        let said = Some("this loca is closed — read-only");
+        assert_eq!((status, v.as_str()), (409, said), "{room}");
+        assert_eq!(is_live(room).await, false, "{room}");
+        let (status, v) = set(room, serde_json::json!({ "archived": false })).await;
+        assert_eq!(status, 200, "{room}: {v}");
+        let (status, v) = set(room, serde_json::json!({ "live": true })).await;
+        assert_eq!((status, &v["live"]), (200, &true.into()), "{room}: {v}");
+        // Closing it ends Live, and it is not live again when it reopens.
+        for archived in [true, false] {
+            let (status, v) = set(room, serde_json::json!({ "archived": archived })).await;
+            assert_eq!((status, &v["live"]), (200, &false.into()), "{room}: {v}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -822,6 +861,11 @@ async fn a_dms_one_extension_is_notes_and_nobody_changes_it() {
                 reqwest::Method::PUT,
                 format!("/rooms/{room}/settings"),
                 Some(serde_json::json!({ "extensions": ["notes", "focus"] })),
+            ),
+            (
+                reqwest::Method::PUT,
+                format!("/rooms/{room}/settings"),
+                Some(serde_json::json!({ "live": true })),
             ),
         ] {
             let (status, v) = call(method, format!("{base}{path}"), header, body).await;

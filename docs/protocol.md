@@ -1671,8 +1671,10 @@ loca settings (4 messages, 1.5 s quiet, 15 s hard). The rule is
 
 **Live** (`RoomSettings.live`). While it is on, every message reaches every
 connection, `filter=mentions` included. `PUT /rooms/:id/settings {"live"}`
-switches it (the loca's Operator, the Master or a Smaster; turning it on is
-refused while the Live extension is off). It switches itself off, and the
+switches it (the loca's Operator, the Master or a Smaster; turning it on adds
+`live` to the loca's extensions when it is not there). Turning it on is
+refused in the Lobby and a direct message (403), and in a mentat room and a
+closed loca (409). It switches itself off, and the
 server then sends `settings` and one `control`:
 
 - `live-expired:<s>` after `live_timeout_secs` (default 120) in which nobody

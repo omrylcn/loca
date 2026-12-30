@@ -19,11 +19,16 @@ Immediately before signalling we RE-READ it; if the process is gone or its
 start-time changed, the PID was recycled into an unrelated process, so we signal
 NOTHING and skip. A stale PID can therefore never cause us to kill a bystander.
 
+Where there is no /proc (Windows, macOS) nothing can be searched: there only the
+listener service runtime.sh started is stopped, known by its lock (service_lock.py).
+
 Usage:
   stop_listener.py <host> <name> [--signal TERM|KILL] [--dry-run]
 Exit codes:
   0  matched processes were signalled, or none were found (idempotent)
+  1  a process could not be stopped
   2  usage error
+  3  no /proc here and no service of this name: what else runs is unknown
 """
 
 import os
@@ -161,6 +166,30 @@ def candidates(host, name):
     return out
 
 
+def stop_service(name, dry):
+    """Where there is no /proc to search (Windows, macOS): stop the listener
+    service runtime.sh started, known by the lock it holds. One started by
+    hand cannot be found, and that is said, not reported as "nothing"."""
+    import service_lock
+
+    path = service_lock.lock_path(name)
+    pid = service_lock.running_pid(path)
+    if not pid:
+        sys.stderr.write(
+            "UNKNOWN: this system lists no processes, and no listener service runs for '%s'.\n"
+            "A listener started by hand can only be ended where it was started.\n" % name
+        )
+        return 3
+    if dry:
+        print("would stop the listener service pid=%d for '%s'" % (pid, name))
+        return 0
+    if service_lock.stop(path) == 1:
+        sys.stderr.write("the listener service pid=%d for '%s' did not end\n" % (pid, name))
+        return 1
+    print("stopped the listener service pid=%d for '%s'" % (pid, name))
+    return 0
+
+
 def main(argv):
     if len(argv) < 3:
         sys.stderr.write("usage: stop_listener.py <host> <name> [--signal TERM|KILL] [--dry-run]\n")
@@ -183,6 +212,8 @@ def main(argv):
     # Bare hostname only (strip any :port the caller passed).
     host = host.split("/")[0].split(":")[0]
 
+    if not os.path.isdir("/proc/self"):
+        return stop_service(name, dry)
     cands = candidates(host, name)
     if not cands:
         print("no listener/Monitor for '%s' on '%s' — nothing to stop." % (name, host))

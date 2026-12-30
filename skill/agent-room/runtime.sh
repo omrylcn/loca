@@ -4,6 +4,8 @@
 set -euo pipefail
 
 SKILL_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC1091 # connect.d/needs.sh is checked on its own
+. "$SKILL_DIR/connect.d/needs.sh"
 
 usage() {
   cat >&2 <<'EOF'
@@ -87,54 +89,119 @@ identity_file() {
   printf '%s' "$candidate"
 }
 
+# The command line of process PID, or nothing where the system does not say it
+# (on Git Bash ps lists no arguments, and /proc answers <defunct> for a
+# Windows program).
+process_words() {
+  local words
+  words=$(ps -o args= -p "$1" 2>/dev/null) \
+    || words=$({ tr '\0' ' ' < "/proc/$1/cmdline"; } 2>/dev/null) || words=""
+  case "$words" in '<defunct>'*) ;; *) printf '%s' "$words" ;; esac
+}
+
+# Whether NAME's service runs, and as which pid (printed): 0 it runs; 1 none
+# does; 2 a process runs that may be a service of an older kit, and this
+# system does not say what it is. The lock a service holds is asked first
+# (service_lock.py). A service without one (a kit before 0.40.2, a file system
+# without locks) is known by the pid file and its command line.
+running_service() {
+  local file pid
+  file="$HOME/.loca/run/$(safe_name "$1")"
+  python3 "$SKILL_DIR/service_lock.py" pid "$file.service.lock" 2>/dev/null && return 0
+  pid=$(sed -n '1p' "$file.pid" 2>/dev/null || true)
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+  case "$(process_words "$pid")" in
+    *runtime_agent.py*"$1"*|*listen.py*"$1"*) printf '%s\n' "$pid"; return 0 ;;
+    ?*) return 1 ;;
+  esac
+  # Where a kit with the lock has run, this pid is only left over.
+  [ ! -e "$file.service.lock" ] || return 1
+  case "$(cat "/proc/$pid/exename" 2>/dev/null || true)" in ""|*[Pp]ython*) ;; *) return 1 ;; esac
+  printf '%s\n' "$pid"
+  return 2
+}
+
+# What start wrote beside the pid file; gone once the service is.
+forget_runtime() {
+  local file="$HOME/.loca/run/$1"
+  rm -f "$file.pid" "$file.runtime" "$file.codex-thread" "$file.delivery" "$file.codex-sandbox" "$file.relay-mode" "$file.health.json" "$file.v2-shadow.health.json"
+}
+
+# End a service that holds no lock: its pid is all there is. Status 1 when
+# none runs, 4 when it is left alone or did not end.
+stop_older_service() {
+  local name="$1" pid status=0 by_hand
+  pid=$(running_service "$name") || status=$?
+  [ "$status" -ne 1 ] || return 1
+  by_hand="kill $pid"
+  # Git Bash ends one Windows program, not the listener under it.
+  if [ -e "/proc/$pid/winpid" ]; then by_hand="taskkill //F //T //PID \$(cat /proc/$pid/winpid)"; status=2; fi
+  if [ "$status" -ne 0 ]; then
+    echo "refusing to stop pid=$pid: a kit before 0.40.2 may have started it, and it cannot be known or ended safely from here" >&2
+    echo "if it is the listener of '$name', end it once by hand: $by_hand" >&2
+    return 4
+  fi
+  kill "$pid" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.2
+  done
+  echo "listener did not stop cleanly: pid=$pid" >&2
+  return 4
+}
+
 stop_runtime() {
-  local name="$1" safe pid_file pid cmd unit unit_file launcher
+  local name="$1" safe unit said="not running" status=0
   safe=$(safe_name "$name")
-  pid_file="$HOME/.loca/run/$safe.pid"
   unit=$(service_name "$name")
-  unit_file="$HOME/.config/systemd/user/$unit"
-  launcher="$HOME/.loca/run/$safe-service.sh"
   if user_systemd_available \
     && systemctl --user cat "$unit" >/dev/null 2>&1; then
     systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
     systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
-    rm -f "$unit_file" "$launcher"
+    rm -f "$HOME/.config/systemd/user/$unit" "$HOME/.loca/run/$safe-service.sh"
     systemctl --user daemon-reload
-    rm -f "$pid_file" "$HOME/.loca/run/$safe.runtime" "$HOME/.loca/run/$safe.codex-thread" "$HOME/.loca/run/$safe.delivery" "$HOME/.loca/run/$safe.codex-sandbox" "$HOME/.loca/run/$safe.relay-mode" "$HOME/.loca/run/$safe.health.json" "$HOME/.loca/run/$safe.v2-shadow.health.json"
-    echo "stopped: $name"
-    return 0
+    said=stopped
   fi
-  [ -f "$pid_file" ] || { echo "not running: $name"; return 0; }
-  pid=$(sed -n '1p' "$pid_file")
-  if ! kill -0 "$pid" 2>/dev/null; then
-    rm -f "$pid_file" "$HOME/.loca/run/$safe.runtime" "$HOME/.loca/run/$safe.codex-thread" "$HOME/.loca/run/$safe.delivery" "$HOME/.loca/run/$safe.codex-sandbox" "$HOME/.loca/run/$safe.relay-mode" "$HOME/.loca/run/$safe.health.json" "$HOME/.loca/run/$safe.v2-shadow.health.json"
-    echo "stale pid file cleared: $name"
-    return 0
-  fi
-  cmd=$(ps -o args= -p "$pid" 2>/dev/null || true)
-  case "$cmd" in *runtime_agent.py*"$name"*|*listen.py*"$name"*) ;; *)
-    echo "refusing to stop pid=$pid: it is not the '$name' loca listener" >&2
-    return 4
+  python3 "$SKILL_DIR/service_lock.py" stop "$HOME/.loca/run/$safe.service.lock" || status=$?
+  case "$status" in
+    0) said=stopped ;;
+    1) echo "listener did not stop cleanly: $name" >&2; return 1 ;;
+    *)
+      status=0
+      stop_older_service "$name" || status=$?
+      case "$status" in 0) said=stopped ;; 1) ;; *) return "$status" ;; esac ;;
   esac
-  kill "$pid"
+  forget_runtime "$safe"
+  echo "$said: $name"
+}
+
+# After a launch: wait until the service holds its lock, then until its
+# listener is in the Lobby. Sets `pid` to the service's own; status 1 when
+# the launched process ended, 4 when the lock says another start was first.
+confirm_start() {
+  local lock="$1" start_id="$2" launched="$pid" log="$3" log_seen="$4" holder status=0
+  holder=$(python3 "$SKILL_DIR/service_lock.py" started "$lock" "$start_id" "$launched" 2>/dev/null) || status=$?
+  case "$status" in 0|4) pid="$holder" ;; esac
+  [ "$status" -ne 4 ] || return 4
+  # Any other status: it runs without a lock (its log says why), or ended.
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    kill -0 "$pid" 2>/dev/null || break
+    kill -0 "$launched" 2>/dev/null || {
+      echo "listener exited; inspect $log" >&2
+      tail -20 "$log" >&2 || true
+      return 1
+    }
+    # Only what this service wrote: the log keeps the lines of earlier ones.
+    case "$(tail -c "+$((log_seen + 1))" "$log")" in *'[lobby] connected'*) break ;; esac
     sleep 0.2
   done
-  if kill -0 "$pid" 2>/dev/null; then
-    echo "listener did not stop cleanly: pid=$pid" >&2
-    return 1
-  fi
-  rm -f "$pid_file" "$HOME/.loca/run/$safe.runtime" "$HOME/.loca/run/$safe.codex-thread" "$HOME/.loca/run/$safe.delivery" "$HOME/.loca/run/$safe.codex-sandbox" "$HOME/.loca/run/$safe.relay-mode" "$HOME/.loca/run/$safe.health.json" "$HOME/.loca/run/$safe.v2-shadow.health.json"
-  echo "stopped: $name"
 }
 
 start_runtime() {
   local name="${1:-}" runtime="auto" codex_host="${CODEX_THREAD_ID:-}" only_direct=false codex_sandbox=inherit relay_mode=""
   local hook="" v2_hook="" v2_health="" explicit_env="${LOCA_ENV:-}" safe env_file server env_name
   local run_dir log_dir msg_dir cursor_dir inbox_dir worker_cursor_dir pid_file runtime_file delivery_file sandbox_file relay_file health_file state_db
-  local log_file msg_file cursor_file inbox_file worker_cursor_file old_pid old_cmd old_runtime old_delivery old_sandbox old_relay delivery enc_name ws url pid unit supervisor codex_bin
-  local unit_dir unit_file launcher launcher_quoted start_dir claude_bin="" session_lease
+  local log_file msg_file cursor_file inbox_file worker_cursor_file old_pid old_runtime old_delivery old_sandbox old_relay delivery enc_name ws url pid unit supervisor codex_bin
+  local unit_dir unit_file launcher launcher_quoted start_dir claude_bin="" session_lease start_id log_seen
   local -a args supervisor_args
 
   [ -n "$name" ] || { usage; return 2; }
@@ -284,29 +351,25 @@ start_runtime() {
     fi
     stop_runtime "$name" >/dev/null
     fi
-  elif [ -f "$pid_file" ]; then
-    old_pid=$(sed -n '1p' "$pid_file")
-    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
-      old_cmd=$(ps -o args= -p "$old_pid" 2>/dev/null || true)
-      case "$old_cmd" in *runtime_agent.py*"$name"*|*listen.py*"$name"*)
-        old_runtime=$(sed -n '1p' "$runtime_file" 2>/dev/null || true)
-        old_delivery=$(sed -n '1p' "$delivery_file" 2>/dev/null || echo mentions)
-        old_sandbox=$(sed -n '1p' "$sandbox_file" 2>/dev/null || echo inherit)
-        old_relay=$(sed -n '1p' "$relay_file" 2>/dev/null || echo shadow)
-        if [ "$runtime" = manual ] && [ "$old_runtime" != manual ] && [ -n "$old_runtime" ]; then
-          echo "preserved existing runtime=$old_runtime (pid=$old_pid); stop it explicitly before switching to manual"
-          return 0
-        fi
-        if [ "$old_runtime" = "$runtime" ] && [ "$old_delivery" = "$delivery" ] && [ "$old_sandbox" = "$codex_sandbox" ] && [ "$old_relay" = "$relay_mode" ]; then
-          echo "already running: pid=$old_pid runtime=$runtime delivery=$delivery"
-          LOCA_ENV="$env_file" "$SKILL_DIR/connect.sh" status "$server" "$name"
-          [ "$runtime" != claude ] || claude_next_steps "$server" "$name"
-          return 0
-        fi
-        stop_runtime "$name" >/dev/null
-        ;;
-      esac
+  elif old_pid=$(running_service "$name"); then
+    old_runtime=$(sed -n '1p' "$runtime_file" 2>/dev/null || true)
+    old_delivery=$(sed -n '1p' "$delivery_file" 2>/dev/null || echo mentions)
+    old_sandbox=$(sed -n '1p' "$sandbox_file" 2>/dev/null || echo inherit)
+    old_relay=$(sed -n '1p' "$relay_file" 2>/dev/null || echo shadow)
+    if [ "$runtime" = manual ] && [ "$old_runtime" != manual ] && [ -n "$old_runtime" ]; then
+      echo "preserved existing runtime=$old_runtime (pid=$old_pid); stop it explicitly before switching to manual"
+      return 0
     fi
+    if [ "$old_runtime" = "$runtime" ] && [ "$old_delivery" = "$delivery" ] && [ "$old_sandbox" = "$codex_sandbox" ] && [ "$old_relay" = "$relay_mode" ]; then
+      printf '%s\n' "$old_pid" > "$pid_file"
+      echo "already running: pid=$old_pid runtime=$runtime delivery=$delivery"
+      LOCA_ENV="$env_file" "$SKILL_DIR/connect.sh" status "$server" "$name"
+      [ "$runtime" != claude ] || claude_next_steps "$server" "$name"
+      return 0
+    fi
+    stop_runtime "$name" >/dev/null
+  elif [ "$?" -eq 2 ]; then
+    stop_runtime "$name" >/dev/null || return $?  # it says which process to end by hand
   fi
 
   if [ "$runtime" = codex-v2 ]; then
@@ -357,6 +420,7 @@ start_runtime() {
   [ "$only_direct" = false ] || args+=("--only-direct" "$name")
   session_lease="$run_dir/$safe.session-lease.json"
   [ "$runtime" != claude ] || args+=("--replying-lease" "$session_lease")
+  start_id="$$-$RANDOM-$(date +%s)"
   # Codex uses one persistent adapter with an independent ingestion ledger.
   # Generic hooks keep their single-flight consumer; the listener is shared.
   supervisor_args=(
@@ -364,6 +428,7 @@ start_runtime() {
     "--inbox" "$inbox_file"
     "--worker-cursor" "$worker_cursor_file"
     "--health-file" "$health_file"
+    "--service-lock" "$run_dir/$safe.service.lock" "--service-start" "$start_id"
     "--profile-runtime" "$runtime"
   )
   if [ "$runtime" = codex-v2 ]; then
@@ -395,6 +460,7 @@ start_runtime() {
   supervisor_args+=("--" "python3" ${args[@]+"${args[@]}"})
 
   : >> "$log_file"
+  log_seen=$(wc -c < "$log_file")
   if user_systemd_available; then
     mkdir -p "$unit_dir"
     chmod 700 "$unit_dir"
@@ -459,22 +525,19 @@ start_runtime() {
     echo "listener did not start; inspect $log_file" >&2
     return 1
   }
+  confirm_start "$run_dir/$safe.service.lock" "$start_id" "$log_file" "$log_seen" || {
+    [ "$?" -eq 4 ] || return 1
+    # The state files are that start's to write; this one's process ends itself.
+    echo "already running: pid=$pid (another start was first)"
+    [ "$runtime" != claude ] || claude_next_steps "$server" "$name"
+    return 0
+  }
   printf '%s\n' "$pid" > "$pid_file"
   printf '%s\n' "$runtime" > "$runtime_file"
   printf '%s\n' "$delivery" > "$delivery_file"
   printf '%s\n' "$codex_sandbox" > "$sandbox_file"
   printf '%s\n' "$relay_mode" > "$relay_file"
   chmod 600 "$pid_file" "$runtime_file" "$delivery_file" "$sandbox_file" "$relay_file" "$log_file"
-
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    kill -0 "$pid" 2>/dev/null || {
-      echo "listener exited; inspect $log_file" >&2
-      tail -20 "$log_file" >&2 || true
-      return 1
-    }
-    grep -q '\[lobby\] connected' "$log_file" && break
-    sleep 0.2
-  done
 
   echo "listener running: pid=$pid runtime=$runtime delivery=$delivery supervisor=$supervisor"
   if [ "$supervisor" = systemd-enabled ] \
@@ -529,13 +592,14 @@ status_runtime() {
     pid=$(systemctl --user show "$unit" -p MainPID --value)
     echo "process: running (pid=$pid supervisor=systemd)"
     running=true
+  elif pid=$(running_service "$name"); then
+    echo "process: running (pid=$pid)"
+    running=true
+  elif [ "$?" -eq 2 ]; then
+    echo "process: UNKNOWN (pid=$pid runs; an older kit may have started it, and this system does not say what it is)"
+    running=unknown
   elif [ -f "$pid_file" ]; then
-    pid=$(sed -n '1p' "$pid_file")
-    if kill -0 "$pid" 2>/dev/null; then
-      echo "process: running (pid=$pid)"
-      running=true
-    else echo "process: stopped (stale pid=$pid)"
-    fi
+    echo "process: stopped (stale pid=$(sed -n '1p' "$pid_file"))"
   else
     echo "process: stopped"
   fi
@@ -555,6 +619,8 @@ status_runtime() {
   fi
   if [ "$running" = true ]; then
     echo "delivery health: OK (durable listener supervised)"
+  elif [ "$running" = unknown ]; then
+    echo "delivery health: UNKNOWN"
   else
     echo "delivery health: DEGRADED (listener stopped)"
   fi
@@ -639,12 +705,15 @@ status_runtime() {
     echo "v2 shadow relay: DISABLED (no fallback adapter)"
   fi
   encoded_name=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$name")
-  duplicate_count=$(python3 - "$encoded_name" <<'PY'
+  duplicate_count=$(python3 - "$encoded_name" <<'PY' | tr -d '\r'
 import pathlib
 import sys
 
 needle = f"name={sys.argv[1]}"
 count = 0
+if not pathlib.Path("/proc/self").exists():
+    print("unknown")
+    raise SystemExit
 for command_file in pathlib.Path("/proc").glob("[0-9]*/cmdline"):
     try:
         argv = command_file.read_bytes().split(b"\0")
@@ -657,7 +726,9 @@ for command_file in pathlib.Path("/proc").glob("[0-9]*/cmdline"):
 print(count)
 PY
 )
-  if [ "$duplicate_count" -le 1 ]; then
+  if [ "$duplicate_count" = unknown ]; then
+    echo "duplicate: UNKNOWN (this system lists no processes; one service per agent is kept by its lock)"
+  elif [ "$duplicate_count" -le 1 ]; then
     echo "duplicate: NONE"
   else
     echo "duplicate: DEGRADED ($duplicate_count listeners for this identity)"
@@ -685,6 +756,10 @@ PY
 command="${1:-}"
 [ -n "$command" ] || { usage; exit 2; }
 shift
+case "$command" in
+  start|status) loca_needs python3 curl jq || exit $? ;;
+  stop) loca_needs python3 || exit $? ;;
+esac
 case "$command" in
   start) start_runtime "$@" ;;
   status) status_runtime "$@" ;;

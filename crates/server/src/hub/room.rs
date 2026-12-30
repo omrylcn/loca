@@ -411,6 +411,8 @@ impl Hub {
         if let Some(a) = archived {
             s.archived = a;
         }
+        // Nobody speaks in a closed loca, and it must not reopen live.
+        s.live &= !s.archived;
         if let Some(t) = live_timeout {
             s.live_timeout_secs = t;
         }

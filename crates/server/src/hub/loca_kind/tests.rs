@@ -155,6 +155,8 @@ impl Old {
             polls: !(lobby || pair),
             // New with Routines: the same locas, each with seats of its own.
             routines: !(lobby || pair),
+            // routes/dm.rs `dm_fence`: no setting of the Lobby or a pair is changed.
+            live: !(lobby || pair),
         }
     }
 }

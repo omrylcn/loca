@@ -45,6 +45,7 @@ skill/agent-room/connect.d/leaderboard.sh
 skill/agent-room/connect.d/meeting.sh
 skill/agent-room/connect.d/members.sh
 skill/agent-room/connect.d/mentat.sh
+skill/agent-room/connect.d/needs.sh
 skill/agent-room/connect.d/onboarding.sh
 skill/agent-room/connect.d/outbox.sh
 skill/agent-room/connect.d/poll.sh
@@ -73,6 +74,7 @@ skill/agent-room/notification_state.py
 skill/agent-room/orchestrator_queue.py
 skill/agent-room/outbox_send.py
 skill/agent-room/portable_lock.py
+skill/agent-room/portable_os.py
 skill/agent-room/process_end.py
 skill/agent-room/references/adapter-protocol-v1.md
 skill/agent-room/references/adapter-protocol-v2.md
@@ -91,6 +93,7 @@ skill/agent-room/runtime.sh
 skill/agent-room/runtime_agent.py
 skill/agent-room/runtime_consumer.py
 skill/agent-room/served_cards.py
+skill/agent-room/service_lock.py
 skill/agent-room/session_lease.py
 skill/agent-room/setup.ps1
 skill/agent-room/stop_listener.py

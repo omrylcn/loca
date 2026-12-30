@@ -78,13 +78,14 @@
 # <target>: "all" | "<username>" | "-" (plain wall post, no reply expected)
 # Env: ROOM_LOG (listen output path, default .agent-room/<room>.jsonl)
 #
-# `listen` always uses the shipped stdlib WebSocket client. No pip package or
-# external binary is required. Once setup has claimed LOCA_MEMBERSHIP, the same
-# process also stays in the building lobby and follows one-click calls.
+# `listen` uses the shipped stdlib WebSocket client. Once setup has claimed
+# LOCA_MEMBERSHIP, it also stays in the building lobby and follows calls.
 
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC1091 # connect.d/needs.sh is checked on its own
+. "$SCRIPT_DIR/connect.d/needs.sh"; loca_needs_for "$@" || exit $?
 _LOCA_ENV_PINNED=0
 [ "${LOCA_ENV+x}" = x ] && _LOCA_ENV_PINNED=1
 _identity_stem() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_'; }
@@ -981,8 +982,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
       --dry-run) extra=(--dry-run) ;;
       *) echo "unknown option: $opt (use --kill or --dry-run)" >&2; exit 2 ;;
     esac
-    python3 "$SCRIPT_DIR/stop_listener.py" "$host" "$name" ${extra[@]+"${extra[@]}"}
-    exit $?
+    exec python3 "$SCRIPT_DIR/stop_listener.py" "$host" "$name" ${extra[@]+"${extra[@]}"}
     ;;
 
   session)

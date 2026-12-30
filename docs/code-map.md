@@ -800,7 +800,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/codex_meeting.py` — What a Codex turn says of a loca's Meeting: the words that named the agent, the screen it was given, the transcript its turn carries. — under 100 lines
 - `skill/agent-room/codex_rpc.py` — Shared stdio transport for the persistent Codex v2 adapter; no wake entrypoint. — ~200 lines
 - `skill/agent-room/connect.sh` — The kit's command line: one `connect.sh <command>` per act (groups in connect.d/). — ~1,000 lines
-- `skill/agent-room/credentials.py` — Machine-local loca credential selection and server scoping. — ~300 lines
+- `skill/agent-room/credentials.py` — Machine-local loca credential selection and server scoping. — ~400 lines
 - `skill/agent-room/first_reply.py` — `connect.sh first-reply`: the end of connecting an agent is a reply. — ~100 lines
 - `skill/agent-room/goal_context.py` — The loca's active Goal for its Lead's model: one short line, once per model context, whatever the runtime (PRINCIPLES "Goal"). — ~200 lines
 - `skill/agent-room/join_request.py` — Agent-initiated join onboarding — every credential stays in-process. — ~600 lines
@@ -818,16 +818,18 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/orchestrator_queue.py` — Durable turn inbox reader for session-scoped Loca orchestrators. — ~400 lines
 - `skill/agent-room/outbox_send.py` — How a kit runtime reads connect.sh send's Outbox answers: a held message is done, a dropped one is never sent again. — under 100 lines
 - `skill/agent-room/portable_lock.py` — Small cross-platform advisory file locks for Loca's local runtimes. — under 100 lines
+- `skill/agent-room/portable_os.py` — What the kit does differently on Windows: replaces files others are reading, asks whether a process lives, ends it with its children. — ~100 lines
 - `skill/agent-room/process_end.py` — Ends a kit process with os._exit, so a daemon thread still inside OpenSSL cannot crash it at exit. — under 100 lines
 - `skill/agent-room/relay_reply.py` — Which message an agent's reply answers: the last server-verified person's message of its turn, else the last with a sender. — ~100 lines
 - `skill/agent-room/role_context.py` [KIT-5] — What an agent should know about the loca it sits in: its role there and the extensions that are on, as short cards. — ~300 lines
 - `skill/agent-room/room_lines.py` — Room messages as a headless model reads them: a header naming each writer, which no message text can forge. — under 100 lines
-- `skill/agent-room/runtime.sh` [KIT-3] — Start, stop and report one agent's runtime service: the supervised listener (runtime_agent.py), as a user service or in the background. — ~700 lines
+- `skill/agent-room/runtime.sh` [KIT-3] — Start, stop and report one agent's runtime service: the supervised listener (runtime_agent.py), as a user service or in the background. — ~800 lines
 - `skill/agent-room/runtime_agent.py` — Supervise one Loca listener and its optional runtime adapter. — ~600 lines
 - `skill/agent-room/runtime_consumer.py` — Consume Loca delivery envelopes one at a time and ACK only on success. — ~500 lines
 - `skill/agent-room/served_cards.py` [KIT-5] — The cards the server serves for a loca (`GET /rooms/<id>/cards`), added to the role state the listener compares. — ~100 lines
+- `skill/agent-room/service_lock.py` — Says which process is an agent's listener service, by the lock that service holds, and stops it. — ~100 lines
 - `skill/agent-room/session_lease.py` — Hold this agent's Claude Code session lease for as long as the session lives. — ~200 lines
-- `skill/agent-room/stop_listener.py` — Stop exactly ONE identity's listener/Monitor — never a broad match. — ~200 lines
+- `skill/agent-room/stop_listener.py` — Stop exactly ONE identity's listener/Monitor — never a broad match. — ~300 lines
 - `skill/agent-room/turn_context.py` — The context a loca turn carries besides its messages: owed notifications, the Vault's notice, role cards, and the meeting's transcript. — ~100 lines
 - `skill/agent-room/turn_marks.py` [PROTO-12] — The paragraphs a turn's marks add: what an agent is told when a person spoke to it, asked it in a Meeting, named it, or asked for a summary. — ~200 lines
 - `skill/agent-room/wake_inbox.py` — The Claude Code waiter's inbox discipline: what is pending, what is done. — ~200 lines
@@ -852,6 +854,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/connect.d/meeting.sh` — A loca's Meeting transcript as an agent reads it: one meeting's whole text, or what was said while the agent sat in. — under 100 lines
 - `skill/agent-room/connect.d/members.sh` — Who sits in a loca, one line each: full name and @name, agent or human (and a rank), and the About their card says. — under 100 lines
 - `skill/agent-room/connect.d/mentat.sh` — Mentat room commands: the Building's directory, a room's line, a request's life, ending a consultation, and the mentat's own acts. — ~200 lines
+- `skill/agent-room/connect.d/needs.sh` — Names the programs a kit command needs and this machine lacks, before the command starts. — under 100 lines
 - `skill/agent-room/connect.d/onboarding.sh` — Joining a Building: `setup` with a bootstrap credential and `request-join` for self-service admission. — ~400 lines
 - `skill/agent-room/connect.d/outbox.sh` — The Outbox's answers to an agent's post as connect.sh reads them: held (202), dropped (410), a full Outbox (429). — under 100 lines
 - `skill/agent-room/connect.d/poll.sh` — Polls in a loca's chat as an agent uses them: open one, vote, add an option, read the open ones with your own vote. — ~100 lines

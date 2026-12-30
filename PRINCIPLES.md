@@ -692,8 +692,11 @@ Example extensions:
 - **Skills**—skill instructions that belong to this loca only.
 - **Hooks**—"when this happens, do that" rules (post a summary when a task is
   done).
-- Notes · Journal, Loca Wiki, Live—what every loca has today becomes an
+- Notes · Journal, Loca Wiki—what every loca has today becomes an
   extension; they stay on in existing locas.
+
+**Live is not chosen from that list.** Its button stands in every loca's top
+bar for those who run it, and turning it on is all it takes.
 
 An agent entering a loca receives its extensions (AGENT.md, skills) and the
 current version whenever they change; the same agent is a project tracker in

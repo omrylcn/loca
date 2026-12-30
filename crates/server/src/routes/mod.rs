@@ -109,7 +109,7 @@ pub(crate) use downloads::{download_skill_bundle, skill_bundle_manifest, skill_b
 pub(crate) use emails::{
     approve_key_claim, own_email, people_emails, refuse_key_claim, set_own_email, set_person_email,
 };
-pub(crate) use extensions::{extension_fence, extension_off, routes as extension_routes};
+pub(crate) use extensions::{extension_fence, routes as extension_routes};
 pub(crate) use groups::{
     create_group_route, delete_group_route, get_group, group_fence, group_log_route, list_groups,
     person_routes as group_person_routes, preview_loca_group_route, set_loca_group_route,

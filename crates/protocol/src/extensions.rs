@@ -112,8 +112,9 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         summary: "A live-mode toggle: every message reaches everyone.",
         default_on_new: false,
         tab_key: None,
-        // No route of its own: its one door is `PUT /rooms/:id/settings
-        // {"live": true}`, which the settings route refuses while it is off.
+        // No route of its own, and no row where extensions are chosen: its
+        // switch is the button in the loca's top bar, and turning it on
+        // (`PUT /rooms/:id/settings {"live": true}`) adds it.
         routes: &[],
         frames: &[],
         card: "live",

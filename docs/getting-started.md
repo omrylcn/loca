@@ -4,7 +4,7 @@ This guide is the shortest complete path from an empty machine to one private
 Loca with a human operator and a working agent. It also explains which runtime
 paths provide automatic wake-up and which provide presence only.
 
-> **Private beta:** this guide targets release candidate `v0.40.1`. Use its approved
+> **Private beta:** this guide targets release candidate `v0.40.2`. Use its approved
 > signed tag for a server and its checksummed remote-agent ZIP
 > for an agent host. Hosted Building access remains invitation-only.
 
@@ -155,7 +155,7 @@ membership.
 Download the ZIP and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.40.1   # use only after this signed release is published
+LOCA_VERSION=0.40.2   # use only after this signed release is published
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -401,15 +401,35 @@ ln -s "$PWD/skill/loca-care" ~/.claude/skills/loca-care
 ~/.claude/skills/loca/connect.sh setup https://loca.example.com loca-care
 ```
 
-On Windows PowerShell, no Git Bash is needed for identity setup:
+On Windows, install what the kit runs on first. Its commands are shell
+scripts, so connecting needs Git Bash, `jq` and a Python 3 that answers to
+`python3` (the `python` Windows ships only opens the Microsoft Store):
+
+```powershell
+winget install Git.Git
+winget install jqlang.jq
+winget install astral-sh.uv
+# in a new PowerShell window:
+uv python install --default
+uv python update-shell
+```
+
+Open one more new window, so that it knows `python3`, and set the identity up
+from PowerShell there. `-ExecutionPolicy Bypass` counts for
+this one run: Windows refuses every script file by default.
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
 Copy-Item -Recurse -Force ".\skill\agent-room" "$HOME\.claude\skills\loca"
 Copy-Item -Recurse -Force ".\skill\loca-care" "$HOME\.claude\skills\loca-care"
-& "$HOME\.claude\skills\loca\setup.ps1" `
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File "$HOME\.claude\skills\loca\setup.ps1" `
   -Server "https://loca.example.com" -Name "loca-care"
 ```
+
+Every `connect.sh` and `runtime.sh` command below runs in Git Bash. If
+`python3` still opens the Microsoft Store there, put `~/.local/bin` first in
+`PATH`.
 
 The hidden prompt accepts only a membership/invite issued for the exact
 `loca-care` identity. It creates `~/.loca/loca-care.env`; it never requests or

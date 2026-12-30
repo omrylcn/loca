@@ -29,6 +29,8 @@ import urllib.request
 from typing import Any, Callable
 from urllib.parse import quote, urlencode
 
+from portable_os import replace_file
+
 TRANSCRIPT_EXTENSION = "transcript"
 
 TRANSCRIPT_NOTE = (
@@ -244,7 +246,7 @@ class MeetingPull:
         try:
             with open(temporary, "w", encoding="utf-8") as handle:
                 json.dump(self.cursors, handle)
-            os.replace(temporary, self.state_path)
+            replace_file(temporary, self.state_path)
         except OSError as error:
             sys.stderr.write(f"meeting cursor not kept ({error})\n")
 

@@ -3,8 +3,9 @@
 // and the tabs that follow the set. Chat is always on; the rest
 // is chosen per loca: on the create screen (`+`) and under This Loca ›
 // Extensions. The server refuses what is off — this file only stops offering
-// it: tabs and the live toggle follow the loca's set, and data for an
-// extension that is off is never fetched. Which extensions exist, their names
+// it: the tabs follow the loca's set, and data for an extension that is off
+// is never fetched. Live is not chosen here: its button is in the top bar
+// (admin.js takesLive). Which extensions exist, their names
 // and which tab each one shows (`tab_key`, the tab's `data-tab`) come from
 // the server's catalog; this file keeps no list of its own.
 
@@ -48,6 +49,12 @@ function extensionOn(id) {
   return !!list && list.includes(id);
 }
 
+/// Whether extension `id` is chosen from a list. Live is not: its switch is
+/// the button in the loca's top bar (admin.js takesLive).
+function isChosenFromList(id) {
+  return id !== "live";
+}
+
 /// The server's catalog, or null until it has been read.
 function extensionCatalogList() {
   return extensionCatalogCache?.catalog || state.locaExtensions?.catalog || null;
@@ -67,7 +74,7 @@ function extensionName(id) {
   return extensionSpec(id)?.name || id;
 }
 
-/// Tabs, the live toggle and the This Loca block follow the set. Called from
+/// Tabs and the This Loca block follow the set. Called from
 /// renderSettings, so every settings frame (a change by someone else too)
 /// lands here, and again when the catalog arrives.
 function applyLocaExtensions() {
@@ -80,10 +87,6 @@ function applyLocaExtensions() {
     const spec = extensionOfTab(tab.dataset.tab);
     const on = !!list && !!spec && list.includes(spec.id);
     tab.classList.toggle("hidden", !on && !continuityShowsTab(tab.dataset.tab));
-  }
-  if (list && !list.includes("live")) {
-    $("liveToggle").classList.add("hidden");
-    $("liveBadge").classList.add("hidden");
   }
   const current = extensionOfTab(state.tab);
   if (list && current && !list.includes(current.id) && !continuityShowsTab(state.tab)) switchTab("chat");
@@ -194,11 +197,12 @@ function locaExtensionsBlock() {
   if (!state.room || isDm(state.room) || isLobbyRoom(state.room)) return "";
   const list = currentExtensions();
   const unknown = !list || (list.length && !extensionCatalogList());
+  const chosen = (list || []).filter(isChosenFromList);
   const chips = unknown && list && extensionCatalogRetry.exhausted
     ? `<span class="extnone" id="extUnavailable">Could not load the extension list.</span>` +
       `<button type="button" class="extlink" id="extRetry">Try again</button>`
     : unknown ? `<span class="extnone">Loading…</span>`
-    : list.length ? list.map(id => `<span class="extchip">${esc(extensionName(id))}</span>`).join("")
+    : chosen.length ? chosen.map(id => `<span class="extchip">${esc(extensionName(id))}</span>`).join("")
     : `<span class="extnone">Chat only</span>`;
   const canManage = !!state.locaExtensions?.can_manage;
   const link = state.locaExtensions
@@ -245,8 +249,7 @@ function renderCreateTabsLine() {
     .map(input => input.value);
   const catalog = extensionCatalogCache?.catalog || [];
   const tabs = ["Chat", ...catalog.filter(spec => spec.tab && ticked.includes(spec.id)).map(spec => spec.tab)];
-  const live = ticked.includes("live") ? " + live toggle" : "";
-  $("extCreateTabs").innerHTML = `Tabs in this loca: <b>${tabs.map(esc).join(" · ")}</b>${esc(live)}`;
+  $("extCreateTabs").innerHTML = `Tabs in this loca: <b>${tabs.map(esc).join(" · ")}</b>`;
 }
 
 /// The Floor choice: the Ground floor, or a floor this person may open a loca
@@ -354,7 +357,7 @@ async function openCreateLoca(name = "", group = "") {
     // The Loca Board needs a Lead, which a loca being opened does not have
     // yet (the server refuses it here); it is turned on later, under Manage.
     $("extCreateAdd").innerHTML =
-      catalog.filter(spec => !defaults.includes(spec.id) && spec.id !== "board")
+      catalog.filter(spec => !defaults.includes(spec.id) && spec.id !== "board" && isChosenFromList(spec.id))
         .map(spec => extensionRow(spec, false)).join("");
     renderCreateTabsLine();
   } catch (error) {
@@ -435,7 +438,7 @@ function renderExtensionManage() {
   // add/remove button itself: the same data-ext-add / data-ext-remove, the
   // same action; its words ("Added", "Add") stay for screen readers and the
   // switch draws On or Off.
-  const rows = catalog.map(spec => {
+  const rows = catalog.filter(spec => isChosenFromList(spec.id)).map(spec => {
     const on = enabled.includes(spec.id);
     const action = canManage
       ? (on

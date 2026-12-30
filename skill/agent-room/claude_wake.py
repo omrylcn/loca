@@ -22,11 +22,13 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from portable_lock import lock_file
+from portable_lock import held_elsewhere, lock_file
+from portable_os import patiently, pid_alive, replace_file
 
 # The People view's profile id for Claude Code, whatever bridge runs it.
 # Kept as it was so an older server or web shows a newer kit correctly.
@@ -109,7 +111,7 @@ def owner_key(environ: dict[str, str] | None = None) -> str:
 
 def read_json(path: Path) -> dict[str, Any] | None:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(patiently(lambda: path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return None
     return value if isinstance(value, dict) else None
@@ -126,7 +128,7 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, path)
+        replace_file(temp, path)
     finally:
         try:
             temp.unlink()
@@ -134,9 +136,35 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
             pass
 
 
+class SignOfLife:
+    """The file a session's lease or waiter rewrites to say that it lives.
+
+    A write that fails does not end the process: a full or slow disk, or on
+    Windows a program that keeps the file open, is no reason to end the
+    session's presence or its wait. It is said once on stderr, and the next
+    renewal tries again.
+    """
+
+    def __init__(self, path: Path, command: str, what: str) -> None:
+        self.path, self.command, self.what, self.said = path, command, what, ""
+
+    def renew(self, owner: str) -> None:
+        try:
+            write_json(self.path, {
+                "pid": os.getpid(), "owner": owner,
+                "claude_pid": session_pid(), "updated_at_ms": now_ms(),
+            })
+            self.said = ""
+        except OSError as error:
+            if str(error) != self.said:
+                print(f"{self.command}: could not renew the {self.what} file: {error}",
+                      file=sys.stderr, flush=True)
+            self.said = str(error)
+
+
 def remove(path: Path) -> None:
     try:
-        path.unlink()
+        patiently(path.unlink)
     except FileNotFoundError:
         pass
 
@@ -182,35 +210,6 @@ def service_state(paths: WakePaths, now: int | None = None) -> tuple[str, str]:
     if health.get("service") != "RUNNING":
         return "DOWN", ""
     return "RUNNING", str(health.get("listener") or "")
-
-
-def pid_alive(pid: int) -> bool:
-    """Whether a process exists, without signalling it on any platform.
-
-    On Windows ``os.kill(pid, 0)`` would terminate the process, so ask the
-    kernel through OpenProcess instead.
-    """
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        import ctypes
-
-        synchronize, still_running = 0x00100000, 0x00000102
-        kernel = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        handle = kernel.OpenProcess(synchronize, False, pid)
-        if not handle:
-            return False
-        try:
-            return kernel.WaitForSingleObject(handle, 0) == still_running
-        finally:
-            kernel.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 class LockHeld(RuntimeError):
@@ -262,9 +261,11 @@ def acquire_lock(path: Path, role: str, owner: str):
     handle = os.fdopen(fd, "r+b")
     try:
         lock_file(handle.fileno(), blocking=False)
-    except (BlockingIOError, OSError):
+    except OSError as error:
         handle.close()
-        raise LockHeld(read_lock_holder(path)) from None
+        if held_elsewhere(error):
+            raise LockHeld(read_lock_holder(path)) from None
+        raise
     # Byte zero stays a newline: Windows locks it, so another process reads
     # the holder's lines from byte one on every platform.
     handle.seek(0)
@@ -353,22 +354,27 @@ def live_lease_of_other(lease: dict[str, Any] | None, owner: str,
     return str(claude or lease.get("pid") or "?")
 
 
-def lock_holder(path: Path) -> dict[str, str] | None:
+def lock_holder(path: Path, clear: bool = False) -> dict[str, str] | None:
     """What the current holder of a lock wrote, or None when nobody holds it.
 
     Probes without writing: the lock is taken and released at once, and the
-    file is left as it was.
+    file is left as it was. With ``clear``, what a holder that ended had
+    written is removed: whoever looks while this probe holds the lock would
+    read it as the present holder's. A file this user may not open (left by a
+    start under sudo) says nothing, as if it were not there.
     """
     try:
-        fd = os.open(path, os.O_RDWR)
-    except FileNotFoundError:
+        fd = patiently(lambda: os.open(path, os.O_RDWR))
+    except (FileNotFoundError, PermissionError):
         return None
     try:
         lock_file(fd, blocking=False)
-    except (BlockingIOError, OSError):
+        if clear:
+            os.ftruncate(fd, 1)  # byte zero is the one that is locked
+    except OSError as error:
+        return read_lock_holder(path) if held_elsewhere(error) else None
+    finally:
         os.close(fd)
-        return read_lock_holder(path)
-    os.close(fd)
     return None
 
 

@@ -1930,18 +1930,17 @@ async fn an_extension_that_is_off_is_refused_and_outsiders_learn_nothing() {
         assert_eq!(status, 201, "{v}");
     }
 
-    // Members, extension off: every route refused with the fence's 403. The
-    // operator side of `live` is the Master's (participants cannot change
-    // settings at all), so the Master stands in for that one door.
+    // Members, extension off: every route refused with the fence's 403. Live
+    // has no fence: turning it on adds it, and only whoever runs the loca can
+    // (`ws/extensions`).
     set_extensions(&base, "fenced", &[]).await;
     for (who, token) in [("ayse", &ayse), ("bot", &bot)] {
         for (ext, method, path, body) in routes_of("fenced") {
-            let headers: Vec<(&str, &str)> = if ext == "live" {
-                admin().to_vec()
-            } else {
-                sess(token).to_vec()
-            };
-            let (status, v) = call(method.clone(), format!("{base}{path}"), &headers, body).await;
+            if ext == "live" {
+                continue;
+            }
+            let (status, v) =
+                call(method.clone(), format!("{base}{path}"), &sess(token), body).await;
             assert!(
                 fenced(status, &v, ext),
                 "{who}: {method} {path} with {ext} off must be refused: {status} {v}"

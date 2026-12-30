@@ -35,8 +35,9 @@ and some server sentences keep `birebir`. **Care** is the ranks' own loca.
 ```
 
 The `+` screen has two presets. **Loca** ticks the catalog's defaults (Notes,
-Journal, Loca Wiki); **Lounge** ticks none (chat only). Focus, Live and the
-Vault are offered unticked. The Loca Board is not offered, because a new
+Journal, Loca Wiki); **Lounge** ticks none (chat only). Focus, the
+Vault and the rest are offered unticked. Live is a button in the top bar, not
+an offer. The Loca Board is not offered, because a new
 loca has no Lead yet; the server refuses it on `POST /rooms` (409). The web
 client sends the ticked list with `POST /rooms {"name", "extensions": [...]}`.
 
@@ -90,8 +91,11 @@ answer, so the fence never tells outsiders what a loca has switched on.
 
 Details that follow from the rules:
 
-- Live has no routes. `PUT /rooms/:id/settings {"live": true}` is refused
-  with the same 403 while Live is off, and removing Live also ends live mode.
+- Live has no routes and is chosen from no list: its switch is the button in
+  the loca's top bar, there for whoever runs the loca. `PUT
+  /rooms/:id/settings {"live": true}` adds it to the set when it is missing,
+  with a Journal line (`admit_live`), except in a direct message (403) and a
+  mentat room (409). Removing Live over the API also ends live mode.
 - The Loca Board's refusal says so first: `The Loca Board is off in this
   loca — this extension is off in this loca: board (Loca Board). …`.
 - Loca search returns no notes while Notes is off.
@@ -109,7 +113,7 @@ Details that follow from the rules:
 
 The web client (`web/assets/extensions.js`) keeps no list of its own: names,
 the create screen and which tab each extension shows come from the catalog.
-It shows tabs and the live toggle only for what is on, never fetches data for
+It shows tabs only for what is on, never fetches data for
 an extension that is off, and offers **Manage** (or **View** for those who
 cannot change it) under This Loca › Extensions.
 

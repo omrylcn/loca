@@ -46,9 +46,10 @@ test("the + screen ticks the defaults and creates the loca with the chosen set",
     .toEqual([["chat", true, true], ["notes", true, false], ["journal", true, false], ["wiki", true, false]]);
   // Add offers the rest of the server's catalog, none ticked. The catalog itself
   // is the server's test; a new extension changes no list here. The Loca Board
-  // needs a Lead, so it is not offered before there is a loca.
+  // needs a Lead, so it is not offered before there is a loca; Live is a button
+  // in the top bar, not something to choose.
   const { catalog, defaults: ticked } = await (await request.get("/extensions", { headers: MASTER })).json();
-  const offered = catalog.map(spec => spec.id).filter(id => !ticked.includes(id) && id !== "board");
+  const offered = catalog.map(spec => spec.id).filter(id => !ticked.includes(id) && !["board", "live"].includes(id));
   expect(offered).toContain("focus");
   expect(await page.locator("#extCreateAdd input").evaluateAll(rows => rows.map(r => [r.value, r.checked])))
     .toEqual(offered.map(id => [id, false]));
@@ -74,7 +75,8 @@ test("the + screen ticks the defaults and creates the loca with the chosen set",
   const server = await (await request.get("/rooms/ext-new/extensions", { headers: MASTER })).json();
   expect(server.enabled).toEqual(["notes", "focus", "journal"]);
   await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Journal"]);
-  await expect(page.locator("#liveToggle")).toBeHidden();
+  // Nobody chose Live, and its button is there.
+  await expect(page.locator("#liveToggle")).toHaveText("◉ Live: off");
   // The server refuses the Wiki, not just the tab.
   expect((await request.get("/rooms/ext-new/wiki", { headers: MASTER })).status()).toBe(403);
   await page.close();
@@ -104,15 +106,21 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
 
   await item("Loca Wiki").locator("button").click();
   await expect(item("Loca Wiki").locator("button")).toHaveText("Added");
-  await item("Live").locator("button").click();
-  await expect(item("Live").locator("button")).toHaveText("Added");
+  await expect(item("Live")).toHaveCount(0);
   await item("Notes").locator("button").click();
   await expect(item("Notes").locator("button")).toHaveText("Add");
   await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Focus", "Journal", "Loca Wiki"]);
-  await expect(block.locator(".extchip")).toHaveText(["Journal", "Loca Wiki", "Live"]);
+  await expect(block.locator(".extchip")).toHaveText(["Journal", "Loca Wiki"]);
   await page.keyboard.press("Escape");
   await expect(manage).toBeHidden();
-  await expect(page.locator("#liveToggle")).toBeVisible();
+
+  // Live is not in the loca's set, yet its button stands in the top bar for
+  // whoever runs the loca, and one click is all it takes.
+  await expect(page.locator("#liveToggle")).toHaveText("◉ Live: off");
+  await page.locator("#liveToggle").click();
+  await expect(page.locator("#liveToggle")).toHaveText("● Live: on");
+  await expect(page.locator("#liveBadge")).toBeVisible();
+  await expect(block.locator(".extchip")).toHaveText(["Journal", "Loca Wiki"]);
 
   // The Journal records who changed what.
   const journal = await (await request.get(`/rooms/${room}/journal`, { headers: MASTER })).json();
@@ -142,7 +150,10 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await expect.poll(() => reader.evaluate(() => state.ws?.readyState)).toBe(1);
   await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Journal", "Loca Wiki"]);
   await reader.evaluate(() => setSidebarView("loca"));
-  await expect(reader.locator("#locaSummary .extchip")).toHaveText(["Journal", "Loca Wiki", "Live"]);
+  await expect(reader.locator("#locaSummary .extchip")).toHaveText(["Journal", "Loca Wiki"]);
+  // A participant sees that Live is on and has no button for it.
+  await expect(reader.locator("#liveBadge")).toBeVisible();
+  await expect(reader.locator("#liveToggle")).toBeHidden();
   await expect(reader.locator("#extManageOpen")).toHaveText("View");
   await reader.locator("#extManageOpen").click();
   await expect(reader.locator("#extManage")).toBeVisible();
@@ -154,6 +165,38 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   expect((await request.put(`/rooms/${room}/extensions/focus`, { headers: MASTER })).ok()).toBeTruthy();
   await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Focus", "Journal", "Loca Wiki"]);
   await reader.close();
+  await page.close();
+});
+
+test("a refused Live says why, and a closed loca has no Live button until it opens again", async ({ browser, request }) => {
+  const room = "ext-live-closed";
+  await provisionRooms(request, [room]);
+  const page = await masterPage(browser, request);
+  await page.evaluate((room) => joinRoom(room), room);
+  await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
+  const button = page.locator("#liveToggle");
+  await expect(button).toHaveText("◉ Live: off");
+
+  const settingsUrl = `**/rooms/${room}/settings`;
+  await page.route(settingsUrl, (route) => route.request().method() === "PUT"
+    ? route.fulfill({ status: 503, body: "could not save the settings" }) : route.fallback());
+  const said = page.waitForEvent("dialog").then(async (dialog) => {
+    const words = dialog.message();
+    await dialog.dismiss();
+    return words;
+  });
+  await button.click();
+  expect(await said).toBe("could not save the settings");
+  await expect(button).toHaveText("◉ Live: off");
+  await page.unroute(settingsUrl);
+
+  for (const [archived, there] of [[true, false], [false, true]]) {
+    const saved = await request.put(`/rooms/${room}/settings`, { headers: MASTER, data: { archived } });
+    expect(saved.ok()).toBeTruthy();
+    await expect(button).toBeVisible({ visible: there });
+  }
+  await button.click();
+  await expect(button).toHaveText("● Live: on");
   await page.close();
 });
 

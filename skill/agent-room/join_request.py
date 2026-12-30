@@ -83,6 +83,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import credentials  # noqa: E402  (shared atomic 600 identity-env writer)
+from portable_os import replace_file  # noqa: E402
 
 POLL_INTERVAL = 3.0
 HTTP_TIMEOUT = 10.0
@@ -166,7 +167,7 @@ def write_state(state_file, rid, secret):
         except OSError:
             pass
         raise
-    os.replace(tmp, state_file)
+    replace_file(tmp, state_file)
     os.chmod(state_file, 0o600)
 
 
@@ -443,7 +444,7 @@ def write_claim_state(state_file, server, invite_id, claim_id, stored=None):
         except OSError:
             pass
         raise
-    os.replace(tmp, state_file)
+    replace_file(tmp, state_file)
     os.chmod(state_file, 0o600)
 
 
