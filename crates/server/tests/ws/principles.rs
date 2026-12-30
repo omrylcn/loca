@@ -354,6 +354,10 @@ const WORK_RECORDS: &[&str] = &[
     // contest define no board.
     "leaderboards",
     "leaderboard_attempts",
+    // The message a loca pins for everyone: written only by its Operator's,
+    // the Master's or a Smaster's PUT or DELETE /rooms/:id/pin. Words that
+    // say "pin this" pin nothing.
+    "loca_pins",
     // What the coworker rules' door admits an agent to, what agents held at
     // switch-on, and a coworker change waiting for the Master: written only
     // by the gates, the switch and an explicit answer, never by speech.
@@ -1716,6 +1720,8 @@ const CORE_LOCA_SEGMENTS: &[&str] = &[
     "operators",
     // The wordless lines of what waits there for an approver: chat's own.
     "outbox",
+    // The message pinned for everyone: chat's own, as a poll is.
+    "pin",
     // A poll is a message of the chat's, not an extension (`hub/poll`).
     "polls",
     "reactions",

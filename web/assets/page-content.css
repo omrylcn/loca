@@ -48,7 +48,7 @@
 /* The note reader: the whole note over the page, at Chat's reading size (the
    body as a message's, Appearance's text size included: personal.css), in the
    frame of the app's other dialogs: a head, a body that scrolls, a foot. */
-.notereader { box-sizing: border-box; width: min(640px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px);
+.notereader { box-sizing: border-box; width: min(960px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px);
   padding: 0; overflow: hidden; border: 0; border-radius: 16px; background: var(--panel); color: var(--txt);
   box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent); }
 .notereader[open] { display: flex; flex-direction: column; }
@@ -59,13 +59,14 @@
 .notereader .readertitle { min-width: 0; padding-top: 6px; }
 .notereader .nkey { margin: 0; font: 600 13px/1.35 var(--font-mono, var(--mono)); color: var(--accent2); overflow-wrap: anywhere; }
 .notereader .ntitle { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.notereader .readeracts { flex: 0 0 auto; display: flex; gap: 4px; }
 .notereader .readerclose { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
   border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .notereader .readerclose:hover, .notereader .readerclose:focus-visible { background: var(--panel2); color: var(--txt); outline: none; }
 .notereader .readerbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 20px 18px; }
 .notereader .readerbody:focus { outline: none; }
 .notereader .readerbody:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
-.notereader .nbody { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.notereader .nbody { max-width: 760px; margin-inline: auto; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 /* Its Markdown in steps of the body, so it scales with the text size. */
 .notereader .nbody h1 { margin: 0 0 8px; font-size: 1.3em; }
 .notereader .nbody h2 { margin: 16px 0 6px; font-size: 1.15em; }
@@ -74,6 +75,11 @@
 .notereader .nbody table, .notereader .nbody code.inline, .notereader .nbody pre.code { font-size: .92em; }
 .notereader .nbody pre.code { margin: 8px 0; padding: 10px 12px; border-radius: 8px; overflow-x: auto; }
 .notereader .nmeta { flex: 0 0 auto; margin: 0; padding: 10px 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+/* Full screen (F): the window less a small margin. A phone's reader is a full sheet already. */
+@media (min-width: 761px) {
+  .notereader.full { width: calc(100vw - 24px); height: calc(100dvh - 24px); max-height: none; border-radius: 12px; }
+  .notereader.full .readerbox { flex: 1 1 auto; max-height: none; }
+}
 #notesPanel .note .nmeta { margin: 0; font-size: 12px; color: var(--dim); }
 #notesPanel .note .nrev { color: var(--dim); }
 #notesPanel .note .nwrite { font-size: 12px; color: var(--dim); }

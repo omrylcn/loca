@@ -182,6 +182,8 @@ function jsonTreeView(root) {
 const CSV_DRAWN_ROWS = 5000;
 const CSV_DRAWN_COLUMNS = 200;
 const CSV_DRAWN_CELLS = 100000;
+// A cell this long or shorter, on one line, is short: a name, a date, a number.
+const CSV_SHORT_CELL = 24;
 
 // What divides a .csv file's fields: the most frequent of comma, semicolon and
 // tab in its first record, one that stands as often in the second record
@@ -316,10 +318,13 @@ function csvTableView(parsed, delimiter, tools) {
   const columns = Math.min(width, CSV_DRAWN_COLUMNS);
   const atOnce = Math.min(CSV_DRAWN_ROWS, Math.floor(CSV_DRAWN_CELLS / columns));
   const marks = csvDecimalMarks(rows, columns, delimiter);
-  // A column of numbers (blanks aside) lines up on the right.
-  const numbers = Array(columns).fill(false), words = Array(columns).fill(false);
+  // A column of numbers (blanks aside) lines up on the right. A column of
+  // short one-line cells never wraps; a column of longer text keeps a width
+  // to wrap in, and a table wider than the viewer scrolls sideways.
+  const numbers = Array(columns).fill(false), words = Array(columns).fill(false), long = Array(columns).fill(false);
   for (const row of rows) {
     row.slice(0, columns).forEach((cell, at) => {
+      if (cell.length > CSV_SHORT_CELL || cell.includes("\n")) long[at] = true;
       if (cell.trim() === "") return;
       if (Number.isNaN(csvNumber(cell, marks[at]))) words[at] = true;
       else numbers[at] = true;
@@ -370,7 +375,7 @@ function csvTableView(parsed, delimiter, tools) {
       for (let at = 0; at < columns; at += 1) {
         const td = tr.insertCell();
         td.textContent = r[at] ?? "";
-        if (numbers[at] && !words[at]) td.className = "num";
+        td.className = [numbers[at] && !words[at] && "num", long[at] ? "long" : "short"].filter(Boolean).join(" ");
       }
       return tr;
     }));

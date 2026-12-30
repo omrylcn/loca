@@ -22,6 +22,44 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-30
+
+### Added
+
+- A loca can pin one message for everyone in it. Until now a pin was only
+  the pinning person's, kept in their browser: nobody else saw it, not even
+  the same person on another device, and people asked why the pinned
+  message was not there for the rest of the loca. The loca's Operator, the
+  Master and Smasters now pin one of its messages for everyone (`PUT
+  /rooms/:id/pin`) and take it down (`DELETE`); a new pin replaces the one
+  before. Everyone who may enter reads it (`GET /rooms/:id/pin`), the pages
+  that have the loca open hear it at once (the `pin` frame), and `connect.sh
+  context` ends with it for an agent. A pin says nothing in the chat and
+  wakes nobody; it goes with its message, and a closed loca keeps showing it.
+  The Lead, members and agents are refused. A person's own pin stays as it
+  was.
+- The page shows the loca's pin for everyone. A message's ⋯ menu offers
+  **Pin for everyone** (or **Unpin for everyone**) beside your own **Pin** to
+  the loca's Operator, the Master and Smasters, and a gold one-line bar on
+  top of the chat shows the pinned message to everyone with the loca open,
+  at once and after a reload: who wrote it and its first line; a click goes
+  to the message, and **unpin ×** takes it down for those allowed (not while
+  the loca is closed). Your own pin's bar now says "pinned for you" and sits
+  under the loca's, so the two are not confused.
+
+### Changed
+
+- The note reader and the file viewer open roomier and have a full screen
+  button (or F) in their head. The note reader was a 640 px card, so a long
+  README read as a narrow strip, and a wide CSV or JSON file had no more room
+  than the viewer's fixed box. Now a note opens 960 px wide with its text in
+  a column of comfortable length, a file 1040 px wide, and full screen fills
+  the window less a small margin. The choice is kept in this browser for
+  notes and for files apart, so the next one opens the same way. A CSV table
+  no longer breaks short values such as "City 10" or a date over two lines:
+  a wide table scrolls sideways instead. On a phone both already fill the
+  screen, so the button is not shown there.
+
 ## [0.41.0] - 2026-12-30
 
 ### Added
@@ -6916,7 +6954,8 @@ or container image of its own.
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/omrylcn/loca/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/omrylcn/loca/compare/v0.40.2...v0.41.0
 [0.40.2]: https://github.com/omrylcn/loca/compare/v0.40.1...v0.40.2
 [0.40.1]: https://github.com/omrylcn/loca/compare/v0.40.0...v0.40.1

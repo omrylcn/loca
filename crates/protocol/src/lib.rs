@@ -14,6 +14,8 @@ mod leaderboard;
 pub use leaderboard::*;
 mod lessons;
 pub use lessons::*;
+mod loca_pin;
+pub use loca_pin::*;
 mod mentat;
 pub use mentat::*;
 mod notes;
@@ -302,6 +304,12 @@ pub enum ServerFrame {
     #[serde(rename = "leaderboard_removed")]
     LeaderboardRemoved {
         id: u64,
+    },
+    /// The loca's pin changed: a message was pinned for everyone (`pin`),
+    /// replacing the one before, or the pin was taken down (`null`). It
+    /// wakes nobody.
+    Pin {
+        pin: Option<LocaPin>,
     },
     /// The loca's goal was created or changed.
     Goal {

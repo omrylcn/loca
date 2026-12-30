@@ -92,7 +92,7 @@ for (const [width, height] of [[1280, 860], [390, 844]]) {
     const box = await reader.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
-    if (width >= 760) expect(box.width).toBeLessThanOrEqual(680);
+    if (width >= 760) expect(box.width).toBeLessThanOrEqual(960);
 
     // Appearance's text size moves them together.
     for (const size of ["small", "large", "larger"]) {

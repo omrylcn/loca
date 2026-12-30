@@ -271,9 +271,40 @@ def _print_cards(cards, room, name):
     print(f"Read one: connect.sh card SERVER {room} {name} <id>")
 
 
+# How much of a pinned message's first line ``connect.sh context`` shows.
+PIN_LINE_CHARS = 200
+
+
+def pin_line(text):
+    """The loca's pin for everyone as one line, from ``GET /rooms/:id/pin``
+    (its ``pin``), or None when nothing is pinned or it cannot be read. The
+    words are a person's, shown as they are seen: context, not a task."""
+    try:
+        document = json.loads(text)
+    except (ValueError, RecursionError):
+        document = None
+    pin = document.get("pin") if isinstance(document, dict) else None
+    message = pin.get("message") if isinstance(pin, dict) else None
+    if not isinstance(message, dict) or not isinstance(message.get("text"), str) \
+            or type(message.get("id")) is not int:
+        return None
+    number = message["id"]
+    files = message.get("attachments")
+    files = files if isinstance(files, list) else []
+    names = [item["name"] for item in files if isinstance(item, dict) and isinstance(item.get("name"), str)]
+    # A message may be its files alone.
+    first = next((row for row in message["text"].splitlines() if row.strip()), ", ".join(names))
+    words = _plain(first, 10 * PIN_LINE_CHARS)
+    if len(words) > PIN_LINE_CHARS:
+        words = words[:PIN_LINE_CHARS].rstrip() + " …"
+    return (f"Pinned for everyone here by {_plain(pin.get('by'), MAX_TITLE) or 'someone'}: "
+            f"#{number} {_plain(message.get('sender'), MAX_TITLE)}: {words}")
+
+
 KIT_CARDS_SAID = "The server's cards could not be read here: these are the kit's own.\n"
 NO_SETTINGS_SAID = "The loca's settings could not be read, so no card can be chosen.\n"
 USAGE = """usage: role_context.py show ROOM NAME            < settings, then the server's cards
+       role_context.py pin ROOM                     < the loca's pin (GET /rooms/:id/pin)
        role_context.py list served|kit ROOM NAME    < the server's cards|settings
        role_context.py card served|kit ROOM NAME ID < the same
 """
@@ -282,13 +313,18 @@ USAGE = """usage: role_context.py show ROOM NAME            < settings, then the
 def main(argv):
     # connect.sh's `context`, `cards` and `card`. Exit 1: the document is not
     # what it was said to be; 6: no such card.
-    words = {"show": 4, "list": 5, "card": 6}
+    words = {"show": 4, "list": 5, "card": 6, "pin": 3}
     if len(argv) < 2 or len(argv) != words.get(argv[1]) or (
-            argv[1] != "show" and argv[2] not in ("served", "kit")):
+            argv[1] not in ("show", "pin") and argv[2] not in ("served", "kit")):
         sys.stderr.write(USAGE)
         return 2
     # One broken byte in a card must not take the settings before it along.
     text = sys.stdin.buffer.read().decode("utf-8", "replace")
+    if argv[1] == "pin":
+        line = pin_line(text)
+        if line:
+            print(line)
+        return 0
     if argv[1] == "show":
         room, name = argv[2:4]
         try:

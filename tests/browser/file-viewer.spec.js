@@ -575,7 +575,7 @@ for (const [width, height] of [[1280, 860], [390, 844]]) {
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       expect(box.y + box.height).toBeLessThanOrEqual(height);
       // Every control in the head is in view and big enough to press.
-      for (const control of await dialog.locator(".fvhead button").all()) {
+      for (const control of await dialog.locator(".fvhead button:visible").all()) {
         const b = await control.boundingBox();
         expect(b.x + b.width).toBeLessThanOrEqual(width);
         expect(b.height).toBeGreaterThanOrEqual(width < 760 ? 40 : 32);

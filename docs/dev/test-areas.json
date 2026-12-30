@@ -61,14 +61,14 @@
   },
   "Chat and files": {
    "what": "messages and what is attached to them: writing, addressing, threads, pins, drafts, search, polls, the Files tab",
-   "pages": ["polls"],
+   "pages": ["polls", "loca-pin"],
    "files": [
     "tests/browser/address-line.spec.js", "tests/browser/agent-replying.spec.js",
     "tests/browser/attach-paste-drop.spec.js", "tests/browser/attachment-download.spec.js",
     "tests/browser/attachments-names.spec.js", "tests/browser/attachments-objecturl.spec.js",
     "tests/browser/building-search.spec.js", "tests/browser/chat-rows.spec.js",
     "tests/browser/composer-tools.spec.js", "tests/browser/file-viewer.spec.js", "tests/browser/files-tab.spec.js",
-    "tests/browser/live-expired.spec.js",
+    "tests/browser/live-expired.spec.js", "tests/browser/reader-full-screen.spec.js",
     "tests/browser/loca-drafts.spec.js", "tests/browser/markdown-links.spec.js",
     "tests/browser/mention-grammar.spec.js", "tests/browser/message-actions.spec.js",
     "tests/browser/message-copy.spec.js", "tests/browser/message-pin.spec.js",

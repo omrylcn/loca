@@ -50,7 +50,7 @@ class Room(BaseHTTPRequestHandler):
         self.server.asked.append((self.path, self.headers.get("x-room-token")))
         if self.server.elsewhere:
             self.send_response(307)
-            self.send_header("location", self.server.elsewhere + self.path)
+            self.send_header("location", self.server.elsewhere + "/elsewhere")
             self.send_header("content-length", "0")
             return self.end_headers()
         data = json.dumps(body).encode()
@@ -171,7 +171,10 @@ class Messages(Machine):
         self.env_file.write_bytes(b"# \xe7al\xfd\xfema\n" + kept)
         sent = self.loca("send", self.origin, "desk", "worker", "-", "hi")
         self.assertEqual((sent.returncode, sent.stderr), (0, "session renewed\n"))
-        self.assertTrue(self.env_file.read_bytes().startswith(b"# \xe7al\xfd\xfema\nROOM_SERVER_URL="))
+        # Windows ends its lines in CR LF, and every reader of the kit takes both.
+        comment, first = self.env_file.read_bytes().splitlines()[:2]
+        self.assertEqual(comment, b"# \xe7al\xfd\xfema")
+        self.assertTrue(first.startswith(b"ROOM_SERVER_URL="), first)
 
     def test_a_request_to_join_ends_where_the_address_begins_to_redirect(self):
         state = self.home / "worker.request"
@@ -316,7 +319,10 @@ class Session(Kit):
         self.assertEqual(started.returncode, 0, started.stderr)
         lease, waiter = (shlex.split(line, comments=True) for line in started.stdout.splitlines()
                          if "loca.py" in line)
-        there = [str(self.kit / "loca.py").replace("\\", "/"), "--env", str(own).replace("\\", "/")]
+        # The program names itself by its whole path; a temporary folder on
+        # Windows may be given by its short one (RUNNER~1).
+        program = str((self.kit / "loca.py").resolve())
+        there = [program.replace("\\", "/"), "--env", str(own).replace("\\", "/")]
         self.assertEqual(lease[1:], [*there, "session-lease", self.origin, "worker"])
         self.assertEqual(waiter[1:], [*there, "await-call", self.origin, "worker"])
 

@@ -1566,6 +1566,13 @@ const ROWS: &[Row] = &[
         &[],
     )
     .absent(),
+    // The loca's pin for everyone: whoever may enter reads it, a direct
+    // message having none (its fence answers); its Operator, the Master
+    // and Smasters pin one of its messages and take the pin down, the Lead
+    // not. Replacing and live delivery are `ws/loca_pin`.
+    row("GET /rooms/:id/pin", Rule::Feature, &[]),
+    row("PUT /rooms/:id/pin", Rule::Manage, &[]),
+    row("DELETE /rooms/:id/pin", Rule::Manage, &[]),
     row("GET /rooms/:id/vault", Rule::Feature, &[]),
     row("GET /rooms/:id/vault/history", Rule::Feature, &[]),
     row("PUT /rooms/:id/vault", Rule::Manage, &[]).merits(),
@@ -3406,6 +3413,9 @@ fn body_for(route: &str, w: &World, who: Who, kind: Option<Kind>) -> Body {
             "sender": "x", "sender_type": "user", "text": "probe"
         })),
         "POST /rooms/:id/attachments" => Body::Bytes(b"probe attachment\n", "text/plain"),
+        "PUT /rooms/:id/pin" => j(serde_json::json!({
+            "message_id": kind.map_or(0, |k| w.messages[&k])
+        })),
         "POST /rooms/:id/messages/:message_id/reactions" => {
             j(serde_json::json!({"emoji": "♥", "active": true}))
         }

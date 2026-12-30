@@ -2265,6 +2265,36 @@ attempt.
 
 From: PRINCIPLES "Loca extensions".
 
+## 12. A loca's pin
+
+**Rule.** A loca has at most one message pinned for everyone, shown on top
+of its chat to everyone who opens it. It is the chat's own, not an
+extension. Its Operator, the Master and Smasters pin and unpin it; a new pin
+replaces the one before. Words in the chat pin nothing. A person's own pin
+is their page's alone and never reaches the server.
+
+- **LocaPin:** `{message, by, at}`: the pinned `Message` as stored, always
+  one of this loca's; `by` the name the server verified for whoever pinned
+  it; `at` when (ms).
+- **Read:** `GET /rooms/:id/pin` → `{pin, can_manage}`, `pin` a `LocaPin` or
+  `null`, for whoever may enter. A direct message, My loca and the Lobby
+  have no pin for everyone: their fence answers 403.
+- **Pin:** `PUT /rooms/:id/pin {"message_id"}` → 200 with the `LocaPin`; 404
+  when the loca holds no message with that id (one of another loca or
+  conversation included), and nothing changes.
+- **Unpin:** `DELETE /rooms/:id/pin` → 204; nothing pinned is no error.
+- **Who:** pinning and unpinning are the loca's Operator's, the Master's and
+  Smasters' (the check Routines are managed by, `may_manage`); anyone else,
+  the Lead and agents included, is refused 403 before the id is looked up.
+- **Ends:** the pin goes with its message, moves with a renamed loca and goes
+  with a deleted one. A closed loca keeps showing it and answers a change
+  409; a server without a database 503.
+- **Frame** (`filter=all`): `pin {pin}` after a pin (`LocaPin`) or an unpin
+  (`null`). It wakes nobody, and the chat gets no line. A page reads the pin
+  on entering with `GET /rooms/:id/pin`; `connect.sh context` prints it.
+
+From: PRINCIPLES "Conversation is conversation".
+
 ## The call channel
 
 `GET /audio/ws` is one person's channel for audio calls, apart from every

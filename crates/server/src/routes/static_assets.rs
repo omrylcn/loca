@@ -69,6 +69,7 @@ pub(crate) const WEB_KEEP_FOCUS: &str = include_str!("../../../../web/assets/kee
 pub(crate) const WEB_PERSON_REF_STYLES: &str = include_str!("../../../../web/assets/personref.css");
 pub(crate) const WEB_POLLS: &str = include_str!("../../../../web/assets/polls.js");
 pub(crate) const WEB_POLL_VIEW: &str = include_str!("../../../../web/assets/pollview.js");
+pub(crate) const WEB_LOCA_PIN: &str = include_str!("../../../../web/assets/locapin.js");
 pub(crate) const WEB_POLLS_STYLES: &str = include_str!("../../../../web/assets/polls.css");
 pub(crate) const WEB_OUTBOX: &str = include_str!("../../../../web/assets/outbox.js");
 pub(crate) const WEB_OUTBOX_PANEL: &str = include_str!("../../../../web/assets/outboxpanel.js");
@@ -298,6 +299,7 @@ fn embedded(name: &str) -> Option<(&'static str, &'static str)> {
         "keepfocus.js" => Some(("text/javascript; charset=utf-8", WEB_KEEP_FOCUS)),
         "polls.js" => Some(("text/javascript; charset=utf-8", WEB_POLLS)),
         "pollview.js" => Some(("text/javascript; charset=utf-8", WEB_POLL_VIEW)),
+        "locapin.js" => Some(("text/javascript; charset=utf-8", WEB_LOCA_PIN)),
         "outbox.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX)),
         "outboxpanel.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_PANEL)),
         "outboxmarks.js" => Some(("text/javascript; charset=utf-8", WEB_OUTBOX_MARKS)),

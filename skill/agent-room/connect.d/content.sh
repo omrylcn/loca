@@ -96,7 +96,12 @@ case "$cmd" in
     _here_lines "$room"
     echo
     served=$(curl_get "$server/rooms/$(_room_path "$room")/cards?name=$(_room_path "$name")" 2>/dev/null) || served=""
-    printf '%s\n%s' "$settings" "${served:-null}" | python3 "$SCRIPT_DIR/role_context.py" show "$room" "$name"
+    rc=0
+    printf '%s\n%s' "$settings" "${served:-null}" | python3 "$SCRIPT_DIR/role_context.py" show "$room" "$name" || rc=$?
+    # The loca's pin for everyone, when there is one and it can be read.
+    pin=$(curl_get "$server/rooms/$(_room_path "$room")/pin" 2>/dev/null) || pin=""
+    printf '%s' "$pin" | python3 "$SCRIPT_DIR/role_context.py" pin "$room"
+    exit "$rc"
     ;;
 
   cards|card)
