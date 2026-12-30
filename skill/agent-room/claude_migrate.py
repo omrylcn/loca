@@ -137,7 +137,7 @@ def prepare(name: str, home: Path | None = None) -> list[str]:
     for path, owners in _legacy_cursor_files(paths, name)[1]:
         lines.append(f"left alone: {path} may belong to {', '.join(owners)}, not {name}; "
                      f"if it is {name}'s, merge its highest id per room into "
-                     f"{paths.listener_cursor} by hand, then runtime.sh stop {name} "
+                     f"{paths.listener_cursor} by hand, then {wake.kit_command('stop', name)} "
                      "and start it again")
     end = start_worker_cursor(paths)
     if end:

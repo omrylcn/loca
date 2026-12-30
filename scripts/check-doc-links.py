@@ -16,7 +16,7 @@ EMBEDDED_DOC = Path("web/docs/getting-started.md")
 EMBEDDED_DOC_SOURCE = Path("docs/getting-started.md")
 ONBOARDING_DOCS = ("README.md", "docs/self-host.md", "docs/getting-started.md")
 RELEASE_PIN = re.compile(
-    r"(?:git checkout v|LOCA_VERSION=|/releases/tag/v|release `v|\"version\":\")"
+    r"(?:git checkout v|LOCA_VERSION(?:=| = \")|/releases/tag/v|release `v|\"version\":\")"
     r"(\d+\.\d+\.\d+(?:[+-][\w.-]+)?)"
 )
 

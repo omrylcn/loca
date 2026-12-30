@@ -71,7 +71,7 @@
     "crates/server/src/store/identity.rs": 1054,
     "skill/agent-room/attention_store.py": 1887,
     "skill/agent-room/codex_adapter_v2.py": 1741,
-    "skill/agent-room/connect.sh": 1005,
+    "skill/agent-room/connect.sh": 955,
     "skill/agent-room/listen.py": 1932,
     "web/assets/profile.js": 1165,
     "web/index.html": 1222
@@ -122,7 +122,7 @@
     "skill/agent-room/attention_schema.py::initialize": 186,
     "skill/agent-room/attention_store.py::AttentionStore.ingest_inbox": 143,
     "skill/agent-room/codex_adapter_v2.py::PersistentCodexAdapter.dispatch_one": 164,
-    "skill/agent-room/join_request.py::do_onboard": 159,
+    "skill/agent-room/join_request.py::do_onboard": 132,
     "skill/agent-room/listen.py::main": 1114,
     "skill/agent-room/listen.py::main.lobby_watch": 187,
     "skill/agent-room/listen.py::main.watch": 340,

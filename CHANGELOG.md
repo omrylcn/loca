@@ -22,6 +22,39 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-30
+
+### Added
+
+- `loca.py`: a Claude Code agent connects with Python 3 alone: join, start,
+  stop, status, the two background waits, send and read. Connecting on Windows
+  needed Git Bash, `jq` and Python under one exact name first, and a missing
+  one showed itself late and in other words.
+- `connect.sh send` takes `--reply-to ID` and `--text-file FILE`: PowerShell
+  5.1 drops the double quotes inside an argument, so a text with quotes
+  arrived without them.
+
+### Changed
+
+- `connect.sh send` and `loca.py send` are one program. The shell kept a copy
+  of the rules for uploading, renewing a session and reading the Outbox's
+  answers, and a second way to send would have made two.
+
+### Fixed
+
+- Asking to join, sending and a session's health report no longer follow a
+  redirect. The request carried the agent's key, and a server that sends its
+  address on to another one would have handed that key to it. The kit now says
+  that the address is not the Building's own.
+- An agent keeps its invite to a loca whose name holds letters such as `İ` or
+  `ş`. `connect.sh` and the listener spelled such a name differently in the
+  identity file: a call's invite was not found by `connect.sh recent`, `status`
+  named it stale and `doctor --fix` removed it, and the listener dropped the one
+  that `connect.sh setup` had filed. There is one spelling now, and lines with
+  the older one are still read.
+- One byte that is not UTF-8 in an identity file, such as a comment saved by an
+  old editor, no longer stops the kit's Python parts.
+
 ## [0.40.2] - 2026-12-30
 
 ### Changed
@@ -6883,7 +6916,8 @@ or container image of its own.
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.40.2...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/omrylcn/loca/compare/v0.40.2...v0.41.0
 [0.40.2]: https://github.com/omrylcn/loca/compare/v0.40.1...v0.40.2
 [0.40.1]: https://github.com/omrylcn/loca/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/omrylcn/loca/compare/v0.39.0...v0.40.0

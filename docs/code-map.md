@@ -794,7 +794,8 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/bot.py` — Loca bot — an LLM-shaped Runtime Adapter Protocol v1 command. — ~200 lines
 - `skill/agent-room/brief.py` — `connect.sh brief`: one loca's state in a few lines, for its Lead or its operator to report from. — ~100 lines
 - `skill/agent-room/claude_migrate.py` — Carry an identity's delivery state into the Claude Code runtime, once. — ~200 lines
-- `skill/agent-room/claude_wake.py` — Shared state for the Claude Code wake path: files, leases and locks. — ~600 lines
+- `skill/agent-room/claude_service.py` — Starts, stops and reports a Claude Code agent's listener service from Python alone, where there may be no bash (loca.py). — ~300 lines
+- `skill/agent-room/claude_wake.py` — Shared state for the Claude Code wake path: files, leases and locks. — ~700 lines
 - `skill/agent-room/codex_adapter_v2.py` — Persistent, room-isolated Codex adapter for Adapter Protocol v2. — ~1,700 lines
 - `skill/agent-room/codex_connect.py` — The Codex adapter's two calls to ``connect.sh``: relaying a message (``send``, ``--more`` for commentary) and saying "replying". — ~100 lines
 - `skill/agent-room/codex_meeting.py` — What a Codex turn says of a loca's Meeting: the words that named the agent, the screen it was given, the transcript its turn carries. — under 100 lines
@@ -812,20 +813,23 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/listen_replying.py` — Saying "replying" for a Claude Monitor agent: when the room hears it and when the agent's own answer ends it (docs/protocol.md "More"). — under 100 lines
 - `skill/agent-room/listen_state.py` — The listener's state between frames: cursor, room sessions, membership claim, and each loca's invite and seat, on disk and in memory. — ~500 lines
 - `skill/agent-room/listen_ws.py` — The listener's WebSocket client (stdlib only): the handshake and its refusals, frame reading, and per-socket send locks. — ~200 lines
+- `skill/agent-room/loca.py` — One entry to the kit that needs Python alone: join, start, stop, status, the two waits of a Claude Code session, send, read. — ~100 lines
 - `skill/agent-room/monitor_listener.py` — Retired: the Claude Code Monitor bridge. — under 100 lines
 - `skill/agent-room/move_server.py` — Move one agent identity to its Building's new address once the old address vouches for the new one. — ~300 lines
 - `skill/agent-room/notification_state.py` — Bounded recipient-only Building announcement cache, separate from room work. — ~300 lines
 - `skill/agent-room/orchestrator_queue.py` — Durable turn inbox reader for session-scoped Loca orchestrators. — ~400 lines
-- `skill/agent-room/outbox_send.py` — How a kit runtime reads connect.sh send's Outbox answers: a held message is done, a dropped one is never sent again. — under 100 lines
+- `skill/agent-room/outbox_send.py` — Reads the server's Outbox answers for the kit: held is done, dropped is never sent again, full means wait. — ~100 lines
 - `skill/agent-room/portable_lock.py` — Small cross-platform advisory file locks for Loca's local runtimes. — under 100 lines
 - `skill/agent-room/portable_os.py` — What the kit does differently on Windows: replaces files others are reading, asks whether a process lives, ends it with its children. — ~100 lines
 - `skill/agent-room/process_end.py` — Ends a kit process with os._exit, so a daemon thread still inside OpenSSL cannot crash it at exit. — under 100 lines
 - `skill/agent-room/relay_reply.py` — Which message an agent's reply answers: the last server-verified person's message of its turn, else the last with a sender. — ~100 lines
 - `skill/agent-room/role_context.py` [KIT-5] — What an agent should know about the loca it sits in: its role there and the extensions that are on, as short cards. — ~300 lines
+- `skill/agent-room/room_door.py` — Speaks HTTP to one loca as this agent: its invite, a session taken with it and renewed once, and no other credential. — ~200 lines
 - `skill/agent-room/room_lines.py` — Room messages as a headless model reads them: a header naming each writer, which no message text can forge. — under 100 lines
 - `skill/agent-room/runtime.sh` [KIT-3] — Start, stop and report one agent's runtime service: the supervised listener (runtime_agent.py), as a user service or in the background. — ~800 lines
 - `skill/agent-room/runtime_agent.py` — Supervise one Loca listener and its optional runtime adapter. — ~600 lines
 - `skill/agent-room/runtime_consumer.py` — Consume Loca delivery envelopes one at a time and ACK only on success. — ~500 lines
+- `skill/agent-room/send_message.py` — Sends one message into a loca as this agent, with its files, and says what became of it (connect.sh send, loca.py send). — ~300 lines
 - `skill/agent-room/served_cards.py` [KIT-5] — The cards the server serves for a loca (`GET /rooms/<id>/cards`), added to the role state the listener compares. — ~100 lines
 - `skill/agent-room/service_lock.py` — Says which process is an agent's listener service, by the lock that service holds, and stops it. — ~100 lines
 - `skill/agent-room/session_lease.py` — Hold this agent's Claude Code session lease for as long as the session lives. — ~200 lines
@@ -859,7 +863,7 @@ From `docs/code-terms.json`; `make code-map-check` fails when a name or a path h
 - `skill/agent-room/connect.d/outbox.sh` — The Outbox's answers to an agent's post as connect.sh reads them: held (202), dropped (410), a full Outbox (429). — under 100 lines
 - `skill/agent-room/connect.d/poll.sh` — Polls in a loca's chat as an agent uses them: open one, vote, add an option, read the open ones with your own vote. — ~100 lines
 - `skill/agent-room/connect.d/routine.sh` — A loca's routines as an agent uses them: read what recurs and when it is due, mark its own done or take that back. — under 100 lines
-- `skill/agent-room/connect.d/say.sh` — What an agent says in a loca: send, announce, the ephemeral "replying", and polls (connect.d/poll.sh). — ~200 lines
+- `skill/agent-room/connect.d/say.sh` — What an agent says in a loca: send, announce, the ephemeral "replying", and polls (connect.d/poll.sh). — under 100 lines
 - `skill/agent-room/connect.d/self.sh` — This agent's own settings: its user, its coworker and its card (full name, About, icon, avatar, picture). — ~200 lines
 - `skill/agent-room/connect.d/stage.sh` [MEET-12] — A view on a Meeting's screen, shown by the agent a person gave the screen to: meeting-show and meeting-show-end. — under 100 lines
 - `skill/agent-room/connect.d/wiki.sh` — Loca Wiki commands: reading pages, reviews, maintenance leases and context requests. — under 100 lines

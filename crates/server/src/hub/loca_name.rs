@@ -153,7 +153,7 @@ pub fn kit_key(name: &str) -> String {
         .collect()
 }
 
-/// The same key as `connect.sh` writes it: `_var` is
+/// The same key as a `connect.sh` before 0.41.0 writes it (its `_var_older`):
 /// `printf '%s' "$1" | tr -c 'A-Za-z0-9_' '_'`, and `tr` works on bytes, so
 /// a letter outside ASCII becomes one `_` per byte of its UTF-8 form. Equal
 /// to `kit_key` for every ASCII name.

@@ -78,12 +78,11 @@ import re
 import secrets
 import sys
 import time
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import credentials  # noqa: E402  (shared atomic 600 identity-env writer)
 from portable_os import replace_file  # noqa: E402
+from room_door import ask  # noqa: E402
 
 POLL_INTERVAL = 3.0
 HTTP_TIMEOUT = 10.0
@@ -117,20 +116,15 @@ def say_code(template, code):
 
 
 def http(method, url, headers=None, body=None):
-    """Return (status, text). status 0 signals a transport error (retryable)."""
+    """Return (status, text). status 0 signals a transport error (retryable).
+    A redirect is not followed: the secrets here are for this address alone."""
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(url, method=method, data=data)
-    if data is not None:
-        req.add_header("content-type", "application/json")
-    for k, v in (headers or {}).items():
-        req.add_header(k, v)
-    try:
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
-            return r.status, r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
-    except Exception as e:  # noqa: BLE001 - transport failures are all retryable
-        return 0, str(e)
+    typed = {"content-type": "application/json"} if data is not None else {}
+    answer = ask(method, url, {**typed, **(headers or {})}, data, HTTP_TIMEOUT)
+    if 300 <= answer.code < 400:
+        say("the server sends this address on to another one: use the Building's own "
+            "address, as its Master gave it (https:// where it has one).")
+    return answer.code, answer.text
 
 
 def jbody(text):
@@ -181,7 +175,7 @@ def _discard(state_file):
 def read_env_membership(env_path):
     """Parse LOCA_MEMBERSHIP from an identity env file, else None."""
     try:
-        with open(env_path, "r", encoding="utf-8") as f:
+        with open(env_path, "r", encoding="utf-8", errors="surrogateescape") as f:
             for line in f:
                 line = line.strip()
                 if line.startswith("LOCA_MEMBERSHIP="):
@@ -237,6 +231,43 @@ def say_expired():
         "approval, so the server no longer holds it. The membership was kept: ask a Master "
         "for a new key for this same name (the Master: Building → ⋯ → New key), then run "
         "setup with it.")
+
+
+def wait_for_approval(server, rid, secret, state_file):
+    """Poll until a Master decides. None: the key is ready to collect; else
+    the exit code to end with."""
+    started = time.monotonic()
+    while True:
+        code, text = http(
+            "GET", "%s/join-requests/%s" % (server, rid),
+            headers={"x-join-secret": secret},
+        )
+        if code == 200:
+            b = jbody(text)
+            if b.get("status") == "denied":
+                say("a Master denied the request.")
+                _discard(state_file)
+                return 3
+            if b.get("bootstrap_ready") is True:
+                return None
+            if b.get("status") == "approved" and b.get("bootstrap_ready") is False:
+                if b.get("bootstrap_expired") is True:
+                    say_expired()
+                    return 7
+                say("request was finalized on the server but no local membership exists. "
+                    + ASK_FOR_INVITE)
+                return 5
+        elif code in (401, 404):
+            say("the request is no longer on the server (expired or purged); re-run to start fresh.")
+            _discard(state_file)
+            return 1
+        elif 300 <= code < 400:
+            return 1  # it is said already, and the request waits for a re-run
+        if MAX_POLL_SECONDS and (time.monotonic() - started) > MAX_POLL_SECONDS:
+            say_code("still waiting for approval after %ds — re-run later to resume (no new request).",
+                     int(MAX_POLL_SECONDS))
+            return 1
+        time.sleep(POLL_INTERVAL)
 
 
 def do_onboard(server, name, state_file, env_path):
@@ -314,36 +345,9 @@ def do_onboard(server, name, state_file, env_path):
     say("requested to join — waiting for a Master to approve…")
     say("the Master approves you in the main app: Building -> Join requests -> Approve.")
 
-    started = time.monotonic()
-    while True:
-        code, text = http(
-            "GET", "%s/join-requests/%s" % (server, rid),
-            headers={"x-join-secret": secret},
-        )
-        if code == 200:
-            b = jbody(text)
-            if b.get("status") == "denied":
-                say("a Master denied the request.")
-                _discard(state_file)
-                return 3
-            if b.get("bootstrap_ready") is True:
-                break
-            if b.get("status") == "approved" and b.get("bootstrap_ready") is False:
-                if b.get("bootstrap_expired") is True:
-                    say_expired()
-                    return 7
-                say("request was finalized on the server but no local membership exists. "
-                    + ASK_FOR_INVITE)
-                return 5
-        elif code in (401, 404):
-            say("the request is no longer on the server (expired or purged); re-run to start fresh.")
-            _discard(state_file)
-            return 1
-        if MAX_POLL_SECONDS and (time.monotonic() - started) > MAX_POLL_SECONDS:
-            say_code("still waiting for approval after %ds — re-run later to resume (no new request).",
-                     int(MAX_POLL_SECONDS))
-            return 1
-        time.sleep(POLL_INTERVAL)
+    stopped = wait_for_approval(server, rid, secret, state_file)
+    if stopped is not None:
+        return stopped
 
     # Re-fetch the mb_ (idempotent until ACK, so a crash here is resumable).
     code, text = http(

@@ -1,0 +1,41 @@
+name: Agent kit on Windows
+
+# What only a real Windows can say about the agent kit: its service starts
+# once and stops, the two waits of a Claude Code session stay alive, and a
+# message in any letter arrives. The private gate runs on Linux and imitates
+# the rest (skill/agent-room/tests/test_windows_service.py).
+#
+# An early warning, not a gate: no release waits for it.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "skill/agent-room/**"
+      - ".github/workflows/windows-kit.yml"
+  schedule:
+    - cron: "47 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    name: loca.py on Windows
+    # GitHub CI runs only in the public repository.
+    if: github.repository == 'omrylcn/loca'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: A Claude Code session, from start to stop
+        working-directory: skill/agent-room/tests
+        env:
+          PYTHONUTF8: "1"
+        run: python -m unittest -v test_loca_py

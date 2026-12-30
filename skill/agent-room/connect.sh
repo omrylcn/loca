@@ -259,7 +259,6 @@ if [ -f "$LOCA_ENV" ] && [ "${1:-}" != "doctor" ]; then
     _loca_file_server=""
   fi
   _loca_target="${2:-}"
-  case "$1" in setup|doctor) _loca_target="${2:-}" ;; esac
   # normalise (drop trailing slash) for comparison
   _n() { printf '%s' "${1%/}"; }
   if [ -z "$_loca_target" ] || [ "$(_n "$_loca_target")" = "$(_n "$_loca_file_server")" ]; then
@@ -276,10 +275,11 @@ fi
 unset _requested_identity
 
 # A loca name may contain characters that a shell variable name cannot (a
-# dash, say: sb-dev). Map it the same way on read and on write, so DAVET_<loca>
-# always names the same variable. Getting this inconsistent silently breaks a
-# whole loca's credentials.
-_var() { printf '%s' "$1" | tr -c 'A-Za-z0-9_' '_'; }
+# dash, say: sb-dev). DAVET_<loca> has one "_" for each, as credentials.py
+# writes it, or silently a whole loca's credentials are not found.
+_var() { python3 -X utf8 -c 'import re, sys; print(re.sub("[^A-Za-z0-9_]", "_", sys.argv[1]), end="")' "$1"; }
+# Before 0.41.0 this wrote one for each byte (two for "ş"); such a line is still read.
+_var_older() { printf '%s' "$1" | tr -c 'A-Za-z0-9_' '_'; }
 
 # jq on MSYS/Windows can emit CRLF even inside command/process substitution.
 # Normalize every raw-text read centrally so comparisons, credentials and
@@ -305,8 +305,8 @@ invite_for() {
     printf '%s' "${LOCA_MEMBERSHIP:-${ROOM_TOKEN:-}}"
     return
   fi
-  var="DAVET_$(_var "$loca")"
-  val=$(printf '%s' "${!var:-}")
+  var="DAVET_$(_var "$loca")"; val="${!var:-}"
+  [ -n "$val" ] || { var="DAVET_$(_var_older "$loca")"; val="${!var:-}"; }
   printf '%s' "${val:-${ROOM_TOKEN:-}}"
 }
 
@@ -519,32 +519,9 @@ curl_get() {
   esac
 }
 
-# Guess an attachment's content-type from its filename. Empty means "let the
-# server sniff": we then send an EMPTY content-type header so curl's default
-# form type is never sent and mistaken for the real one (which would 415).
-_mime_for() {
-  case "${1,,}" in
-    *.png)          printf 'image/png' ;;
-    *.jpg|*.jpeg)   printf 'image/jpeg' ;;
-    *.webp)         printf 'image/webp' ;;
-    *.pdf)          printf 'application/pdf' ;;
-    *.zip)          printf 'application/zip' ;;
-    *.txt)          printf 'text/plain' ;;
-    *.md|*.markdown) printf 'text/markdown' ;;
-    *.html|*.htm)   printf 'text/html' ;;
-    *.json)         printf 'application/json' ;;
-    *.csv)          printf 'text/csv' ;;
-    *.yaml|*.yml)   printf 'application/yaml' ;;
-    *.xml)          printf 'application/xml' ;;
-    *.log)          printf 'text/plain' ;;
-    *)              printf '' ;;
-  esac
-}
-
 # Mint a fresh session for $1=room as $2=name from this loca's invite, updating
-# LOCA_SESSION + tok_args in place. Returns 0 on success. Used by the attachment
-# upload path when a stale session 401s before the message post (the message
-# post has its own inline renewal).
+# LOCA_SESSION + tok_args in place. Returns 0 on success. (Sending a message
+# renews its own: room_door.py.)
 _renew_session() {
   local room="$1" who="$2" key resp code body new
   key=$(invite_for "$room")
@@ -638,33 +615,6 @@ _wiki_request() {
   done
 }
 
-# Upload one file to $1=room's attachment store as $3=name; echo the returned
-# id (== sha256) on success. Retries once after a session renewal on 401. The
-# server sniffs+validates the type, so a bad file is rejected server-side.
-_upload_attachment() {
-  local room="$1" file="$2" who="$3" mime resp code id
-  [ -f "$file" ] || { echo >&2 "attach: no such file: $file"; return 1; }
-  # Percent-encoded: a header cannot carry a name like "çalışma.md" as text.
-  # shellcheck disable=SC2016 # $f is jq's variable, not the shell's
-  local hdr=(-H "x-filename: $(_jq_raw -n --arg f "$(basename -- "$file")" '$f|@uri')")
-  mime=$(_mime_for "$file")
-  if [ -n "$mime" ]; then hdr+=(-H "content-type: $mime"); else hdr+=(-H "content-type:"); fi
-  resp=$(curl -sS -m 30 ${tok_args[@]+"${tok_args[@]}"} ${hdr[@]+"${hdr[@]}"} -w $'\n%{http_code}' \
-    --data-binary @"$file" -X POST "$server/rooms/$(_room_path "$room")/attachments") || { echo >&2 "attach: upload request failed for $file"; return 1; }
-  code=$(printf '%s' "$resp" | tail -n1)
-  if [ "$code" = "401" ] && _renew_session "$room" "$who"; then
-    resp=$(curl -sS -m 30 ${tok_args[@]+"${tok_args[@]}"} ${hdr[@]+"${hdr[@]}"} -w $'\n%{http_code}' \
-      --data-binary @"$file" -X POST "$server/rooms/$(_room_path "$room")/attachments") || return 1
-    code=$(printf '%s' "$resp" | tail -n1)
-  fi
-  if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
-    id=$(printf '%s' "$resp" | sed '$d' | _jq_raw '.id // empty' 2>/dev/null || true)
-    [ -n "$id" ] && { printf '%s' "$id"; return 0; }
-  fi
-  echo >&2 "attach: upload failed for $file (HTTP $code): $(printf '%s' "$resp" | sed '$d' | head -c 200)"
-  return 1
-}
-
 case "$cmd" in
   notifications)
     args=("${1:?server required}" "${2:?identity required}")
@@ -711,7 +661,7 @@ case "$cmd" in
     while IFS= read -r line; do server_locas+=("$line"); done < <(printf '%s' "$identity" | _jq_raw '.locas[]?')
     while IFS= read -r line; do needs_fresh+=("$line"); done < <(_needs_fresh_davet "$LOCA_ENV")
     for loca in ${server_locas[@]+"${server_locas[@]}"}; do
-      expected_keys+="DAVET_$(_var "$loca") "
+      expected_keys+="DAVET_$(_var "$loca") DAVET_$(_var_older "$loca") "
       token=$(invite_for "$loca")
       if [ -n "$token" ] && _invite_is_live "$server" "$loca" "$token"; then
         verified+=("$loca")
@@ -909,7 +859,7 @@ sys.stdout.write(json.dumps(window[-int(sys.argv[1]):], ensure_ascii=False))
     # so the next command cannot keep presenting a dead credential.
     if [ -f "$LOCA_ENV" ]; then
       {
-        printf 'DAVET_%s\0\0' "$(_var "$room")"
+        printf 'DAVET_%s\0\0' "$(_var "$room")" "$(_var_older "$room")"
         printf 'LOCA_SESSION\0\0'
         printf 'LOCA_SESSION_LOCA\0\0'
       } | _credential_patch
