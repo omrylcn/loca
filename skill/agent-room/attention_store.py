@@ -13,6 +13,7 @@ from typing import Any, Iterable
 
 import attention_schema
 import orchestrator_queue
+from portable_os import pid_alive
 from relay_reply import reply_owed
 
 
@@ -77,13 +78,7 @@ def lease_owner_process_alive(owner: str) -> bool:
         pid = int(prefix)
     except ValueError:
         return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    return pid_alive(pid)
 
 
 def event_messages(event: dict[str, Any]) -> list[dict[str, Any]]:

@@ -92,6 +92,12 @@ async fn a_mentat_room_is_founded_waits_for_its_mentat_and_has_no_operator() {
     assert!(operator["appointed"].is_null(), "{operator}");
     let (status, _) = as_root(&loca, Method::PUT, "/extensions/board", None).await;
     assert_eq!(status, 409);
+    // Nor does it go live: there is no table to speak to at once.
+    let live = Some(serde_json::json!({"live": true}));
+    let (status, v) = as_root(&loca, Method::PUT, "/settings", live).await;
+    assert_eq!(status, 409, "{v}");
+    let (_, settings) = as_root(&loca, Method::GET, "/settings", None).await;
+    assert_eq!(settings["live"], false);
     let (status, _) = as_root(&loca, Method::PUT, "/extensions/notes", None).await;
     assert_eq!(status, 200, "other extensions are its managers' choice");
 

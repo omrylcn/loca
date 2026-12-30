@@ -159,6 +159,9 @@ pub struct KindPolicy {
     /// The Routines extension may be turned on here (`extensions.rs`): a
     /// loca with seats of its own.
     pub routines: bool,
+    /// It can go live (`routes/extensions.rs` `admit_live`): never where the
+    /// whole Building sits, nor between two people.
+    pub live: bool,
 }
 
 impl LocaKind {
@@ -211,7 +214,7 @@ const LOBBY: KindPolicy = KindPolicy {
     all_call_by_rank: true, session_to_post: true,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: false, reserved: false,
-    meeting: false, polls: false, routines: false,
+    meeting: false, polls: false, routines: false, live: false,
 };
 
 #[rustfmt::skip]
@@ -224,7 +227,7 @@ const CARE: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: true, server_lines_wake: false, caretaker_summons: false,
     caretaker_relay: false, coworker_rules: true, reserved: false,
-    meeting: true, polls: true, routines: true,
+    meeting: true, polls: true, routines: true, live: true,
 };
 
 #[rustfmt::skip]
@@ -237,7 +240,7 @@ const ORDINARY: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
-    meeting: true, polls: true, routines: true,
+    meeting: true, polls: true, routines: true, live: true,
 };
 
 #[rustfmt::skip]
@@ -250,7 +253,7 @@ const GROUP: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: true, reserved: false,
-    meeting: true, polls: true, routines: true,
+    meeting: true, polls: true, routines: true, live: true,
 };
 
 #[rustfmt::skip]
@@ -263,7 +266,7 @@ const BIREBIR: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: false,
     caretaker_relay: true, coworker_rules: false, reserved: false,
-    meeting: false, polls: false, routines: false,
+    meeting: false, polls: false, routines: false, live: false,
 };
 
 #[rustfmt::skip]
@@ -276,7 +279,7 @@ const RESERVED: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: true, coworker_rules: true, reserved: false,
-    meeting: false, polls: false, routines: false,
+    meeting: false, polls: false, routines: false, live: false,
 };
 
 #[rustfmt::skip]
@@ -289,17 +292,19 @@ const OWN: KindPolicy = KindPolicy {
     all_call_by_rank: false, session_to_post: false,
     caretaker_sits: false, server_lines_wake: true, caretaker_summons: true,
     caretaker_relay: false, coworker_rules: false, reserved: false,
-    meeting: false, polls: false, routines: false,
+    meeting: false, polls: false, routines: false, live: false,
 };
 
 impl KindPolicy {
     /// Whether a loca of this kind may carry extension `id`: Meeting and its
     /// Transcript only where a meeting may run, Routines and Leaderboard only
-    /// where there are seats to own one or take part (`extensions.rs`).
+    /// where there are seats to own one or take part (`extensions.rs`), Live
+    /// only where it can be turned on.
     pub fn takes_extension(&self, id: &str) -> bool {
         match id {
             "meeting" | "transcript" => self.meeting,
             "routines" | "leaderboard" => self.routines,
+            "live" => self.live,
             _ => true,
         }
     }

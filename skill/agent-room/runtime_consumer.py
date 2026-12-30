@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Any
 
 import orchestrator_queue
-from portable_lock import lock_file
+from portable_lock import held_elsewhere, lock_file
+from portable_os import end_group, replace_file
 from wiki_state import agent_event
 
 
@@ -88,8 +89,10 @@ def acquire_consumer_lock(cursor: Path):
     handle = os.fdopen(fd, "w", encoding="utf-8")
     try:
         lock_file(handle.fileno(), blocking=False)
-    except (BlockingIOError, OSError):
+    except OSError as error:
         handle.close()
+        if not held_elsewhere(error):
+            raise
         raise RuntimeError(
             f"another consumer already owns {cursor}"
         ) from None
@@ -114,7 +117,7 @@ def save_health(path: Path | None, health: dict[str, Any]) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, path)
+        replace_file(temp, path)
         os.chmod(path, 0o600)
     finally:
         try:
@@ -285,11 +288,11 @@ def run_delivery(
                     background_reaper = True
                     raise DeliveryYielded(urgent_id)
             if time.monotonic() >= deadline:
-                os.killpg(process.pid, 15)
+                end_group(process.pid)
                 try:
                     process.wait(timeout=2)
                 except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, 9)
+                    end_group(process.pid, force=True)
                     process.wait(timeout=2)
                 raise subprocess.TimeoutExpired(command, timeout_seconds)
             time.sleep(0.1)

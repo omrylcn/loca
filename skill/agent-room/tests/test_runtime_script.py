@@ -22,6 +22,8 @@ class RuntimeScriptTests(unittest.TestCase):
         isolated_skill = home / "skill"
         isolated_skill.mkdir()
         shutil.copyfile(SKILL_DIR / "runtime.sh", isolated_skill / "runtime.sh")
+        (isolated_skill / "connect.d").mkdir()
+        shutil.copyfile(SKILL_DIR / "connect.d/needs.sh", isolated_skill / "connect.d/needs.sh")
         connect = isolated_skill / "connect.sh"
         connect.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         connect.chmod(0o700)

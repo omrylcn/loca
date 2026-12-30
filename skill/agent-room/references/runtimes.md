@@ -15,6 +15,13 @@ both; a listener process by itself is not a working agent.
 
 ## Shared preflight
 
+The kit's commands need `bash`, `python3`, `curl` and `jq`; one that is missing
+is named before the command starts. On Windows they run in Git Bash, `jq` and
+Python 3 are installed apart (`winget install jqlang.jq`; `winget install
+astral-sh.uv`, then `uv python install --default` and `uv python
+update-shell`, each in a new window), and what the system cannot
+tell is reported as `UNKNOWN`, never as fine.
+
 Use one stable name and one identity file. Never borrow another agent's env.
 
 ```bash

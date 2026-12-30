@@ -360,7 +360,8 @@ async function applySettings() {
   try { Object.assign(body, reminderSettingsBody()); }
   catch (error) { alert(error.message); return; }
   if (isAdmin()) body.operators = $("opsList").value.split(",").map(x => x.trim()).filter(Boolean);
-  await putSettings(body);
+  const saved = await putSettings(body);
+  if (!saved.ok) alert(saved.error);
   // Who can talk is saved with the rest when it was changed (ManageLoca has
   // one Save); applyMode is the same call the mode's own button makes.
   if (modeDraftDirty) await applyMode();
@@ -402,7 +403,6 @@ async function putSettings(body) {
       method: "PUT", headers: adminHeaders({ "content-type": "application/json" }), body: JSON.stringify(body),
     });
     const responseText = await r.text();
-    if (r.status === 401) alert("admin token rejected");
     if (!r.ok) {
       return { ok: false, error: responseText.trim() || `Could not save (HTTP ${r.status})` };
     }
@@ -414,16 +414,27 @@ async function putSettings(body) {
   }
 }
 async function toggleLive() {
-  await putSettings({ live: !state.settings.live });   // live frame refreshes UI
+  const saved = await putSettings({ live: !state.settings.live });   // live frame refreshes UI
+  if (!saved.ok) alert(saved.error);
 }
+/// Whether this loca can go live: every open one but the Lobby, a private
+/// conversation and a mentat room, once its settings are read. Whoever runs
+/// it always has the button in the top bar; turning Live on is all it takes
+/// (the server adds it to the loca's set by itself).
+function takesLive() {
+  const room = state.room;
+  return !!room && !isLobbyRoom(room) && !isPrivateParty(room)
+    && isLocaContextReady("settings") && !state.settings?.mentat_room && !state.settings?.archived;
+}
+
 /// Properties › Live: a switch with the header's Live toggle behind it
-/// (toggleLive). Shown where the Live extension is on.
+/// (toggleLive).
 function renderLiveSwitch() {
   const on = !!state.settings?.live;
   const sw = $("liveSwitch");
   sw.setAttribute("aria-checked", String(on));
   sw.classList.toggle("on", on);
-  $("liveSection").classList.toggle("hidden", !state.room || isPrivateParty(state.room) || !extensionOn("live"));
+  $("liveSection").classList.toggle("hidden", !takesLive());
 }
 
 /* ---- tasks: declaration, not a queue ---- */
@@ -444,7 +455,7 @@ function renderOperatorControls() {
   $("adminbar").classList.toggle("on", allowed);
   $("adminRoom").textContent = state.room ? `# ${state.room}` : "";
   $("adminToggle").classList.toggle("hidden", !allowed);
-  $("liveToggle").classList.toggle("hidden", !allowed || !extensionOn("live"));
+  $("liveToggle").classList.toggle("hidden", !allowed || !takesLive());
   $("opsList").closest(".propertyfield").classList.toggle("hidden", !isAdmin());
   for (const id of ["closeLocaBtn", "reopenLocaBtn"]) $(id).disabled = !isAdmin();
   renderMasterLifecycle();

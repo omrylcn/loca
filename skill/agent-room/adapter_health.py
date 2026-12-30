@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from attention_store import AttentionStore, wall_time_ms
+from portable_os import replace_file
 
 
 def save_health(path: Path | None, values: dict[str, Any]) -> None:
@@ -32,7 +33,7 @@ def save_health(path: Path | None, values: dict[str, Any]) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, path)
+        replace_file(temp, path)
         os.chmod(path, 0o600)
     finally:
         try:

@@ -20,7 +20,7 @@ async function pollHealth() {
       if (!h.needs_token) setLocked(false);   // open house (dev): no door
       $("adminbar").classList.toggle("on", isAdmin());
       $("adminToggle").classList.toggle("hidden", !isAdmin());
-      $("liveToggle").classList.toggle("hidden", !isAdmin() || !extensionOn("live"));
+      $("liveToggle").classList.toggle("hidden", !isAdmin() || !takesLive());
       $("stopBtn").classList.toggle("hidden", !isAdmin());
       syncPeopleButton();
       fetchSeated();   // admin just appeared: seats we could not see before
@@ -575,7 +575,7 @@ async function doConnect(room, door = null) {
   startHealthPoll();
   $("adminbar").classList.toggle("on", isAdmin());
   $("adminToggle").classList.toggle("hidden", !isAdmin());
-  $("liveToggle").classList.toggle("hidden", !isAdmin() || !extensionOn("live"));
+  $("liveToggle").classList.toggle("hidden", !isAdmin() || !takesLive());
   syncPeopleButton();
   $("adminNote").textContent = isAdmin() ? "Admin access · changes apply only to this loca." : "";
   refreshRooms();

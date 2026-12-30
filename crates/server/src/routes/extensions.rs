@@ -87,8 +87,8 @@ pub(crate) async fn extension_fence(
         return next.run(req).await;
     };
     // The registry (`protocol::EXTENSIONS`) says which extension owns the
-    // first segment after the loca. `live` owns none; `PUT /settings`
-    // refuses to turn it on.
+    // first segment after the loca. `live` owns none: turning it on adds it
+    // (`admit_live`).
     let first = req.uri().path().split('/').nth(3).unwrap_or("");
     let Some(extension) = protocol::extension_of_segment(first).map(|spec| spec.id) else {
         return next.run(req).await;
@@ -259,6 +259,34 @@ fn apply(
             };
             (status, error.message()).into_response()
         }
+    }
+}
+
+/// Live has a switch of its own, the button in the loca's top bar, so nobody
+/// adds it to the set first: turning it on (`PUT /rooms/:id/settings
+/// {"live": true}`) adds it, by the same rules and in the Journal like any
+/// other. Refused where a loca never carries it (the Lobby, a birebir, a
+/// mentat room) and in one that is `closed`, whatever its set says.
+pub(crate) fn admit_live(
+    hub: &Hub,
+    room: &str,
+    headers: &HeaderMap,
+    closed: bool,
+) -> Result<(), Box<axum::response::Response>> {
+    if closed {
+        let said = hub::ExtensionError::NotWritable.message();
+        return Err(Box::new((StatusCode::CONFLICT, said).into_response()));
+    }
+    let never = !hub.loca_policy(room).live || hub.is_mentat_room(room);
+    if !never && hub.extension_enabled(room, "live") {
+        return Ok(());
+    }
+    let edit = hub::ExtensionEdit::Add("live");
+    let answer = apply(hub, room, headers, edit, &OpenTasksQuery::default());
+    if answer.status().is_success() {
+        Ok(())
+    } else {
+        Err(Box::new(answer))
     }
 }
 

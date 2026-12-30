@@ -16,6 +16,7 @@ from collections import deque
 from pathlib import Path
 
 from credentials import CredentialError, load_local_env
+from portable_os import replace_file
 
 
 def terminate(process: subprocess.Popen[bytes] | None) -> None:
@@ -40,7 +41,32 @@ def update_health(path: Path | None, **values: object) -> None:
     temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     temp.write_text(json.dumps(state, sort_keys=True) + "\n", encoding="utf-8")
     os.chmod(temp, 0o600)
-    os.replace(temp, path)
+    replace_file(temp, path)
+
+
+def own_service(path: Path | None, start: str):
+    """(may run, the lock) that make this process the agent's one listener
+    service. It may not (said on stderr) when another service already is.
+    ``start`` names the start that runtime.sh waits to see in the lock."""
+    from service_lock import LockHeld, hold
+
+    if path is None:
+        return True, None
+    try:
+        return True, hold(path, start)
+    except OSError as error:
+        # Better one service nobody can see than none at all.
+        print(f"runtime supervisor: no lock on {path} ({error}); a second "
+              "service for this agent would not be noticed", file=sys.stderr, flush=True)
+        return True, None
+    except LockHeld as held:
+        print(
+            "runtime supervisor: this agent's listener service already runs "
+            f"(pid {held.holder.get('pid', '?')}); this second one ends",
+            file=sys.stderr,
+            flush=True,
+        )
+        return False, None
 
 
 def runtime_profile(args: argparse.Namespace) -> dict[str, str] | None:
@@ -141,11 +167,15 @@ def _drain_stderr(process: "subprocess.Popen | None", sink: "deque[str]") -> Non
     threading.Thread(target=run, daemon=True).start()
 
 
-def main() -> int:
+def arguments() -> tuple[argparse.Namespace, list[str]]:
+    """The command line, checked, and the listener's own command after ``--``;
+    the identity's credentials are loaded on the way."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inbox", type=Path, required=True)
     parser.add_argument("--worker-cursor", type=Path, required=True)
     parser.add_argument("--health-file", type=Path)
+    parser.add_argument("--service-lock", type=Path, help="held while this service runs")
+    parser.add_argument("--service-start", default="", help="written in that lock: which start this is")
     parser.add_argument("--exec", dest="command")
     parser.add_argument("--persistent-exec", dest="persistent_command")
     parser.add_argument(
@@ -201,6 +231,16 @@ def main() -> int:
         listener_args.pop(0)
     if not listener_args:
         parser.error("listener command is required after --")
+    return args, listener_args
+
+
+def main() -> int:
+    args, listener_args = arguments()
+    # Held until this process ends. The end is clean (0) for the one refused:
+    # a service manager that restarts failures would try again for ever.
+    may_run, service_lock = own_service(args.service_lock, args.service_start)
+    if not may_run:
+        return 0
 
     listener: subprocess.Popen[bytes] | None = None
     consumer: subprocess.Popen[bytes] | None = None

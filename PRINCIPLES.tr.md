@@ -636,8 +636,11 @@ ederse bir satır olarak girer: kabul olmadan hiçbir şey öğrenilmez.
   AGENT.md davranıştır.
 - **Skills** — yalnız bu locaya ait skill talimatları.
 - **Hooks** — "şu olunca şunu yap" kuralları (task bitince sohbete özet düş).
-- Notes · Journal, Loca Wiki, Live — bugün her locada olanlar artık birer
+- Notes · Journal, Loca Wiki — bugün her locada olanlar artık birer
   extension'dır; mevcut localarda açık kalırlar.
+
+**Live bu listeden seçilmez.** Düğmesi her locanın üst çubuğunda, locayı
+yönetenlerin önünde durur; açmak için basmak yeter.
 
 Locaya giren agent o locanın extension'larını (AGENT.md, skill'ler) alır ve
 değiştiklerinde günceli alır; aynı agent bir locada proje takipçisi,

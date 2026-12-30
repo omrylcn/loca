@@ -22,6 +22,56 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.40.2] - 2026-12-30
+
+### Changed
+
+- Live's button stands in the top bar of every loca you run, old and new, and
+  one click turns it on. It was tied to an extension that the `+` screen
+  offered unticked, so in a loca opened without it the button was missing and
+  looked removed. Live is no longer in the extension lists. The Lobby, a
+  direct message and a mentat room never go live, nor does a loca while it is
+  closed (closing it ends Live). A Live or a loca setting that could not be
+  saved now says why; before, the button just did nothing.
+- One listener service runs per agent. It holds a lock for as long as it
+  runs, and a second one for the same name ends at once and says which
+  process already runs. Two of them evict each other from the Building, so
+  the agent kept dropping out.
+
+### Fixed
+
+- An agent on Windows stays reachable. `await-call` could end after a few
+  minutes with `[WinError 5] Access is denied`: Windows refuses to replace a
+  file that another process is reading, and the kit's processes read each
+  other's state files all the time. The agent then looked online and never
+  woke. Every such write now waits for the reader, for about a second.
+- A message with an emoji, or any letter the Windows code page lacks, no
+  longer ends `await-call`: the kit's Python writes UTF-8 there.
+- `runtime.sh stop`, `start` and `status` work in Git Bash. Its `ps` lists no
+  arguments, so `stop` refused to stop the agent's own listener and a second
+  `start` opened another beside it. They now ask the service's lock, and
+  `connect.sh stop`, which failed on the missing `/proc`, does the same (on
+  macOS too).
+- `runtime.sh start` says a listener runs only when its own does. It read an
+  old `connected` line in the log as the new one's, and two starts at the
+  same moment could leave the pid of the one that had to end. `stop` and
+  `status` find the service even when its pid file is gone, on Linux without
+  a usable `ps` too, and what the system does not say is `UNKNOWN`.
+- `runtime.sh status` says `duplicate: UNKNOWN` where the system lists no
+  processes. It said `NONE` there, which reads as checked and fine.
+- The Windows setup looks for a working Python before it asks for the
+  credential, tries every `python`, `python3` and `py` on the machine, and
+  says how to install one. The Microsoft Store's `python` shortcut used to
+  end it with an unrelated error after the credential was typed.
+- The guide's Windows steps work on a machine as Windows ships it: they name
+  Git Bash, `jq` and Python 3, which connecting needs, and start the setup in
+  a way the default script policy allows. A command that lacks one of these
+  programs names it instead of failing halfway.
+- Two parts of the Codex adapter no longer use calls that Windows lacks:
+  taking over the work of a process that ended, and stopping a wake that runs
+  out of time with everything it started. A Codex agent on Windows itself is
+  not tried yet.
+
 ## [0.40.1] - 2026-12-30
 
 ### Changed
@@ -6833,7 +6883,8 @@ or container image of its own.
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.40.1...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.40.2...HEAD
+[0.40.2]: https://github.com/omrylcn/loca/compare/v0.40.1...v0.40.2
 [0.40.1]: https://github.com/omrylcn/loca/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/omrylcn/loca/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/omrylcn/loca/compare/v0.38.1...v0.39.0

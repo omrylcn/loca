@@ -191,6 +191,7 @@ def wait_and_print(args, paths: wake.WakePaths, server: str, name: str, owner: s
     if note:
         print(f"await-call: {note}", file=sys.stderr)
     session = wake.SessionWatch()
+    marker = wake.SignOfLife(paths.waiter, "await-call", "waiter")
     service_grace = Grace(args.service_grace_seconds)
     lease_grace = Grace(args.lease_grace_seconds)
     next_marker = next_check = 0.0
@@ -198,10 +199,7 @@ def wait_and_print(args, paths: wake.WakePaths, server: str, name: str, owner: s
     while True:
         now = time.monotonic()
         if now >= next_marker:
-            wake.write_json(paths.waiter, {
-                "pid": os.getpid(), "owner": owner, "claude_pid": wake.session_pid(),
-                "updated_at_ms": wake.now_ms(),
-            })
+            marker.renew(owner)
             next_marker = now + wake.WAITER_REFRESH_SECONDS
         # Turns first: what is already waiting is printed even if the
         # checks below are about to end this run. Rescan only when the inbox

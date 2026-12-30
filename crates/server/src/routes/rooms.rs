@@ -2,7 +2,7 @@
 //! identity, invites, messages, moderation and typing.
 
 use crate::{
-    admin_token_of, extension_off, hub, is_admin_req, is_master_req, member_token_of, session_of,
+    admin_token_of, hub, is_admin_req, is_master_req, member_token_of, session_of,
     valid_identity_name, CreateInvite, HashMap, HeaderMap, Hub, IntoResponse, Json, LeadError,
     Moderate, Path, Query, RoomAccess, SetMode, SetSettings, State, StatusCode, SESSION_HEADER,
 };
@@ -360,11 +360,6 @@ pub(crate) async fn set_settings(
     if body.has_identity() {
         return set_identity(&hub, &id, &headers, body);
     }
-    // Live mode is an extension: with it off, nobody turns live on. Turning
-    // it off stays allowed (removing the extension already does that).
-    if body.live == Some(true) && !hub.extension_enabled(&id, "live") {
-        return extension_off("live");
-    }
     if let Some(protocol::ReminderRecipient::Person { name }) = &body.care_recipient {
         if !valid_identity_name(name) {
             return (
@@ -400,6 +395,12 @@ pub(crate) async fn set_settings(
             "select a room lead or another reminder recipient before enabling reminders",
         )
             .into_response();
+    }
+    if body.live == Some(true) {
+        let closed = body.archived.unwrap_or(current.archived);
+        if let Err(refused) = super::extensions::admit_live(&hub, &id, &headers, closed) {
+            return *refused;
+        }
     }
     match hub.set_settings(
         &id,

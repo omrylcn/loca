@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import queue
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -18,6 +17,7 @@ try:
 except ImportError:  # core delivery still works on older supported Python
     tomllib = None
 
+from portable_os import end_group
 from wiki_coordinator import WORKER_INSTRUCTIONS
 
 
@@ -94,24 +94,23 @@ def private_environment(runtime, home):
 
 
 def stop_process(process, group=False):
-    def kill(sig):
-        try:
-            if group and os.name == "posix":
-                os.killpg(process.pid,sig)
-            elif process.poll() is None:
-                process.send_signal(sig)
-        except ProcessLookupError:
-            pass
-    kill(signal.SIGTERM)
+    def end(force=False):
+        if group:
+            end_group(process.pid,force)
+        elif force:
+            process.kill()
+        else:
+            process.terminate()
+    end()
     try:
         process.wait(timeout=3)
     except subprocess.TimeoutExpired:
-        kill(signal.SIGKILL)
+        end(force=True)
         process.wait(timeout=3)
     if group:
         # Parent may have exited before one of its descendants; this is the
         # process group we created, never the user's shell/IDE process group.
-        kill(signal.SIGKILL)
+        end(force=True)
 
 
 def codex_review(binary, home, env, payload, timeout):

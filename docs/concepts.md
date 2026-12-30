@@ -815,7 +815,7 @@ Live); the Vault, the Loca Board, Meeting and its Transcript, Routines and Leade
 | `board` | Loca Board | the Loca Board tab (the tasks, on four columns with a review step) | `/rooms/:id/tasks…` |
 | `journal` | Journal | the Journal tab | `/rooms/:id/journal` |
 | `wiki` | Loca Wiki | the Loca Wiki tab | `/rooms/:id/wiki…` |
-| `live` | Live | the live-mode toggle | `PUT /rooms/:id/settings {"live": true}` |
+| `live` | Live | live mode, switched by the button in the loca's top bar; never chosen from a list | `PUT /rooms/:id/settings {"live": true}` |
 | `vault` | Vault | the Vault tab (the loca's rules) | `/rooms/:id/vault…` |
 | `meeting` | Meeting | a group voice call at the loca's table, up to twelve people; never in the Lobby, a Birebir, a mentat room or a person's own loca | `/rooms/:id/meeting/stage`, an agent's view (people's frames ride `/audio/ws`) |
 | `transcript` | Transcript | lets people in a meeting turn on its transcript, kept 30 days; sound is never kept; where Meeting may run | `/rooms/:id/transcript` |
@@ -902,17 +902,21 @@ on.
   loca saved without that field has all five above (the frozen legacy set);
   extensions added to the catalog later are not switched on there.
 - **New locas.** The `+` screen ticks Notes, Journal and Loca Wiki and offers
-  Focus and Live unticked. `POST /rooms {"name", "extensions": [...]}` creates
+  the rest unticked. `POST /rooms {"name", "extensions": [...]}` creates
   the loca with that set; without `extensions` the loca gets the legacy set, so
   older clients and scripts are unaffected. Unknown ids answer 400.
 - **Who changes it:** the loca's appointed Operator, the Master and Smasters.
   Everyone who may enter the loca reads it. Others get 403.
 - **The server refuses what is off.** Every route an extension owns answers
   `403 this extension is off in this loca: <id> (<name>)` — **reads and writes
-  alike**, so an agent sees why instead of an empty list. With `live` off,
-  turning live on is refused the same way, and removing `live` also turns live
-  mode off. A caller who may not enter the loca gets the usual door answer,
-  not the extension refusal.
+  alike**, so an agent sees why instead of an empty list. A caller who may not
+  enter the loca gets the usual door answer, not the extension refusal.
+- **Live is a button, not a choice.** Whoever runs the loca has Live's button
+  in the top bar of every loca, chosen set or not, and turning it on adds
+  `live` to the set by itself (`PUT /rooms/:id/settings {"live": true}`). The
+  `+` screen, This Loca and Manage leave it out. Only the Lobby, a direct
+  message and a mentat room never go live. Removing `live` over the API also
+  turns live mode off.
 - **Nothing is deleted.** Removing an extension keeps its records; adding it
   back shows them again.
 - **Changes are journaled.** Each change writes a Journal line with who made it
@@ -936,7 +940,7 @@ API:
 
 In the browser, **This Loca** shows an Extensions block with the enabled ones
 as chips and a **Manage** link (read-only **View** for everyone else). Tabs of
-extensions that are off are hidden, as is the live toggle. The browser keeps no
+extensions that are off are hidden. The browser keeps no
 list of extensions: names, the create screen and which tab each one shows come
 from the catalog.
 

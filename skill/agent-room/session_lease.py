@@ -165,7 +165,7 @@ def hold(args: argparse.Namespace) -> int:
         return 0
     session = wake.SessionWatch()
     reporter = Reporter(server, membership) if membership else None
-    write_error = ""
+    lease = wake.SignOfLife(paths.session_lease, "session-lease", "lease")
     last_wake = None
     next_renew = 0.0
     try:
@@ -179,19 +179,7 @@ def hold(args: argparse.Namespace) -> int:
             # Renew on the interval, and at once when the wake state changes
             # (a waiter armed or gone), so People follows within a second.
             if now >= next_renew or body["wake"] != last_wake:
-                try:
-                    wake.write_json(paths.session_lease, {
-                        "pid": os.getpid(), "owner": owner,
-                        "claude_pid": wake.session_pid(), "updated_at_ms": wake.now_ms(),
-                    })
-                    write_error = ""
-                except OSError as error:
-                    # A full or slow disk is no reason to end the session's
-                    # presence: say it once and try again next time.
-                    if str(error) != write_error:
-                        print(f"session-lease: could not renew the lease file: {error}",
-                              file=sys.stderr, flush=True)
-                    write_error = str(error)
+                lease.renew(owner)
                 if reporter is not None:
                     reporter.send(body)
                 last_wake = body["wake"]

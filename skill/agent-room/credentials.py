@@ -17,6 +17,7 @@ import tempfile
 from urllib.parse import urlparse
 
 from portable_lock import lock_file
+from portable_os import replace_file
 
 
 class CredentialError(RuntimeError):
@@ -166,7 +167,7 @@ def update_env_values(path, updates, keep_copy=None):
                 handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_path, path)
+        replace_file(temp_path, path)
         temp_path = None
         os.chmod(path, 0o600)
         # POSIX permits opening/fsyncing a directory to make the rename durable.

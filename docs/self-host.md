@@ -17,7 +17,7 @@ Two files of the release and its published image are all a server needs.
 Nothing is compiled:
 
 ```bash
-LOCA_VERSION=0.40.1
+LOCA_VERSION=0.40.2
 mkdir loca && cd loca
 curl -fLO "https://raw.githubusercontent.com/omrylcn/loca/v${LOCA_VERSION}/docker-compose.yml"
 curl -fLO "https://raw.githubusercontent.com/omrylcn/loca/v${LOCA_VERSION}/scripts/init-self-host.sh"
@@ -50,7 +50,7 @@ leave `LOCA_IMAGE` out of `.env`:
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.40.1
+git checkout v0.40.2
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 docker compose config
 docker compose up --build -d
@@ -114,7 +114,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.40.1","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.40.2","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -153,7 +153,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.40.1
+LOCA_VERSION=0.40.2
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"

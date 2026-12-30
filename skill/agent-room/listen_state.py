@@ -19,6 +19,7 @@ from credentials import (
     validate_server_scope,
 )
 from listen_ws import connect
+from portable_os import replace_file
 
 
 def load_cursor_state(path, initial_rooms):
@@ -56,7 +57,7 @@ def save_cursor_state(path, state):
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, path)
+        replace_file(temp, path)
         os.chmod(path, 0o600)
         if os.name != "nt":
             directory = os.open(parent, os.O_RDONLY)

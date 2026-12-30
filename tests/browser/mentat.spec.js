@@ -48,6 +48,7 @@ test("a mentat room: founded from the create panel, waits for its mentat, the Ma
   // No Lead, no seat for a rank, no Operator.
   await expect(page.locator("#leadSelect")).toBeHidden();
   await expect(page.locator("#seatToggle")).toBeHidden();
+  await expect(page.locator("#liveToggle")).toBeHidden();
   await expect(page.locator("#msg")).toBeDisabled();
   const view = await (await request.get(`/rooms/${room}/mentat`, { headers: MASTER })).json();
   expect(view.state.mentat.topic).toBe("sessions, keys and the release order");
