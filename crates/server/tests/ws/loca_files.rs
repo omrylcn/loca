@@ -211,7 +211,10 @@ async fn a_locas_files_are_listed_newest_first_paged_and_found_by_name() {
 
     // A loca nobody shared anything in has an empty list, not an error.
     let empty = files(&base, "desk", &ayse, "").await;
-    assert_eq!(empty, serde_json::json!({"files": [], "next": null}));
+    assert_eq!(
+        empty,
+        serde_json::json!({"files": [], "next": null, "max_bytes": 10 * 1024 * 1024})
+    );
 
     let plan = upload(&base, "desk", &ayse, "plan.md", b"# plan\n").await;
     let first = cite(&base, "desk", &ayse, "the plan", &[&plan]).await;
@@ -512,7 +515,10 @@ async fn a_direct_messages_files_are_its_two_peoples_and_nobody_elses() {
     // Nothing shared yet: an empty list, not an error, for both.
     for session in [&orvek.session, &pallun.session] {
         let empty = files(&base, &dm, session, "").await;
-        assert_eq!(empty, serde_json::json!({"files": [], "next": null}));
+        assert_eq!(
+            empty,
+            serde_json::json!({"files": [], "next": null, "max_bytes": 10 * 1024 * 1024})
+        );
     }
 
     // Each side shares a file; both read both, newest first.

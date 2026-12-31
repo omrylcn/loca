@@ -24,7 +24,8 @@ import credentials
 from outbox_send import as_json
 
 TIMEOUT = 10.0
-UPLOAD_TIMEOUT = 30.0
+# A server may be set to take files of hundreds of MB (ATTACHMENT_MAX_BYTES).
+UPLOAD_TIMEOUT = 600.0
 
 
 class Answer(NamedTuple):

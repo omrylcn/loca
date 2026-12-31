@@ -145,15 +145,6 @@ function renderSettings() {
     if (document.activeElement !== $("turnHard")) $("turnHard").value = s.turn_max_wait_ms ?? 15000;
     if (document.activeElement !== $("careMax")) $("careMax").value = s.care_max_attempts ?? 2;
     if (document.activeElement !== $("careCtx")) $("careCtx").value = s.care_context_messages ?? 8;
-    const lt = $("liveToggle");
-    lt.classList.toggle("on", !!s.live);
-    lt.textContent = s.live ? "● Live: on" : "◉ Live: off";
-    lt.setAttribute("aria-pressed", String(!!s.live));
-    lt.dataset.tip = s.live ? "Live mode is on" : "Live mode is off";
-    lt.dataset.tipDetail = s.live
-      ? "Every message reaches everyone, no @ needed. Click to turn off."
-      : "Turn on so every message reaches everyone, no @ needed.";
-    refreshTip(lt);
   }
   renderLiveSwitch();
   renderReminderSettings();
@@ -427,10 +418,19 @@ function takesLive() {
     && isLocaContextReady("settings") && !state.settings?.mentat_room && !state.settings?.archived;
 }
 
-/// Properties › Live: a switch with the header's Live toggle behind it
-/// (toggleLive).
+/// Both of Live's controls say whether it is on: the button in the top bar and
+/// Properties › Live (toggleLive). Painted whoever looks: the button may be
+/// shown later, when the profile says this person runs the loca.
 function renderLiveSwitch() {
   const on = !!state.settings?.live;
+  const button = $("liveToggle");
+  button.classList.toggle("on", on);
+  button.setAttribute("aria-pressed", String(on));
+  button.dataset.tip = on ? "Live mode is on" : "Live mode is off";
+  button.dataset.tipDetail = on
+    ? "Every message reaches everyone, no @ needed. Click to turn off."
+    : "Turn on so every message reaches everyone, no @ needed.";
+  refreshTip(button);
   const sw = $("liveSwitch");
   sw.setAttribute("aria-checked", String(on));
   sw.classList.toggle("on", on);

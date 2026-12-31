@@ -175,7 +175,7 @@
           <div class="roomprops">
             <span class="pill free hidden" id="modePill" tabindex="0" data-tip="Speaking mode: free" data-tip-detail="Anyone at the table can talk.">free</span>
             <span class="detail hidden" id="modeDetail">anyone can talk</span>
-            <span class="livebadge hidden" id="liveBadge" tabindex="0" data-tip="Live mode is on" data-tip-detail="Every message reaches everyone at the table, no @ needed.">● live</span>
+            <span class="livebadge hidden" id="liveBadge" tabindex="0" role="img" aria-label="Live is on" data-tip="Live mode is on" data-tip-detail="Every message reaches everyone at the table, no @ needed."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg></span>
             <span class="roomdesc hidden" id="roomDesc"></span>
             <span class="archbadge hidden" id="archBadge" tabindex="0" data-tip="This loca is closed" data-tip-detail="History stays readable; nobody can post until it is reopened.">closed · read-only</span>
           </div>
@@ -208,7 +208,7 @@
         <select id="mentatSelect" class="leadselect hidden" aria-label="Mentat of this room" data-tip="Mentat" data-tip-detail="Appoint this mentat room's expert, or take the appointment back. The Master, or the Smaster who founded the room.">
           <option value="">✧ not a mentat room</option>
         </select>
-        <button id="liveToggle" class="livebtn hidden" type="button" aria-pressed="false" data-tip="Live mode is off" data-tip-detail="Turn on so every message reaches everyone, no @ needed.">◉ Live: off</button>
+        <button id="liveToggle" class="iconbtn livebtn hidden" type="button" aria-label="Live" aria-pressed="false" data-tip="Live mode is off" data-tip-detail="Turn on so every message reaches everyone, no @ needed."><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg></button>
         <button class="iconbtn seattoggle hidden" id="seatToggle" type="button"></button>
         <button class="iconbtn admintoggle hidden" id="adminToggle" type="button" aria-expanded="false"
           aria-controls="adminbar" aria-label="Properties" data-tip="Properties" data-tip-detail="Lifecycle, speaking mode, operators, reminders."><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--panel)"/><circle cx="15" cy="12" r="2" fill="var(--panel)"/><circle cx="7" cy="18" r="2" fill="var(--panel)"/></svg></button>
@@ -358,7 +358,7 @@
     <div class="composer" id="composer">
       <select id="target" title="who should reply"></select>
       <input type="file" id="attachInput" class="hidden" multiple
-             accept="image/png,image/jpeg,image/webp,application/pdf,application/zip,.zip,text/*,.txt,.md,.markdown,.html,.htm,.json,.csv,.tsv,.yaml,.yml,.xml,.toml,.log">
+             accept="image/png,image/jpeg,image/webp,application/pdf,application/zip,.zip,.apk,text/*,.txt,.md,.markdown,.html,.htm,.json,.csv,.tsv,.yaml,.yml,.xml,.toml,.log">
       <button class="ctl attach" id="attachBtn" title="attach a file (image · pdf · txt · md)" aria-label="Attach a file">📎</button>
       <span class="composertools">
         <button type="button" class="ctl tool" id="emojiBtn" title="emoji" aria-label="Emoji" aria-haspopup="true" aria-expanded="false" aria-controls="emojiPop"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
@@ -676,8 +676,7 @@
       <div id="memoryHealth"></div>
     </div>
     <!-- Phone only: the four places, at the thumb (sidebar.js). Each opens
-         what is already there: the sidebar's locas or Messages, the bell's
-         panel, the account menu. -->
+         the sidebar, the bell's panel or the account menu. -->
     <nav class="mobilenav" id="mobileNav" aria-label="Sections">
       <button type="button" class="mnavbtn" data-mobile-nav="locas"><span class="mnavglyph" aria-hidden="true">#</span>Locas</button>
       <button type="button" class="mnavbtn" data-mobile-nav="messages"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 5h16v11H8l-4 4z"/></svg>Messages</button>
@@ -1125,6 +1124,7 @@
 <script src="/assets/fileviewer.js"></script>
 <script src="/assets/polls.js"></script>
 <script src="/assets/pollview.js"></script>
+<script src="/assets/locapin.js"></script>
 <script src="/assets/admin.js"></script>
 <script src="/assets/focus.js"></script>
 <script src="/assets/board.js"></script>

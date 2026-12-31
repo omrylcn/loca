@@ -118,6 +118,4 @@
   .adminbar button.quiet:hover { color: var(--txt); border-color: var(--muted); }
   .adminbar button.danger { background: transparent; color: var(--bad); border: 1px solid rgba(255,107,107,.4); }
   .adminbar .locked { color: var(--dim); }
-  .livebtn { background: var(--panel) !important; color: var(--muted) !important; border: 1px solid var(--line) !important; }
-  .livebtn.on { background: var(--bad) !important; color: #2a0e0e !important; border-color: var(--bad) !important; }
 

@@ -12,6 +12,8 @@ const meetingPanel = (() => {
   const svg = (paths, cls = "") => `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
   const ICON = {
     phone: svg('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>'),
+    // Two people at a table: "people" alone reads as the members.
+    table: svg('<g fill="currentColor" stroke="none"><circle cx="6" cy="5.5" r="2.7"/><circle cx="18" cy="5.5" r="2.7"/></g><path d="M2.5 14v-.5A3.5 3.5 0 0 1 6 10a3.5 3.5 0 0 1 3.2 2M21.5 14v-.5A3.5 3.5 0 0 0 18 10a3.5 3.5 0 0 0-3.2 2M2 16.5h20M6 16.5V21M18 16.5V21"/>'),
     people: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>'),
     mic: svg('<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>'),
     micOff: svg('<line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="22"/>'),
@@ -59,7 +61,7 @@ const meetingPanel = (() => {
   const strip = make("section", { id: "meetingStrip", class: "meetingstrip hidden", "aria-label": "Meeting in this loca" });
   document.querySelector(".main > .top").after(strip);
   const start = make("button", { id: "meetingStartBtn", class: "iconbtn hidden", type: "button", "data-meeting": "join", "aria-label": "Start meeting" },
-    `${ICON.people}<span class="meeting-startlabel" aria-hidden="true">Meeting</span>`);
+    ICON.table);
   $("audioCallBtn").before(start);
   const barHost = make("div", { id: "meetingBarHost", class: "hidden" });
   document.querySelector(".main").prepend(barHost);

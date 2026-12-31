@@ -219,9 +219,9 @@ class CardAboutTest(unittest.TestCase):
                         lines[4])
         self.assertEqual(sum(line.startswith("You are @") for line in lines), 1)
 
-    def test_context_takes_at_most_one_session_for_both_reads(self):
-        # No Building session kept: the coworker and the card are read with
-        # one session, taken once, not one per read.
+    def test_context_takes_at_most_one_session_for_all_its_reads(self):
+        # No Building session kept: the coworker, the card and the pin are read
+        # with one session, taken once, not one per read.
         self.assertNotIn("LOCA_LOBBY_SESSION", self.env_file.read_text())
         self.fake.card["about"] = "Keeps docs true."
         lines = self.context_lines()
@@ -230,7 +230,8 @@ class CardAboutTest(unittest.TestCase):
         self.assertLessEqual(len(sessions), 1, self.fake.seen)
         reads = [path for method, path, _ in self.fake.seen if method == "GET"]
         self.assertEqual(sorted(reads), ["/profile", "/profile/coworker",
-                                         "/rooms/sb-dev/cards?name=quill-bot", "/rooms/sb-dev/settings"])
+                                         "/rooms/sb-dev/cards?name=quill-bot", "/rooms/sb-dev/pin",
+                                         "/rooms/sb-dev/settings"])
 
     def test_on_a_server_older_than_about_the_nudge_leads_to_its_refusal(self):
         # Its card answer looks like an empty About (the field is absent), and

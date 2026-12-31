@@ -29,6 +29,7 @@ mod keys;
 mod leaderboards;
 mod lobby;
 mod loca_files;
+mod loca_pin;
 mod loca_removal;
 mod master_agent;
 mod meeting_stage;

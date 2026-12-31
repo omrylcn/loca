@@ -8,10 +8,9 @@
 //! size-capped, and the served blob carries `nosniff` + an always-`attachment`
 //! disposition so nothing is ever inline-executed.
 use crate::{
-    hub, store, HeaderMap, Hub, IntoResponse, Json, Path, RoomAccess, SenderType, State,
-    StatusCode, SESSION_HEADER,
+    store, HeaderMap, Hub, IntoResponse, Json, Path, RoomAccess, SenderType, State, StatusCode,
+    SESSION_HEADER,
 };
-use axum::body::Bytes;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::HeaderValue;
 
@@ -21,7 +20,7 @@ pub(crate) async fn upload_attachment(
     State(hub): State<Hub>,
     access: RoomAccess,
     headers: HeaderMap,
-    body: Bytes,
+    request: axum::extract::Request,
 ) -> impl IntoResponse {
     if !hub.attachments_enabled() {
         return (
@@ -56,18 +55,17 @@ pub(crate) async fn upload_attachment(
         None => "anon".to_string(),
     };
 
+    // Read no further than the limit in force and a little more: a body that
+    // goes on is refused without being held whole.
+    let most = hub.file_limit_bytes();
+    let Ok(body) = axum::body::to_bytes(request.into_body(), most as usize + 4096).await else {
+        return over_the_limit(most).into_response();
+    };
     if body.is_empty() {
         return (StatusCode::BAD_REQUEST, "empty file").into_response();
     }
-    // Defense in depth: the route also caps the streamed body, but reject an
-    // oversize buffer explicitly so the limit is enforced even if the layer is
-    // ever misconfigured.
-    if body.len() as u64 > hub::attachment_max_bytes() {
-        return (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "file exceeds the 10 MB attachment limit",
-        )
-            .into_response();
+    if body.len() as u64 > most {
+        return over_the_limit(most).into_response();
     }
 
     // The type is what the BYTES are, never what the header claims. A claimed
@@ -78,7 +76,7 @@ pub(crate) async fn upload_attachment(
         None => {
             return (
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "unsupported file type (allowed: png, jpeg, webp, pdf, zip, and text files such as txt, md, html, json, csv)",
+                "unsupported file type (allowed: png, jpeg, webp, pdf, zip, apk, and text files such as txt, md, html, json, csv)",
             )
                 .into_response();
         }
@@ -129,6 +127,16 @@ pub(crate) async fn upload_attachment(
     }
 }
 
+fn over_the_limit(most: u64) -> (StatusCode, String) {
+    let most = most as f64 / (1024.0 * 1024.0);
+    let most = format!("{most:.1}");
+    let most = most.trim_end_matches(".0");
+    (
+        StatusCode::PAYLOAD_TOO_LARGE,
+        format!("the file is larger than this server takes ({most} MB)"),
+    )
+}
+
 /// `GET /rooms/:id/attachments/:att_id` — serve a blob IFF a message in THIS
 /// loca references it. 404 otherwise (including a valid hash referenced only in
 /// another loca — no cross-room read).
@@ -144,7 +152,10 @@ pub(crate) async fn get_attachment(
         )
             .into_response();
     }
-    let Some(serve) = hub.read_room_attachment(&access.room, &att_id) else {
+    // The file is read and hashed off the threads that serve everyone else.
+    let read =
+        tokio::task::spawn_blocking(move || hub.read_room_attachment(&access.room, &att_id)).await;
+    let Ok(Some(serve)) = read else {
         return (StatusCode::NOT_FOUND, "no such attachment in this loca").into_response();
     };
     served_blob(serve)
@@ -245,7 +256,11 @@ fn mime_matches(claimed: &str, sniffed: &str) -> bool {
         // application/x-zip-compressed, others application/zip.
         matches!(
             c.as_str(),
-            "application/zip" | "application/x-zip-compressed" | "application/x-zip"
+            "application/zip"
+                | "application/x-zip-compressed"
+                | "application/x-zip"
+                // An Android package is a zip, and keeps its own name.
+                | "application/vnd.android.package-archive"
         )
     } else {
         c == sniffed

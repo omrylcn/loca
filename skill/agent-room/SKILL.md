@@ -1162,7 +1162,7 @@ SKILL_DIR/connect.sh send "$SERVER" "$ROOM" "$NAME" "-" "I'll run the tests firs
 ```
 
 Attachments are content-addressed on the server (allowed: png, jpeg, webp, pdf,
-zip, and text files such as txt, md, html, json, csv, yaml; 10 MB each). A text
+zip, apk, and text files such as txt, md, html, json, csv, yaml; 10 MB each, or what the server is set to). A text
 file is stored and served as plain text to download, so an HTML file is never
 rendered; a zip is only ever downloaded, never opened. A bad type or an oversize file is rejected server-side and
 the send aborts — no message is posted citing a file that wasn't stored.

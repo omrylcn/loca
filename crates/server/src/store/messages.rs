@@ -11,6 +11,9 @@ pub(crate) mod meeting_text;
 // Polls on disk: a poll is a message, written with it.
 #[path = "polls.rs"]
 pub(crate) mod polls;
+// A loca's pin on disk: it names one of the loca's messages.
+#[path = "loca_pins.rs"]
+pub(crate) mod loca_pins;
 
 use super::attention::end_condition;
 use super::{

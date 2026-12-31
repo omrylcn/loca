@@ -366,7 +366,7 @@ function measureReadMore() {
 }
 new ResizeObserver(measureReadMore).observe($("noteList"));
 
-// A whole note to read: over the page, closed by ✕, Esc or a click outside it.
+// A whole note to read: over the page, full screen at will (F), closed by ✕, Esc or a click outside it.
 function openNoteReader(key) {
   if (!state.notes[key]) return;
   let reader = $("noteReader");
@@ -377,7 +377,7 @@ function openNoteReader(key) {
     reader.setAttribute("aria-labelledby", "noteReaderKey");
     reader.innerHTML = `<div class="readerbox">
       <div class="readerhead"><div class="readertitle"><h2 class="nkey" id="noteReaderKey"></h2><span class="ntitle"></span></div>
-        <button type="button" class="readerclose" data-reader-close aria-label="Close">${FILE_ICON.close}</button></div>
+        <div class="readeracts"><button type="button" class="readerclose" data-reader-close aria-label="Close">${FILE_ICON.close}</button></div></div>
       <div class="readerbody" tabindex="0" role="region" aria-labelledby="noteReaderKey"><div class="nbody markdown"></div></div>
       <div class="nmeta"></div></div>`;
     // Outside means pressed and let go on the backdrop: a drag that selects
@@ -387,11 +387,13 @@ function openNoteReader(key) {
     reader.addEventListener("click", e => {
       if ((e.target === reader && pressed === reader) || e.target.closest("[data-reader-close]")) reader.close();
     });
+    reader.querySelector(".readerclose").before(readerFullButton(reader, "note"));
     // Back to its Read more, which a redraw of the list may have replaced.
     reader.addEventListener("close", () => $("noteList").querySelector(`[data-read="${CSS.escape(reader.dataset.key)}"]`)?.focus());
     document.body.appendChild(reader);
   }
   delete reader.dataset.drawn;
+  showReaderFull(reader, "note", readerFullChosen("note"));
   fillNoteReader(reader, key);
   if (!reader.open) reader.showModal();
   // The note holds the focus, so the arrow and page keys scroll it.

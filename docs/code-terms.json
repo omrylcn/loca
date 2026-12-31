@@ -204,6 +204,16 @@
         {"path": "crates/server/src/hub/work/leaderboard_rank.rs", "symbol": "pub(crate) fn standings("}
         ]
       },
+    {
+      "word": "loca pin",
+      "meaning": "the one message of a loca pinned for everyone in it, set and taken down by its Operator, the Master or a Smaster; a person's own pin is the page's alone",
+      "identifiers": ["loca_pins", "LocaPin", "pin_for_everyone", "unpin_for_everyone"],
+      "homes": [
+        {"path": "crates/server/src/routes/loca_pin.rs", "symbol": "pub(crate) async fn set_pin("},
+        {"path": "crates/server/src/store/loca_pins.rs", "symbol": "pub(crate) fn set_loca_pin("},
+        {"path": "crates/server/src/hub/loca_pin.rs", "symbol": "pub fn pin_for_everyone("}
+      ]
+    },
       {
       "word": "extension card",
       "meaning": "the short manual an agent is given where an extension is on or a role holds; kept in skill/agent-room/cards, embedded by the server and served per caller; not a profile card",
@@ -246,7 +256,7 @@
     {"feature": "Start-up, connection and shared state", "stems": ["app", "state", "api", "sendpost", "session", "socket", "clipboard"]},
     {"feature": "Page frame: sidebar, Home, the Loca Overview, search, loca header", "stems": ["styles", "sidebar", "home", "overview", "myloca", "mylocaagents", "page-home", "page-chrome", "room", "locainfo", "search", "overlays", "panels", "tooltip"]},
     {"feature": "Sign-in, join requests and help", "stems": ["page-entry", "joinrequest", "doorkey", "getstarted", "guide"]},
-    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "messagecopy", "feed", "fileviewer", "fileviews", "composer", "drafts", "addressing", "threads", "caretaker", "polls", "pollview"]},
+    {"feature": "Chat", "stems": ["chat", "chatsurface", "msgactions", "messagecopy", "feed", "fileviewer", "fileviews", "composer", "drafts", "addressing", "threads", "caretaker", "polls", "pollview", "locapin"]},
     {"feature": "Voice typing and read-aloud", "stems": ["voice", "voicemeter", "voicerecipients", "recognizer", "speech", "speech-text"]},
     {"feature": "Audio calls", "stems": ["audiocall", "callpanel", "callsignals", "callscreen", "calltones", "callwave", "screenview", "talk"]},
     {"feature": "Meeting (a loca's group voice call)", "stems": ["meeting", "meetingcall", "meetingcore", "meetingpanel", "meetingscreen", "meetingstage", "meetingstart", "meetingtable", "meetingtext", "meetingvoice"]},

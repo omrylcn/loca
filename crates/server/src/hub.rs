@@ -61,7 +61,7 @@ mod work;
 pub use authority::NameClaimError;
 pub use backups::{BackupChange, BackupError};
 pub use building_settings::{
-    BuildingNameError, CoworkerRulesError, NewLocaSeatsError, SettingsChange, SettingsRefusal,
+    BuildingNameError, CoworkerRulesError, SettingNumberError, SettingsChange, SettingsRefusal,
 };
 pub use claims::ClaimRefusal;
 pub use credentials::{counted, NewKeyError, SamePerson};
@@ -146,10 +146,10 @@ fn attachment_env_u64(key: &str, default: u64) -> u64 {
         .filter(|&v| v > 0)
         .unwrap_or(default)
 }
-/// Per-file upload cap (bytes), `ATTACHMENT_MAX_BYTES` overrides; the upload
-/// route also caps the streamed body at it.
+/// Per-file upload cap (bytes), at most `MAX_BLOB_BYTES`; the route caps the body at it too.
 pub(crate) fn attachment_max_bytes() -> u64 {
     attachment_env_u64("ATTACHMENT_MAX_BYTES", ATTACHMENT_MAX_BYTES_DEFAULT)
+        .min(crate::store::attachments::MAX_BLOB_BYTES)
 }
 
 #[derive(Clone, Copy)]

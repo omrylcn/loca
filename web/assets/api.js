@@ -266,20 +266,22 @@ async function acceptPostedMessage(response, room, gen = state.buildingGen) {
 }
 
 /* ---- attachments (composer) ---- */
-const ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+// For a larger file the server is asked first what it takes.
+const ATTACH_SURE_BYTES = 1024 * 1024;
 const ATTACH_MAX_COUNT = 4;
 
 function fmtBytes(n) {
   if (n == null) return "";
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n < 1024 ** 3) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
 // Upload one file to the current room's attachment store; returns the stored
 // ref {id, sha256, name, mime, size} or null. The server sniffs+validates the
 // type, so a wrong-typed or oversize file is rejected here (not on send).
-async function uploadAttachment(file, room) {
+async function uploadAttachment(file, room, say) {
   if (!state.room) return null;
   // A header value cannot carry "ş", "ğ" or "ı" (fetch refuses to send it), so
   // the name travels percent-encoded and the server decodes it.
@@ -291,10 +293,18 @@ async function uploadAttachment(file, room) {
     { method: "POST", headers, body: file },
   );
   if (!r.ok) {
-    addSys(`attach failed (${r.status}): ${(await r.text()).slice(0, 120)}`);
+    say(`attach failed (${r.status}): ${(await r.text()).slice(0, 120)}`);
     return null;
   }
   return await r.json();
+}
+
+// The largest file this server takes now: the Master's number, or the server's
+// own. No limit when it does not say: then the upload's own answer decides.
+async function attachmentLimit(room) {
+  const r = await requestJson("GET", `/rooms/${encodeURIComponent(room)}/attachments?limit=1`);
+  const { max_bytes } = r.ok ? await r.json() : {};
+  return max_bytes || Infinity;
 }
 
 // Stage a list of chosen files: validate count/size client-side, upload each,
@@ -306,19 +316,33 @@ async function stageAttachments(files) {
   // are not uploaded and none lands in the next person's composer.
   const gen = state.buildingGen;
   const room = state.room;   // and this loca's, wherever they go meanwhile
+  const say = text => addSys(room === state.room ? text : `# ${roomLabel(room)}: ${text}`);
   for (const file of files) {
     if (buildingStale(gen)) return;
     if (draftFilesOf(room).length >= ATTACH_MAX_COUNT) {
-      addSys(`at most ${ATTACH_MAX_COUNT} attachments per message`);
+      say(`at most ${ATTACH_MAX_COUNT} attachments per message`);
       break;
     }
-    if (file.size > ATTACH_MAX_BYTES) {
-      addSys(`"${file.name}" is larger than 10 MB`);
-      continue;
+    let line = null;
+    try {
+      if (file.size > ATTACH_SURE_BYTES) {
+        const most = await attachmentLimit(room);
+        if (buildingStale(gen)) return;
+        if (file.size > most) {
+          say(`"${file.name}" is ${fmtBytes(file.size)}; this server takes files up to ${fmtBytes(most)}`);
+          continue;
+        }
+        line = say(`Uploading "${file.name}" (${fmtBytes(file.size)})…`);
+      }
+      const ref = await uploadAttachment(file, room, say);
+      if (buildingStale(gen)) return;
+      if (ref) stageDraftFile(room, ref);
+    } catch {
+      if (buildingStale(gen)) return;
+      say(`could not upload "${file.name}". Check the connection and try again.`);
+    } finally {
+      line?.remove();
     }
-    const ref = await uploadAttachment(file, room);
-    if (buildingStale(gen)) return;
-    if (ref) stageDraftFile(room, ref);
   }
 }
 

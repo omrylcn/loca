@@ -51,14 +51,12 @@ test("header icons explain themselves on hover and focus, and follow live and co
   expect(box.x + box.width).toBeLessThanOrEqual(vw);
   await expect(page.locator("#liveToggle")).toHaveAttribute("aria-describedby", "tipBubble");
 
-  // Turning live on rewrites the toggle and its tooltip; the badge explains itself too.
+  // Turning live on rewrites the toggle and its tooltip.
   await page.locator("#liveToggle").click();
-  await expect(page.locator("#liveToggle")).toHaveText("● Live: on");
   await expect(page.locator("#liveToggle")).toHaveAttribute("aria-pressed", "true");
   await page.mouse.move(0, 400);
   await page.locator("#liveToggle").hover();
   await expect(tip).toContainText("Live mode is on");
-  await page.locator("#liveBadge").hover();
   await expect(tip).toContainText("Every message reaches everyone");
 
   // Escape closes it; keyboard focus opens it without a hover.

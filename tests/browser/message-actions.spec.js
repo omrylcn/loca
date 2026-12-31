@@ -4,7 +4,8 @@ const { finished } = require("./support/finished");
 const { inLoca } = require("./support/ready");
 const MASTER = { "x-admin-token": "MASTER" };
 
-// A message's bar keeps react and reply; pin, Listen, Save to Notes and Copy
+// A message's bar keeps react and reply; pin (and, for the Master signed in
+// here, pin for everyone), Listen, Save to Notes and Copy
 // text live in its ⋯ menu (msgactions.js). A message named elsewhere (the quote
 // above a reply, the reply bar, a thread's quote, a note's title) is one line of
 // its words, by one helper there. Each case owns its loca: the suite-wide e2e
@@ -24,9 +25,12 @@ async function signIn(page, request) {
   await page.locator("#name").fill("operator");
   await page.locator("#masterEntryButton").click();
   await page.locator("#pairingCode").fill(pairing_code);
+  // The menu is built when it opens: it offers Pin for everyone once the page has read who may.
+  const pinRead = page.waitForResponse(answer => answer.url().endsWith(`/rooms/${room}/pin`));
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await inLoca(page, room);
+  await (await pinRead).finished();
   await expect.poll(() => page.evaluate(() => extensionOn("notes"))).toBe(true);
 }
 // A message through the real dispatcher, once the loca's socket is open: opening clears the feed.
@@ -75,17 +79,18 @@ test("the bar shows react, reply and ⋯; the menu holds what applies to the mes
   await expect(bar.locator("[data-pin], [data-mktask]")).toHaveCount(0);
   await shots(page, "bar-agent-closed", () => row(page, 7401).hover());
 
-  // An agent's message: pin, Listen, Save to Notes.
+  // An agent's message: pin (for oneself, and for everyone: the Master may),
+  // Listen, Save to Notes.
   await openMenu(page, 7401);
   await expect(more(page, 7401)).toHaveAttribute("aria-expanded", "true");
   await expect(menu(page)).toHaveAttribute("role", "menu");
-  await expect(items(page)).toHaveText(["⌖ Pin", "▶ Listen", "✎ Save to Notes", "Copy text"]);
+  await expect(items(page)).toHaveText(["⌖ Pin", "Pin for everyone", "▶ Listen", "✎ Save to Notes", "Copy text"]);
   await shots(page, "menu-agent-open");
 
   // A person's message: no Listen. One's own: no react on the bar.
   await page.keyboard.press("Escape");
   await openMenu(page, 7402);
-  await expect(items(page)).toHaveText(["⌖ Pin", "✎ Save to Notes", "Copy text"]);
+  await expect(items(page)).toHaveText(["⌖ Pin", "Pin for everyone", "✎ Save to Notes", "Copy text"]);
   await shots(page, "menu-person-open");
   await page.keyboard.press("Escape");
   await row(page, 7403).hover();
@@ -108,11 +113,11 @@ test("the menu opens by pointer, Enter and Space, moves by arrows, and gives foc
   await page.keyboard.press("ArrowDown");
   await expect(items(page).nth(1)).toBeFocused();
   await page.keyboard.press("End");
-  await expect(items(page).nth(3)).toBeFocused();
+  await expect(items(page).nth(4)).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(items(page).nth(0)).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(items(page).nth(3)).toBeFocused();
+  await expect(items(page).nth(4)).toBeFocused();
   await page.keyboard.press("Home");
   await expect(items(page).nth(0)).toBeFocused();
   // Escape closes and gives focus back to ⋯.
@@ -129,7 +134,7 @@ test("the menu opens by pointer, Enter and Space, moves by arrows, and gives foc
   // ArrowUp on ⋯ opens on the last item.
   await more(page, 7411).focus();
   await page.keyboard.press("ArrowUp");
-  await expect(items(page).nth(3)).toBeFocused();
+  await expect(items(page).nth(4)).toBeFocused();
   await page.keyboard.press("Escape");
 
   // One menu at a time: another message's ⋯ moves it (the open menu lies
@@ -327,15 +332,15 @@ test("Save to Notes is not offered with Notes off or in a closed loca; a direct 
     await page.keyboard.press("Escape");
     return names;
   };
-  expect(await offered()).toEqual(["⌖ Pin", "✎ Save to Notes", "Copy text"]);
+  expect(await offered()).toEqual(["⌖ Pin", "Pin for everyone", "✎ Save to Notes", "Copy text"]);
   // Notes off.
   expect((await request.delete(`/rooms/${room}/extensions/notes`, { headers: MASTER })).ok()).toBeTruthy();
   await expect.poll(() => page.evaluate(() => extensionOn("notes"))).toBe(false);
-  expect(await offered()).toEqual(["⌖ Pin", "Copy text"]);
+  expect(await offered()).toEqual(["⌖ Pin", "Pin for everyone", "Copy text"]);
   expect((await request.put(`/rooms/${room}/extensions/notes`, { headers: MASTER })).ok()).toBeTruthy();
   await expect.poll(() => page.evaluate(() => extensionOn("notes"))).toBe(true);
-  expect(await offered()).toEqual(["⌖ Pin", "✎ Save to Notes", "Copy text"]);
-  // A closed loca: nobody can write its notes.
+  expect(await offered()).toEqual(["⌖ Pin", "Pin for everyone", "✎ Save to Notes", "Copy text"]);
+  // A closed loca: nobody can write its notes, nor change its pin for everyone.
   expect((await request.put(`/rooms/${room}/settings`, { headers: MASTER, data: { archived: true } })).ok()).toBeTruthy();
   await page.evaluate(() => fetchSettings());
   await expect.poll(() => page.evaluate(() => !!state.settings?.archived)).toBe(true);

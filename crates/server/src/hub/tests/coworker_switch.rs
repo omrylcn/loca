@@ -71,7 +71,7 @@ fn a_request_waits_once_and_ends_once() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("entry.db").to_str()).unwrap();
     store
-        .write_building_settings(None, Some(true), None, &[], None, 500)
+        .write_building_settings(None, Some(true), (None, None), &[], None, 500)
         .unwrap();
     let new = new_request("pr_agent");
     let first = store.file_entry_request(&new, &[]).unwrap();
@@ -143,7 +143,7 @@ fn the_store_files_and_accepts_only_while_the_switch_is_on() {
         EntryFiled::RulesOff
     );
     store
-        .write_building_settings(None, Some(true), None, &[], None, 500)
+        .write_building_settings(None, Some(true), (None, None), &[], None, 500)
         .unwrap();
     let EntryFiled::New(id, _) = store
         .file_entry_request(&new_request("pr_agent"), &[])
@@ -172,7 +172,7 @@ fn a_reopen_never_makes_two_requests_wait_for_one_entry() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("reopen.db").to_str()).unwrap();
     store
-        .write_building_settings(None, Some(true), None, &[], None, 500)
+        .write_building_settings(None, Some(true), (None, None), &[], None, 500)
         .unwrap();
     let EntryFiled::New(first, _) = store
         .file_entry_request(&new_request("pr_agent"), &[])
@@ -210,7 +210,7 @@ fn a_renamed_loca_keeps_its_entry_requests() {
     let hub = critical_restart_hub(Arc::new(Store::open(path.to_str()).unwrap()), ROOT);
     hub.create_loca("atelier", &master(&hub), None).unwrap();
     hub.store
-        .write_building_settings(None, Some(true), None, &[], None, 500)
+        .write_building_settings(None, Some(true), (None, None), &[], None, 500)
         .unwrap();
     let EntryFiled::New(loca, _) = hub
         .store

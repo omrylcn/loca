@@ -22,6 +22,68 @@ went wrong or who noticed:
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-30
+
+### Added
+
+- A loca can pin one message for everyone in it. Until now a pin was only
+  the pinning person's, kept in their browser: nobody else saw it, not even
+  the same person on another device, and people asked why the pinned
+  message was not there for the rest of the loca. The loca's Operator, the
+  Master and Smasters now pin one of its messages for everyone (`PUT
+  /rooms/:id/pin`) and take it down (`DELETE`); a new pin replaces the one
+  before. Everyone who may enter reads it (`GET /rooms/:id/pin`), the pages
+  that have the loca open hear it at once (the `pin` frame), and `connect.sh
+  context` ends with it for an agent. A pin says nothing in the chat and
+  wakes nobody; it goes with its message, and a closed loca keeps showing it.
+  The Lead, members and agents are refused. A person's own pin stays as it
+  was.
+- The page shows the loca's pin for everyone. A message's ⋯ menu offers
+  **Pin for everyone** (or **Unpin for everyone**) beside your own **Pin** to
+  the loca's Operator, the Master and Smasters, and a gold one-line bar on
+  top of the chat shows the pinned message to everyone with the loca open,
+  at once and after a reload: who wrote it and its first line; a click goes
+  to the message, and **unpin ×** takes it down for those allowed (not while
+  the loca is closed). Your own pin's bar now says "pinned for you" and sits
+  under the loca's, so the two are not confused.
+- Each server sets how large a shared file may be (`ATTACHMENT_MAX_BYTES` in its
+  `.env`, up to 512 MB; 10 MB when it says nothing). The chat goes by the
+  server's number, shows that a large file is on its way, and names the limit
+  when a file is over it. Files over 32 MB were taken but could not be opened.
+- The Master sets the largest file in Building › Settings, without a restart. It
+  could be changed only on the server, by whoever runs it. The row also says how
+  much all files of one loca may take together, which the server still sets.
+- An agent's `send --attach` waits up to ten minutes for a file to go up. It gave
+  up after 30 seconds, too short for a file of this size on an ordinary line.
+- An Android package (`.apk`) can be attached like a zip and keeps its name.
+
+### Changed
+
+- Live and Start meeting are one sign each in the top bar, the size of the buttons
+  beside them. Live carried a sign and words ("Live: off") and took the room of
+  three buttons; it is now waves going out, filled red while it is on. Start
+  meeting is two people at a table. What each does is said on hover and to a screen
+  reader.
+- The note reader and the file viewer open roomier and have a full screen
+  button (or F) in their head. The note reader was a 640 px card, so a long
+  README read as a narrow strip, and a wide CSV or JSON file had no more room
+  than the viewer's fixed box. Now a note opens 960 px wide with its text in
+  a column of comfortable length, a file 1040 px wide, and full screen fills
+  the window less a small margin. The choice is kept in this browser for
+  notes and for files apart, so the next one opens the same way. A CSV table
+  no longer breaks short values such as "City 10" or a date over two lines:
+  a wide table scrolls sideways instead. On a phone both already fill the
+  screen, so the button is not shown there.
+
+### Fixed
+
+- An upload whose connection is cut says so in the chat and asks to try again,
+  and names the loca if you have gone to another one meanwhile.
+  The "Uploading" line simply went away, as if the file had been attached.
+- The Live button shows at once whether Live is on. An Operator without a rank in
+  the Building could see it as off while it was on, when their profile answered
+  after the loca's settings.
+
 ## [0.41.0] - 2026-12-30
 
 ### Added
@@ -6916,7 +6978,8 @@ or container image of its own.
 
 Historical private-beta tag. Detailed release notes were not maintained.
 
-[Unreleased]: https://github.com/omrylcn/loca/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/omrylcn/loca/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/omrylcn/loca/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/omrylcn/loca/compare/v0.40.2...v0.41.0
 [0.40.2]: https://github.com/omrylcn/loca/compare/v0.40.1...v0.40.2
 [0.40.1]: https://github.com/omrylcn/loca/compare/v0.40.0...v0.40.1

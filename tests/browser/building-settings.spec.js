@@ -56,6 +56,7 @@ test("Building settings: the Master names the Building, the rest is the environm
       await expect(pane.locator("code.bsvar", { hasText: new RegExp(`^${variable}$`) })).toHaveCount(1);
     }
     await expect(pane.locator("#stServer")).toContainText("1000 every 10 minutes");
+    await expect(pane.locator("#stServer > dl > div", { hasText: "ATTACHMENT_ROOM_MAX_BYTES" })).toContainText(/\d MB|\d GB/);
     await expect(pane.locator("#stServer")).toContainText("kept on disk");
     await page.screenshot({ path: shot(`building-settings-server-${width}.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
@@ -121,6 +122,15 @@ test("Building settings: the Master names the Building, the rest is the environm
       await pane.locator("#bsSeatsForm button[type=submit]").click();
       await expect(pane.locator("#bsSeatsNote")).toHaveText("a new loca has 2 to 32 seats on this server");
       expect((await request.put("/building/settings", { headers: MASTER, data: { new_loca_seats: null } })).ok()).toBe(true);
+      // The largest file: saved here, and a loca goes by it at once.
+      const largest = pane.locator("#bsFileMb");
+      await expect(largest).toHaveValue("10");
+      await largest.fill("150");
+      await pane.locator("#bsFileMbForm button[type=submit]").click();
+      await expect(pane.locator("#bsFileMbNote")).toHaveText("Saved: a file may be up to 150 MB from now on.");
+      expect((await (await request.get("/rooms/iye/attachments", { headers: MASTER })).json()).max_bytes).toBe(150 * 1024 * 1024);
+      await page.screenshot({ path: shot("building-settings-files.png") });
+      expect((await request.put("/building/settings", { headers: MASTER, data: { file_limit_mb: null } })).ok()).toBe(true);
     }
     await page.screenshot({ path: shot(`building-settings-master-${width}.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);

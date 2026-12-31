@@ -198,6 +198,7 @@ server_frames! {
     RoutineRemoved => ServerFrame::RoutineRemoved { id: 3 },
     Leaderboard => ServerFrame::Leaderboard { leaderboard: de(leaderboard()) },
     LeaderboardRemoved => ServerFrame::LeaderboardRemoved { id: 2 },
+    Pin => ServerFrame::Pin { pin: Some(de(loca_pin())) },
     Goal => ServerFrame::Goal {
         goal: de(json!({"id": 1, "room": "proto-room", "outcome": "o", "created_by": "proto-ayse",
             "completion": "manual", "status": "active", "created_at": NOW_MS})),
@@ -400,6 +401,24 @@ fn leaderboard_types_match_the_list() {
         frame_list()["server_frames"]["leaderboard"]["fields"]["leaderboard"],
         "Leaderboard"
     );
+}
+
+/// A loca's pin: the message it names, who pinned it and when.
+fn loca_pin() -> Value {
+    json!({"message": message(), "by": "proto-ayse", "at": NOW_MS})
+}
+
+/// `LocaPin` carries exactly the fields `types` lists; the frame carries one
+/// or `null`.
+#[test]
+fn loca_pin_types_match_the_list() {
+    check_type::<protocol::LocaPin>("LocaPin", loca_pin());
+    assert_eq!(
+        frame_list()["server_frames"]["pin"]["fields"]["pin"],
+        "LocaPin | null"
+    );
+    let unpinned = serde_json::to_value(ServerFrame::Pin { pin: None }).unwrap();
+    assert_eq!(unpinned, json!({"t": "pin", "pin": null}));
 }
 
 fn names(object: &Value) -> BTreeSet<String> {

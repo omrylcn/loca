@@ -31,7 +31,7 @@ An extension (`notes`), on by default; a Birebir's one, always on, for its two a
 ## How a user reaches it
 - A loca's Notes tab, there while its Notes extension is on (This Loca › Extensions); a Birebir's always; a dot marks unseen changes.
 - New note scrolls to the form below the cards: key, title, Markdown body, writers (none in a Birebir); Create note.
-- A card: Edit, History, Delete; Read more opens the whole note (closed by ✕, Esc, a click outside).
+- A card: Edit, History, Delete; Read more opens the whole note (full screen by its button or F, kept per browser; closed by ✕, Esc, a click outside).
 - In the chat, a message's ⋯ menu → Save to Notes; the line under it offers Open note.
 
 ## How to drive it in a test

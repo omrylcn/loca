@@ -83,3 +83,41 @@ test("a paste of text alone is left to the browser", async ({ page }) => {
   expect(taken).toBe(false);
   await expect(page.locator("#attachStrip")).toBeHidden();
 });
+
+test("a large file goes up where the server takes it, is refused with the server's own limit where it does not, and a cut upload is said", async ({ page }) => {
+  const MB = 1024 * 1024;
+  let most = 100 * MB, sent = null, cut = false, unread = false, offline = false;
+  await page.route(url => new URL(url).pathname === "/rooms/e2e/attachments", async route => {
+    if (offline) return route.abort();
+    if (route.request().method() === "GET") return unread ? route.fulfill({ status: 503, body: "busy" }) : route.fulfill({ json: { files: [], next: null, max_bytes: most } });
+    if (cut) return route.abort();
+    sent = route.request().headers()["x-filename"];
+    await route.fulfill({ status: 201, json: { id: "a".repeat(64), sha256: "a".repeat(64), name: "app.apk", mime: "application/zip", size: 11 * MB } });
+  });
+  const choose = name => page.locator("#attachInput").setInputFiles({ name, mimeType: "application/vnd.android.package-archive", buffer: Buffer.alloc(11 * MB, 1) });
+  await choose("app.apk");
+  await expect(page.locator("#attachStrip .pendingchip .pname")).toHaveText("app.apk");
+  expect(sent).toBe("app.apk");
+  await expect(page.locator("#feed")).not.toContainText("Uploading");
+  most = 10 * MB;
+  await choose("second.apk");
+  await expect(page.locator("#feed")).toContainText('"second.apk" is 11.0 MB; this server takes files up to 10.0 MB');
+  await expect(page.locator("#attachStrip .pendingchip")).toHaveCount(1);
+  expect(sent).toBe("app.apk");
+  most = 2 * MB;
+  await choose("third.apk");
+  await expect(page.locator("#feed")).toContainText('"third.apk" is 11.0 MB; this server takes files up to 2.0 MB');
+  most = 100 * MB; cut = true;
+  await choose("fourth.apk");
+  await expect(page.locator("#feed")).toContainText('could not upload "fourth.apk". Check the connection and try again.');
+  await expect(page.locator("#feed")).not.toContainText("Uploading");
+  // A limit that could not be read refuses nothing: the upload's answer decides.
+  cut = false; unread = true;
+  await choose("fifth.apk");
+  await expect.poll(() => sent).toBe("fifth.apk");
+  await expect(page.locator("#feed")).not.toContainText('"fifth.apk" is');
+  // Offline, the limit cannot even be asked: that is said too.
+  offline = true;
+  await choose("sixth.apk");
+  await expect(page.locator("#feed")).toContainText('could not upload "sixth.apk". Check the connection and try again.');
+});

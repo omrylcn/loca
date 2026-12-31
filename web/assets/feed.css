@@ -28,6 +28,26 @@
   .pinnedbar button:hover { color: var(--bad); }
   .pinnedbar #pinJumpBtn:hover { color: var(--accent); }
   .row.pinned-source .bubble { box-shadow: inset 3px 0 0 var(--iye); }
+  /* ── the loca's pin for everyone (locapin.js): one line, in gold, above the
+     open-poll bar and the person's own pin ── */
+  .pinnedbar.locapinbar { padding: 5px 8px 5px 11px; align-items: center;
+    border-color: color-mix(in srgb, var(--gold) 40%, var(--line)); border-left-color: var(--gold);
+    background: linear-gradient(100deg, color-mix(in srgb, var(--gold) 10%, transparent), var(--panel2)); }
+  .pinnedbar.locapinbar + .pinnedbar { margin-top: 6px; }
+  .locapinbar .locapinmark { display: inline-flex; color: var(--gold-txt, var(--gold)); }
+  .pinnedbar.locapinbar .locapingo { display: flex; align-items: baseline; gap: 8px; min-width: 0;
+    padding: 0; text-align: left; font: inherit; color: inherit; }
+  .locapinbar .pinmeta { flex: 0 0 auto; max-width: 40%; color: var(--gold-txt, var(--gold)); font-size: 11px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 520px) { .locapinbar .locapinlabel { display: none; } }
+  .msgmenu .locapinitemicon { display: inline-flex; margin: 0 -5px 0 -2px; }
+  .msgmenu .locapinitemicon svg { width: 13px; height: 13px; }
+  .locapinbar .pintext { display: block; min-width: 0; font-size: 12px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  .pinnedbar.locapinbar .locapinunpin { padding: 3px 5px; border-radius: 6px; white-space: nowrap; }
+  .pinnedbar.locapinbar .locapinunpin:hover { color: var(--bad); background: var(--panel); }
+  .pinnedbar.locapinbar .locapingo:focus-visible, .pinnedbar.locapinbar .locapinunpin:focus-visible {
+    outline: 2px solid var(--gold); outline-offset: 2px; }
   /* WhatsApp order, loca skin: others left, you right */
   .row { display: flex; align-items: flex-start; position: relative; width: 100%; min-width: 0; }
   .row.mine { justify-content: flex-end; }

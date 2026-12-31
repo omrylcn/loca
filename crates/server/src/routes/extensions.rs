@@ -44,6 +44,14 @@ pub(crate) fn routes() -> axum::Router<Hub> {
             put(add_extension).delete(remove_extension),
         )
         .route("/rooms/{id}/cards", get(get_cards))
+        // The loca's pin for everyone: managed by the same check; merged here
+        // because the public router is at its size ceiling.
+        .route(
+            "/rooms/{id}/pin",
+            get(super::loca_pin::read_pin)
+                .put(super::loca_pin::set_pin)
+                .delete(super::loca_pin::clear_pin),
+        )
 }
 
 /// The one refusal every disabled extension gives, reads and writes alike.

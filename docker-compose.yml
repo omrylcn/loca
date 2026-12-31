@@ -35,6 +35,11 @@ services:
       RATE_WINDOW_SECS: "30"
       LIVE_TIMEOUT_SECS: "120"
       LIVE_PEOPLE_IDLE_SECS: "600"
+      # The largest file, a loca's files together and the Building's, in bytes.
+      # Empty: 10 MB, 200 MB and 2 GB (docs/self-host.md "Larger files").
+      ATTACHMENT_MAX_BYTES: "${ATTACHMENT_MAX_BYTES:-}"
+      ATTACHMENT_ROOM_MAX_BYTES: "${ATTACHMENT_ROOM_MAX_BYTES:-}"
+      ATTACHMENT_BUILDING_MAX_BYTES: "${ATTACHMENT_BUILDING_MAX_BYTES:-}"
       ADMIN_CONSOLE_PORT: "3004"
       ADMIN_CONSOLE_BIND_ADDR: "0.0.0.0"
       # Audio calls: the STUN/TURN services two browsers use to reach each

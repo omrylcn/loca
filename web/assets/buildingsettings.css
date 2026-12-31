@@ -38,14 +38,14 @@
 #buildingSettings .stvalue { color: var(--txt); font-size: 14px; }
 #buildingSettings .strow + .bsnote:not(:empty), #buildingSettings .strow + .stdetails, #buildingSettings .strow + .malist,
 #buildingSettings .bsnote + .stdetails, #buildingSettings .bsnote + .stfold { margin-top: -4px; }
-#buildingSettings .stpane section > :last-child:not(.strow):not(.hidden):not(:empty), #buildingSettings :is(#bsNameNote, #bsSeatsNote):not(:empty) { margin-bottom: 16px; }
+#buildingSettings .stpane section > :last-child:not(.strow):not(.hidden):not(:empty), #buildingSettings :is(#bsNameNote, #bsSeatsNote, #bsFileMbNote):not(:empty) { margin-bottom: 16px; }
 
 #buildingSettings .stform { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 #buildingSettings .stform input, #buildingSettings .stform select { flex: 1 1 180px; min-width: 0; height: 36px; padding: 0 10px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--txt); font-family: inherit;
   font-size: 14px; color-scheme: var(--scheme); }
 #buildingSettings .stform select { flex: 0 1 auto; }
-#buildingSettings .stform input[type=number] { flex: 0 0 72px; }
+#buildingSettings .stform input[type=number] { flex: 0 0 72px; width: 72px; }
 #buildingSettings .stform input:focus-visible, #buildingSettings .stform select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 #buildingSettings .stswitch { display: block; width: 40px; height: 22px; margin: 0; appearance: none; border-radius: 11px;

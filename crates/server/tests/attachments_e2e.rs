@@ -13,6 +13,10 @@ struct ServerGuard {
 }
 
 async fn spawn(db_path: &str) -> (String, ServerGuard) {
+    spawn_with(db_path, &[]).await
+}
+
+async fn spawn_with(db_path: &str, env: &[(&str, &str)]) -> (String, ServerGuard) {
     let port_file = format!("{db_path}.port");
     let _ = std::fs::remove_file(&port_file);
 
@@ -23,6 +27,7 @@ async fn spawn(db_path: &str) -> (String, ServerGuard) {
         .env("RUST_LOG", "warn")
         .env("ADMIN_TOKEN", "")
         .env("DB_PATH", db_path)
+        .envs(env.iter().copied())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
@@ -432,6 +437,54 @@ async fn turkish_file_name_round_trips() {
         disposition,
         "attachment; filename=\"ku_ _zeti __.md\"; filename*=UTF-8''ku%C5%9F%20%C3%B6zeti%20%C4%B1%C4%9F.md"
     );
+}
+
+/// An Android package of the size a server is set to take goes up, is cited
+/// and comes back whole under its own name; past the limit the answer names it.
+#[tokio::test]
+async fn a_server_takes_files_up_to_the_size_it_is_set_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("att.sqlite3");
+    let limit = (120 * 1024 * 1024).to_string();
+    let env = [
+        ("ATTACHMENT_MAX_BYTES", limit.as_str()),
+        ("ATTACHMENT_ROOM_MAX_BYTES", "1073741824"),
+    ];
+    let (base, _g) = spawn_with(&db.to_string_lossy(), &env).await;
+    let client = reqwest::Client::new();
+    let mut apk = b"PK\x03\x04\x14\x00\x00\x00\x08\x00".to_vec();
+    apk.resize(110 * 1024 * 1024, 0x5A);
+    let kind = "application/vnd.android.package-archive";
+    let up = upload(&client, &base, "alpha", apk.clone(), kind, "app.apk").await;
+    assert_eq!(up.status(), 201);
+    let file: Value = up.json().await.unwrap();
+    assert_eq!(file["name"], "app.apk");
+    let id = file["id"].as_str().unwrap().to_string();
+    let msg = send_msg(&client, &base, "alpha", "the build", &[&id]).await;
+    assert_eq!(msg.status(), 201);
+    let got = client
+        .get(format!("{base}/rooms/alpha/attachments/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(got.status(), 200);
+    let named = got.headers()["content-disposition"].to_str().unwrap();
+    assert!(named.contains("filename=\"app.apk\""), "{named}");
+    assert!(got.bytes().await.unwrap() == apk, "the bytes that went up");
+
+    let list: Value = client
+        .get(format!("{base}/rooms/alpha/attachments?limit=1"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list["max_bytes"], 120 * 1024 * 1024);
+    apk.resize(120 * 1024 * 1024 + 1, 0x5A);
+    let over = upload(&client, &base, "alpha", apk, kind, "big.apk").await;
+    assert_eq!(over.status(), 413);
+    assert!(over.text().await.unwrap().contains("(120 MB)"));
 }
 
 #[tokio::test]

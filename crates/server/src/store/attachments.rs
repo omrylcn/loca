@@ -37,10 +37,10 @@ use crate::sync::RecoverMutex;
 
 const DIR_MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
-/// A stored blob can never exceed the upload cap; bound reads so a symlink swap
-/// to a giant file can't be slurped. Any file that hashes to a valid id is well
-/// within this, so a real blob is never rejected by the bound.
-const MAX_BLOB_BYTES: u64 = 32 * 1024 * 1024;
+/// The largest blob that is kept and read, whatever upload cap a server sets
+/// (`attachment_max_bytes` stays under it): a symlink swap to a giant file
+/// can't be slurped, and what was taken can always be read back.
+pub const MAX_BLOB_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The on-disk blob store, rooted at `<STORAGE_ROOT>/attachments`.
 #[derive(Debug, Clone)]
