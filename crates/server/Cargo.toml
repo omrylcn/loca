@@ -28,7 +28,7 @@ sha1 = "0.11"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # The Outbox model's one HTTPS call (hub/outbox/judge/client.rs), blocking, off the request path;
 # the same crate and version loca-scribe and loca-admin use.
-ureq = "=3.6.0"
+ureq = "=3.6.1"
 # The Outbox model's key sealed at rest (SEC-12, hub/outbox/sealed.rs): XChaCha20-Poly1305.
 # `zeroize` wipes the sealing key from memory after each use.
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
