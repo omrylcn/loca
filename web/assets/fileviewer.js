@@ -41,6 +41,8 @@ const FILE_ICON = {
   download: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   copy: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
   close: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  expand: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  shrink: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
 };
 
 // Each kind: its name in words and its views, the first shown at open.
@@ -71,6 +73,48 @@ function fileViewerButton(icon, label, aria) {
   button.innerHTML = `${FILE_ICON[icon]}<span></span>`;
   button.querySelector("span").textContent = label;
   if (aria) button.setAttribute("aria-label", aria);
+  return button;
+}
+
+// Full screen is each reader's own choice ("note", "file"), kept in this
+// browser so the next one opens the same way.
+function readerFullKey(kind) {
+  return `loca-reader-full-${kind}`;
+}
+function readerFullChosen(kind) {
+  try { return localStorage.getItem(readerFullKey(kind)) === "on"; } catch (e) { return false; }
+}
+// `dialog` drawn full screen or not, its button saying which; `keep` writes
+// the choice for the next one.
+function showReaderFull(dialog, kind, full, keep = false) {
+  dialog.classList.toggle("full", full);
+  const button = dialog.querySelector(".readerfull");
+  button.setAttribute("aria-pressed", String(full));
+  button.title = full ? "Leave full screen (F)" : "Full screen (F)";
+  button.innerHTML = FILE_ICON[full ? "shrink" : "expand"];
+  if (!keep) return;
+  try {
+    if (full) localStorage.setItem(readerFullKey(kind), "on");
+    else localStorage.removeItem(readerFullKey(kind));
+  } catch (e) { return; }
+}
+// The Full screen button for a reader's head, and F while the reader has the
+// focus (not in a field, where it is a letter). On a phone the reader is a
+// full sheet already and the button is not shown: F does nothing there either.
+// Put it in the head, then showReaderFull with the kept choice.
+function readerFullButton(dialog, kind) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "readerfull";
+  button.setAttribute("aria-label", "Full screen");
+  const toggle = () => showReaderFull(dialog, kind, !dialog.classList.contains("full"), true);
+  button.addEventListener("click", toggle);
+  dialog.addEventListener("keydown", event => {
+    if (event.key.toLowerCase() !== "f" || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.isComposing) return;
+    if (event.target.closest("input, textarea, select, [contenteditable]") || !button.getClientRects().length) return;
+    event.preventDefault();
+    toggle();
+  });
   return button;
 }
 
@@ -192,12 +236,14 @@ async function openFileViewer(room, a, report = addSys, readBytes = readAttachme
   const view = { dialog, focus: document.activeElement, room, a, blob: null, readBytes, panels: {} };
   fileViewer = view;
   const download = fileViewerButton("download", "Download");
+  const full = readerFullButton(dialog, "file");
   const close = document.createElement("button");
   close.type = "button";
   close.className = "fvclose";
   close.setAttribute("aria-label", "Close");
   close.innerHTML = FILE_ICON.close;
-  dialog.querySelector(".fvacts").append(download, close);
+  dialog.querySelector(".fvacts").append(download, full, close);
+  showReaderFull(dialog, "file", readerFullChosen("file"));
   download.addEventListener("click", () => fileViewerSave(view));
   close.addEventListener("click", closeFileViewer);
   dialog.addEventListener("close", () => { if (fileViewer === view) closeFileViewer(); });

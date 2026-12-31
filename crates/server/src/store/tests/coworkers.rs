@@ -538,7 +538,7 @@ fn an_accept_is_not_written_while_the_agents_outbox_is_on() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("coworker-outbox.db").to_str()).unwrap();
     store
-        .write_building_settings(None, Some(true), None, &[], None, 1)
+        .write_building_settings(None, Some(true), (None, None), &[], None, 1)
         .unwrap();
     let (agent, wren, heron, _) = people(&store);
     store

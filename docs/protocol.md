@@ -804,26 +804,29 @@ the speaker from the credential it checked.
   the Master and Smasters (anyone else is refused, `401` or `403`) with what
   the Building runs on: `name` (the Building's display name, or `null`), `name_max_chars`
   (64), `new_loca_seats` (what a loca opened now gets) and
-  `new_loca_seats_range` (`[least, most]`), `coworker_rules`, `editable`
-  (`["name", "new_loca_seats", "coworker_rules"]` for the Master, `[]` for a
-  Smaster),
+  `new_loca_seats_range` (`[least, most]`), `file_limit_mb` (the largest file
+  a loca takes now) and `file_limit_mb_range`, `coworker_rules`, `editable`
+  (`["name", "new_loca_seats", "file_limit_mb", "coworker_rules"]` for the
+  Master, `[]` for a Smaster),
   `version`, `persistent` (whether `DB_PATH` keeps it on disk; the path is
   not sent), `environment` and `backup`. `environment` is keyed by the
   variable that sets each value and carries the value in force after the
   server's clamping: `PUBLIC_SERVER_URL` (or `null`), `REQUIRE_INVITE`,
   `REQUIRE_SESSIONS`, `LOCA_CAPACITY`, `LOCA_CAPACITY_MAX`, `RATE_LIMIT`,
-  `RATE_WINDOW_SECS`, `NOTIFICATION_RATE_LIMIT`, `LOCA_CARETAKERS` (a list)
-  and `LOCA_AGENT_ROOM`. These are read once at start-up and change only by
+  `RATE_WINDOW_SECS`, `NOTIFICATION_RATE_LIMIT`, `ATTACHMENT_ROOM_MAX_BYTES`,
+  `LOCA_CARETAKERS` (a list) and `LOCA_AGENT_ROOM`. These are read once at start-up and change only by
   editing the environment and restarting; no route changes them. `backup` is
   `{"download": false, "doc": "docs/backup-restore.md"}`: there is no
   download of the whole Building; the Master's backups stay on the server
   (`/building/backups`, section 6). `PUT /building/settings {"name": "…" | null,
-  "new_loca_seats": n | null}`, either field or both (and `coworker_rules`), is the
+  "new_loca_seats": n | null, "file_limit_mb": n | null}`, any of the fields (and `coworker_rules`), is the
   Master's alone (`403` otherwise) and sets or clears the name (`null` or
   `""` clears; runs of spaces become one) and the seats of a new loca (a whole
   number from 2 to `LOCA_CAPACITY_MAX`, which then wins over `LOCA_CAPACITY`
   for locas opened from then on; `null` goes back to it; locas that exist
-  keep their number). It answers the fields it was given as they now are.
+  keep their number) and the largest file (whole MB, at most 512 and what one
+  loca may hold; it wins over `ATTACHMENT_MAX_BYTES` at once, `null` goes back
+  to it). It answers the fields it was given as they now are.
   Any other field, a name that is not text, longer than 64 characters, more
   than one line or holding control, direction-control or invisible
   characters, or a number out of range, is `400` and changes nothing; a
@@ -1525,7 +1528,8 @@ addressing only says who is invited to answer.
   default 50>&before=<message id>]` lists the attachments of the loca's
   messages, newest message first, the files of one message in the order they
   were attached: `{"files": [{id, sha256, name, mime, size, message_id,
-  sender, sender_type, ts}], "next": "<message id>" | null}`. A page holds
+  sender, sender_type, ts}], "next": "<message id>" | null, "max_bytes": n}`
+  (`max_bytes`: the largest file this server takes). A page holds
   whole messages, so it may run up to three files over `limit`. With `q`,
   one request reads at most 5,000 of the loca's attachment rows; a short page
   with a `next` means the reading stopped there, and the caller asks on with
@@ -2264,6 +2268,36 @@ attempt.
   `/rooms/:id/leaderboards` answers the refusal of section 5.
 
 From: PRINCIPLES "Loca extensions".
+
+## 12. A loca's pin
+
+**Rule.** A loca has at most one message pinned for everyone, shown on top
+of its chat to everyone who opens it. It is the chat's own, not an
+extension. Its Operator, the Master and Smasters pin and unpin it; a new pin
+replaces the one before. Words in the chat pin nothing. A person's own pin
+is their page's alone and never reaches the server.
+
+- **LocaPin:** `{message, by, at}`: the pinned `Message` as stored, always
+  one of this loca's; `by` the name the server verified for whoever pinned
+  it; `at` when (ms).
+- **Read:** `GET /rooms/:id/pin` → `{pin, can_manage}`, `pin` a `LocaPin` or
+  `null`, for whoever may enter. A direct message, My loca and the Lobby
+  have no pin for everyone: their fence answers 403.
+- **Pin:** `PUT /rooms/:id/pin {"message_id"}` → 200 with the `LocaPin`; 404
+  when the loca holds no message with that id (one of another loca or
+  conversation included), and nothing changes.
+- **Unpin:** `DELETE /rooms/:id/pin` → 204; nothing pinned is no error.
+- **Who:** pinning and unpinning are the loca's Operator's, the Master's and
+  Smasters' (the check Routines are managed by, `may_manage`); anyone else,
+  the Lead and agents included, is refused 403 before the id is looked up.
+- **Ends:** the pin goes with its message, moves with a renamed loca and goes
+  with a deleted one. A closed loca keeps showing it and answers a change
+  409; a server without a database 503.
+- **Frame** (`filter=all`): `pin {pin}` after a pin (`LocaPin`) or an unpin
+  (`null`). It wakes nobody, and the chat gets no line. A page reads the pin
+  on entering with `GET /rooms/:id/pin`; `connect.sh context` prints it.
+
+From: PRINCIPLES "Conversation is conversation".
 
 ## The call channel
 

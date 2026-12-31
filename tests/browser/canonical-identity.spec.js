@@ -564,6 +564,9 @@ test("joining a loca keeps Your Locas visible and opens chat at the latest messa
   });
   await expect(page.locator("#sideBuildingView")).toBeVisible();
   await expect(page.locator("#feed .row").last()).toContainText("history message 80");
+  // The loca's own reminders are read on entry; an answer that lands later
+  // would replace the one set below.
+  await expect.poll(() => page.evaluate(() => isLocaContextReady("goals"))).toBe(true);
   await page.evaluate(() => {
     state.attentions = {
       stale: {

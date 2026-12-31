@@ -123,7 +123,8 @@ feature page still matches the code, and what changed since.
 - The pre-push hook refuses uncommitted changes to tracked files; `make quick` itself
   reads the working tree as it is (its export check reads HEAD).
 - Add to `CHANGELOG.md` only under `## [Unreleased]`: `make quick` fails when a released
-  heading or its text is gone.
+  heading or its text is gone. Only the lead adds to the newest version, while it is
+  not published yet.
 - All web scripts share one global scope: a name may have one home (`make quick` checks),
   and a load-order mistake shows only at run time.
 - A browser spec that waits for one of the page's async functions (`openDm`) uses

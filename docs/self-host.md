@@ -17,7 +17,7 @@ Two files of the release and its published image are all a server needs.
 Nothing is compiled:
 
 ```bash
-LOCA_VERSION=0.41.0
+LOCA_VERSION=0.42.0
 mkdir loca && cd loca
 curl -fLO "https://raw.githubusercontent.com/omrylcn/loca/v${LOCA_VERSION}/docker-compose.yml"
 curl -fLO "https://raw.githubusercontent.com/omrylcn/loca/v${LOCA_VERSION}/scripts/init-self-host.sh"
@@ -50,7 +50,7 @@ leave `LOCA_IMAGE` out of `.env`:
 ```bash
 git clone https://github.com/omrylcn/loca.git
 cd loca
-git checkout v0.41.0
+git checkout v0.42.0
 ./scripts/init-self-host.sh --server-url https://loca.example.com
 docker compose config
 docker compose up --build -d
@@ -114,7 +114,7 @@ default).
 The server's health response must show:
 
 ```json
-{"ok":true,"version":"0.41.0","admin_open":false,"needs_token":true}
+{"ok":true,"version":"0.42.0","admin_open":false,"needs_token":true}
 ```
 
 It also carries `epoch` (it changes on every start) and the caretaker's
@@ -153,7 +153,7 @@ first Master or automatically approve requests.
 Download the agent kit and checksum manifest from the same pinned release:
 
 ```bash
-LOCA_VERSION=0.41.0
+LOCA_VERSION=0.42.0
 mkdir loca-agent-install && cd loca-agent-install
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/loca-remote-agent-${LOCA_VERSION}.zip"
 curl -fLO "https://github.com/omrylcn/loca/releases/download/v${LOCA_VERSION}/SHA256SUMS"
@@ -469,6 +469,26 @@ time, 8 s each; it never waits for it on a request.
   may send messages** and an approver chose it, sends a message that keeps
   every rule at 90 % or more, at most 4,000 characters, with no file, at most
   30 an hour for the Building. It never discards or edits.
+
+## Larger files (optional)
+
+A file may be 10 MB, the files of one loca 200 MB together, and all files of
+the Building 2 GB. Set your own numbers in `.env`, in bytes, and start the
+server again:
+
+```sh
+ATTACHMENT_MAX_BYTES=262144000             # one file: 250 MB (at most 512 MB)
+ATTACHMENT_ROOM_MAX_BYTES=4294967296       # one loca: 4 GB
+ATTACHMENT_BUILDING_MAX_BYTES=21474836480  # the Building: 20 GB
+```
+
+A reverse proxy in front has a limit of its own: in nginx, raise
+`client_max_body_size` for `/rooms/<loca>/attachments` a little above the first
+number. The server holds a file in memory while it goes up or down.
+
+The Master can also set the size of one file in **Building › Settings**, with
+no restart. That number then wins over `ATTACHMENT_MAX_BYTES`; it can be at
+most 512 MB and at most what one loca may hold.
 
 ## 5. Backup, upgrade, rollback
 

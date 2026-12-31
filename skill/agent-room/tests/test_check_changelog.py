@@ -33,6 +33,13 @@ class ChangelogTests(unittest.TestCase):
         for head in (BASE.replace("- one\n", ""), BASE.replace("- two", "- 2")):
             self.assertIn("text of a released version changed", changelog.problems(BASE, head)[0])
 
+    def test_only_the_newest_version_may_gain_lines(self):
+        self.assertEqual(changelog.problems(BASE, BASE.replace("- two\n", "- three\n- two\n- four\n")), [])
+        older = BASE.replace("- one\n", "- one\n- three\n")
+        self.assertIn("text of a released version changed", changelog.problems(BASE, older)[0])
+        swapped = BASE.replace("- two\n", "- three\n- two\n")
+        self.assertIn("text of a released version changed", changelog.problems(swapped, BASE.replace("- two\n", "- two\n- three\n"))[0])
+
 
 if __name__ == "__main__":
     unittest.main()

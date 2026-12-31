@@ -102,7 +102,7 @@
     "crates/server/src/hub/sessions.rs::create_session_scoped": 194,
     "crates/server/src/hub/work/task.rs::update_task_as": 171,
     "crates/server/src/main.rs::main": 280,
-    "crates/server/src/router.rs::router": 359,
+    "crates/server/src/router.rs::router": 356,
     "crates/server/src/routes/lobby.rs::lobby_ws_session": 164,
     "crates/server/src/store.rs::open_at": 282,
     "crates/server/src/store/keys.rs::key_ledger": 259,

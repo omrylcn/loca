@@ -218,9 +218,8 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
 .top .roomprops .detail, .top .roomdesc { font-size: 13px; color: var(--muted); }
 .top .pill, .top .livebadge, .top .archbadge { padding: 2px 10px; border-radius: 14px; font-size: 12px; font-weight: 600; letter-spacing: 0; }
 .top .substatus { font-size: 13px; line-height: 18px; color: var(--muted); }
-/* The controls on the right: Live as a pill, the rest 36px buttons. */
+/* The controls on the right: 36px buttons, each one sign. */
 .top .roomactions { gap: 8px; }
-.top .livebtn { height: 28px; padding: 0 12px; border-radius: 14px; font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .top .leadselect { height: 36px; max-width: 200px; padding: 0 10px; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
   /* As wide as the name it shows, not the longest name in the list, so the
      arrow sits beside the text (browsers without it keep the old width). */
@@ -236,6 +235,10 @@ body:not(.locked) .side .whoami .profilechevron { font-size: 16px; }
 .top .iconbtn:hover:not(:disabled), .top .iconbtn:focus-visible { border-color: var(--muted); color: var(--txt); }
 .top .iconbtn.on { border-color: var(--txt); background: var(--panel2); color: var(--txt); }
 .top .iconbtn.hidden { display: none; }
+/* Live: waves going out, filled red while it is on. Whoever has no button for it sees the same sign beside the name. */
+.top .livebtn.on, .top .livebtn.on:hover:not(:disabled), .top .livebtn.on:focus-visible { border-color: var(--bad); background: var(--bad); color: var(--on-bad); }
+.top .livebadge:not(.hidden) { display: inline-flex; align-items: center; padding: 3px 7px; }
+.top:has(#liveToggle:not(.hidden)) .livebadge { display: none; }
 .top .iconbtn:disabled { opacity: .5; cursor: default; }
 .top .admintoggle svg circle { fill: var(--panel); }
 /* The views: underlined words, 22px apart. */

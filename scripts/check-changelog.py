@@ -2,7 +2,9 @@
 """Fail when CHANGELOG.md lost a released version's heading or text that the base branch has.
 
 A release's entries are history: a change adds under `## [Unreleased]` and
-touches nothing below. Twice a merge or an edit took a released heading or
+touches nothing below. The newest version alone may gain lines (one that runs
+on the maintainers' server and is not published yet takes in what goes out
+with it); it loses none, and the older ones stay as they are. Twice a merge or an edit took a released heading or
 thousands of lines away and nothing noticed until a person read the file.
 Compares the working tree's file with `--against` (default origin/master);
 a base that cannot be read (a fresh public clone) is skipped with a line.
@@ -21,11 +23,25 @@ RELEASED = re.compile(r"^## \[\d+\.\d+\.\d+\].*$", re.M)
 LINKS = re.compile(r"^\[Unreleased\]: ", re.M)
 
 
+def from_version(text: str, heading: str) -> tuple[list[str], str]:
+    """The lines of the version under `heading`, and everything older, without the link lines."""
+    links = LINKS.search(text)
+    text = text[text.index(heading) : links.start() if links else len(text)]
+    older = RELEASED.search(text, len(heading))
+    at = older.start() if older else len(text)
+    return text[:at].splitlines(), text[at:]
+
+
 def problems(base: str, head: str) -> list[str]:
-    """What `head` lost of `base`: a released heading, or anything from the first one on."""
-    found = [f"CHANGELOG.md: the heading '{h}' is gone" for h in RELEASED.findall(base) if h not in head]
-    first, links = RELEASED.search(base), LINKS.search(base)
-    if not found and first and base[first.start() : links.start() if links else len(base)] not in head:
+    """What `head` lost of `base`: a released heading, a line of the newest version, or anything older."""
+    headings = RELEASED.findall(base)
+    found = [f"CHANGELOG.md: the heading '{h}' is gone" for h in headings if h not in head]
+    if found or not headings:
+        return found
+    (newest, older), (newest_now, older_now) = from_version(base, headings[0]), from_version(head, headings[0])
+    # Each line still there, in order: a line taken out or rewritten ends the search.
+    rest = iter(newest_now)
+    if older != older_now or not all(line in rest for line in newest):
         found.append("CHANGELOG.md: text of a released version changed; add under '## [Unreleased]' only")
     return found
 

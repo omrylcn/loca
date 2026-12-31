@@ -192,13 +192,14 @@ function renderBuildingSettings() {
 function generalHtml(s, master) {
   const env = s.environment || {};
   const canName = master && Array.isArray(s.editable) && s.editable.includes("name");
-  const canSeats = master && Array.isArray(s.editable) && s.editable.includes("new_loca_seats");
-  const [least, most] = s.new_loca_seats_range || [];
-  const seats = canSeats
-    ? `<form id="bsSeatsForm" class="stform" autocomplete="off">` +
-        `<input type="number" id="bsSeats" aria-labelledby="bsSeatsH" min="${Number(least)}" max="${Number(most)}" step="1" required value="${Number(s.new_loca_seats)}" />` +
-        `<button type="submit" class="btn primary">Save</button></form>`
-    : `<span class="stvalue" id="bsSeats">${esc(String(s.new_loca_seats ?? ""))}</span>`;
+  const number = (id, key) => {
+    const [least, most] = s[`${key}_range`] || [];
+    return master && Array.isArray(s.editable) && s.editable.includes(key)
+      ? `<form id="${id}Form" class="stform" autocomplete="off">` +
+          `<input type="number" id="${id}" aria-labelledby="${id}H" min="${Number(least)}" max="${Number(most)}" step="1" required value="${Number(s[key])}" />` +
+          `<button type="submit" class="btn primary">Save</button></form>`
+      : `<span class="stvalue" id="${id}">${esc(String(s[key] ?? ""))}</span>`;
+  };
   const name = canName
     ? `<form id="bsNameForm" class="stform" autocomplete="off">` +
         `<input id="bsName" aria-labelledby="bsNameH" maxlength="${Number(s.name_max_chars) || 64}" value="${esc(s.name || "")}" placeholder="No name yet" />` +
@@ -214,8 +215,12 @@ function generalHtml(s, master) {
       `<button type="button" class="btn" id="bsRequests">Join requests</button>`) +
     settingRow("bsSeatsH", "Seats in a new loca",
       "One person or one agent takes one seat. A loca can be given its own number.",
-      seats) +
-      `<small class="bsnote" id="bsSeatsNote" role="status" aria-live="polite"></small>`;
+      number("bsSeats", "new_loca_seats")) +
+      `<small class="bsnote" id="bsSeatsNote" role="status" aria-live="polite"></small>` +
+    settingRow("bsFileMbH", "Largest file (MB)",
+      `The largest file anyone can share, up to ${Number(s.file_limit_mb_range?.[1])} MB. All files of one loca may take ${fmtBytes(Number(env.ATTACHMENT_ROOM_MAX_BYTES))} together (Server › ATTACHMENT_ROOM_MAX_BYTES).`,
+      number("bsFileMb", "file_limit_mb")) +
+      `<small class="bsnote" id="bsFileMbNote" role="status" aria-live="polite"></small>`;
 }
 
 function settingNote(id, text, bad) {
@@ -265,6 +270,9 @@ async function saveNewLocaSeats() {
   refreshSeatCeiling();
 }
 
+const saveFileLimit = () => saveBuildingSetting("bsFileMb", "file_limit_mb", Number($("bsFileMb").value), "bsFileMbNote",
+  mb => `Saved: a file may be up to ${mb} MB from now on.`);
+
 // ---- Agents: the caretaker; Data: how a backup is taken ---------------------
 
 function caretakerHtml(env) {
@@ -302,6 +310,7 @@ function serverHtml(s) {
     ["Seats in a loca, at most", esc(String(env.LOCA_CAPACITY_MAX ?? "")), "LOCA_CAPACITY_MAX"],
     ["Messages in a loca, to start", `${esc(String(env.RATE_LIMIT ?? ""))} every ${esc(String(env.RATE_WINDOW_SECS ?? ""))} s`, "RATE_LIMIT", "RATE_WINDOW_SECS"],
     ["Notifications per sender", `${esc(String(env.NOTIFICATION_RATE_LIMIT ?? ""))} every 10 minutes`, "NOTIFICATION_RATE_LIMIT"],
+    ["Files of one loca, together", fmtBytes(Number(env.ATTACHMENT_ROOM_MAX_BYTES)), "ATTACHMENT_ROOM_MAX_BYTES"],
     ["Caretakers", (env.LOCA_CARETAKERS || []).map(esc).join(", ") || `<span class="bsdim">none</span>`, "LOCA_CARETAKERS"],
     ["The caretakers' loca", esc(env.LOCA_AGENT_ROOM || ""), "LOCA_AGENT_ROOM"],
     ["Storage", s.persistent ? "kept on disk" : `<span class="bswarn">memory only: everything clears on restart</span>`, "DB_PATH"],
@@ -311,7 +320,7 @@ function serverHtml(s) {
 }
 
 $("buildingSettings").addEventListener("submit", (event) => {
-  const save = { bsNameForm: saveBuildingName, bsSeatsForm: saveNewLocaSeats }[event.target.id];
+  const save = { bsNameForm: saveBuildingName, bsSeatsForm: saveNewLocaSeats, bsFileMbForm: saveFileLimit }[event.target.id];
   if (!save) return;
   event.preventDefault();
   save();

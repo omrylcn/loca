@@ -1,7 +1,7 @@
 //! Building settings (`GET/PUT /building/settings`): what the Building runs
 //! on, as the Master and Smasters read it, and its display name. The display
-//! name, the coworker rules switch and the seats a new loca opens with are
-//! what the Master changes here at runtime.
+//! name, the coworker rules switch, the seats a new loca opens with and how
+//! large a file may be are what the Master changes here at runtime.
 //!
 //! Everything else is the deployment's: it comes from the server's
 //! environment at start-up (`LOCA_CAPACITY`, `REQUIRE_INVITE`, …) and is shown
@@ -42,9 +42,9 @@ pub enum CoworkerRulesError {
     Storage,
 }
 
-/// Why the number of seats a new loca opens with was not changed.
+/// Why a number (the seats of a new loca, the file limit) was not changed.
 #[derive(Debug, PartialEq, Eq)]
-pub enum NewLocaSeatsError {
+pub enum SettingNumberError {
     MasterOnly,
     /// Outside these two, both allowed.
     Range(usize, usize),
@@ -62,6 +62,9 @@ pub struct SettingsChange<'a> {
     /// The seats a new loca opens with; `Some(None)` goes back to the
     /// environment's number (`LOCA_CAPACITY`).
     pub seats: Option<Option<u32>>,
+    /// The largest file, in MB; `Some(None)` goes back to the environment's
+    /// number (`ATTACHMENT_MAX_BYTES`).
+    pub file_mb: Option<Option<u32>>,
 }
 
 /// What `apply_building_settings` changed: the name as saved (`Some(None)`
@@ -78,7 +81,8 @@ pub struct SettingsApplied {
 pub enum SettingsRefusal {
     Name(BuildingNameError),
     Rules(CoworkerRulesError),
-    Seats(NewLocaSeatsError),
+    Seats(SettingNumberError),
+    FileLimit(SettingNumberError),
 }
 
 impl SettingsChange<'_> {
@@ -88,12 +92,13 @@ impl SettingsChange<'_> {
         &self,
         name: BuildingNameError,
         rules: CoworkerRulesError,
-        seats: NewLocaSeatsError,
+        number: SettingNumberError,
     ) -> SettingsRefusal {
         match self {
             Self { name: Some(_), .. } => SettingsRefusal::Name(name),
             Self { rules: Some(_), .. } => SettingsRefusal::Rules(rules),
-            _ => SettingsRefusal::Seats(seats),
+            Self { seats: Some(_), .. } => SettingsRefusal::Seats(number),
+            _ => SettingsRefusal::FileLimit(number),
         }
     }
 }
@@ -131,6 +136,23 @@ pub(crate) fn validate_building_name(raw: &str) -> Result<Option<String>, String
     Ok(Some(name))
 }
 
+const MB: u64 = 1024 * 1024;
+
+/// What the files of one loca may take together (`ATTACHMENT_ROOM_MAX_BYTES`).
+fn loca_files_max_bytes() -> u64 {
+    super::attachment_env_u64(
+        "ATTACHMENT_ROOM_MAX_BYTES",
+        super::ATTACHMENT_ROOM_MAX_BYTES_DEFAULT,
+    )
+}
+
+/// The most the Master may set for one file: what the store reads back, and
+/// no more than one loca may hold.
+fn file_mb_max() -> u32 {
+    let most = crate::store::attachments::MAX_BLOB_BYTES.min(loca_files_max_bytes());
+    (most / MB).max(1) as u32
+}
+
 impl Hub {
     /// The Building's display name, if the Master gave it one.
     pub fn building_name(&self) -> Option<String> {
@@ -153,7 +175,7 @@ impl Hub {
             return Err(change.refused(
                 BuildingNameError::MasterOnly,
                 CoworkerRulesError::MasterOnly,
-                NewLocaSeatsError::MasterOnly,
+                SettingNumberError::MasterOnly,
             ));
         }
         let rules = change.rules;
@@ -165,8 +187,17 @@ impl Hub {
         let (least, most) = (Self::LOCA_CAPACITY_MIN, self.loca_capacity_max());
         if let Some(Some(seats)) = change.seats {
             if !(least..=most).contains(&(seats as usize)) {
-                return Err(SettingsRefusal::Seats(NewLocaSeatsError::Range(
+                return Err(SettingsRefusal::Seats(SettingNumberError::Range(
                     least, most,
+                )));
+            }
+        }
+        if let Some(Some(mb)) = change.file_mb {
+            let most = file_mb_max();
+            if !(1..=most).contains(&mb) {
+                return Err(SettingsRefusal::FileLimit(SettingNumberError::Range(
+                    1,
+                    most as usize,
                 )));
             }
         }
@@ -174,7 +205,7 @@ impl Hub {
             return Err(change.refused(
                 BuildingNameError::MemoryOnly,
                 CoworkerRulesError::MemoryOnly,
-                NewLocaSeatsError::MemoryOnly,
+                SettingNumberError::MemoryOnly,
             ));
         }
         if let (Some(true), Some(why)) = (rules, self.coworker_rules_unavailable()) {
@@ -197,7 +228,7 @@ impl Hub {
             .write_building_settings(
                 name.as_ref().map(|n| n.as_deref()),
                 rules,
-                change.seats,
+                (change.seats, change.file_mb),
                 &prior,
                 actor.principal_id.as_deref(),
                 self.now(),
@@ -207,7 +238,7 @@ impl Hub {
                 change.refused(
                     BuildingNameError::Storage,
                     CoworkerRulesError::Storage,
-                    NewLocaSeatsError::Storage,
+                    SettingNumberError::Storage,
                 )
             })?;
         drop(lifecycle);
@@ -239,6 +270,23 @@ impl Hub {
     pub fn new_loca_seats(&self) -> usize {
         self.chosen_new_loca_seats()
             .map_or_else(|| self.loca_capacity(), |seats| seats as usize)
+    }
+
+    /// The largest file this server takes now, in bytes: the Master's number
+    /// under the ceiling in force, else the environment's.
+    pub(crate) fn file_limit_bytes(&self) -> u64 {
+        let chosen = self.store.file_limit_mb().unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not read the file limit; ATTACHMENT_MAX_BYTES holds");
+            None
+        });
+        chosen.map_or_else(super::attachment_max_bytes, |mb| {
+            u64::from(mb.min(file_mb_max())) * MB
+        })
+    }
+
+    /// The same in whole MB, as Settings shows it.
+    pub fn file_limit_mb(&self) -> u64 {
+        (self.file_limit_bytes() / MB).max(1)
     }
 
     /// Whether the coworker rules are on (PRINCIPLES "Coworker"): turned on,
@@ -298,6 +346,8 @@ impl Hub {
             // What a loca opened now gets, and the least and most it may be.
             "new_loca_seats": self.new_loca_seats(),
             "new_loca_seats_range": [Self::LOCA_CAPACITY_MIN, self.loca_capacity_max()],
+            "file_limit_mb": self.file_limit_mb(),
+            "file_limit_mb_range": [1, file_mb_max()],
             "coworker_rules": self.coworker_rules_on(),
             "coworker_rules_unavailable": self.coworker_rules_unavailable(),
             // The agents paused on a floor, for the Master to give each a
@@ -309,10 +359,10 @@ impl Hub {
                 Vec::new()
             },
             // What this viewer may change here: the Master the name, the
-            // seats of a new loca and the coworker rules, a Smaster nothing.
+            // numbers and the coworker rules, a Smaster nothing.
             "editable": match (master, self.coworker_rules_unavailable()) {
-                (true, None) => vec!["name", "new_loca_seats", "coworker_rules"],
-                (true, Some(_)) => vec!["name", "new_loca_seats"],
+                (true, None) => vec!["name", "new_loca_seats", "file_limit_mb", "coworker_rules"],
+                (true, Some(_)) => vec!["name", "new_loca_seats", "file_limit_mb"],
                 (false, _) => Vec::new(),
             },
             "version": env!("CARGO_PKG_VERSION"),
@@ -329,6 +379,7 @@ impl Hub {
                 "RATE_LIMIT": self.default_settings.rate_limit,
                 "RATE_WINDOW_SECS": self.default_settings.rate_window_secs,
                 "NOTIFICATION_RATE_LIMIT": self.notification_send_limit(),
+                "ATTACHMENT_ROOM_MAX_BYTES": loca_files_max_bytes(),
                 "LOCA_CARETAKERS": self.configured_caretaker_names(),
                 "LOCA_AGENT_ROOM": self.home_room(),
             },

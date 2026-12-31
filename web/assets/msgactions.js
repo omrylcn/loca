@@ -1,6 +1,7 @@
 "use strict";
 // A message's ⋯ menu (docs/using-loca.md "Message actions"). The bar keeps
-// react and reply; the rest is here: pin or unpin, Listen or Stop on an
+// react and reply; the rest is here: pin or unpin (for oneself, and for
+// everyone where allowed: locapin.js), Listen or Stop on an
 // agent's message (speech.js), Save to Notes, and Copy text (messagecopy.js).
 // The menu is built when it opens, from what applies at that moment, and is
 // put inside the message's row: the feed's own handlers answer its items as
@@ -48,7 +49,7 @@ function msgMenuItemsHtml(m) {
   const note = messageNoteWritable(m)
     ? `<button type="button" role="menuitem" tabindex="-1" class="seatmenuitem" data-save-note="${id}"${saving ? ` aria-disabled="true"` : ""}>✎ ${saving ? "Saving to Notes…" : "Save to Notes"}</button>`
     : "";
-  return pin + speechMenuItemHtml(m) + note + messageCopyItemHtml(m);
+  return pin + locaPin.menuItemHtml(m) + speechMenuItemHtml(m) + note + messageCopyItemHtml(m);
 }
 
 const msgMenuItems = () => [...msgMenuEl().querySelectorAll("[role='menuitem']")];

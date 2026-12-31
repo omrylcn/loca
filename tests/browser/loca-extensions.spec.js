@@ -76,7 +76,7 @@ test("the + screen ticks the defaults and creates the loca with the chosen set",
   expect(server.enabled).toEqual(["notes", "focus", "journal"]);
   await expect.poll(() => visibleTabs(page)).toEqual(["Chat", "Files", "Notes", "Focus", "Journal"]);
   // Nobody chose Live, and its button is there.
-  await expect(page.locator("#liveToggle")).toHaveText("◉ Live: off");
+  await expect(page.locator("#liveToggle")).toHaveAttribute("aria-pressed", "false");
   // The server refuses the Wiki, not just the tab.
   expect((await request.get("/rooms/ext-new/wiki", { headers: MASTER })).status()).toBe(403);
   await page.close();
@@ -116,10 +116,13 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
 
   // Live is not in the loca's set, yet its button stands in the top bar for
   // whoever runs the loca, and one click is all it takes.
-  await expect(page.locator("#liveToggle")).toHaveText("◉ Live: off");
+  await expect(page.locator("#liveToggle")).toHaveAttribute("aria-pressed", "false");
   await page.locator("#liveToggle").click();
-  await expect(page.locator("#liveToggle")).toHaveText("● Live: on");
-  await expect(page.locator("#liveBadge")).toBeVisible();
+  await expect(page.locator("#liveToggle")).toHaveAttribute("aria-pressed", "true");
+  // The button says it: one sign, no second one beside the name, no words.
+  await expect(page.locator("#liveBadge")).toBeHidden();
+  await expect(page.locator("#liveToggle")).toHaveText("");
+  await expect(page.locator("#liveToggle")).toHaveAccessibleName("Live");
   await expect(block.locator(".extchip")).toHaveText(["Journal", "Loca Wiki"]);
 
   // The Journal records who changed what.
@@ -161,6 +164,26 @@ test("This Loca › Extensions shows chips and Manage changes the tabs; a partic
   await expect(reader.locator("#extManageNote")).toContainText("Only this loca's operator");
   await reader.locator("#extManageClose").click();
 
+  await reader.locator("#liveBadge").hover();
+  await expect(reader.locator("#tipBubble")).toContainText("Every message reaches everyone");
+
+  // Made the loca's Operator, they get the button. It says Live is on even
+  // when their profile, which brings the button, answers after the settings.
+  expect((await request.post(`/rooms/${room}/operators`, { headers: MASTER, data: { principal_id: await reader.evaluate(() => state.principalId) } })).ok()).toBeTruthy();
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  const profileUrl = url => url.pathname === "/profile";
+  await reader.route(profileUrl, async route => { await held; await route.continue(); });
+  await reader.evaluate((room) => joinRoom(room), room);
+  await expect(reader.locator("#liveBadge")).toBeVisible();
+  await expect(reader.locator("#liveToggle")).toBeHidden();
+  answer();
+  await expect(reader.locator("#liveToggle")).toBeVisible();
+  await expect(reader.locator("#liveToggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(reader.locator("#liveToggle")).toHaveClass(/\bon\b/);
+  await expect(reader.locator("#liveBadge")).toBeHidden();
+  await reader.unroute(profileUrl);
+
   // A change by the Master reaches the reader live.
   expect((await request.put(`/rooms/${room}/extensions/focus`, { headers: MASTER })).ok()).toBeTruthy();
   await expect.poll(() => visibleTabs(reader)).toEqual(["Chat", "Files", "Focus", "Journal", "Loca Wiki"]);
@@ -175,7 +198,7 @@ test("a refused Live says why, and a closed loca has no Live button until it ope
   await page.evaluate((room) => joinRoom(room), room);
   await expect.poll(() => page.evaluate(() => state.ws?.readyState)).toBe(1);
   const button = page.locator("#liveToggle");
-  await expect(button).toHaveText("◉ Live: off");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
 
   const settingsUrl = `**/rooms/${room}/settings`;
   await page.route(settingsUrl, (route) => route.request().method() === "PUT"
@@ -187,7 +210,7 @@ test("a refused Live says why, and a closed loca has no Live button until it ope
   });
   await button.click();
   expect(await said).toBe("could not save the settings");
-  await expect(button).toHaveText("◉ Live: off");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
   await page.unroute(settingsUrl);
 
   for (const [archived, there] of [[true, false], [false, true]]) {
@@ -196,7 +219,7 @@ test("a refused Live says why, and a closed loca has no Live button until it ope
     await expect(button).toBeVisible({ visible: there });
   }
   await button.click();
-  await expect(button).toHaveText("● Live: on");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
   await page.close();
 });
 

@@ -84,7 +84,6 @@
 .propertyfield.lifecycle { border-color: color-mix(in srgb, var(--bad) 20%, transparent); }
 .adminbar button { color: var(--on-accent); }
 .adminbar button.danger { border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); }
-.livebtn.on { color: var(--on-bad) !important; }
 .pinnedbar { border-color: color-mix(in srgb, var(--iye) 38%, transparent); border-left-color: var(--iye); background: linear-gradient(100deg, color-mix(in srgb, var(--iye-deep) 42%, transparent), var(--panel2)); }
 .row.mine .bubble { background: color-mix(in srgb, var(--accent) 7%, transparent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
 .row.locareminder .bubble { background: color-mix(in srgb, var(--warn) 11%, transparent); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }

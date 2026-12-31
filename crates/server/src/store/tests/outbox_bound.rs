@@ -16,7 +16,7 @@ fn store() -> (Store, tempfile::TempDir) {
     let store = Store::open(dir.path().join("bound.db").to_str()).unwrap();
     // The Outbox works while the coworker rules are on.
     store
-        .write_building_settings(None, Some(true), None, &[], None, 1)
+        .write_building_settings(None, Some(true), (None, None), &[], None, 1)
         .unwrap();
     (store, dir)
 }

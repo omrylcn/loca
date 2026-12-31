@@ -47,6 +47,10 @@ pub(super) const COWORKER_RULES_KEY: &str = "coworker_rules";
 /// (`LOCA_CAPACITY`).
 const NEW_LOCA_SEATS_KEY: &str = "new_loca_seats";
 
+/// The largest file in MB; absent means the environment's number
+/// (`ATTACHMENT_MAX_BYTES`).
+const FILE_LIMIT_MB_KEY: &str = "file_limit_mb";
+
 /// The coworker rules switch as stored, read on `c` or inside the caller's
 /// transaction. The Outbox is off while it is off.
 pub(super) fn coworker_rules_in(c: &rusqlite::Connection) -> rusqlite::Result<bool> {
@@ -61,13 +65,22 @@ pub(super) fn coworker_rules_in(c: &rusqlite::Connection) -> rusqlite::Result<bo
 impl Store {
     /// The seats the Master set for a new loca, if any.
     pub fn new_loca_seats(&self) -> rusqlite::Result<Option<u32>> {
+        self.setting_number(NEW_LOCA_SEATS_KEY)
+    }
+
+    /// The largest file the Master allows, in MB, if set.
+    pub fn file_limit_mb(&self) -> rusqlite::Result<Option<u32>> {
+        self.setting_number(FILE_LIMIT_MB_KEY)
+    }
+
+    fn setting_number(&self, key: &str) -> rusqlite::Result<Option<u32>> {
         let Some(c) = self.conn() else {
             return Ok(None);
         };
         let value: Option<String> = c
             .query_row(
                 "SELECT value FROM building_settings WHERE key = ?1",
-                params![NEW_LOCA_SEATS_KEY],
+                params![key],
                 |row| row.get(0),
             )
             .optional()?;
@@ -96,8 +109,8 @@ impl Store {
         coworker_rules_in(&c)
     }
 
-    /// Write the name and the seats of a new loca (`Some(None)` clears
-    /// either) and the switch together, in one transaction: all change, or
+    /// Write the name, the seats of a new loca and the file limit
+    /// (`Some(None)` clears each) and the switch together, in one transaction: all change, or
     /// none. The switch going off drops
     /// every waiting entry request and takes the pass seats in the same
     /// transaction (`coworker_rules.rs`). The hub validates and checks the
@@ -106,7 +119,7 @@ impl Store {
         &self,
         name: Option<Option<&str>>,
         rules: Option<bool>,
-        seats: Option<Option<u32>>,
+        (seats, file_mb): (Option<Option<u32>>, Option<Option<u32>>),
         prior: &[(String, Option<String>, Option<String>)],
         by_principal: Option<&str>,
         at: u64,
@@ -118,13 +131,15 @@ impl Store {
         let upsert = |key: &str, value: &str| {
             tx.execute(UPSERT, params![key, value, by_principal, at as i64])
         };
-        let seats = seats.map(|seats| seats.map(|n| n.to_string()));
+        let text = |number: Option<Option<u32>>| number.map(|n| n.map(|n| n.to_string()));
+        let (seats, file_mb) = (text(seats), text(file_mb));
         for (key, value) in [
             (NAME_KEY, name),
             (
                 NEW_LOCA_SEATS_KEY,
                 seats.as_ref().map(|seats| seats.as_deref()),
             ),
+            (FILE_LIMIT_MB_KEY, file_mb.as_ref().map(|mb| mb.as_deref())),
         ] {
             match value {
                 Some(Some(value)) => {

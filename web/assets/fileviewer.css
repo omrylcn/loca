@@ -26,8 +26,8 @@
 .attachchip .fvbtn { height: 28px; padding: 0 9px; background: var(--panel); font-size: 12px; }
 
 /* ── The dialog. */
-.fileviewer { box-sizing: border-box; display: none; flex-direction: column; width: min(980px, calc(100vw - 32px));
-  height: min(780px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; overflow: hidden; border: 0;
+.fileviewer { box-sizing: border-box; display: none; flex-direction: column; width: min(1040px, calc(100vw - 32px));
+  height: min(900px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; overflow: hidden; border: 0;
   border-radius: 16px; background: var(--panel); color: var(--txt); font-family: var(--font-sans, inherit); font-size: 14px;
   box-shadow: 0 24px 60px color-mix(in srgb, var(--txt) 25%, transparent); }
 .fileviewer[open] { display: flex; }
@@ -39,10 +39,16 @@
 .fvtitle h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fvsub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .fvacts { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
-.fvclose { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
+/* Close, and Full screen in the file viewer's head and the note reader's (notes.js). */
+.fvclose, .readerfull { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
   border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
-.fvclose:hover, .fvclose:focus-visible { background: var(--panel2); color: var(--txt); outline: none; }
-.fvclose:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.fvclose:hover, .fvclose:focus-visible, .readerfull:hover, .readerfull:focus-visible { background: var(--panel2); color: var(--txt); outline: none; }
+.fvclose:focus-visible, .readerfull:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+/* Full screen: the window less a small margin; Markdown keeps its column, in the middle. */
+@media (min-width: 761px) {
+  .fileviewer.full { width: calc(100vw - 24px); height: calc(100dvh - 24px); border-radius: 12px; }
+  .fileviewer.full .fvmarkdown { margin-inline: auto; }
+}
 
 /* ── Tabs on the left, the shown view's tools on the right. */
 .fvtabs { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); }
@@ -128,6 +134,9 @@
 .csvtable td { max-width: 420px; padding: 6px 10px; border-bottom: 1px solid var(--panel2); vertical-align: top; white-space: pre-wrap;
   overflow-wrap: anywhere; }
 .csvtable td.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* A column of short cells (fileviews.js) stays on one line; one of longer text keeps room to wrap in. */
+.csvtable td.short { white-space: pre; }
+.csvtable td.long { min-width: 16em; }
 .csvtable tbody tr:hover td { background: color-mix(in srgb, var(--panel2) 50%, transparent); }
 
 @media (max-width: 760px) {
@@ -135,6 +144,8 @@
   .fvhead { flex-wrap: wrap; padding: 10px 8px 10px 14px; gap: 10px; }
   .fvacts .fvbtn, .fvclose, .attachchip .fvbtn { height: 40px; }
   .fvclose { width: 40px; }
+  /* A phone's viewer is a full sheet already. */
+  .readerfull { display: none; }
   .fvtabs { flex-wrap: wrap; gap: 0 8px; padding: 0 14px; }
   /* The filter takes a line of its own; Copy stays beside the tabs. */
   .fvtools:has(.fvtoolset:not([hidden]) .csvfilter) { margin-left: 0; width: 100%; padding-bottom: 8px; }

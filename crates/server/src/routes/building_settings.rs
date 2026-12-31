@@ -31,9 +31,10 @@ pub(crate) fn public_server() -> Option<String> {
 }
 
 /// `PUT /building/settings {"name": "…" | null, "new_loca_seats": n | null,
-/// "coworker_rules": bool}` — the Master names the Building (an empty string
+/// "file_limit_mb": n | null, "coworker_rules": bool}` — the Master names the Building (an empty string
 /// or null clears the name), sets how many seats a new loca opens with (null
-/// goes back to `LOCA_CAPACITY`) and turns the coworker rules on or off; any
+/// goes back to `LOCA_CAPACITY`) and how large one file may be (null: back to
+/// `ATTACHMENT_MAX_BYTES`), and turns the coworker rules on or off; any
 /// of them alone, or together.
 /// Nothing else is accepted: every other setting comes from the environment.
 pub(crate) async fn put_building_settings(
@@ -48,14 +49,12 @@ pub(crate) async fn put_building_settings(
     let Some(fields) = body.as_object() else {
         return (StatusCode::BAD_REQUEST, "expected a JSON object").into_response();
     };
-    if let Some(key) = fields
-        .keys()
-        .find(|key| !matches!(key.as_str(), "name" | "new_loca_seats" | "coworker_rules"))
-    {
+    let known = ["name", "new_loca_seats", "file_limit_mb", "coworker_rules"];
+    if let Some(key) = fields.keys().find(|key| !known.contains(&key.as_str())) {
         return (
             StatusCode::BAD_REQUEST,
             format!(
-                "unknown field `{key}`: only name, new_loca_seats and coworker_rules are set here; the rest comes from the server's environment"
+                "unknown field `{key}`: only name, new_loca_seats, file_limit_mb and coworker_rules are set here; the rest comes from the server's environment"
             ),
         )
             .into_response();
@@ -71,19 +70,14 @@ pub(crate) async fn put_building_settings(
                 .into_response()
         }
     };
-    let seats = match fields.get("new_loca_seats") {
-        None => None,
-        Some(serde_json::Value::Null) => Some(None),
-        Some(value) => match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
-            Some(n) => Some(Some(n)),
-            None => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    "new_loca_seats must be a whole number",
-                )
-                    .into_response()
-            }
-        },
+    let (seats, file_mb) = match (
+        number_field(fields, "new_loca_seats"),
+        number_field(fields, "file_limit_mb"),
+    ) {
+        (Ok(seats), Ok(file_mb)) => (seats, file_mb),
+        (Err(refused), _) | (_, Err(refused)) => {
+            return (StatusCode::BAD_REQUEST, refused).into_response()
+        }
     };
     let raw = match fields.get("name") {
         Some(serde_json::Value::String(name)) => Some(name.as_str()),
@@ -91,10 +85,10 @@ pub(crate) async fn put_building_settings(
         Some(_) => {
             return (StatusCode::BAD_REQUEST, "name must be a string or null").into_response()
         }
-        None if rules.is_none() && seats.is_none() => {
+        None if rules.is_none() && seats.is_none() && file_mb.is_none() => {
             return (
                 StatusCode::BAD_REQUEST,
-                "name, new_loca_seats or coworker_rules is required",
+                "name, new_loca_seats, file_limit_mb or coworker_rules is required",
             )
                 .into_response()
         }
@@ -106,6 +100,7 @@ pub(crate) async fn put_building_settings(
         name: raw,
         rules,
         seats,
+        file_mb,
     };
     match hub.apply_building_settings(&actor, change) {
         Ok(applied) => {
@@ -116,6 +111,9 @@ pub(crate) async fn put_building_settings(
             if seats.is_some() {
                 answer.insert("new_loca_seats".into(), hub.new_loca_seats().into());
             }
+            if file_mb.is_some() {
+                answer.insert("file_limit_mb".into(), hub.file_limit_mb().into());
+            }
             if let (Some(on), Some(changed)) = (rules, applied.rules_changed) {
                 answer.insert("coworker_rules".into(), on.into());
                 answer.insert("changed".into(), changed.into());
@@ -124,7 +122,12 @@ pub(crate) async fn put_building_settings(
         }
         Err(hub::SettingsRefusal::Name(error)) => name_refused(error),
         Err(hub::SettingsRefusal::Rules(error)) => rules_refused(error),
-        Err(hub::SettingsRefusal::Seats(error)) => seats_refused(error),
+        Err(hub::SettingsRefusal::Seats(error)) => number_refused(error, |least, most| {
+            format!("a new loca has {least} to {most} seats on this server")
+        }),
+        Err(hub::SettingsRefusal::FileLimit(error)) => number_refused(error, |least, most| {
+            format!("a file may be {least} to {most} MB on this server")
+        }),
     }
 }
 
@@ -155,22 +158,38 @@ fn name_refused(error: hub::BuildingNameError) -> axum::response::Response {
     }
 }
 
-fn seats_refused(error: hub::NewLocaSeatsError) -> axum::response::Response {
+/// A whole number or null (back to the environment's); `None`: not asked.
+fn number_field(
+    fields: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<Option<Option<u32>>, String> {
+    match fields.get(key) {
+        None => Ok(None),
+        Some(serde_json::Value::Null) => Ok(Some(None)),
+        Some(value) => match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
+            Some(n) => Ok(Some(Some(n))),
+            None => Err(format!("{key} must be a whole number")),
+        },
+    }
+}
+
+fn number_refused(
+    error: hub::SettingNumberError,
+    range: fn(usize, usize) -> String,
+) -> axum::response::Response {
     match error {
-        hub::NewLocaSeatsError::MasterOnly => master_only(),
-        hub::NewLocaSeatsError::Range(least, most) => (
-            StatusCode::BAD_REQUEST,
-            format!("a new loca has {least} to {most} seats on this server"),
-        )
-            .into_response(),
-        hub::NewLocaSeatsError::MemoryOnly => (
+        hub::SettingNumberError::MasterOnly => master_only(),
+        hub::SettingNumberError::Range(least, most) => {
+            (StatusCode::BAD_REQUEST, range(least, most)).into_response()
+        }
+        hub::SettingNumberError::MemoryOnly => (
             StatusCode::CONFLICT,
             "this Building runs without a database (DB_PATH), so the number cannot be kept",
         )
             .into_response(),
-        hub::NewLocaSeatsError::Storage => (
+        hub::SettingNumberError::Storage => (
             StatusCode::SERVICE_UNAVAILABLE,
-            "could not save the seats of a new loca — try again",
+            "could not save the number — try again",
         )
             .into_response(),
     }

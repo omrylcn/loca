@@ -89,7 +89,7 @@ async fn ranks_read_the_environment_and_only_the_master_names_the_building() {
     assert_eq!(view["name"], Value::Null);
     assert_eq!(
         view["editable"],
-        json!(["name", "new_loca_seats", "coworker_rules"])
+        json!(["name", "new_loca_seats", "file_limit_mb", "coworker_rules"])
     );
     assert_eq!(view["persistent"], true);
     assert_eq!(view["version"], env!("CARGO_PKG_VERSION"));
@@ -279,6 +279,78 @@ async fn the_master_sets_the_seats_of_a_new_loca_and_those_that_exist_keep_their
         9,
         "opened with nine, it has nine"
     );
+}
+
+#[tokio::test]
+async fn the_master_sets_how_large_a_file_may_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("loca.db").to_string_lossy().into_owned();
+    let (port, guard) = boot(Some(&db)).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let master = ("x-admin-token", ROOT);
+    let set = |base: String, mb: Value| async move {
+        let body = Some(json!({ "file_limit_mb": mb }));
+        send(&base, "PUT", Some(master), body).await
+    };
+    let deputy = smaster_session(&base).await;
+    let as_deputy = ("x-session-token", deputy.as_str());
+    let upload = |base: String, bytes: usize| async move {
+        reqwest::Client::new()
+            .post(format!("{base}/rooms/files/attachments"))
+            .header(as_deputy.0, as_deputy.1)
+            .header("content-type", "text/plain")
+            .header("x-filename", "a.txt")
+            .body(vec![b'a'; bytes])
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+    create_test_room(port, ROOT, "files").await;
+    let (_, view) = send(&base, "GET", Some(master), None).await;
+    assert_eq!(view["file_limit_mb"], 10, "the server's own number");
+    assert_eq!(view["file_limit_mb_range"], json!([1, 200]));
+    assert_eq!(
+        view["environment"]["ATTACHMENT_ROOM_MAX_BYTES"],
+        200 * 1024 * 1024
+    );
+    let two = 2 * 1024 * 1024;
+    assert_eq!(upload(base.clone(), two + 1).await, 201);
+
+    for (refused, why) in [
+        (json!(0), "1 to 200"),
+        (json!(201), "1 to 200"),
+        (json!("big"), "whole number"),
+    ] {
+        let (status, answer) = set(base.clone(), refused).await;
+        assert_eq!(status, 400, "{answer}");
+        assert!(answer.as_str().unwrap().contains(why), "{answer}");
+    }
+    let body = Some(json!({ "file_limit_mb": 3 }));
+    assert_eq!(send(&base, "PUT", Some(as_deputy), body).await.0, 403);
+
+    // It holds at once, for the next file, with no restart.
+    let (status, saved) = set(base.clone(), json!(2)).await;
+    assert_eq!(
+        (status.as_u16(), saved),
+        (200, json!({ "file_limit_mb": 2 }))
+    );
+    assert_eq!(upload(base.clone(), two).await, 201);
+    assert_eq!(upload(base.clone(), two + 1).await, 413);
+    assert_eq!(upload(base.clone(), two + 64 * 1024).await, 413);
+    let (_, _) = set(base.clone(), json!(12)).await;
+    assert_eq!(upload(base.clone(), 11 * 1024 * 1024).await, 201);
+
+    // And after a restart, until null goes back to the server's own number.
+    drop(guard);
+    wait_for_server_shutdown(port).await;
+    let (port, _guard) = boot(Some(&db)).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let (_, view) = send(&base, "GET", Some(master), None).await;
+    assert_eq!(view["file_limit_mb"], 12);
+    let (_, saved) = set(base, Value::Null).await;
+    assert_eq!(saved, json!({ "file_limit_mb": 10 }));
 }
 
 #[tokio::test]

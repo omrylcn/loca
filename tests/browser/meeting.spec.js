@@ -1611,14 +1611,15 @@ test("a mute the browser refuses still mutes: the track goes off and the server 
     meetingMock.tracks.filter(t => t.readyState === "live" && !t.label.startsWith("remote")).every(t => !t.enabled)])).toEqual([true, false, true]);
 });
 
-test("Start on a phone has a visible label and an accessible name; the pill keeps the loca's name short", async ({ page, request }) => {
+test("Start on a phone is one sign with an accessible name; the pill keeps the loca's name short", async ({ page, request }) => {
   await page.setViewportSize({ width: 400, height: 860 });
   const s = await meetingLoca(page, request);
   s.signal.send({ t: "meetings", rooms: [] });
   const start = page.locator("#meetingStartBtn");
   await expect(start).toBeVisible();
   await expect(start).toHaveAccessibleName("Start meeting");
-  await expect(start).toContainText("Meeting");
+  await expect(start).toHaveText("");
+  expect((await start.boundingBox()).width).toBe(36);
   s.signal.send({ t: "meetings", rooms: [{ room: s.room, count: 1, started_at: Date.now(), full: false }] });
   await joinAndConnect(page, s.signal, s.room, { seat: 1, people: [[s.me.name, s.me.id, 1]] });
   await page.evaluate(() => joinRoom("lobby"));

@@ -91,6 +91,8 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     // A leaderboard and its attempts stay the loca's under its new name.
     "leaderboards",
     "leaderboard_attempts",
+    // The loca's pin stays its own under its new name.
+    "loca_pins",
 ];
 
 /// Tables with a `room` column that a rename must not carry. A direct message's id

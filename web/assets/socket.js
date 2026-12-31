@@ -490,7 +490,7 @@ const WEB_FRAME_HANDLING = {
   mentat: "handled",
   outbox: "handled", poll: "handled",
   routine: "handled", routine_removed: "handled",
-  leaderboard: "handled", leaderboard_removed: "handled",
+  leaderboard: "handled", leaderboard_removed: "handled", pin: "handled",
   memoryversion: "ignored: a freshness checkpoint for runtimes that inject memory into a model",
   turn: "ignored: sent only on filter=mentions; the browser opens filter=all",
   caretaker: "ignored: never on the wire; the server delivers it as msg",
@@ -521,6 +521,7 @@ const OWNED_FRAMES = {
   outbox: f => outbox.onFrame(f), poll: f => polls.onFrame(f),
   routine: f => routines.onFrame(f), routine_removed: f => routines.onFrame(f),
   leaderboard: f => leaderboards.onFrame(f), leaderboard_removed: f => leaderboards.onFrame(f),
+  pin: f => locaPin.onFrame(f),
 };
 // One more unread message in `room`: the count, and whether it names you or
 // is a call you missed (the sidebar says those apart).

@@ -18,7 +18,8 @@ const MAX_FILTER_BYTES: usize = 255;
 
 /// `?before=<message id>&limit=<1..200, default 50>&q=<part of a name>` →
 /// `{"files": [{id, sha256, name, mime, size, message_id, sender,
-/// sender_type, ts}], "next": "<message id>" | null}`, newest message first.
+/// sender_type, ts}], "next": "<message id>" | null, "max_bytes": n}`, newest
+/// message first; `max_bytes` is the largest file this server takes.
 /// With `q`, one request reads a bounded number of rows (store
 /// `LOCA_FILES_SCAN_ROWS`): a short page with a `next` means "read on".
 pub(crate) async fn list_loca_files(
@@ -54,12 +55,14 @@ pub(crate) async fn list_loca_files(
     // The read holds the store's one connection: off the async workers, as
     // the archive is (routes/loca_removal.rs).
     let room = access.room.clone();
+    let most = hub.file_limit_bytes();
     let read =
         tokio::task::spawn_blocking(move || hub.loca_files(&room, before, &name, limit)).await;
     match read {
         Ok(Ok(page)) => Json(serde_json::json!({
             "files": page.files,
             "next": page.next.map(FilesCursor::to_wire),
+            "max_bytes": most,
         }))
         .into_response(),
         Ok(Err(error)) => {

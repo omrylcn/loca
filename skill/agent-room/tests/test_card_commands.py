@@ -34,6 +34,7 @@ class CardCommandTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.cards = (200, json.dumps(SERVED).encode())
         self.settings = {"extensions": ["board", "notes"], "lead": "reviewer"}
+        self.pin = (404, b"no such route")
         self.seen = []
         case = self
 
@@ -47,6 +48,8 @@ class CardCommandTest(unittest.TestCase):
                     status, body = case.cards
                 elif self.path == "/rooms/sb-dev/settings":
                     status, body = 200, json.dumps(case.settings).encode()
+                elif self.path == "/rooms/sb-dev/pin":
+                    status, body = case.pin
                 else:
                     status, body = 404, b"no such route"
                 self.send_response(status)
@@ -133,6 +136,30 @@ class CardCommandTest(unittest.TestCase):
             self.assertEqual(own.returncode, 0, own.stderr)
             self.assertIn("[Notes]", own.stdout)
             self.assertIn("these are the kit's own", own.stderr)
+
+    def test_context_ends_with_the_locas_pin_when_there_is_one(self):
+        self.assertNotIn("Pinned", self.run_connect("context").stdout, "an older server: no pin")
+        self.pin = (200, b'{"pin": null, "can_manage": false}')
+        self.assertNotIn("Pinned", self.run_connect("context").stdout)
+        pinned = {"by": "ayse", "at": 1, "message": {
+            "id": 42, "sender": "bora", "text": "\n Release plan\x1b[31m:\u202e tag, then notes\nstep 2"}}
+        self.pin = (200, json.dumps({"pin": pinned, "can_manage": False}).encode())
+        read = self.run_connect("context")
+        self.assertEqual(read.returncode, 0, read.stderr)
+        self.assertIn("The board, in the server's words.", read.stdout)
+        self.assertTrue(read.stdout.endswith(
+            "Pinned for everyone here by ayse: #42 bora: Release plan[31m: tag, then notes\n"), read.stdout)
+        pinned["message"]["text"] = "x" * 900
+        self.pin = (200, json.dumps({"pin": pinned}).encode())
+        self.assertTrue(self.run_connect("context").stdout.endswith("x" * 200 + " …\n"))
+        pinned["message"].update(text="", attachments=[{"name": "plan.pdf"}, {"name": "costs\n.csv"}, {}, 7])
+        self.pin = (200, json.dumps({"pin": pinned}).encode())
+        self.assertRegex(self.run_connect("context").stdout, r"#42 bora: plan\.pdf, costs ?\.csv\n$")
+        for unread in ((403, b"no pin here"), (200, b"<html>"), (200, b'{"pin": {"message": 7}}')):
+            self.pin = unread
+            read = self.run_connect("context")
+            self.assertEqual(read.returncode, 0, read.stderr)
+            self.assertNotIn("Pinned", read.stdout)
 
     def test_what_a_card_hides_is_not_printed(self):
         self.cards = (200, json.dumps([{"id": "board", "title": "Board\x1b[31m", "body": "Do\u202e it\x07."}]).encode())

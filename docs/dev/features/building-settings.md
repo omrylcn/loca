@@ -53,6 +53,7 @@ Data holds the Building's backups, which the server takes itself, and the copies
 - A backup's rows are taken out of its own copy of the database; `since` is also the last night taken, so a deleted night is not due again.
 - Seats in a new loca: the Master's number is written into each loca as it is opened (`open_loca`), so a change reaches no loca that is there;
   `loca_capacity` in `/health` stays the number of a loca that has none of its own, `new_loca_seats` is what the create panel offers.
+- The file limit in force is `Hub::file_limit_bytes` (the Master's number, else `ATTACHMENT_MAX_BYTES`): the upload and the files list both ask it.
 
 ## Decisions
 - The server takes the backups, not cron or a script: most Buildings have nobody who sets one up, and only the server can tell the

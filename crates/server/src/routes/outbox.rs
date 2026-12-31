@@ -185,9 +185,12 @@ pub(crate) async fn held_file(
         Ok(caller) => caller,
         Err(error) => return refused(error),
     };
-    match hub.outbox_attachment(&caller, id, &file) {
-        Ok(serve) => crate::routes::attachments::served_blob(serve),
-        Err(error) => refused(error),
+    // A file may be hundreds of MB: read and hashed off the async workers.
+    let read = tokio::task::spawn_blocking(move || hub.outbox_attachment(&caller, id, &file)).await;
+    match read {
+        Ok(Ok(serve)) => crate::routes::attachments::served_blob(serve),
+        Ok(Err(error)) => refused(error),
+        Err(_) => refused(OutboxError::Storage),
     }
 }
 

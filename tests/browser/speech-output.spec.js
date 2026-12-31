@@ -74,9 +74,12 @@ async function signIn(page, request) {
   await page.goto("/");
   await page.locator("#masterEntryButton").click();
   await page.locator("#pairingCode").fill(pairing_code);
+  // A message's menu offers Pin for everyone once the page has read who may.
+  const pinRead = page.waitForResponse(answer => answer.url().endsWith(`/rooms/${room}/pin`));
   await page.evaluate(room => window.doConnect(room), room);
   await expect(page.locator("body")).not.toHaveClass(/locked/);
   await inLoca(page, room);
+  await (await pinRead).finished();
   await expect.poll(() => page.evaluate(() => state.principalId)).toBeTruthy();
   await expect(page.locator("#speechBtn")).toBeVisible();
 }
@@ -326,9 +329,13 @@ test("a reply waiting for the page to be used is read once by its own Listen, by
   // it by keyboard does not read the reply yet; Enter on Listen does.
   await reloadInto(page, who);
   const second = await waitFor("waiting for Enter");
+  // The Master signed in here may also pin it for everyone, once the page has read that.
+  await expect.poll(() => page.evaluate(id => locaPin.menuItemHtml({ id, sender: "" }), second.id)).toContain("Pin for everyone");
   await more(page, second.id).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#msgMenu [data-pin]")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#msgMenu [data-loca-pin]")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menuListen(page)).toBeFocused();
   expect(await count(page)).toBe(0);

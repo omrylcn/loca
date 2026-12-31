@@ -356,7 +356,7 @@ function renderPinned() {
     ? "collapse pinned message"
     : "expand pinned message";
   $("pinnedContent").innerHTML =
-    `<div class="pinmeta">${esc(pin.sender)} · pinned · ${state.pinnedExpanded ? "collapse" : "expand"}</div>` +
+    `<div class="pinmeta">${esc(pin.sender)} · pinned for you · ${state.pinnedExpanded ? "collapse" : "expand"}</div>` +
     `<div class="pintext">${renderChatMarkdown(pin.text)}</div>`;
   document.querySelectorAll(".row[data-id]").forEach((row) => {
     row.classList.toggle("pinned-source", Number(row.dataset.id) === Number(pin.id));

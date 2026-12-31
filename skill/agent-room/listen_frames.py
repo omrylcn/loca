@@ -45,6 +45,7 @@ LOCA_FRAMES = {
     "routine_removed": _FILTERED,
     "leaderboard": _FILTERED + "; an agent reads the boards with the leaderboard command",
     "leaderboard_removed": _FILTERED,
+    "pin": _FILTERED + "; connect.sh context shows the loca's pin",
     "goal": _FILTERED,
     "attention": _FILTERED,
     "wait": _FILTERED,

@@ -1,6 +1,10 @@
 //! Reading a loca's words: recent messages, pages after an id, the files they
 //! carry, its members and the room list.
 
+// A loca's pin; declared here because `hub.rs` is at its size ceiling.
+#[path = "loca_pin.rs"]
+mod loca_pin;
+
 use super::{Hub, Member, Message, Note, RecoverMutex, RoomSummary, SenderType};
 
 /// How much of a loca's last message its row in the list carries, in

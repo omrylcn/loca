@@ -237,7 +237,7 @@ async fn only_the_master_turns_the_switch_and_everyone_concerned_is_told() {
     assert_eq!(view["coworker_rules"], false, "off by default");
     assert_eq!(
         view["editable"],
-        json!(["name", "new_loca_seats", "coworker_rules"])
+        json!(["name", "new_loca_seats", "file_limit_mb", "coworker_rules"])
     );
     let (_, seen) = call("GET", format!("{base}/building/settings"), deputy.h(), None).await;
     assert_eq!(seen["editable"], json!([]), "{seen}");
@@ -1315,7 +1315,7 @@ async fn the_switch_stays_off_while_the_building_key_opens_locas() {
     );
     assert_eq!(
         view["editable"],
-        json!(["name", "new_loca_seats"]),
+        json!(["name", "new_loca_seats", "file_limit_mb"]),
         "{view}"
     );
     // Off may still be asked for: it changes nothing.
